@@ -1,0 +1,249 @@
+import { activityBuckets, activityWindow } from './activity'
+import { demoIdentityById } from './catalog'
+import { generateSamples, type Sample } from './scenario'
+import { decimal, priceEvent } from './pricing'
+import { DEMO_TIMEZONE, dayStart, parseDay } from './timezone'
+import type { AnalysisLatencyDiagnostics, AnalysisResponse, ModelPricingConfig, OverviewRealtimeBlock, UsageActivityResponse, UsageComparisonItem, UsageEvent, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types'
+export interface DemoEvent extends UsageEvent { id: string; keyId: string; identityId: string; authType: number; time: number }
+export interface Bounds { start: number; end: number; exclusive: boolean }
+const second = 1000
+const hour = 3600 * second
+const day = 24 * hour
+const replayInterval = 8 * second
+const maxEvents = 20000
+const iso = (ms: number) => new Date(ms).toISOString()
+const localDay = dayStart
+const nextDay = (ms: number) => dayStart(ms, 1)
+const sum = (rows: DemoEvent[], get: (e: DemoEvent) => number) => rows.reduce((n, e) => n + get(e), 0)
+const speed = (rows: DemoEvent[]) => {
+  const valid = rows.filter(e => (e.speed_tps ?? 0) > 0), total = sum(valid, e => e.speed_tps ?? 0)
+  return { speed_tps_sum: total, speed_sample_count: valid.length, mean_tps: valid.length ? total / valid.length : null }
+}
+const totals = (rows: DemoEvent[]) => ({
+  requests: rows.length, failures: rows.filter(e => e.failed).length,
+  input_tokens: sum(rows, e => e.tokens.input_tokens), output_tokens: sum(rows, e => e.tokens.output_tokens),
+  reasoning_tokens: sum(rows, e => e.tokens.reasoning_tokens), cache_read_tokens: sum(rows, e => e.tokens.cache_read_tokens),
+  cache_creation_tokens: sum(rows, e => e.tokens.cache_creation_tokens), total_tokens: sum(rows, e => e.tokens.total_tokens),
+  cost_usd: decimal(sum(rows, e => e.cost_usd ?? 0)), cost_available: rows.every(e => e.cost_available),
+})
+
+// 所有页面共享这一条会话时间线；仅在请求或 SSE 唤醒时按经过时间补齐记录。
+export class DemoData {
+  private readonly start: number
+  private readonly samples: Sample[]
+  private readonly replay: Sample[]
+  private lastReplay = 0
+  private readonly keyLabels = new Map<string, string>()
+  private readonly identityLabels = new Map<string, string>()
+  private readonly deletedIdentities = new Set<string>()
+  private events: DemoEvent[]
+  constructor(private readonly clock: () => number = Date.now, private readonly priceFor: (model: string) => ModelPricingConfig | undefined = () => undefined, samples?: Sample[]) {
+    this.start = clock()
+    samples ??= generateSamples(this.start)
+    this.samples = samples
+    this.replay = samples.filter(e => e.age_seconds <= 3600).slice().reverse()
+    if (!this.replay.length) this.replay = samples.slice(0, 1)
+    this.events = samples.slice().reverse().map((sample, index) => this.event(sample, this.start - sample.age_seconds * second, index + 1))
+  }
+  private event(s: Sample, time: number, id: number): DemoEvent {
+    const type = demoIdentityById.get(s.identity)?.type
+    const executor = type === 'codex' ? 'CodexExecutor' : type === 'claude' ? 'ClaudeExecutor' : type === 'antigravity' ? 'AntigravityExecutor' : type === 'gemini' ? 'GeminiExecutor' : type === 'kimi-ai' ? 'KimiExecutor' : type === 'xai' ? 'XAIExecutor' : 'OpenAICompatExecutor'
+    const efforts = s.model.startsWith('kimi-') ? ['low', 'high', 'max'] : s.model === 'qwen4-max-preview' ? ['low', 'medium', 'xhigh'] : s.model.startsWith('gpt-') || type === 'xai' ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high']
+    const tier = s.model === 'gpt-6.1-sol' && id % 11 === 0 ? 'ultrafast' : id % 5 === 0 ? 'priority' : id % 7 === 0 ? 'flex' : 'default'
+    const event: DemoEvent = {
+      id: String(id), request_id: `demo-request-${id}`, timestamp: iso(time), time, keyId: s.key, identityId: s.identity,
+      authType: s.auth_type, api_key: this.keyLabels.get(s.key) || s.key, model: s.model, source: this.identityLabels.get(s.identity) || s.identity, source_raw: s.identity,
+      source_type: s.auth_type === 2 ? 'ai-provider' : 'credential', auth_index: s.identity, isDelete: this.deletedIdentities.has(s.identity), failed: s.failed,
+      status_code: s.failed ? 429 : 200, stream: true, latency_ms: s.latency_ms, ttft_ms: s.ttft_ms,
+      reasoning_effort: efforts[id % efforts.length], service_tier: id % 3 === 0 ? 'auto' : tier,
+      effective_service_tier: tier, response_service_tier: tier, executor_type: executor,
+      endpoint: type === 'claude' ? 'POST /v1/messages' : type === 'gemini' || type === 'antigravity' ? `POST /v1beta/models/${s.model}:generateContent` : type === 'kimi-ai' || ['deepseek-api', 'qwen-api', 'kimi-api'].includes(s.identity) ? 'POST /v1/chat/completions' : 'POST /v1/responses',
+      response_model: s.model, pricing_style: s.model.startsWith('claude') ? 'claude' : 'openai',
+      client_ip: `192.0.2.${1 + id % 250}`,
+      x_forwarded_for: `198.51.100.${1 + id % 250}, 203.0.113.${1 + (id * 7) % 250}`,
+      user_agent: ['KeeperDemoClient/1.0', 'SyntheticAgent/2.1', 'ExampleCLI/3.0'][id % 3],
+      speed_tps: s.latency_ms > 0 ? s.output_tokens * 1000 / s.latency_ms : 0,
+      tokens: { input_tokens: s.input_tokens, output_tokens: s.output_tokens, reasoning_tokens: s.reasoning_tokens,
+        cache_read_tokens: s.cache_read_tokens, cache_creation_tokens: s.cache_creation_tokens, total_tokens: s.total_tokens },
+      cost_usd: 0, cost_available: false,
+    }
+    // 历史和回放均在事件创建时使用当时配置；编辑不会追溯改写旧记录。
+    const config = this.priceFor(event.model)
+    if (config) { event.cost_usd = priceEvent(event, config); event.cost_available = true }
+    return event
+  }
+  setKeyAlias(id: string, alias: string) {
+    this.keyLabels.set(id, alias)
+    for (const event of this.events) if (event.keyId === id) event.api_key = alias || id
+  }
+  setIdentityAlias(id: string, alias: string | null) {
+    this.identityLabels.set(id, alias || '')
+    for (const event of this.events) if (event.identityId === id) event.source = alias || id
+  }
+  markIdentityDeleted(id: string) {
+    this.deletedIdentities.add(id)
+    for (const event of this.events) if (event.identityId === id) event.isDelete = true
+  }
+  all(): DemoEvent[] {
+    const due = Math.max(this.lastReplay, Math.floor((this.clock() - this.start) / replayInterval), 0)
+    // 极长时间离线后直接跳至有界尾段，不生成无意义的中间对象。
+    const first = Math.max(this.lastReplay + 1, due - maxEvents + 1)
+    if (this.replay.length) for (let i = first; i <= due; i++) {
+      this.events.push(this.event(this.replay[(i - 1) % this.replay.length], this.start + i * replayInterval, this.samples.length + i))
+    }
+    this.lastReplay = due
+    // 固定历史样本不被回放挤掉；只淘汰最早的回放记录，查询和统计共享同一保留集合。
+    if (this.events.length > maxEvents) this.events.splice(this.samples.length, this.events.length - maxEvents)
+    return this.events
+  }
+  bounds(params: URLSearchParams): Bounds {
+    const now = this.clock(), range = params.get('range') || '8h'
+    if (range === 'today' || range === 'yesterday') {
+      const start = dayStart(now, range === 'yesterday' ? -1 : 0)
+      return { start, end: nextDay(start), exclusive: true }
+    }
+    if (range === 'custom') {
+      const unit = params.get('unit'), startValue = params.get('start') || '', endValue = params.get('end') || ''
+      if (unit !== 'day' && unit !== 'hour') throw new Error('invalid range')
+      if (unit === 'hour' && ![startValue, endValue].every(v => /^\d{4}-\d\d-\d\dT\d\d:00:00(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(v))) throw new Error('invalid range')
+      const start = unit === 'day' ? parseDay(startValue) : Date.parse(startValue)
+      const endStart = unit === 'day' ? parseDay(endValue) : Date.parse(endValue)
+      const end = unit === 'day' ? nextDay(endStart) : endStart + hour
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) throw new Error('invalid range')
+      return { start, end, exclusive: true }
+    }
+    const m = /^(\d+)([hd])$/.exec(range)
+    if (!m || +m[1] < 1 || +m[1] > (m[2] === 'h' ? 24 : 365)) throw new Error('invalid range')
+    return { start: now - +m[1] * (m[2] === 'h' ? hour : day), end: now, exclusive: false }
+  }
+  query(params: URLSearchParams, keyOnly = false): DemoEvent[] {
+    const bounds = !params.has('range') && params.has('source') && params.has('auth_type')
+      ? { start: 0, end: this.clock(), exclusive: false } : this.bounds(params)
+    const key = keyOnly ? 'key-1' : params.get('api_key_id')
+    const model = params.get('model'), source = params.get('source'), authType = params.get('auth_type'), result = params.get('result')
+    return this.all().filter(e => e.time >= bounds.start && (bounds.exclusive ? e.time < bounds.end : e.time <= bounds.end)
+      && (!key || e.keyId === key) && (!model || e.model === model) && (!source || e.identityId === source)
+      && (!authType || String(e.authType) === authType) && (!result || (result === 'success' && !e.failed) || (result === 'failed' && e.failed)))
+  }
+  page(params: URLSearchParams, keyOnly = false) {
+    const rows = this.query(params, keyOnly).slice().reverse(), size = Math.min(200, Math.max(1, Number(params.get('page_size')) || 50)), page = Math.max(1, Number(params.get('page')) || 1)
+    const cursor = params.get('cursor')
+    let start = (page - 1) * size
+    if (cursor) {
+      try {
+        const decoded = atob(cursor.replace(/-/g, '+').replace(/_/g, '/')), split = decoded.lastIndexOf('|')
+        const time = Date.parse(decoded.slice(0, split)), id = BigInt(decoded.slice(split + 1))
+        start = rows.findIndex(e => e.time < time || (e.time === time && BigInt(e.id) < id))
+        if (start < 0) start = rows.length
+      } catch { start = 0 }
+    }
+    const events = rows.slice(start, start + size), has_more = start + size < rows.length, last = events.at(-1)
+    const next_cursor = has_more && last ? btoa(`${last.timestamp}|${last.id}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : undefined
+    return { events, total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), has_more, next_cursor }
+  }
+  private buckets(params: URLSearchParams, rows: DemoEvent[]) {
+    const { start, end } = this.bounds(params), daily = end - start > 2 * day
+    const keys: number[] = []
+    for (let t = daily ? localDay(start) : Math.floor(start / hour) * hour; t < end && keys.length < 400; t = daily ? nextDay(t) : t + hour) keys.push(t)
+    const groups = new Map(keys.map(k => [k, [] as DemoEvent[]]))
+    for (const e of rows) { const k = daily ? localDay(e.time) : Math.floor(e.time / hour) * hour; groups.get(k)?.push(e) }
+    return { keys, groups, daily }
+  }
+  overview(params: URLSearchParams, keyOnly = false): UsageOverviewResponse {
+    const rows = this.query(params, keyOnly), t = totals(rows), b = this.buckets(params, rows)
+    const series = b.keys.map(k => totals(b.groups.get(k)!))
+    const minutes = Math.max(1, (this.bounds(params).end - this.bounds(params).start) / 60000)
+    return { timezone: DEMO_TIMEZONE, usage: { total_requests: t.requests, success_count: t.requests - t.failures, failure_count: t.failures, total_tokens: t.total_tokens },
+      summary: { rpm: t.requests / minutes, tpm: t.total_tokens / minutes, total_cost: t.cost_usd, cost_available: t.cost_available,
+        input_tokens: t.input_tokens, cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, reasoning_tokens: t.reasoning_tokens },
+      series: { buckets: b.keys.map(iso), requests: series.map(x => x.requests), tokens: series.map(x => x.total_tokens),
+        rpm: series.map(x => x.requests / (b.daily ? 1440 : 60)), tpm: series.map(x => x.total_tokens / (b.daily ? 1440 : 60)),
+        cost: series.map(x => x.cost_usd), cache_read_rate: series.map(x => x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null) } }
+  }
+  private groups(rows: DemoEvent[], key: (e: DemoEvent) => string) {
+    const groups = new Map<string, DemoEvent[]>()
+    for (const row of rows) { const k = key(row); const group = groups.get(k) ?? []; group.push(row); groups.set(k, group) }
+    return [...groups].map(([id, group]) => ({ id, group, ...totals(group) })).sort((a, b) => b.total_tokens - a.total_tokens)
+  }
+  comparisons(params: URLSearchParams, keyOnly = false): UsageOverviewComparisons {
+    const rows = this.query(params, keyOnly), b = this.buckets(params, rows)
+    const build = (rs: DemoEvent[], key: (e: DemoEvent) => string): UsageComparisonItem[] => this.groups(rs, key).map(g => {
+      const { id, group, cost_usd, cost_available, ...metrics } = g
+      return { key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, cost: cost_available ? cost_usd : null,
+        token_series: b.keys.map(k => sum(group.filter(e => (b.daily ? localDay(e.time) : Math.floor(e.time / hour) * hour) === k), e => e.tokens.total_tokens)) }
+    })
+    return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, e => e.model),
+      api_keys: keyOnly ? [] : build(rows, e => e.keyId), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), e => e.identityId),
+      ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), e => e.identityId) }
+  }
+  analysis(params: URLSearchParams, keyOnly = false): AnalysisResponse {
+    const rows = this.query(params, keyOnly), t = totals(rows), b = this.buckets(params, rows), bounds = this.bounds(params)
+    const composition = (rs: DemoEvent[], key: (e: DemoEvent) => string) => this.groups(rs, key).map(({ id, group: _group, ...metrics }) => ({ key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, percent: t.total_tokens ? metrics.total_tokens / t.total_tokens * 100 : 0 }))
+    const models = this.groups(rows, e => e.model), keys = this.groups(rows, e => e.keyId)
+    const cells = keys.flatMap(k => this.groups(k.group, e => e.model).map(({ id, group: _group, ...metrics }) => ({ api_key: k.id, model: id, ...metrics, intensity: t.total_tokens ? metrics.total_tokens / t.total_tokens : 0 })))
+    return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', range_start: iso(bounds.start), range_end: iso(bounds.end),
+      token_usage: b.keys.map(k => ({ bucket: iso(k), ...totals(b.groups.get(k)!) })),
+      model_usage: { buckets: b.keys.map(iso), series: models.map(g => ({ model: g.id, total_tokens: b.keys.map(k => sum(b.groups.get(k)!.filter(e => e.model === g.id), e => e.tokens.total_tokens)), requests: b.keys.map(k => b.groups.get(k)!.filter(e => e.model === g.id).length) })) },
+      model_speed: { range_start: iso(bounds.start), range_end: iso(bounds.end), buckets: b.keys.map(k => ({ start: iso(k), end: iso(b.daily ? nextDay(k) : k + hour) })),
+        series: models.map(g => ({ model: g.id, total_tokens: g.total_tokens, speed_sample_count: g.group.filter(e => (e.speed_tps ?? 0) > 0).length,
+          samples: b.keys.map(k => speed(b.groups.get(k)!.filter(e => e.model === g.id))) })) },
+      api_key_composition: keyOnly ? [] : composition(rows, e => e.keyId), model_composition: composition(rows, e => e.model),
+      credentials_composition: keyOnly ? [] : composition(rows.filter(e => e.authType === 1), e => e.identityId), ai_provider_composition: keyOnly ? [] : composition(rows.filter(e => e.authType === 2), e => e.identityId),
+      heatmap: { api_keys: keys.map(k => k.id), api_key_labels: Object.fromEntries(keys.map(k => [k.id, this.keyLabels.get(k.id) || k.id])), models: models.map(m => m.id), cells },
+      cost_summary: { total_cost_usd: t.cost_usd, cost_available: t.cost_available }, model_efficiency: models.map(({ id, group: _group, ...m }) => ({ model: id, ...m,
+        cost_per_request_usd: m.cost_usd / m.requests, output_tokens_per_request: m.output_tokens / m.requests, cache_read_rate: m.input_tokens ? m.cache_read_tokens / m.input_tokens : 0 })) }
+  }
+  latency(rows: DemoEvent[]): AnalysisLatencyDiagnostics {
+    const points = rows.filter(e => (e.ttft_ms ?? 0) > 0 && e.latency_ms > 0).map(e => ({ ttft_ms: e.ttft_ms!, latency_ms: e.latency_ms }))
+    const percentile = (values: number[]) => values.length ? values.sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1] : 0
+    return { supported: true, points: points.slice(-500), density: [], total_points: points.length, sampled: points.length > 500,
+      p95_ttft_ms: percentile(points.map(p => p.ttft_ms)), p95_latency_ms: percentile(points.map(p => p.latency_ms)),
+      max_ttft_ms: Math.max(0, ...points.map(p => p.ttft_ms)), max_latency_ms: Math.max(0, ...points.map(p => p.latency_ms)) }
+  }
+  realtime(params: URLSearchParams, keyOnly = false): OverviewRealtimeBlock {
+    const window = params.get('window') === '60m' ? '60m' : params.get('window') === '30m' ? '30m' : '15m'
+    const seconds = window === '60m' ? 120 : window === '30m' ? 60 : 30, end = this.clock(), start = end - parseInt(window) * 60000
+    const key = keyOnly ? 'key-1' : params.get('api_key_id')
+    const rows = this.all().filter(e => e.time >= start && e.time <= end && (!key || e.keyId === key))
+    const buckets = Array.from({ length: 30 }, (_, i) => { const time = start + i * seconds * second; return { time, rows: rows.filter(e => e.time >= time && (i === 29 ? e.time <= end : e.time < time + seconds * second)) } })
+    const t = totals(rows), top = (rs: DemoEvent[], keyFn: (e: DemoEvent) => string) => this.groups(rs, keyFn).map(g => ({ key: g.id, label: this.keyLabels.get(g.id) || this.identityLabels.get(g.id) || g.id, tokens: g.total_tokens, requests: g.requests, cost: g.cost_available ? g.cost_usd : null, share: t.total_tokens ? g.total_tokens / t.total_tokens * 100 : 0 }))
+    const latency = this.latency(rows)
+    return { window, timezone: DEMO_TIMEZONE, bucket_seconds: seconds, window_start: iso(start), window_end: iso(end),
+      insights: { summary: { requests: t.requests, failures: t.failures, token_requests: rows.filter(e => e.tokens.total_tokens > 0).length, cached_requests: rows.filter(e => e.tokens.cache_read_tokens > 0).length,
+        total_tokens: t.total_tokens, input_tokens: t.input_tokens, output_tokens: t.output_tokens, reasoning_tokens: t.reasoning_tokens,
+        cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, cost: t.cost_available ? t.cost_usd : null },
+        outcomes: buckets.map(b => ({ bucket: iso(b.time), requests: b.rows.length, failures: b.rows.filter(e => e.failed).length })) },
+      token_velocity: buckets.map(b => { const x = totals(b.rows); return { bucket: iso(b.time), tokens: x.total_tokens, tokens_per_minute: x.total_tokens * 60 / seconds, cost: x.cost_usd } }),
+      request_level: buckets.map(b => ({ bucket: iso(b.time), requests: b.rows.length, requests_per_minute: b.rows.length * 60 / seconds })),
+      cache_level: buckets.map(b => { const x = totals(b.rows); return { bucket: iso(b.time), input_tokens: x.input_tokens, cache_read_tokens: x.cache_read_tokens, cache_creation_tokens: x.cache_creation_tokens, cache_read_rate: x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null } }),
+      model_speed: { available: true, start: iso(start), mid: iso((start + end) / 2), end: iso(end), series: this.groups(rows, e => e.model).map(g => ({ model: g.id, total_tokens: g.total_tokens,
+        speed_sample_count: g.group.filter(e => (e.speed_tps ?? 0) > 0).length, first_half: speed(g.group.filter(e => e.time < (start + end) / 2)), second_half: speed(g.group.filter(e => e.time >= (start + end) / 2)) })) },
+      latency_scatter: latency, current_usage: { models: top(rows, e => e.model), api_keys: keyOnly ? [] : top(rows, e => e.keyId), credentials: keyOnly ? [] : top(rows.filter(e => e.authType === 1), e => e.identityId), ai_providers: keyOnly ? [] : top(rows.filter(e => e.authType === 2), e => e.identityId) } }
+  }
+  activity(params: URLSearchParams, keyOnly = false): UsageActivityResponse {
+    const requested = params.get('window'), range = params.get('range')
+    if (!requested) this.bounds(params) // 与其他查询共用参数校验。
+    else if (!['day', 'week', 'month', 'year', 'today', 'yesterday'].includes(requested)) throw new Error('invalid range')
+    const window = activityWindow(params), now = this.clock()
+    const calendar = requested === 'today' || requested === 'yesterday' ? requested : range === 'today' || range === 'yesterday' ? range : null
+    const reference = calendar === 'today' ? nextDay(localDay(now)) : calendar === 'yesterday' ? localDay(now) : now
+    const spans = activityBuckets(window, reference), groups = spans.map(() => [] as DemoEvent[])
+    const key = keyOnly ? 'key-1' : params.get('api_key_id')
+    const rows = this.all().filter(e => e.time >= spans[0].start && e.time < spans[spans.length - 1].end && e.time <= now && (!key || e.keyId === key))
+    for (const row of rows) {
+      let low = 0, high = spans.length
+      while (low < high) { const mid = (low + high) >>> 1; if (row.time >= spans[mid].end) low = mid + 1; else high = mid }
+      if (low < groups.length) groups[low].push(row)
+    }
+    const blocks = spans.map((span, i) => {
+      const t = totals(groups[i])
+      return { start_time: iso(span.start), end_time: iso(span.end), success: t.requests - t.failures, failure: t.failures, rate: t.requests ? (t.requests - t.failures) / t.requests : -1,
+        input_tokens: t.input_tokens, output_tokens: t.output_tokens, reasoning_tokens: t.reasoning_tokens, cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, total_tokens: t.total_tokens }
+    })
+    const t = totals(rows), grain = { day: 'short', week: 'medium', month: 'long', year: 'daily' } as const
+    return { window, grain: grain[window], timezone: DEMO_TIMEZONE,
+      total_success: t.requests - t.failures, total_failure: t.failures, success_rate: t.requests ? (t.requests - t.failures) / t.requests * 100 : 0,
+      input_tokens: t.input_tokens, output_tokens: t.output_tokens, reasoning_tokens: t.reasoning_tokens, cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, total_tokens: t.total_tokens,
+      rows: 7, columns: 52, bucket_seconds: Math.max(...spans.map(span => (span.end - span.start) / second)), window_start: iso(spans[0].start), window_end: iso(spans[spans.length - 1].end), blocks }
+  }
+}
