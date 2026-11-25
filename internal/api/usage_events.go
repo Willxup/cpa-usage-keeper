@@ -381,6 +381,210 @@ func registerUsageEventsRoute(
 	})
 }
 
+func singleCPAAPIKeyInfo(row entities.CPAAPIKey) analysisAPIKeyInfo {
+	return analysisAPIKeyInfo{
+		ID:        strconv.FormatInt(row.ID, 10),
+		Label:     helper.CPAAPIKeyDisplayName(row),
+		MaskedKey: helper.CPAAPIKeyMaskedDisplayKey(row),
+		Alias:     strings.TrimSpace(row.KeyAlias),
+	}
+}
+
+func registerKeyUsageEventsRoute(
+	router gin.IRoutes,
+	usageProvider service.UsageProvider,
+	usageIdentityProvider service.UsageIdentityProvider,
+	usageEventsLiveEnabled bool,
+) {
+	exportSlots := make(chan struct{}, usageEventsExportMaxConcurrency)
+
+	router.GET("/key-events/filters/models", func(c *gin.Context) {
+		session, _, ok := activeAPIKeyViewerContext(c)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		if usageProvider == nil {
+			c.JSON(http.StatusOK, gin.H{"models": []string{}})
+			return
+		}
+		options, err := usageProvider.ListUsageEventFilterOptions(c.Request.Context(), servicedto.UsageFilter{
+			APIKeyID: strconv.FormatInt(session.CPAAPIKeyID, 10),
+		})
+		if err != nil {
+			writeInternalError(c, "list key usage event model filter options failed", err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"models": options.Models})
+	})
+
+	router.GET("/key-events/filters/sources", func(c *gin.Context) {
+		session, _, ok := activeAPIKeyViewerContext(c)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		sources, err := loadScopedMaskedUsageEventSourceFilterOptions(c, usageProvider, usageIdentityProvider, session.CPAAPIKeyID)
+		if err != nil {
+			writeInternalError(c, "list key usage event source filter options failed", err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"sources": sources})
+	})
+
+	router.GET("/key-events", func(c *gin.Context) {
+		session, apiKey, ok := activeAPIKeyViewerContext(c)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		if usageProvider == nil {
+			c.JSON(http.StatusOK, usageEventsResponse{Events: []usageEventPayload{}, Page: 1, PageSize: servicedto.DefaultUsageEventsLimit})
+			return
+		}
+
+		includeLive, err := parseUsageEventsIncludeLive(c.Request)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		anchor := timeutil.NormalizeStorageTime(currentUsageEventsLiveRuntime().now())
+		filter, err := parseUsageFilterQuery(c.Request, anchor)
+		if err != nil {
+			writeUsageFilterParseError(c, err)
+			return
+		}
+		if err := applyUsageEventsSourceFilter(&filter); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		// Viewer 只能读取当前已登录 API Key 自身的请求事件，客户端 api_key_id 参数强制覆盖。
+		filter.APIKeyID = strconv.FormatInt(session.CPAAPIKeyID, 10)
+		if includeLive {
+			if err := validateUsageEventsIncludeLiveQuery(c.Request, filter); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			setNoStoreHeaders(c)
+		}
+
+		var rows *servicedto.UsageEventsPage
+		var liveCursor string
+		if liveProvider, ok := usageProvider.(service.UsageEventsLiveProvider); includeLive && usageEventsLiveEnabled && ok {
+			var high int64
+			rows, high, err = liveProvider.LiveSnapshot(c.Request.Context(), filter)
+			if err != nil {
+				writeInternalError(c, "list key usage events failed", err)
+				return
+			}
+			liveCursor = encodeUsageEventsLiveCursor(high, anchor, usageEventsLiveScopeHash(filter))
+		} else {
+			rows, err = usageProvider.ListUsageEvents(c.Request.Context(), filter)
+			if err != nil {
+				writeInternalError(c, "list key usage events failed", err)
+				return
+			}
+		}
+
+		identities, err := loadUsageResolutionData(c, usageIdentityProvider)
+		if err != nil {
+			writeInternalError(c, "load usage resolution data failed", err)
+			return
+		}
+		resolver := newMaskedUsageIdentityResolver(identities)
+		apiKeyInfos := map[string]analysisAPIKeyInfo{
+			apiKey.APIKey: singleCPAAPIKeyInfo(apiKey),
+		}
+		nextCursor := ""
+		if filter.CursorMode && rows.HasMore && len(rows.Events) > 0 {
+			lastEvent := rows.Events[len(rows.Events)-1]
+			nextCursor = encodeUsageEventsCursor(lastEvent.Timestamp, lastEvent.ID)
+		}
+		response := usageEventsResponse{
+			Events:     buildUsageEventsPayload(rows.Events, resolver, apiKeyInfos),
+			TotalCount: rows.TotalCount,
+			Page:       rows.Page,
+			PageSize:   rows.PageSize,
+			TotalPages: rows.TotalPages,
+			NextCursor: nextCursor,
+			HasMore:    rows.HasMore,
+		}
+		if includeLive {
+			endExclusive := filter.EndExclusive
+			response.LiveCursor = liveCursor
+			response.RangeStart = timeutil.FormatStorageTime(*filter.StartTime)
+			response.RangeEnd = timeutil.FormatStorageTime(*filter.EndTime)
+			response.EndExclusive = &endExclusive
+			response.SnapshotAt = timeutil.FormatStorageTime(anchor)
+		}
+		c.JSON(http.StatusOK, response)
+	})
+
+	router.GET("/key-events/export", func(c *gin.Context) {
+		session, apiKey, ok := activeAPIKeyViewerContext(c)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			return
+		}
+		format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+		if format == "" {
+			format = "csv"
+		}
+		if format != "csv" && format != "json" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid export format"})
+			return
+		}
+
+		filter, err := parseUsageExportFilterQuery(c.Request, timeutil.NormalizeStorageTime(time.Now()))
+		if err != nil {
+			writeUsageFilterParseError(c, err)
+			return
+		}
+		if err := applyUsageEventsSourceFilter(&filter); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		filter.APIKeyID = strconv.FormatInt(session.CPAAPIKeyID, 10)
+		select {
+		case exportSlots <- struct{}{}:
+			defer func() { <-exportSlots }()
+		default:
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "usage events export capacity is full"})
+			return
+		}
+		filter.Limit = 0
+		filter.Page = 0
+		filter.PageSize = 0
+		filter.Offset = 0
+
+		identities, err := loadUsageResolutionData(c, usageIdentityProvider)
+		if err != nil {
+			writeInternalError(c, "load usage resolution data failed", err)
+			return
+		}
+		resolver := newMaskedUsageIdentityResolver(identities)
+		apiKeyInfos := map[string]analysisAPIKeyInfo{
+			apiKey.APIKey: singleCPAAPIKeyInfo(apiKey),
+		}
+		streamEvents := func(emit func(servicedto.UsageEventRecord) error) error {
+			if usageProvider == nil {
+				return nil
+			}
+			return usageProvider.StreamUsageEvents(c.Request.Context(), filter, emit)
+		}
+		if format == "json" {
+			if err := writeUsageEventsJSONExport(c, streamEvents, resolver, apiKeyInfos); err != nil {
+				writeUsageEventsExportError(c, err)
+			}
+			return
+		}
+		if err := writeUsageEventsCSVExport(c, streamEvents, resolver, apiKeyInfos); err != nil {
+			writeUsageEventsExportError(c, err)
+		}
+	})
+}
+
 func registerUsageEventRequestLogDownloadTokenRoutes(
 	router gin.IRoutes,
 	requestLogProvider service.RequestLogProvider,
@@ -520,7 +724,7 @@ func buildUsageEventsPayload(rows []servicedto.UsageEventRecord, resolver usageI
 	payload := make([]usageEventPayload, 0, len(rows))
 	for _, row := range rows {
 		identity, matched := resolver.resolveByAuthIndex(row.AuthIndex)
-		source, isDelete := usageEventPublicSource(row, identity, matched)
+		source, isDelete := usageEventPublicSource(row, identity, matched, resolver.maskAccountNames)
 		id := ""
 		if row.ID != 0 {
 			id = strconv.FormatInt(row.ID, 10)
@@ -607,7 +811,7 @@ func writeUsageEventRequestLogError(c *gin.Context, err error) {
 
 func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usageIdentityResolver, apiKeyInfos map[string]analysisAPIKeyInfo) usageEventExportPayload {
 	identity, matched := resolver.resolveByAuthIndex(row.AuthIndex)
-	source, isIdentityDeleted := usageEventPublicSource(row, identity, matched)
+	source, isIdentityDeleted := usageEventPublicSource(row, identity, matched, resolver.maskAccountNames)
 	id := ""
 	if row.ID != 0 {
 		id = strconv.FormatInt(row.ID, 10)
@@ -1020,7 +1224,7 @@ func usageEventCPAAPIKeyID(apiGroupKey string, apiKeyInfos map[string]analysisAP
 	return ""
 }
 
-func usageEventPublicSource(row servicedto.UsageEventRecord, identity resolvedUsageIdentity, matched bool) (string, bool) {
+func usageEventPublicSource(row servicedto.UsageEventRecord, identity resolvedUsageIdentity, matched bool, maskAccountNames bool) (string, bool) {
 	if matched {
 		return identity.DisplayName, false
 	}
@@ -1029,7 +1233,11 @@ func usageEventPublicSource(row servicedto.UsageEventRecord, identity resolvedUs
 	case "apikey":
 		return strings.TrimSpace(row.Provider), isDelete
 	case "oauth":
-		return strings.TrimSpace(row.Source), isDelete
+		source := strings.TrimSpace(row.Source)
+		if maskAccountNames {
+			source = helper.MaskAccountName(source)
+		}
+		return source, isDelete
 	default:
 		return strings.TrimSpace(row.Provider), isDelete
 	}
@@ -1051,22 +1259,56 @@ func loadUsageEventSourceFilterOptions(c *gin.Context, usageIdentityProvider ser
 	if err != nil {
 		return nil, err
 	}
-	return buildUsageSourceFilterOptions(identities), nil
+	return buildUsageSourceFilterOptions(identities, false), nil
 }
 
-// Source 筛选项从活跃身份生成，避免把 usage_events.source 当成可选项暴露给页面。
-func buildUsageSourceFilterOptions(identities []entities.UsageIdentity) []usageSourceFilterOption {
-	if len(identities) == 0 {
+func loadScopedMaskedUsageEventSourceFilterOptions(
+	c *gin.Context,
+	usageProvider service.UsageProvider,
+	usageIdentityProvider service.UsageIdentityProvider,
+	cpaAPIKeyID int64,
+) ([]usageSourceFilterOption, error) {
+	sourceProvider, ok := usageProvider.(service.UsageEventSourceFilterProvider)
+	if !ok || cpaAPIKeyID <= 0 {
+		return []usageSourceFilterOption{}, nil
+	}
+	authIndexes, err := sourceProvider.ListUsageEventAuthIndexes(c.Request.Context(), servicedto.UsageFilter{
+		APIKeyID: strconv.FormatInt(cpaAPIKeyID, 10),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(authIndexes) == 0 {
+		return []usageSourceFilterOption{}, nil
+	}
+	allowed := make(map[string]struct{}, len(authIndexes))
+	for _, authIndex := range authIndexes {
+		if trimmed := strings.TrimSpace(authIndex); trimmed != "" {
+			allowed[trimmed] = struct{}{}
+		}
+	}
+	identities, err := loadUsageResolutionData(c, usageIdentityProvider)
+	if err != nil {
+		return nil, err
+	}
+	return buildScopedMaskedUsageSourceFilterOptions(identities, allowed), nil
+}
+
+// buildScopedMaskedUsageSourceFilterOptions 仅保留当前 API Key 事件中出现过的活跃身份，并脱敏展示名。
+func buildScopedMaskedUsageSourceFilterOptions(identities []entities.UsageIdentity, allowedAuthIndexes map[string]struct{}) []usageSourceFilterOption {
+	if len(identities) == 0 || len(allowedAuthIndexes) == 0 {
 		return []usageSourceFilterOption{}
 	}
-	options := make([]usageSourceFilterOption, 0, len(identities))
-	seen := make(map[string]struct{}, len(identities))
+	options := make([]usageSourceFilterOption, 0, len(allowedAuthIndexes))
+	seen := make(map[string]struct{}, len(allowedAuthIndexes))
 	for _, identity := range identities {
-		// Source 下拉只展示活跃且有流量的身份，避免已删除身份继续出现在筛选项里。
-		if identity.IsDeleted || identity.TotalRequests == 0 {
+		if identity.IsDeleted {
 			continue
 		}
-		option, ok := usageSourceFilterOptionFromIdentity(identity)
+		if _, ok := allowedAuthIndexes[strings.TrimSpace(identity.Identity)]; !ok {
+			continue
+		}
+		option, ok := usageSourceFilterOptionFromIdentity(identity, true)
 		if !ok {
 			continue
 		}
@@ -1079,7 +1321,32 @@ func buildUsageSourceFilterOptions(identities []entities.UsageIdentity) []usageS
 	return options
 }
 
-func usageSourceFilterOptionFromIdentity(identity entities.UsageIdentity) (usageSourceFilterOption, bool) {
+// Source 筛选项从活跃身份生成，避免把 usage_events.source 当成可选项暴露给页面。
+func buildUsageSourceFilterOptions(identities []entities.UsageIdentity, maskAccountNames bool) []usageSourceFilterOption {
+	if len(identities) == 0 {
+		return []usageSourceFilterOption{}
+	}
+	options := make([]usageSourceFilterOption, 0, len(identities))
+	seen := make(map[string]struct{}, len(identities))
+	for _, identity := range identities {
+		// Source 下拉只展示活跃且有流量的身份，避免已删除身份继续出现在筛选项里。
+		if identity.IsDeleted || identity.TotalRequests == 0 {
+			continue
+		}
+		option, ok := usageSourceFilterOptionFromIdentity(identity, maskAccountNames)
+		if !ok {
+			continue
+		}
+		if _, exists := seen[option.Value]; exists {
+			continue
+		}
+		seen[option.Value] = struct{}{}
+		options = append(options, option)
+	}
+	return options
+}
+
+func usageSourceFilterOptionFromIdentity(identity entities.UsageIdentity, maskAccountNames bool) (usageSourceFilterOption, bool) {
 	switch identity.AuthType {
 	case entities.UsageIdentityAuthTypeCredential, entities.UsageIdentityAuthTypeAIProvider:
 		value := strings.TrimSpace(identity.Identity)
@@ -1087,6 +1354,9 @@ func usageSourceFilterOptionFromIdentity(identity entities.UsageIdentity) (usage
 			return usageSourceFilterOption{}, false
 		}
 		displayName := helper.UsageIdentityDisplayName(identity)
+		if maskAccountNames {
+			displayName = helper.UsageIdentityMaskedDisplayName(identity)
+		}
 		return usageSourceFilterOption{Value: value, Label: displayName, DisplayName: displayName}, true
 	default:
 		return usageSourceFilterOption{}, false

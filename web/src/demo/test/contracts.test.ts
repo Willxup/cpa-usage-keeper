@@ -236,18 +236,34 @@ describe('demo endpoint contracts', () => {
 
     const keyViewerProbes = new Map<string, () => [string, RequestInit?]>([
       ['POST /auth/api-key-login', () => ['/auth/api-key-login', write('POST', { apiKey: DEMO_API_KEY })]],
+      ['GET /key-status', () => ['/key-status']],
       ['GET /key-overview', () => ['/key-overview?range=7d']],
       ['GET /key-overview/comparisons', () => ['/key-overview/comparisons?range=7d']],
       ['GET /key-overview/realtime', () => ['/key-overview/realtime?window=15m']],
       ['GET /key-analysis', () => ['/key-analysis?range=7d']],
       ['GET /key-analysis/latency', () => ['/key-analysis/latency?range=7d']],
       ['GET /key-activity', () => ['/key-activity?window=week']],
+      ['GET /key-events', () => ['/key-events?range=7d&page_size=10']],
+      ['GET /key-events/live', () => ['/key-events/live?range=today&page_size=10']],
+      ['GET /key-events/filters/models', () => ['/key-events/filters/models']],
+      ['GET /key-events/filters/sources', () => ['/key-events/filters/sources']],
+      ['GET /key-credentials/page', () => ['/key-credentials/page?page=1&page_size=10']],
+      ['GET /key-credentials/:param', () => ['/key-credentials/codex-pro20']],
+      ['GET /key-credentials/:param/models', () => ['/key-credentials/codex-pro20/models?range=7d']],
+      ['POST /key-quota/cache', () => ['/key-quota/cache', write('POST', { auth_indexes: ['codex-pro20'] })]],
+      ['POST /key-quota/refresh', () => ['/key-quota/refresh', write('POST', { auth_indexes: ['codex-pro20'] })]],
+      ['GET /key-quota/refresh/:param', () => ['/key-quota/refresh/codex-pro20']],
+      ['GET /key-quota/history/:param', () => ['/key-quota/history/codex-pro20?window_role=primary']],
+    ])
+
+    const keyViewerControlledUnsupported = new Map<string, () => [string, RequestInit?]>([
+      ['GET /key-events/export', () => ['/key-events/export?range=7d&format=json']],
     ])
 
     // 静态守卫：api.ts / startup.ts 新增的任何 apiPath 模板都必须在本守卫中被覆盖，否则立即失败。
     for (const endpoint of uniqueEndpoints) {
       const signature = `${endpoint.method} ${endpoint.template}`
-      const covered = controlledUnsupported.has(signature) || adminProbes.has(signature) || keyViewerProbes.has(signature)
+      const covered = controlledUnsupported.has(signature) || adminProbes.has(signature) || keyViewerProbes.has(signature) || keyViewerControlledUnsupported.has(signature)
       expect(covered, `Uncovered endpoint in api.ts/startup.ts: ${signature}`).toBe(true)
     }
 
@@ -291,10 +307,17 @@ describe('demo endpoint contracts', () => {
 
     for (const [signature, build] of keyViewerProbes) {
       const [urlPath, init] = build()
-      const resp = await req(urlPath, init)
+      const controller = signature === 'GET /key-events/live' ? new AbortController() : undefined
+      const resp = await req(urlPath, controller ? { ...init, signal: controller.signal } : init)
       expect(resp.status, signature).toBeGreaterThanOrEqual(200)
       expect(resp.status, signature).toBeLessThan(300)
       expect(resp.status, signature).not.toBe(501)
+      controller?.abort()
+    }
+    for (const [signature, build] of keyViewerControlledUnsupported) {
+      const [urlPath, init] = build()
+      const resp = await req(urlPath, init)
+      expect(resp.status, signature).toBe(501)
     }
     d.close()
 

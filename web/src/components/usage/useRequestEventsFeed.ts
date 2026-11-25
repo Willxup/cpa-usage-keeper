@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, fetchUsageEvents, isCostsBusy, openUsageEventsLive, type FetchUsageEventsOptions } from '@/lib/api';
+import { ApiError, fetchKeyEvents, fetchUsageEvents, isCostsBusy, openKeyEventsLive, openUsageEventsLive, type FetchUsageEventsOptions } from '@/lib/api';
 import type { UsageEvent, UsageEventsResponse, UsageRangeRequest } from '@/lib/types';
 import { readRequestEventsSSE, type RequestEventsSSEFrame } from './requestEventsSSE';
 
@@ -43,6 +43,7 @@ type FeedState = {
   sseConnectToken: number;
 };
 type FeedOptions = {
+  viewer?: 'admin' | 'key';
   enabled: boolean;
   request: UsageRangeRequest;
   options: FetchUsageEventsOptions;
@@ -194,8 +195,8 @@ function handshakeCooldownMs(failures: number): number {
   return Math.min(MAX_HANDSHAKE_COOLDOWN_MS, HANDSHAKE_COOLDOWN_MS * (2 ** Math.min(Math.max(failures - 2, 0), 4)));
 }
 
-export function useRequestEventsFeed({ enabled, request, options, onAuthRequired, onRangeBoundsConflict }: FeedOptions) {
-  const scope = JSON.stringify([request, options]);
+export function useRequestEventsFeed({ viewer = 'admin', enabled, request, options, onAuthRequired, onRangeBoundsConflict }: FeedOptions) {
+  const scope = JSON.stringify([viewer, request, options]);
   // 递增代际标识隔离快速 A -> B -> A 筛选切换，防止旧请求迟到响应写入新一轮同 scope 状态。
   const scopeGenRef = useRef(1);
   const baselineJobIdRef = useRef(1);
@@ -395,7 +396,8 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
 
     void (async () => {
       try {
-        const response = await fetchUsageEvents(request, controller.signal, {
+        const fetchEvents = viewer === 'key' ? fetchKeyEvents : fetchUsageEvents;
+        const response = await fetchEvents(request, controller.signal, {
           ...options,
           cursor: undefined,
           includeLive: true,
@@ -894,7 +896,8 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
     void (async () => {
       try {
         startHandshakeWatchdog();
-        const openPromise = openUsageEventsLive(
+        const openLive = viewer === 'key' ? openKeyEventsLive : openUsageEventsLive;
+        const openPromise = openLive(
           request,
           { ...options, cursor: undefined, liveCursor: connectCursor },
           controller.signal,
@@ -1134,7 +1137,8 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
         : current
     ));
     try {
-      const response = await fetchUsageEvents(request, controller.signal, {
+      const fetchEvents = viewer === 'key' ? fetchKeyEvents : fetchUsageEvents;
+      const response = await fetchEvents(request, controller.signal, {
         ...options,
         cursor,
         includeLive: false,

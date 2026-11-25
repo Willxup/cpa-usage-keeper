@@ -37,6 +37,8 @@ vi.mock('../pages/KeyOverviewPage', () => ({
 }));
 vi.mock('../pages/KeyRankingPage', () => ({ KeyRankingPage: () => <div>Public leaderboard</div> }));
 vi.mock('../pages/KeyAnalysisPage', () => ({ KeyAnalysisPage: () => <div>Analysis</div> }));
+vi.mock('../pages/KeyEventsPage', () => ({ KeyEventsPage: () => <div>Key Events</div> }));
+vi.mock('../pages/KeyCredentialsPage', () => ({ KeyCredentialsPage: () => <div>Key Credentials</div> }));
 
 describe('App session and navigation', () => {
   let container: HTMLDivElement;
@@ -128,5 +130,14 @@ describe('App session and navigation', () => {
     await act(async () => root.render(<App />));
     await act(async () => container.querySelector<HTMLButtonElement>('[data-key-login]')!.click());
     expect(window.location.pathname + window.location.search).toBe('/cpa/key-overview?embed=cpamc');
+  });
+
+  it('preserves key credential provider links through API key login', async () => {
+    window.history.replaceState(null, '', '/cpa/key-credentials?embed=cpamc&provider=codex&other=keep#details');
+    api.getSession.mockResolvedValueOnce({ authenticated: false }).mockResolvedValueOnce({ authenticated: true, role: 'api_key_viewer' });
+    await act(async () => root.render(<App />));
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-key-login]')!.click());
+    expect(container.textContent).toContain('Key Credentials');
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe('/cpa/key-credentials?embed=cpamc&provider=codex&other=keep#details');
   });
 });

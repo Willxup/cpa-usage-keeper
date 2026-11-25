@@ -513,6 +513,118 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (method === 'GET' && (path === '/usage/activity' || path === '/key-activity')) return json(data.activity(p, viewerScope))
       if (method === 'GET' && (path === '/usage/analysis' || path === '/key-analysis')) return json(data.analysis(p, viewerScope))
       if (method === 'GET' && (path === '/usage/analysis/latency' || path === '/key-analysis/latency')) return json(data.latency(data.query(p, viewerScope)))
+      if (method === 'GET' && path === '/key-status') return json({ timezone: DEMO_TIMEZONE })
+      if (method === 'GET' && path === '/key-events') {
+        const scoped = new URLSearchParams(p)
+        scoped.set('api_key_id', viewerKeyId ?? 'key-1')
+        return json(data.page(scoped))
+      }
+      if (method === 'GET' && path === '/key-events/live') {
+        const scoped = new URLSearchParams(p)
+        scoped.set('api_key_id', viewerKeyId ?? 'key-1')
+        return live(scoped, signal)
+      }
+      if (method === 'GET' && path === '/key-events/filters/models') {
+        const keyId = viewerKeyId ?? 'key-1'
+        return json({ models: distinct(data.all().filter(e => e.keyId === keyId).map(e => e.model)).sort() } satisfies UsageEventModelFilterOptionsResponse)
+      }
+      if (method === 'GET' && path === '/key-events/filters/sources') {
+        const keyId = viewerKeyId ?? 'key-1'
+        const allowed = new Set(data.all().filter(e => e.keyId === keyId).map(e => e.identityId))
+        const sources = [...identities.keys()]
+          .filter(id => allowed.has(id))
+          .map(identity)
+          .filter((i): i is UsageIdentity => !!i && !i.is_deleted)
+          .map(i => ({ value: i.id, label: i.displayName || i.id, displayName: i.displayName || i.id }))
+        return json({ sources } satisfies UsageEventSourceFilterOptionsResponse)
+      }
+      if (method === 'GET' && path === '/key-credentials/page') {
+        const sanitizeIdentity = (item: UsageIdentity): UsageIdentity => ({ ...item, file_name: undefined, file_path: undefined, note: undefined })
+        let rows = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted && i.auth_type === 1).map(sanitizeIdentity)
+        if (p.get('active_only') === 'true') rows = rows.filter(i => !i.disabled)
+        const counts = [...new Set(rows.map(i => i.type))].map(type => ({ type, count: rows.filter(i => i.type === type).length }))
+        if (p.getAll('type').length) rows = rows.filter(i => p.getAll('type').includes(i.type))
+        const sort = p.get('sort'); rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
+        const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(50, Number(p.get('page_size')) || 50))
+        return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse)
+      }
+      const keyCredentialMatch = /^\/key-credentials\/([^/]+)(?:\/(models))?$/.exec(path)
+      if (keyCredentialMatch && method === 'GET') {
+        const id = decodeURIComponent(keyCredentialMatch[1]), found = activeIdentity(id)
+        if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
+        if (keyCredentialMatch[2] === 'models') {
+          const rangeParam = (p.get('range') ?? '').trim() || '7d'
+          if (rangeParam !== 'today' && rangeParam !== '7d' && rangeParam !== '30d') {
+            return error('range must be today, 7d, or 30d', 400)
+          }
+          return json(data.identityModels(id, rangeParam))
+        }
+        const row = identity(id)!
+        return json({ ...row, file_name: undefined, file_path: undefined, note: undefined })
+      }
+      const sanitizeKeyQuota = (check: UsageQuotaCheckResponse): UsageQuotaCheckResponse => {
+        const { rateLimitResetCreditsAvailableCount: _credits, claudeResetGrants: _grants, ...rest } = check
+        void _credits; void _grants
+        return rest
+      }
+      if (path === '/key-quota/cache' && method === 'POST') {
+        const rawIds = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []
+        if (!rawIds.length) return error('auth_indexes are required', 400)
+        if (rawIds.length > 50) return error('auth_indexes exceeds maximum batch size', 400)
+        const ids = distinct(rawIds.map(v => v.trim()).filter(Boolean))
+        const items: UsageQuotaCacheItem[] = []
+        for (const id of ids) {
+          const found = activeIdentity(id)
+          if (!found || found.definition.authType !== 1) continue
+          if (found.definition.quotaErrorStatus) {
+            items.push({ auth_index: id, status: 'failed', error: quotaErrorMessage(found.definition.quotaErrorStatus), http_status_code: found.definition.quotaErrorStatus, refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })
+          } else {
+            items.push({ auth_index: id, status: 'completed', quota: sanitizeKeyQuota(quota(id)), refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })
+          }
+        }
+        return json({ items } satisfies UsageQuotaCacheResponse)
+      }
+      if (path === '/key-quota/refresh' && method === 'POST') {
+        const rawIds = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []
+        if (!rawIds.length) return error('auth_indexes are required', 400)
+        if (rawIds.length > 50) return error('auth_indexes exceeds maximum batch size', 400)
+        const seen = new Set<string>(), tasks: Array<{ authIndex: string }> = [], rejected: UsageQuotaRefreshRejectedAuthIndex[] = []
+        for (const raw of rawIds) {
+          const id = raw.trim()
+          if (!id) { rejected.push({ authIndex: id, error: 'invalid' }); continue }
+          if (seen.has(id)) { rejected.push({ authIndex: id, error: 'duplicate_request' }); continue }
+          seen.add(id)
+          const found = activeIdentity(id)
+          if (!found) { rejected.push({ authIndex: id, error: 'not_found' }); continue }
+          if (found.definition.authType !== 1) { rejected.push({ authIndex: id, error: 'not_credential' }); continue }
+          if (!found.state.disabled && !found.definition.quotaErrorStatus) {
+            refreshQuota(id, clock())
+          }
+          tasks.push({ authIndex: id })
+        }
+        return json({ tasks, rejected, accepted: tasks.length, skipped: rejected.length, limit: Math.max(50, rawIds.length) } satisfies UsageQuotaRefreshResponse)
+      }
+      const keyQuotaMatch = /^\/key-quota\/(refresh|history)\/([^/]+)$/.exec(path)
+      if (keyQuotaMatch && method === 'GET') {
+        const id = decodeURIComponent(keyQuotaMatch[2]), found = activeIdentity(id)
+        if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
+        const { definition } = found
+        if (keyQuotaMatch[1] === 'refresh') {
+          if (definition.quotaErrorStatus) {
+            return json({ authIndex: id, status: 'failed', error: quotaErrorMessage(definition.quotaErrorStatus), http_status_code: definition.quotaErrorStatus, refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) } satisfies UsageQuotaRefreshTaskResponse)
+          }
+          return json({ authIndex: id, status: 'completed', quota: sanitizeKeyQuota(quota(id)), refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) } satisfies UsageQuotaRefreshTaskResponse)
+        }
+        if (definition.type !== 'codex' && definition.type !== 'claude' && definition.type !== 'antigravity') return error('quota history request is invalid', 400)
+        const requestedRole = p.get('window_role')?.trim().toLowerCase() ?? null
+        const allowedRoles = definition.type === 'antigravity'
+          ? ['gemini_5h', 'gemini_weekly', 'claude_gpt_5h', 'claude_gpt_weekly']
+          : ['primary', 'secondary']
+        if (requestedRole !== null && !allowedRoles.includes(requestedRole)) {
+          return error('invalid window_role', 400)
+        }
+        return json(history(id, requestedRole))
+      }
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
       if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() } satisfies UsageEventModelFilterOptionsResponse)

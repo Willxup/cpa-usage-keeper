@@ -8,6 +8,8 @@ import { AppFooter } from './components/AppFooter';
 import { isKeyViewerPath, type KeyViewerPath } from './features/key-viewer';
 import { KeyRankingPage } from './pages/KeyRankingPage';
 import { KeyAnalysisPage } from './pages/KeyAnalysisPage';
+import { KeyCredentialsPage } from './pages/KeyCredentialsPage';
+import { KeyEventsPage } from './pages/KeyEventsPage';
 import { KeyOverviewPage } from './pages/KeyOverviewPage';
 import { useFirstRevealRegistry } from './components/usage/FirstRevealMotion';
 import { LoginBackdrop, LoginPage } from './pages/LoginPage';
@@ -169,7 +171,9 @@ function App() {
       const currentPath = stripAppBasePath(window.location.pathname, window.__APP_BASE_PATH__) ?? '/';
       const targetPath = getRoleTargetPath(session.role, currentPath, session.ranking_enabled) as KeyViewerPath;
       setKeyViewerPath(targetPath);
-      window.history.replaceState(null, '', appPath(targetPath) + cpamcEmbedSearch());
+      const keepSearch = targetPath === currentPath && (targetPath === '/key-credentials' || targetPath === '/key-ranking');
+      const suffix = keepSearch ? window.location.search + window.location.hash : cpamcEmbedSearch();
+      window.history.replaceState(null, '', appPath(targetPath) + suffix);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setAPIKeyLoginError(t('auth.invalid_api_key'));
@@ -215,6 +219,8 @@ function App() {
     const viewerProps = { rankingEnabled, apiKey: sessionAPIKey, onNavigate: handleKeyViewerNavigate, onAuthRequired: clearSession };
     page = rankingEnabled && keyViewerPath === '/key-ranking' ? <KeyRankingPage {...viewerProps} />
       : keyViewerPath === '/key-analysis' ? <KeyAnalysisPage {...viewerProps} />
+      : keyViewerPath === '/key-events' ? <KeyEventsPage {...viewerProps} />
+      : keyViewerPath === '/key-credentials' ? <KeyCredentialsPage {...viewerProps} />
       : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} firstRevealRegistry={keyViewerFirstRevealRegistry} {...viewerProps} />;
   } else {
     page = <UsagePage rankingEnabled={rankingEnabled} onAuthRequired={clearSession} />;
