@@ -7,6 +7,7 @@ import { ApiError, appPath, clearEmbedSessionToken, getSession, login, loginWith
 import type { AuthRole, AuthSessionAPIKeySummary } from './lib/types';
 import { AppFooter } from './components/AppFooter';
 import { isKeyViewerPath, type KeyViewerPath } from './features/key-viewer';
+import { KeyRankingPage } from './pages/KeyRankingPage';
 import { KeyAnalysisPage } from './pages/KeyAnalysisPage';
 import { KeyOverviewPage } from './pages/KeyOverviewPage';
 import { LoginBackdrop, LoginPage } from './pages/LoginPage';
@@ -29,8 +30,10 @@ export const getRoleHomePath = (role: AuthRole): '/' | '/key-overview' => (
 export const getRoleTargetPath = (
   role: AuthRole,
   currentPath: string,
+  rankingEnabled = false,
 ): string => {
   // 路径白名单与会话角色共同决定落点；未知路径只回到该角色自己的首页。
+  if (!rankingEnabled && (currentPath === '/ranking' || currentPath === '/key-ranking')) return getRoleHomePath(role);
   if (role === 'api_key_viewer') {
     return isKeyViewerPath(currentPath) ? currentPath : '/key-overview';
   }
@@ -44,7 +47,8 @@ export const getRoleTargetPath = (
 export const shouldNormalizeRolePath = (
   role: AuthRole,
   currentPath: string,
-): boolean => currentPath !== getRoleTargetPath(role, currentPath);
+  rankingEnabled = false,
+): boolean => currentPath !== getRoleTargetPath(role, currentPath, rankingEnabled);
 
 export const getOIDCLoginErrorKey = (code: string): string => {
   const allowed = ['oidc_canceled', 'oidc_expired', 'oidc_denied', 'oidc_unavailable', 'oidc_public_origin', 'login_rate_limited'];
@@ -56,6 +60,7 @@ function App() {
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [authRole, setAuthRole] = useState<AuthRole | null>(null);
   const [sessionAPIKey, setSessionAPIKey] = useState<AuthSessionAPIKeySummary | undefined>();
+  const [rankingEnabled, setRankingEnabled] = useState(false);
   const [keyViewerPath, setKeyViewerPath] = useState<KeyViewerPath>(getInitialKeyViewerPath);
   const [adminLoginErrorKey, setAdminLoginErrorKey] = useState('');
   const [apiKeyLoginError, setAPIKeyLoginError] = useState('');
@@ -69,6 +74,7 @@ function App() {
     clearUsageStats();
     setAuthState('unauthenticated');
     setAuthRole(null);
+    setRankingEnabled(false);
     setSessionAPIKey(undefined);
   }, [clearUsageStats]);
 
@@ -78,6 +84,7 @@ function App() {
       clearSession();
       return;
     }
+    setRankingEnabled(session.ranking_enabled === true);
     setAuthState('authenticated');
     setAuthRole(session.role ?? 'admin');
     setSessionAPIKey(session.api_key);
@@ -108,13 +115,13 @@ function App() {
   useEffect(() => {
     if (authState !== 'authenticated' || !authRole) return;
     const strippedPath = stripAppBasePath(window.location.pathname, window.__APP_BASE_PATH__);
-    const targetPath = getRoleTargetPath(authRole, strippedPath ?? '/');
+    const targetPath = getRoleTargetPath(authRole, strippedPath ?? '/', rankingEnabled);
     if (authRole === 'api_key_viewer') {
       setKeyViewerPath(targetPath as KeyViewerPath);
     }
     if (strippedPath === targetPath) return;
     window.history.replaceState(null, '', appPath(targetPath) + cpamcEmbedSearch());
-  }, [authRole, authState]);
+  }, [authRole, authState, rankingEnabled]);
 
   const handlePasswordLogin = useCallback(async (password: string) => {
     setSubmitting(true);
@@ -128,10 +135,10 @@ function App() {
         return;
       }
       const currentPath = stripAppBasePath(window.location.pathname, window.__APP_BASE_PATH__) ?? '/';
-      const targetPath = getRoleTargetPath(session.role ?? 'admin', currentPath);
+      const targetPath = getRoleTargetPath(session.role ?? 'admin', currentPath, session.ranking_enabled);
       // 管理员凭据直达链接需跨登录保留；发生角色或路由重定向时仍只携带嵌入标记。
-      const keepCredentialSearch = targetPath === currentPath && (targetPath === '/credentials' || targetPath === '/ai-provider');
-      const suffix = keepCredentialSearch ? window.location.search + window.location.hash : cpamcEmbedSearch();
+      const keepSearch = targetPath === currentPath && (targetPath === '/credentials' || targetPath === '/ai-provider' || targetPath === '/ranking');
+      const suffix = keepSearch ? window.location.search + window.location.hash : cpamcEmbedSearch();
       window.history.replaceState(null, '', appPath(targetPath) + suffix);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -157,7 +164,7 @@ function App() {
         return;
       }
       const currentPath = stripAppBasePath(window.location.pathname, window.__APP_BASE_PATH__) ?? '/';
-      const targetPath = getRoleTargetPath(session.role, currentPath) as KeyViewerPath;
+      const targetPath = getRoleTargetPath(session.role, currentPath, session.ranking_enabled) as KeyViewerPath;
       setKeyViewerPath(targetPath);
       window.history.replaceState(null, '', appPath(targetPath) + cpamcEmbedSearch());
     } catch (error) {
@@ -202,11 +209,12 @@ function App() {
   } else if (authState === 'unauthenticated') {
     page = <LoginPage loading={submitting} oidcEnabled={oidcLoginEnabled && !isEmbeddedInCPAMC} onOIDCLogin={handleOIDCLogin} adminError={adminLoginErrorKey ? t(adminLoginErrorKey) : ''} apiKeyError={apiKeyLoginError} onPasswordSubmit={handlePasswordLogin} onAPIKeySubmit={handleAPIKeyLogin} />;
   } else if (authRole === 'api_key_viewer') {
-    page = keyViewerPath === '/key-analysis'
-      ? <KeyAnalysisPage apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />
-      : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} apiKey={sessionAPIKey} onNavigate={handleKeyViewerNavigate} onAuthRequired={clearSession} />;
+    const viewerProps = { rankingEnabled, apiKey: sessionAPIKey, onNavigate: handleKeyViewerNavigate, onAuthRequired: clearSession };
+    page = rankingEnabled && keyViewerPath === '/key-ranking' ? <KeyRankingPage {...viewerProps} />
+      : keyViewerPath === '/key-analysis' ? <KeyAnalysisPage {...viewerProps} />
+      : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} {...viewerProps} />;
   } else {
-    page = <UsagePage onAuthRequired={clearSession} />;
+    page = <UsagePage rankingEnabled={rankingEnabled} onAuthRequired={clearSession} />;
   }
 
   return (

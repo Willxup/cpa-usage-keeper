@@ -2,7 +2,7 @@ import React, { type ButtonHTMLAttributes, type PropsWithChildren } from 'react'
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type ButtonSize = 'md' | 'sm';
-type ButtonAppearance = 'default' | 'action';
+type ButtonAppearance = 'default' | 'action' | 'ghost';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -27,7 +27,7 @@ export function Button({
   const classes = [
     'btn',
     `btn-${variant}`,
-    appearance === 'action' ? 'btn-action' : '',
+    appearance === 'action' ? 'btn-action' : appearance === 'ghost' ? 'btn-appearance-ghost' : '',
     size === 'sm' ? 'btn-sm' : '',
     fullWidth ? 'btn-full' : '',
     className

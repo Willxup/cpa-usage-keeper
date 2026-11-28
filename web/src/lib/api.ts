@@ -240,7 +240,7 @@ export async function getSession(signal?: AbortSignal): Promise<AuthSessionRespo
   if (isCPAMCEmbed() && !session.authenticated) {
     clearEmbedSessionToken()
   }
-  return session
+  return { ...session, ranking_enabled: session.ranking_enabled === true }
 }
 
 export async function startOIDCLogin(returnTo: string): Promise<{ authorization_url: string }> {
