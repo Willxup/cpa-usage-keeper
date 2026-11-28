@@ -206,6 +206,7 @@ func (s *Service) CompleteRegistration(ctx context.Context) (Completion, error) 
 	if err := s.store.SaveClient(ctx, c); err != nil {
 		return Completion{}, err
 	}
+	s.clearLeaderboardCache()
 	s.signal()
 	return Completion{Status: "active", HTTPStatus: ans.Status}, nil
 }
@@ -242,7 +243,17 @@ func (s *Service) Withdraw(ctx context.Context) error {
 	if err := s.client.Withdraw(ctx, c.WriterSecret); err != nil && !isBusiness(err, 403, "client_withdrawn") {
 		return err
 	}
+	s.clearLeaderboardCache()
 	return s.clearBinding(ctx, c, "unregistered")
+}
+func (s *Service) clearLeaderboardCache() {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	for k := range s.cache {
+		if k != "avatars" {
+			delete(s.cache, k)
+		}
+	}
 }
 func (s *Service) clearBinding(ctx context.Context, c ClientState, status string) error {
 	// 两个设置同事务清除，不让旧席位的游标影响下次参榜。
@@ -269,11 +280,15 @@ func (s *Service) TriggerSync(ctx context.Context) error {
 		return err
 	}
 	s.triggerMu.Lock()
-	defer s.triggerMu.Unlock()
 	now := s.now()
-	if s.lastTrigger.IsZero() || now.Sub(s.lastTrigger) >= 10*time.Second {
+	allowed := s.lastTrigger.IsZero() || now.Sub(s.lastTrigger) >= 10*time.Second
+	if allowed {
 		s.lastTrigger = now
-		s.signal()
 	}
-	return nil
+	s.triggerMu.Unlock()
+	if !allowed {
+		return nil
+	}
+	_, _, err := s.syncRound(ctx)
+	return err
 }

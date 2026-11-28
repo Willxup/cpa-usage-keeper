@@ -1,8 +1,8 @@
 @use '@/styles/variables' as *;
 @use '@/styles/mixins' as *;
 
-.section { display: grid; min-width: 0; gap: $spacing-md; }
-.card { min-width: 0; }
+.section { display: grid; align-content: start; min-width: 0; gap: 18px; }
+.card { min-width: 0; height: auto; min-height: auto; overflow: visible; }
 .card > :global(.card-header):last-child { margin-bottom: 0; }
 .card :global(.keeper-card-title) { white-space: nowrap; }
 .card > :global(.card-header) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
@@ -14,22 +14,24 @@
 .identity { min-width: 0; overflow-wrap: anywhere; }
 .badge { @include card-count-badge; }
 .avatar { display: inline-block; border-radius: $radius-md; flex: none; background: var(--bg-tertiary); object-fit: cover; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, 52px); gap: $spacing-sm; padding: $spacing-xs; max-height: 320px; overflow-y: auto; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); justify-items: center; gap: $spacing-sm; padding: 4px; max-height: 320px; overflow-y: auto; }
 .choice {
   width: 52px; height: 52px; display: grid; place-items: center; cursor: pointer; background: var(--bg-secondary);
-  border: 1px solid var(--border-color); border-radius: $radius-md;
+  border: 1px solid var(--border-color); border-radius: $radius-md; transition: border-color $transition-fast, background-color $transition-fast;
+  &:hover { border-color: var(--border-hover); background: var(--bg-hover); }
   &[aria-pressed='true'], &:focus-visible { border-color: var(--primary-color); outline: 2px solid var(--primary-color); outline-offset: 1px; }
 }
 .busy { display: grid; place-items: center; padding: $spacing-lg; }
 .errorBox { padding: $spacing-sm $spacing-md; color: var(--danger-color); }
-.tableWrapper { max-width: 100%; overflow-x: auto; transition: opacity $transition-fast; }
+.tableWrapper { max-width: 100%; overflow-x: auto; border-radius: 0 0 var(--keeper-card-radius, 18px) var(--keeper-card-radius, 18px); transition: opacity $transition-fast; }
 .tableWrapper[aria-busy='true'] { opacity: .6; }
 .table {
   border-collapse: collapse; width: 100%; font-size: 12px;
-  td, th { padding: 10px 12px; border-bottom: 1px solid var(--border-color); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td, th { padding: 11px 14px; border-bottom: 1px solid var(--border-color); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   th { background: var(--bg-quinary); color: var(--text-secondary); font-weight: 600; }
-  td:first-child, th:first-child { text-align: center; width: 52px; }
+  td:first-child, th:first-child { text-align: center; width: 64px; padding-left: var(--keeper-card-header-padding-x, 20px); }
   td:nth-child(2), th:nth-child(2) { text-align: left; }
+  td:last-child, th:last-child { padding-right: var(--keeper-card-header-padding-x, 20px); }
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr:hover { background: var(--bg-hover); }
 }
