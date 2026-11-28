@@ -180,6 +180,9 @@ func (s *Service) CompleteRegistration(ctx context.Context) (Completion, error) 
 	if err != nil {
 		return Completion{}, err
 	}
+	if c.Status == "active" {
+		return Completion{Status: "active", HTTPStatus: 200}, nil
+	}
 	if c.Status != "pending_oauth" {
 		return Completion{}, ErrState
 	}
@@ -213,6 +216,9 @@ func (s *Service) CancelPendingRegistration(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if c.Status == "unregistered" {
+		return nil
+	}
 	if c.Status != "pending_oauth" {
 		return ErrState
 	}
@@ -226,6 +232,9 @@ func (s *Service) Withdraw(ctx context.Context) error {
 	c, err := s.store.LoadClient(ctx)
 	if err != nil {
 		return err
+	}
+	if c.Status == "unregistered" || c.Status == "withdrawn" {
+		return nil
 	}
 	if c.Status != "active" && c.Status != "disabled" {
 		return ErrState

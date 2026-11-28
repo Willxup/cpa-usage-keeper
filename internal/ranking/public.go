@@ -11,29 +11,41 @@ import (
 
 type cacheEntry struct {
 	response Response
-	until    time.Time
+	fetched  time.Time
+	attempt  time.Time
+	err      error
 }
 
-func (s *Service) cached(ctx context.Context, key string, ttl time.Duration, load func(context.Context) (Response, error)) (Response, error) {
-	read := func() (Response, bool) {
+func (s *Service) cached(ctx context.Context, key string, ttl time.Duration, refresh bool, load func(context.Context) (Response, error)) (Response, error) {
+	read := func() (Response, error, bool) {
 		s.cacheMu.Lock()
 		defer s.cacheMu.Unlock()
 		entry, ok := s.cache[key]
-		return entry.response, ok && s.now().Before(entry.until)
+		now := s.now()
+		if refresh {
+			return entry.response, entry.err, ok && now.Sub(entry.attempt) < 3*time.Second
+		}
+		return entry.response, nil, ok && !entry.fetched.IsZero() && now.Sub(entry.fetched) < ttl
 	}
-	if res, hit := read(); hit {
-		return res, nil
+	if res, err, hit := read(); hit {
+		return res, err
 	}
 	ch := s.flight.DoChan(key, func() (any, error) {
-		if res, hit := read(); hit {
-			return res, nil
+		if res, err, hit := read(); hit {
+			return res, err
 		}
-		res, err := load(ctx)
+		// 调用方只取消自己的等待；共享请求独立限时，供其他标签页继续使用。
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		res, err := load(loadCtx)
+		s.cacheMu.Lock()
+		entry := s.cache[key]
+		entry.attempt, entry.err = s.now(), err
 		if err == nil {
-			s.cacheMu.Lock()
-			s.cache[key] = cacheEntry{res, s.now().Add(ttl)}
-			s.cacheMu.Unlock()
+			entry.response, entry.fetched = res, entry.attempt
 		}
+		s.cache[key] = entry
+		s.cacheMu.Unlock()
 		return res, err
 	})
 	select {
@@ -46,14 +58,14 @@ func (s *Service) cached(ctx context.Context, key string, ttl time.Duration, loa
 		return result.Val.(Response), nil
 	}
 }
-func (s *Service) GetLeaderboard(ctx context.Context, board, period string) (Response, error) {
+func (s *Service) GetLeaderboard(ctx context.Context, board, period string, refresh bool) (Response, error) {
 	if !slices.Contains([]string{"overall", "usage", "cache", "success", "ttft"}, board) || !slices.Contains([]string{"today", "yesterday", "week", "month"}, period) {
 		return Response{}, ErrInvalidRequest
 	}
-	return s.cached(ctx, board+"/"+period, 30*time.Second, func(ctx context.Context) (Response, error) { return s.client.FetchLeaderboard(ctx, board, period) })
+	return s.cached(ctx, board+"/"+period, 30*time.Second, refresh, func(ctx context.Context) (Response, error) { return s.client.FetchLeaderboard(ctx, board, period) })
 }
 func (s *Service) GetAvatarCatalog(ctx context.Context) (Response, error) {
-	return s.cached(ctx, "avatars", time.Hour, s.client.FetchAvatarCatalog)
+	return s.cached(ctx, "avatars", time.Hour, false, s.client.FetchAvatarCatalog)
 }
 func (s *Service) GetAvatarImage(ctx context.Context, path, etag string) (Response, error) {
 	if !fs.ValidPath(path) || strings.ContainsAny(path, "\\%?#") {

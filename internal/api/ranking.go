@@ -19,7 +19,7 @@ type RankingProvider interface {
 	CancelPendingRegistration(context.Context) error
 	TriggerSync(context.Context) error
 	Withdraw(context.Context) error
-	GetLeaderboard(context.Context, string, string) (ranking.Response, error)
+	GetLeaderboard(context.Context, string, string, bool) (ranking.Response, error)
 	GetAvatarCatalog(context.Context) (ranking.Response, error)
 	GetAvatarImage(context.Context, string, string) (ranking.Response, error)
 }
@@ -27,7 +27,7 @@ type RankingProvider interface {
 func registerRankingRoutes(group *gin.RouterGroup, h *authHandler, p RankingProvider) {
 	read := group.Group("", h.adminOrActiveAPIKeyViewerMiddleware())
 	read.GET("/leaderboards/:board/:period", func(c *gin.Context) {
-		res, err := p.GetLeaderboard(c.Request.Context(), c.Param("board"), c.Param("period"))
+		res, err := p.GetLeaderboard(c.Request.Context(), c.Param("board"), c.Param("period"), c.Query("refresh") == "1")
 		if err != nil {
 			rankingError(c, err)
 			return

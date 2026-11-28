@@ -1,6 +1,7 @@
 package ranking_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -44,16 +45,16 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 	now := time.Now()
 	s := ranking.NewService(nil, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
 	ctx := t.Context()
-	if _, err := s.GetLeaderboard(ctx, "overall", "all"); !errors.Is(err, ranking.ErrInvalidRequest) {
+	if _, err := s.GetLeaderboard(ctx, "overall", "all", false); !errors.Is(err, ranking.ErrInvalidRequest) {
 		t.Fatal("invalid period accepted")
 	}
-	if _, err := s.GetLeaderboard(ctx, "overall", "month"); err == nil {
+	if _, err := s.GetLeaderboard(ctx, "overall", "month", false); err == nil {
 		t.Fatal("503 lost")
 	}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if _, err := s.GetLeaderboard(ctx, "overall", "month"); err != nil {
+			if _, err := s.GetLeaderboard(ctx, "overall", "month", false); err != nil {
 				t.Error(err)
 			}
 		})
@@ -62,8 +63,15 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 	if boards.Load() != 2 {
 		t.Fatal("cache did not coalesce requests")
 	}
+	if _, err := s.GetLeaderboard(ctx, "overall", "month", true); err != nil || boards.Load() != 2 {
+		t.Fatal("rapid refresh bypassed cooldown")
+	}
+	now = now.Add(4 * time.Second)
+	if _, err := s.GetLeaderboard(ctx, "overall", "month", true); err != nil || boards.Load() != 3 {
+		t.Fatal("manual refresh served stale board")
+	}
 	now = now.Add(31 * time.Second)
-	if _, err := s.GetLeaderboard(ctx, "overall", "month"); err != nil || boards.Load() != 3 {
+	if _, err := s.GetLeaderboard(ctx, "overall", "month", false); err != nil || boards.Load() != 4 {
 		t.Fatal("stale board served")
 	}
 	for _, path := range []string{"../private", "images/missing.webp"} {
@@ -74,5 +82,32 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 	res, err := s.GetAvatarImage(ctx, "images/001.webp", `"v1"`)
 	if err != nil || res.Status != 304 || res.Header.Get("ETag") != `"v1"` || catalogs.Load() != 1 {
 		t.Fatal("bad conditional image response", err)
+	}
+}
+
+func TestCancelSharedBoardWaiter(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		io.WriteString(w, `{"entries":[]}`)
+	}))
+	defer srv.Close()
+	s := ranking.NewService(nil, nil, ranking.Options{BaseURL: srv.URL})
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() { _, err := s.GetLeaderboard(ctx, "overall", "today", false); result <- err }()
+	<-started
+	cancel()
+	err := <-result
+	close(release)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := s.GetLeaderboard(t.Context(), "overall", "today", false); err != nil || calls.Load() != 1 {
+		t.Fatal("shared fetch lost", err)
 	}
 }

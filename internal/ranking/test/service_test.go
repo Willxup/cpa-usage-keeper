@@ -68,6 +68,12 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 			t.Fatal(out, err)
 		}
 	}
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "withdrawn"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Withdraw(ctx); err != nil {
+		t.Fatal("repeat withdrawal of a withdrawn seat", err)
+	}
 	start()
 	c, err := store.LoadClient(ctx)
 	if err != nil || c.ServerIDSource != "fallback" || len(c.ServerID) != 36 || c.ServerID != c.FallbackServerID || c.ServerID[14] != '4' {
@@ -94,13 +100,18 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 		}
 	}
 	start()
-	if err := s.CancelPendingRegistration(ctx); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := s.CancelPendingRegistration(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	start()
 	status.Store(201)
 	if _, err := s.CompleteRegistration(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if out, err := s.CompleteRegistration(ctx); err != nil || out.Status != "active" || out.HTTPStatus != 200 {
+		t.Fatal(out, err)
 	}
 	st, err = s.Status(ctx)
 	raw, _ := json.Marshal(st)
@@ -110,8 +121,10 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	if cpaCalls != 1 {
 		t.Fatal("identity should be locked")
 	}
-	if err := s.Withdraw(ctx); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := s.Withdraw(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	v, _ := store.LoadClient(ctx)
 	if v.WriterSecret != "" || v.Status != "unregistered" || v.FallbackServerID != c.FallbackServerID {

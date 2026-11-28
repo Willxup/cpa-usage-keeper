@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +36,7 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 	admin, viewer := &http.Cookie{Name: standardSessionCookieName, Value: at}, &http.Cookie{Name: standardSessionCookieName, Value: vt}
 	const secret = "private-ranking-test-credential"
 	const board = `{"entries":[{"client_id":"55"}]}`
+	var boardCalls atomic.Int32
 	var logs bytes.Buffer
 	old := logrus.StandardLogger().Out
 	logrus.SetOutput(&logs)
@@ -42,6 +44,7 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/leaderboards/usage/week":
+			boardCalls.Add(1)
 			io.WriteString(w, board)
 		case "/v1/leaderboards/overall/week":
 			w.WriteHeader(503)
@@ -67,7 +70,8 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 	}))
 	defer srv.Close()
 	ctx := t.Context()
-	p := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL})
+	now := time.Now()
+	p := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
 	if err := ranking.NewSettings(db).SaveClient(ctx, ranking.ClientState{WriterSecret: secret, Status: "active", Seat: ranking.Seat{ClientID: "777"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +101,10 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 		if res.Code != 200 || res.Header().Get("Cache-Control") != "public, max-age=3600" || res.Header().Get("Content-Type") != "image/webp" {
 			t.Fatal("image headers", res.Header())
 		}
+	}
+	now = now.Add(4 * time.Second)
+	if res := serveAPIGet(router, root+"/leaderboards/usage/week?refresh=1", viewer); res.Code != 200 || boardCalls.Load() != 2 {
+		t.Fatal("manual refresh did not bypass the shared cache", res.Code, boardCalls.Load())
 	}
 	for path, etag := range map[string]string{"/avatars/catalog": `"catalog"`, "/avatars/images/001.webp": `"image"`} {
 		req := httptest.NewRequest("GET", root+path, nil)
