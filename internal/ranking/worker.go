@@ -57,13 +57,13 @@ func (s *Service) syncRound(ctx context.Context) (bool, time.Time, error) {
 		return disabled, time.Time{}, err
 	}
 	now := s.now().UTC()
+	var firstErr error
 	for _, day := range []time.Time{now.AddDate(0, 0, -1), now} {
 		err = s.syncDay(ctx, &c, &r, day)
-		if err == nil {
-			continue
+		if ctx.Err() != nil {
+			return c.Status == "disabled", s.retryAt, ctx.Err()
 		}
-		if isBusiness(err, 410, "expired_day") {
-			logrus.WithError(err).Warn("ranking: day is no longer open")
+		if err == nil {
 			continue
 		}
 		if isBusiness(err, 403, "client_withdrawn") {
@@ -79,12 +79,17 @@ func (s *Service) syncRound(ctx context.Context) (bool, time.Time, error) {
 			return true, time.Time{}, err
 		}
 		var remote *HTTPError
-		if errors.As(err, &remote) && remote.RetryAfter > 0 {
+		if errors.As(err, &remote) && (remote.Status == 429 || remote.Status == 503) && remote.RetryAfter > 0 {
 			s.retryAt = s.now().Add(time.Duration(remote.RetryAfter) * time.Second)
+			return c.Status == "disabled", s.retryAt, err
 		}
-		return c.Status == "disabled", s.retryAt, err
+		// 单日失败不妨碍其他开放日上报。
+		logrus.WithError(err).WithField("utc_day", day.Format(time.DateOnly)).Warn("ranking: day sync failed")
+		if firstErr == nil {
+			firstErr = err
+		}
 	}
-	return c.Status == "disabled", time.Time{}, nil
+	return c.Status == "disabled", time.Time{}, firstErr
 }
 
 func (s *Service) syncDay(ctx context.Context, c *ClientState, r *ReportState, day time.Time) error {

@@ -141,6 +141,49 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	}
 }
 
+func TestRankingWorkerSyncsTodayAfterYesterdayRejected(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC)
+	today, yesterday := now.Format(time.DateOnly), now.AddDate(0, 0, -1).Format(time.DateOnly)
+	store := ranking.NewSettings(db)
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "active", WriterSecret: "writer"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range []time.Time{now.AddDate(0, 0, -1), now} {
+		if err := db.Create(&entities.UsageEvent{EventKey: day.Format(time.DateOnly), Model: "a", Timestamp: day}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "PUT /v1/clients/report/" + yesterday:
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			io.WriteString(w, `{"error":{"code":"request_too_large"}}`)
+		case "PUT /v1/clients/report/" + today:
+			io.WriteString(w, `{"revision":"1"}`)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
+	var remote *ranking.HTTPError
+	if err := s.TriggerSync(ctx); !errors.As(err, &remote) || remote.Code != "request_too_large" {
+		t.Fatalf("expected yesterday's rejection, got %v", err)
+	}
+	reports, err := store.LoadReports(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := reports.Days[yesterday]; d.Revision != 1 || d.AckedDigest != "" || d.LastSyncedAt != nil {
+		t.Fatalf("unexpected rejected day state: %+v", d)
+	}
+	if d := reports.Days[today]; d.Revision != 1 || d.AckedDigest == "" || d.LastSyncedAt == nil {
+		t.Fatalf("today was not acknowledged in the same round: %+v", d)
+	}
+}
+
 func TestWorkerConflictGatewayAndSeatRecovery(t *testing.T) {
 	db := testDB(t)
 	ctx := t.Context()
