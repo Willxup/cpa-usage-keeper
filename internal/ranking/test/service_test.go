@@ -1,0 +1,260 @@
+package ranking_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/ranking"
+)
+
+type identityFunc func(context.Context) (string, error)
+
+func (f identityFunc) FetchServerID(ctx context.Context) (string, error) { return f(ctx) }
+
+func TestRankingRegistrationLifecycle(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	store := ranking.NewSettings(db)
+	var status atomic.Int32
+	status.Store(202)
+	now := time.Now().UTC()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/clients/register/start":
+			c, err := store.LoadClient(r.Context())
+			if err != nil || len(c.WriterSecret) != 43 || r.Header.Get("Authorization") != "Bearer "+c.WriterSecret {
+				t.Error("secret not persisted before start")
+			}
+			io.WriteString(w, `{"request_id":"req","authorize_url":"https://ranking.example/auth"}`)
+		case "/v1/clients/register/complete":
+			w.Header().Set("Retry-After", "4")
+			w.WriteHeader(int(status.Load()))
+			switch status.Load() {
+			case 410:
+				io.WriteString(w, `{"error":{"code":"registration_request_expired"}}`)
+			case 403:
+				io.WriteString(w, `{"error":{"code":"github_authorization_denied"}}`)
+			case 200, 201:
+				io.WriteString(w, `{"client_id":"42","display_name":"Alice","avatar_id":"1"}`)
+			}
+		case "/v1/clients/withdraw":
+			w.WriteHeader(204)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	var cpaCalls int
+	s := ranking.NewService(db, identityFunc(func(context.Context) (string, error) { cpaCalls++; return "", errors.New("old CPA") }), ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
+	for _, invalid := range []string{"ftp://x/", "/relative", "https://user@example.com", "http://:80/"} {
+		if _, err := s.StartRegistration(ctx, "", invalid); !errors.Is(err, ranking.ErrInvalidRequest) {
+			t.Fatal("invalid return_to accepted", invalid)
+		}
+	}
+	start := func() {
+		t.Helper()
+		out, err := s.StartRegistration(ctx, "1", "http://127.0.0.1:8080/sub/ranking?oauth=1")
+		if err != nil || !out.ExpiresAt.Equal(now.Add(10*time.Minute)) {
+			t.Fatal(out, err)
+		}
+	}
+	start()
+	c, err := store.LoadClient(ctx)
+	if err != nil || c.ServerIDSource != "fallback" || len(c.ServerID) != 36 || c.ServerID != c.FallbackServerID || c.ServerID[14] != '4' {
+		t.Fatal("invalid fallback", err)
+	}
+	pending, err := s.CompleteRegistration(ctx)
+	if err != nil || pending.RetryAfter != 4 {
+		t.Fatal(pending, err)
+	}
+	now = now.Add(11 * time.Minute)
+	st, err := s.Status(ctx)
+	if err != nil || st.Status != "unregistered" || st.PendingAuthorizeURL != "" {
+		t.Fatal(st, err)
+	}
+	for _, code := range []int32{410, 403} {
+		start()
+		status.Store(code)
+		if _, err := s.CompleteRegistration(ctx); err == nil {
+			t.Fatal("expected failed registration")
+		}
+		v, _ := store.LoadClient(ctx)
+		if v.Status != "unregistered" || v.WriterSecret != c.WriterSecret || v.PendingRequestID != "" {
+			t.Fatal("pending cleanup lost unbound credential")
+		}
+	}
+	start()
+	if err := s.CancelPendingRegistration(ctx); err != nil {
+		t.Fatal(err)
+	}
+	start()
+	status.Store(201)
+	if _, err := s.CompleteRegistration(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err = s.Status(ctx)
+	raw, _ := json.Marshal(st)
+	if err != nil || st.Status != "active" || st.ClientID != "42" || strings.Contains(string(raw), c.WriterSecret) || strings.Contains(string(raw), "writer_secret") {
+		t.Fatal("status not redacted or not active", err)
+	}
+	if cpaCalls != 1 {
+		t.Fatal("identity should be locked")
+	}
+	if err := s.Withdraw(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := store.LoadClient(ctx)
+	if v.WriterSecret != "" || v.Status != "unregistered" || v.FallbackServerID != c.FallbackServerID {
+		t.Fatal("withdrawal failed to release credential")
+	}
+	start()
+	v, _ = store.LoadClient(ctx)
+	if v.WriterSecret == c.WriterSecret || v.ServerID != c.ServerID {
+		t.Fatal("bad rejoin identity")
+	}
+	status.Store(200)
+	if _, err := s.CompleteRegistration(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkerConflictGatewayAndSeatRecovery(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	day := time.Now().UTC()
+	store := ranking.NewSettings(db)
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "active", WriterSecret: "writer"}); err != nil {
+		t.Fatal(err)
+	}
+	var mode atomic.Int32
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/v1/clients/report/"+day.Format(time.DateOnly) || r.Method != "PUT" {
+			t.Error("wrong day or method", r.URL.Path)
+		}
+		var body struct {
+			Revision string
+			Items    []struct {
+				RequestCount string `json:"request_count"`
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Items) != 1 {
+			t.Error("partial/empty report", err)
+			return
+		}
+		switch mode.Load() {
+		case 1:
+			w.WriteHeader(403)
+			io.WriteString(w, "<html>forbidden")
+		case 2:
+			w.WriteHeader(409)
+			io.WriteString(w, `{"error":{"code":"revision_conflict"},"revision":"8"}`)
+			mode.Store(3)
+			if err := db.Create(&entities.UsageEvent{EventKey: "new", Model: "a", Timestamp: day}).Error; err != nil {
+				t.Error(err)
+			}
+		case 3:
+			if body.Revision != "9" || body.Items[0].RequestCount != "2" {
+				t.Error("conflict did not refresh entire snapshot", body)
+			}
+			fmt.Fprintf(w, `{"revision":%q}`, body.Revision)
+		case 4:
+			w.WriteHeader(403)
+			io.WriteString(w, `{"error":{"code":"client_disabled"}}`)
+		case 5:
+			fmt.Fprintf(w, `{"revision":%q}`, body.Revision)
+		case 6:
+			w.WriteHeader(403)
+			io.WriteString(w, `{"error":{"code":"client_withdrawn"}}`)
+		default:
+			t.Error("unexpected network request")
+		}
+	}))
+	defer srv.Close()
+	// 注入首次立即启动、下一轮即取消的计时器；每轮重建服务验证仅依赖本地持久状态。
+	round := func(disabled bool) {
+		t.Helper()
+		run, cancel := context.WithCancel(ctx)
+		defer cancel()
+		s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return day }, Jitter: func(lo, hi time.Duration) time.Duration {
+			if lo == 10*time.Second && hi == 90*time.Second {
+				return 0
+			}
+			if disabled && (lo != 30*time.Minute || hi != 40*time.Minute) || !disabled && (lo != 5*time.Minute || hi != 10*time.Minute) {
+				t.Errorf("unexpected delay %v-%v", lo, hi)
+			}
+			cancel()
+			return time.Hour
+		}})
+		if err := s.Run(run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(key string) {
+		t.Helper()
+		if err := db.Create(&entities.UsageEvent{EventKey: key, Model: "a", Timestamp: day}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	round(false)
+	add("first")
+	mode.Store(1)
+	round(false)
+	c, _ := store.LoadClient(ctx)
+	if c.Status != "active" || c.WriterSecret != "writer" {
+		t.Fatal("HTML error changed seat")
+	}
+	mode.Store(2)
+	round(false)
+	before := calls.Load()
+	if before != 3 {
+		t.Fatal("conflict retry count", before)
+	}
+	round(false)
+	if calls.Load() != before {
+		t.Fatal("unchanged snapshot sent twice")
+	}
+	r, _ := store.LoadReports(ctx)
+	if d := r.Days[day.Format(time.DateOnly)]; d.Revision != 9 || d.LastSyncedAt == nil || d.AckedDigest == "" {
+		t.Fatal("ack not persisted")
+	}
+	add("third")
+	mode.Store(4)
+	round(true)
+	mode.Store(5)
+	round(false)
+	c, _ = store.LoadClient(ctx)
+	if c.Status != "active" {
+		t.Fatal("not restored")
+	}
+	add("fourth")
+	mode.Store(6)
+	round(false)
+	c, _ = store.LoadClient(ctx)
+	r, _ = store.LoadReports(ctx)
+	if c.Status != "withdrawn" || c.WriterSecret != "" || len(r.Days) != 0 {
+		t.Fatal("withdrawn state not cleared")
+	}
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "active", WriterSecret: "writer"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("DROP TABLE usage_events").Error; err != nil {
+		t.Fatal(err)
+	}
+	before = calls.Load()
+	round(false)
+	if before != calls.Load() {
+		t.Fatal("query failure sent a report")
+	}
+}
