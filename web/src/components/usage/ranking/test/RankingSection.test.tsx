@@ -19,9 +19,9 @@ const json = (value: unknown, status = 200) => Response.json(value, { status });
 const snapshot = { board: 'overall', period: 'today', start: '2026-11-24', end: '2026-11-25', generated_at: '2026-11-24T08:30:00Z', entries: [{
   rank: 1, client_id: '42', display_name: 'Alice', avatar_id: '9', metric: '92.45', details: { total_tokens: '9007199254740993', request_count: '1280', success_rate: '99.22', cache_read_rate: null, ttft_mean_ms: '0.50', latency_mean_ms: '1850.00' },
 }] };
-const render = async () => {
+const render = async (onAuthRequired?: () => void) => {
   const ref = createRef<RankingHandle>();
-  await act(async () => root.render(<RankingSection ref={ref} />));
+  await act(async () => root.render(<RankingSection ref={ref} onAuthRequired={onAuthRequired} />));
   return ref;
 };
 beforeEach(() => {
@@ -61,6 +61,16 @@ describe('admin ranking', () => {
     expect(host.querySelectorAll('th')).toHaveLength(9); expect(host.querySelector('tbody')?.textContent).toContain('92.45 pts');
     await act(async () => pending.resolve(json({ ...snapshot, board: 'usage', entries: [{ ...snapshot.entries[0], metric: '1520394102' }] })));
     expect(host.querySelectorAll('th')).toHaveLength(3); expect(host.querySelector('tbody')?.textContent).toContain('1.52 B');
+  });
+  it.each([401, 403])('clears the previous seat when status refresh returns %i', async (status) => {
+    const onAuthRequired = vi.fn();
+    const ref = await render(onAuthRequired);
+    expect(host.textContent).toContain('This Instance');
+    fetchMock.mockResolvedValueOnce(json({}, status));
+    await act(async () => ref.current!.refresh());
+    expect(host.textContent).not.toContain('This Instance');
+    expect(host.textContent).not.toContain('Leave');
+    expect(onAuthRequired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
   });
   it('distinguishes cache generation, empty boards and retryable errors', async () => {
     await render();

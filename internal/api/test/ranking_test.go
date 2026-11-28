@@ -157,6 +157,9 @@ func TestRankingAPIRegistrationResponses(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1/clients/register/start":
 			io.WriteString(w, `{"request_id":"req","authorize_url":"https://ranking.example/auth"}`)
+		case "/v1/clients/withdraw":
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, `{"error":{"code":"invalid_credential"}}`)
 		case "/v1/clients/register/complete":
 			if !completed {
 				w.Header().Set("Retry-After", "3")
@@ -203,5 +206,8 @@ func TestRankingAPIRegistrationResponses(t *testing.T) {
 	}
 	if res := post("sync", ""); res.Code != 202 {
 		t.Fatal("sync", res.Code)
+	}
+	if res := post("withdraw", `{"confirm":true}`); res.Code != http.StatusBadGateway || res.Body.String() != `{"error":{"code":"invalid_credential"}}` {
+		t.Fatalf("unexpected ranking credential error: %d %s", res.Code, res.Body.String())
 	}
 }

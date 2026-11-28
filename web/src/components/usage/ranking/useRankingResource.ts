@@ -19,7 +19,10 @@ export function useRankingResource<T>(load: (signal: AbortSignal, refresh: boole
       if (!controller.signal.aborted) setData(next);
     } catch (err) {
       if (!controller.signal.aborted) {
-        if (err instanceof ApiError && err.status === 401) onAuthRequired?.();
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setData(undefined);
+          if (err.status === 401) onAuthRequired?.();
+        }
         setError(err instanceof Error ? err : new Error('Ranking request failed'));
       }
     } finally {

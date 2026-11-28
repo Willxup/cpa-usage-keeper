@@ -148,7 +148,11 @@ func rankingError(c *gin.Context, err error) {
 				c.Header("Retry-After", strconv.Itoa(upstream.RetryAfter))
 			}
 			if upstream.Code != "" && upstream.Status >= 400 && upstream.Status <= 599 {
-				status, code = upstream.Status, upstream.Code
+				code = upstream.Code
+				// 401 仅表示 Keeper 会话失效，不用于排行榜凭据错误。
+				if upstream.Status != http.StatusUnauthorized {
+					status = upstream.Status
+				}
 			}
 		}
 	}
