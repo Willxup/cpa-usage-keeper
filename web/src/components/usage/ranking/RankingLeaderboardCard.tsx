@@ -143,7 +143,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                   <td>
                     <div className={styles.identity}>
                       <span className={styles.rowAvatarFrame}>
-                        <RankingAvatar path={catalog.pathFor(entry.avatar_id)} size={28} />
+                        <RankingAvatar url={entry.avatar_url} path={catalog.pathFor(entry.avatar_id)} defaultPath={catalog.defaultPath} size={28} />
                       </span>
                       <span className={styles.participantName}>{entry.display_name}</span>
                       {local && (

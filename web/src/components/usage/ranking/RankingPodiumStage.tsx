@@ -302,7 +302,7 @@ export function RankingPodiumStage({
                   <div className={styles.podiumAvatarStage}>
                     <div className={styles.podiumAvatarOrbit}>
                       <div className={styles.podiumAvatarInner}>
-                        <RankingAvatar path={catalog.pathFor(entry.avatar_id)} size={avatarSize} />
+                        <RankingAvatar url={entry.avatar_url} path={catalog.pathFor(entry.avatar_id)} defaultPath={catalog.defaultPath} size={avatarSize} />
                       </div>
                     </div>
                   </div>

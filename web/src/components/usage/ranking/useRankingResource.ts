@@ -39,7 +39,8 @@ export function useRankingResource<T>(load: (signal: AbortSignal, refresh: boole
 export function useAvatarCatalog(onAuthRequired?: () => void) {
   const resource = useRankingResource(fetchCatalog, onAuthRequired);
   const paths = useMemo(() => new Map(resource.data?.avatars.map((item) => [String(item.avatar_id), item.path])), [resource.data]);
-  const pathFor = (id: string) => paths.get(id) ?? paths.get(String(resource.data?.default_avatar_id));
-  return { ...resource, pathFor };
+  const defaultPath = resource.data ? paths.get(String(resource.data.default_avatar_id)) : undefined;
+  const pathFor = (id: string) => paths.get(id) ?? defaultPath;
+  return { ...resource, defaultPath, pathFor };
 }
 export type CatalogResource = ReturnType<typeof useAvatarCatalog>;

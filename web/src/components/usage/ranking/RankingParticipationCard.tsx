@@ -5,6 +5,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { Modal } from '@/components/ui/Modal';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
+import { IconChevronDown } from '@/components/ui/icons';
 import { ApiError, appPath } from '@/lib/api';
 import { formatRankingTime } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
@@ -21,7 +22,7 @@ interface Props {
   onAuthRequired?: () => void;
 }
 
-type ModalStep = 'modal' | 'join_confirm' | 'withdraw';
+type ModalStep = 'modal' | 'withdraw';
 type StepDirection = 'none' | 'forward' | 'backward';
 
 export function RankingParticipationCard({ status, catalog, refresh, timezone, onAuthRequired }: Props) {
@@ -29,6 +30,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
   const [step, setStep] = useState<ModalStep | null>(null);
   const [direction, setDirection] = useState<StepDirection>('none');
   const [choice, setChoice] = useState<string>();
+  const [fallbackOpen, setFallbackOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [failed, setFailed] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -70,18 +72,13 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     try { await action(); } catch (err) { handleError(err); } finally { setBusy(''); }
   };
 
-  const defaultId = catalog.data?.default_avatar_id;
-  const avatarId = choice ?? (defaultId == null ? undefined : String(defaultId));
-
   const viewKey = step === 'withdraw'
     ? 'withdraw'
-    : step === 'join_confirm'
-      ? 'join_confirm'
-      : bound
-        ? 'bound'
-        : pending
-          ? 'pending'
-          : 'avatar';
+    : bound
+      ? 'bound'
+      : pending
+        ? 'pending'
+        : 'join';
 
   // 切换前记录当前视口高度与头像列表滚动偏移，供提交后 FLIP 平滑过渡与返回还原使用。
   const transitionToStep = (nextStep: ModalStep, dir: StepDirection) => {
@@ -94,14 +91,26 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     setStep(nextStep);
   };
 
+  const toggleFallback = () => {
+    if (avatarGridRef.current) {
+      avatarScrollTopRef.current = avatarGridRef.current.scrollTop;
+    }
+    prevHeightRef.current = viewportRef.current?.offsetHeight ?? 0;
+    const nextOpen = !fallbackOpen;
+    setFallbackOpen(nextOpen);
+    if (nextOpen && !catalog.data && !catalog.loading) {
+      void catalog.refresh();
+    }
+  };
+
   const openJoin = () => {
     avatarScrollTopRef.current = 0;
     prevHeightRef.current = 0;
     setDirection('none');
     setChoice(undefined);
+    setFallbackOpen(false);
     setFailed(false);
     setStep('modal');
-    void catalog.refresh();
   };
 
   const openManage = () => {
@@ -119,10 +128,10 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     setStep(null);
   };
 
-  // 步骤切换后同步还原头像网格 scrollTop，并以 FLIP 弹簧曲线平滑插值视口高度。
+  // 步骤或折叠状态切换后同步还原头像网格 scrollTop，并以 FLIP 弹簧曲线平滑插值视口高度。
   useLayoutEffect(() => {
     if (step === null) return;
-    if (viewKey === 'avatar' && avatarGridRef.current && avatarScrollTopRef.current > 0) {
+    if (viewKey === 'join' && fallbackOpen && avatarGridRef.current && avatarScrollTopRef.current > 0) {
       avatarGridRef.current.scrollTop = avatarScrollTopRef.current;
     }
 
@@ -173,7 +182,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
       window.clearTimeout(fallbackTimer);
       clearHeight();
     };
-  }, [step, viewKey, catalog.loading]);
+  }, [step, viewKey, fallbackOpen, catalog.loading]);
 
   const authorize = async (selectedAvatar?: string) => {
     const url = new URL(appPath('/ranking'), window.location.origin);
@@ -198,6 +207,10 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     .filter((v): v is string => Boolean(v))
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
 
+  const selectedFallbackPath = choice
+    ? catalog.data?.avatars.find((item) => String(item.avatar_id) === choice)?.path
+    : undefined;
+
   const errorBox = <div className={styles.modalErrorBox} role="alert">{t('ranking.action_failed')}</div>;
 
   const helpNode = (
@@ -208,19 +221,17 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
 
   const modalTitleContent = step === 'withdraw'
     ? t('ranking.withdraw_modal_title')
-    : step === 'join_confirm'
-      ? t('ranking.join_confirm_title')
-      : (
-        <span className={styles.modalTitleTrack}>
-          <span>{bound || pending ? t('ranking.participation_title') : t('ranking.join_modal_title')}</span>
-          {helpNode}
-          {seat && (bound || pending) && (
-            <span className={`${styles.badge} ${seat.status === 'active' ? styles.badgeActive : seat.status === 'disabled' ? styles.badgeRestricted : ''}`.trim()}>
-              {t(`ranking.${seat.status}`)}
-            </span>
-          )}
-        </span>
-      );
+    : (
+      <span className={styles.modalTitleTrack}>
+        <span>{bound || pending ? t('ranking.participation_title') : t('ranking.join_modal_title')}</span>
+        {helpNode}
+        {seat && (bound || pending) && (
+          <span className={`${styles.badge} ${seat.status === 'active' ? styles.badgeActive : seat.status === 'disabled' ? styles.badgeRestricted : ''}`.trim()}>
+            {t(`ranking.${seat.status}`)}
+          </span>
+        )}
+      </span>
+    );
 
   const modalTitle = (
     <span key={viewKey} className={styles.stepTitleSwap} data-direction={direction}>
@@ -246,26 +257,6 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
         })}
       >
         {t('ranking.confirm_withdraw')}
-      </Button>
-    </>
-  ) : step === 'join_confirm' ? (
-    <>
-      <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={() => transitionToStep('modal', 'backward')}>
-        {t('ranking.back')}
-      </Button>
-      <Button
-        variant="primary"
-        appearance="action"
-        loading={busy === 'join'}
-        disabled={!avatarId}
-        onClick={() => void run('join', async () => {
-          await authorize(avatarId);
-          prevHeightRef.current = viewportRef.current?.offsetHeight ?? 0;
-          setDirection('forward');
-          setStep('modal');
-        })}
-      >
-        {t('ranking.confirm_authorize')}
       </Button>
     </>
   ) : bound && seat ? (
@@ -311,10 +302,16 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
       <Button
         variant="primary"
         appearance="action"
-        disabled={!avatarId || catalog.loading || Boolean(catalog.error)}
-        onClick={() => transitionToStep('join_confirm', 'forward')}
+        loading={busy === 'join'}
+        disabled={Boolean(busy)}
+        onClick={() => void run('join', async () => {
+          await authorize(choice);
+          prevHeightRef.current = viewportRef.current?.offsetHeight ?? 0;
+          setDirection('forward');
+          setStep('modal');
+        })}
       >
-        {t('ranking.authorize')}
+        {t('ranking.confirm_authorize')}
       </Button>
     </>
   );
@@ -343,7 +340,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
             aria-label={`${seat.display_name} · ${t('ranking.participation_title')}`}
             onClick={openManage}
           >
-            <RankingAvatar size={20} path={catalog.pathFor(seat.avatar_id)} />
+            <RankingAvatar size={20} url={seat.avatar_url} path={catalog.pathFor(seat.avatar_id)} defaultPath={catalog.defaultPath} />
             <span className={styles.profileTriggerName}>{seat.display_name}</span>
             {seat.status === 'disabled' && <span className={styles.restrictedDot} aria-hidden="true" />}
           </MainActionButton>
@@ -375,21 +372,11 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
                 <p className={styles.confirmText}>{t('ranking.withdraw_body')}</p>
                 {failed && errorBox}
               </div>
-            ) : step === 'join_confirm' ? (
-              <div className={styles.modalStack}>
-                <p className={styles.confirmText}>{t('ranking.join_confirm_intro')}</p>
-                <ul className={styles.joinRulesList}>
-                  <li>{t('ranking.join_rule_no_fake')}</li>
-                  <li>{t('ranking.join_rule_no_ads')}</li>
-                </ul>
-                <div className={styles.joinBanNotice}>{t('ranking.join_rule_ban_notice')}</div>
-                {failed && errorBox}
-              </div>
             ) : bound && seat ? (
               <div className={styles.modalStack}>
                 {failed && errorBox}
                 <div className={styles.profileIdentity}>
-                  <RankingAvatar size={52} path={catalog.pathFor(seat.avatar_id)} />
+                  <RankingAvatar size={52} url={seat.avatar_url} path={catalog.pathFor(seat.avatar_id)} defaultPath={catalog.defaultPath} />
                   <div className={styles.profileIdentityText}>
                     <strong>{seat.display_name}</strong>
                     <span>#{seat.client_id}</span>
@@ -417,35 +404,75 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
             ) : (
               <div className={styles.modalStack}>
                 {failed && errorBox}
-                {catalog.loading ? (
-                  <div className={styles.busy}><LoadingSpinner size={24} /></div>
-                ) : catalog.error ? (
-                  <div className={styles.modalErrorBox} role="alert">
-                    <span>{t('ranking.load_failed')}</span>
-                    <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button>
-                  </div>
-                ) : (
-                  <div
-                    ref={avatarGridRef}
-                    className={styles.avatarGrid}
-                    onScroll={(e) => {
-                      avatarScrollTopRef.current = e.currentTarget.scrollTop;
-                    }}
+                <p className={styles.confirmText}>{t('ranking.join_confirm_intro')}</p>
+                <ul className={styles.joinRulesList}>
+                  <li>{t('ranking.join_rule_no_fake')}</li>
+                  <li>{t('ranking.join_rule_no_ads')}</li>
+                </ul>
+                <div className={styles.joinBanNotice}>{t('ranking.join_rule_ban_notice')}</div>
+
+                <div className={styles.fallbackSection} data-ranking-fallback-avatar="">
+                  <button
+                    type="button"
+                    className={styles.fallbackToggle}
+                    aria-expanded={fallbackOpen}
+                    onClick={toggleFallback}
                   >
-                    {catalog.data?.avatars.map((item) => (
-                      <button
-                        type="button"
-                        key={item.avatar_id}
-                        className={styles.choice}
-                        aria-pressed={avatarId === String(item.avatar_id)}
-                        aria-label={t('ranking.avatar', { id: item.avatar_id })}
-                        onClick={() => setChoice(String(item.avatar_id))}
-                      >
-                        <RankingAvatar path={item.path} size={44} />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                    <span className={styles.fallbackToggleInfo}>
+                      <span className={styles.fallbackToggleTitle}>{t('ranking.fallback_avatar')}</span>
+                      <span className={styles.fallbackToggleHint}>{t('ranking.fallback_avatar_hint')}</span>
+                    </span>
+                    <span className={styles.fallbackToggleRight}>
+                      {choice && (
+                        <span className={styles.fallbackSelectedChip}>
+                          <RankingAvatar path={selectedFallbackPath} defaultPath={catalog.defaultPath} size={20} />
+                          <span>#{choice}</span>
+                        </span>
+                      )}
+                      <span className={styles.fallbackChevron} data-open={fallbackOpen} aria-hidden="true">
+                        <IconChevronDown size={16} />
+                      </span>
+                    </span>
+                  </button>
+
+                  {fallbackOpen && (
+                    <div className={styles.fallbackBody}>
+                      {catalog.loading ? (
+                        <div className={styles.busy}><LoadingSpinner size={22} /></div>
+                      ) : catalog.error ? (
+                        <div className={styles.modalErrorBox} role="alert">
+                          <span>{t('ranking.load_failed')}</span>
+                          <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button>
+                        </div>
+                      ) : (
+                        <div
+                          ref={avatarGridRef}
+                          className={styles.avatarGrid}
+                          onScroll={(e) => {
+                            avatarScrollTopRef.current = e.currentTarget.scrollTop;
+                          }}
+                        >
+                          {catalog.data?.avatars.map((item) => {
+                            const id = String(item.avatar_id);
+                            const selected = choice === id;
+                            return (
+                              <button
+                                type="button"
+                                key={item.avatar_id}
+                                className={styles.choice}
+                                aria-pressed={selected}
+                                aria-label={t('ranking.avatar', { id: item.avatar_id })}
+                                onClick={() => setChoice((prev) => (prev === id ? undefined : id))}
+                              >
+                                <RankingAvatar path={item.path} defaultPath={catalog.defaultPath} size={42} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>

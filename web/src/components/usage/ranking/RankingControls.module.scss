@@ -363,12 +363,101 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
 .avatarGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
   justify-items: center;
-  gap: 10px;
-  padding: 6px 4px;
-  max-height: min(340px, 50vh);
+  gap: 8px;
+  padding: 10px 12px 12px;
+  max-height: min(216px, 38vh);
   overflow-y: auto;
+}
+
+.fallbackSection {
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.fallbackToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color $transition-fast;
+
+  &:hover {
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -2px;
+    border-radius: 14px;
+  }
+}
+
+.fallbackToggleInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fallbackToggleTitle {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.fallbackToggleHint {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.fallbackToggleRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fallbackSelectedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--border-color);
+  border-radius: $radius-full;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.fallbackChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: transform 0.22s $spring-ease;
+
+  &[data-open='true'] {
+    transform: rotate(180deg);
+  }
+}
+
+.fallbackBody {
+  border-top: 1px solid var(--border-color);
 }
 
 .choice {
@@ -562,7 +651,8 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   .choice[aria-pressed='true'],
   .syncFacts > div,
   .pendingCard,
-  .joinRulesList {
+  .joinRulesList,
+  .fallbackSection {
     background: var(--bg-tertiary);
   }
 }
@@ -690,6 +780,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   .lensGlider[data-animated='true'],
   .lensButton,
   .lensIcon,
+  .fallbackChevron,
   .choice {
     transition: none;
   }

@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const DefaultBaseURL = "https://ranking.router-for.ai"
@@ -143,11 +145,58 @@ type Seat struct {
 	ClientID    string `json:"client_id"`
 	DisplayName string `json:"display_name"`
 	AvatarID    string `json:"avatar_id"`
+	AvatarURL   string `json:"avatar_url"`
 }
 type CompleteResponse struct {
 	Seat
 	Status     int
 	RetryAfter int
+}
+
+func normalizeGitHubAvatarURL(raw string) string {
+	if !utf8.ValidString(raw) || strings.IndexFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return ""
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 512 || strings.ContainsAny(trimmed, " \\#") {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || u.Opaque != "" || u.Fragment != "" {
+		return ""
+	}
+	if !strings.EqualFold(u.Host, "avatars.githubusercontent.com") {
+		return ""
+	}
+	rawPath := u.EscapedPath()
+	if !strings.HasPrefix(rawPath, "/") || len(rawPath) <= 1 || rawPath != u.Path {
+		return ""
+	}
+	for _, seg := range strings.Split(u.Path[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return ""
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-') {
+				return ""
+			}
+		}
+	}
+	for i := 0; i < len(u.RawQuery); i++ {
+		c := u.RawQuery[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strings.ContainsRune("_.~=&%+-", rune(c))) {
+			return ""
+		}
+	}
+	out := "https://avatars.githubusercontent.com" + rawPath
+	if u.RawQuery != "" {
+		out += "?" + u.RawQuery
+	}
+	if len(out) > 512 {
+		return ""
+	}
+	return out
 }
 
 func (c *Client) StartRegistration(ctx context.Context, secret string, start StartRequest) (StartResponse, error) {
@@ -182,6 +231,7 @@ func (c *Client) CompleteRegistration(ctx context.Context, secret, requestID str
 	if json.Unmarshal(res.Body, &out.Seat) != nil || out.ClientID == "" || out.AvatarID == "" {
 		return CompleteResponse{}, errors.New("invalid registration receipt")
 	}
+	out.AvatarURL = normalizeGitHubAvatarURL(out.AvatarURL)
 	return out, nil
 }
 func (c *Client) Withdraw(ctx context.Context, secret string) error {

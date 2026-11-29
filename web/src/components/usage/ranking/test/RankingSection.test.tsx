@@ -33,6 +33,7 @@ const snapshot = {
       client_id: '42',
       display_name: 'Alice',
       avatar_id: '9',
+      avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4',
       metric: '92.45',
       details: {
         total_tokens: '9007199254740993',
@@ -86,6 +87,7 @@ beforeEach(() => {
           client_id: '42',
           display_name: 'Alice',
           avatar_id: '3',
+          avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4',
           pending_authorize_url: 'https://example.org/already-used',
           today_synced_at: '2026-11-24T08:00:00Z',
           yesterday_synced_at: null,
@@ -161,7 +163,13 @@ describe('admin ranking', () => {
       .filter(Boolean);
     expect(ratioValues()).toEqual(['0.9245', '0.8810']);
 
-    expect(host.querySelector('tbody img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
+    const firstRowImg = host.querySelector<HTMLImageElement>('tbody tr:first-child img')!;
+    const secondRowImg = host.querySelector<HTMLImageElement>('tbody tr:nth-child(2) img')!;
+    expect(firstRowImg.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/42?v=4');
+    expect(firstRowImg.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(secondRowImg.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
+    await act(async () => { firstRowImg.dispatchEvent(new Event('error')); });
+    expect(host.querySelector<HTMLImageElement>('tbody tr:first-child img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
 
     const count = host.querySelector<HTMLElement>('tbody [aria-label="9,007,199,254,740,993"]')!;
     await act(async () => count.focus());
@@ -315,34 +323,54 @@ describe('admin ranking', () => {
     expect(host.querySelector('tbody')).not.toBeNull();
   });
 
-  it('requires secondary rule confirmation before GitHub authorization, polls on focus and confirms withdrawal', async () => {
+  it('keeps fallback avatar collapsed and optional when joining, supports selecting a fallback avatar, polls on focus and confirms withdrawal', async () => {
     state = 'unregistered';
     const popup = mockPopup();
     await render();
     await click('Join Leaderboard');
-    expect(document.querySelector('[aria-label="Avatar 3"]')?.getAttribute('aria-pressed')).toBe('true');
 
-    const authorizeBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Authorize with GitHub')!;
-    const cancelBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Cancel')!;
-    expect(authorizeBtn.classList.contains('btn-action')).toBe(true);
-    expect(cancelBtn.classList.contains('btn-action')).toBe(true);
-
-    await click('Authorize with GitHub');
-    expect(document.body.textContent).toContain('Before joining the leaderboard');
     expect(document.body.textContent).toContain('No data manipulation');
     expect(document.body.textContent).toContain('No advertising or spam');
     expect(document.body.textContent).toContain('permanently banned');
-    expect(calls().filter((path) => path.endsWith('/register/start'))).toHaveLength(0);
 
-    await click('Back');
-    expect(document.querySelector('[aria-label="Avatar 3"]')?.getAttribute('aria-pressed')).toBe('true');
-    await click('Authorize with GitHub');
+    const fallbackToggle = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
+    expect(fallbackToggle).not.toBeNull();
+    expect(fallbackToggle.textContent).toContain('Fallback avatar');
+    expect(fallbackToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[aria-label="Avatar 3"]')).toBeNull();
+
+    const agreeBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Agree & authorize')!;
+    const cancelBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Cancel')!;
+    expect(agreeBtn.classList.contains('btn-action')).toBe(true);
+    expect(cancelBtn.classList.contains('btn-action')).toBe(true);
+    expect(agreeBtn.disabled).toBe(false);
+
+    // Join directly without picking a fallback avatar -> omits avatar_id
     await click('Agree & authorize');
-
-    const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
-    expect(JSON.parse(String(start[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    const firstStart = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
+    expect(JSON.parse(String(firstStart[1]?.body))).toEqual({ return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
     expect(document.body.textContent).toContain('Open authorization page');
+
+    // Cancel pending, reopen Join modal, expand Fallback avatar and pick Avatar 3
+    fetchMock.mockImplementationOnce(async () => {
+      state = 'unregistered';
+      return new Response(null, { status: 204 });
+    });
+    await click('Cancel');
+    await click('Join Leaderboard');
+    const toggleAgain = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
+    await act(async () => toggleAgain.click());
+    expect(toggleAgain.getAttribute('aria-expanded')).toBe('true');
+    const avatar3 = document.querySelector<HTMLButtonElement>('[aria-label="Avatar 3"]')!;
+    expect(avatar3.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => avatar3.click());
+    expect(avatar3.getAttribute('aria-pressed')).toBe('true');
+
+    await click('Agree & authorize');
+    const registerCalls = fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/register/start'));
+    const secondStart = registerCalls[registerCalls.length - 1]!;
+    expect(JSON.parse(String(secondStart[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
 
     completed = true;
     await act(async () => { window.dispatchEvent(new Event('focus')); });
@@ -351,6 +379,7 @@ describe('admin ranking', () => {
     const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')
       ?? Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Alice');
     expect(manageTrigger).toBeDefined();
+    expect(manageTrigger!.querySelector('img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/42?v=4');
     await act(async () => manageTrigger!.click());
     await click('Leave');
     expect(calls().filter((path) => path.endsWith('/withdraw'))).toHaveLength(0);

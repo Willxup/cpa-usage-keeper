@@ -1,9 +1,11 @@
 export const rankingEn = {
   participation_title: 'Participation', participation_help_label: 'About participation',
-  participation_help: 'Display name is synced from GitHub upon authorization. Only model names, token usage, request counts and average latency are reported by UTC day; API keys, request URLs and conversation content are not included.',
+  participation_help: 'Display name and avatar are synced from GitHub upon authorization (with an optional fallback avatar). Only model names, token usage, request counts and average latency are reported by UTC day; API keys, request URLs and conversation content are not included.',
   unregistered: 'Not joined', pending_oauth: 'Pending authorization', active: 'Participating', disabled: 'Restricted',
   join_action: 'Join Leaderboard', waiting: 'Waiting for GitHub authorization', reopen: 'Open authorization page',
-  sync_now: 'Sync now', leave: 'Leave', last_sync: 'Last sync', join_modal_title: 'Choose an avatar', avatar: 'Avatar {{id}}', authorize: 'Authorize with GitHub',
+  sync_now: 'Sync now', leave: 'Leave', last_sync: 'Last sync', join_modal_title: 'Join Leaderboard',
+  fallback_avatar: 'Fallback avatar', fallback_avatar_hint: 'Optional · Shown if GitHub avatar is unavailable',
+  avatar: 'Avatar {{id}}', authorize: 'Authorize with GitHub',
   join_confirm_title: 'Before joining the leaderboard',
   join_confirm_intro: 'Please confirm and follow these community rules before joining:',
   join_rule_no_fake: 'No data manipulation: fabricating metrics, running artificial traffic scripts, or inflating token/request counts is prohibited.',
@@ -25,9 +27,11 @@ export const rankingEn = {
   empty_title: 'No leaderboard entries', not_ready_title: 'Leaderboard cache is being generated. Refresh later.', load_failed: 'Could not load ranking data.', action_failed: 'The ranking action failed. Try again.',
 };
 export const rankingZh: typeof rankingEn = {
-  participation_title: '本机参榜', participation_help_label: '参榜上报说明', participation_help: '参榜昵称由 GitHub 授权自动同步；仅按 UTC 自然日汇总上报模型名称、Token 用量、请求数与平均延迟，不包含 API Key、请求地址或对话内容。',
+  participation_title: '本机参榜', participation_help_label: '参榜上报说明', participation_help: '参榜昵称与头像默认由 GitHub 授权自动同步（可选设置备用头像）；仅按 UTC 自然日汇总上报模型名称、Token 用量、请求数与平均延迟，不包含 API Key、请求地址或对话内容。',
   unregistered: '未加入', pending_oauth: '待授权', active: '已参榜', disabled: '已受限', join_action: '加入排行榜', waiting: '等待 GitHub 授权', reopen: '打开授权页',
-  sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '选择头像', avatar: '头像 {{id}}', authorize: '前往 GitHub 授权',
+  sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '加入排行榜',
+  fallback_avatar: '备用头像', fallback_avatar_hint: '可选 · GitHub 头像不可用时展示',
+  avatar: '头像 {{id}}', authorize: '前往 GitHub 授权',
   join_confirm_title: '参榜须知确认',
   join_confirm_intro: '加入公共排行榜前，请确认并遵守以下规范：',
   join_rule_no_fake: '严禁刷量造假：禁止通过脚本空跑、伪造上报数据或恶意放大请求与 Token 用量刷榜。',
@@ -46,9 +50,11 @@ export const rankingZh: typeof rankingEn = {
   empty_title: '暂无上榜数据', not_ready_title: '榜单缓存生成中，请稍后刷新', load_failed: '排行榜数据加载失败', action_failed: '参榜操作失败，请重试',
 };
 export const rankingTw: typeof rankingEn = {
-  participation_title: '本機參榜', participation_help_label: '參榜上報說明', participation_help: '參榜暱稱由 GitHub 授權自動同步；僅按 UTC 自然日彙總上報模型名稱、Token 用量、請求數與平均延遲，不包含 API Key、請求網址或對話內容。',
+  participation_title: '本機參榜', participation_help_label: '參榜上報說明', participation_help: '參榜暱稱與頭像預設由 GitHub 授權自動同步（可選設定備用頭像）；僅按 UTC 自然日彙總上報模型名稱、Token 用量、請求數與平均延遲，不包含 API Key、請求網址或對話內容。',
   unregistered: '未加入', pending_oauth: '待授權', active: '已參榜', disabled: '已受限', join_action: '加入排行榜', waiting: '等待 GitHub 授權', reopen: '開啟授權頁',
-  sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '選擇頭像', avatar: '頭像 {{id}}', authorize: '前往 GitHub 授權',
+  sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '加入排行榜',
+  fallback_avatar: '備用頭像', fallback_avatar_hint: '可選 · GitHub 頭像不可用時展示',
+  avatar: '頭像 {{id}}', authorize: '前往 GitHub 授權',
   join_confirm_title: '參榜須知確認',
   join_confirm_intro: '加入公共排行榜前，請確認並遵守以下規範：',
   join_rule_no_fake: '嚴禁刷量造假：禁止透過腳本空跑、偽造上報資料或惡意放大請求與 Token 用量刷榜。',

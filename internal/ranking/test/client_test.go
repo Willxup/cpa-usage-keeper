@@ -35,7 +35,7 @@ func TestProtocol(t *testing.T) {
 	for _, tc := range []struct {
 		status     int
 		body, code string
-	}{{200, `{"client_id":"42","display_name":"Alice","avatar_id":"1"}`, ""}, {201, `{"client_id":"42","display_name":"Alice","avatar_id":"1"}`, ""}, {202, "", ""}, {204, "", ""}, {409, `{"error":{"code":"revision_conflict"},"revision":"8"}`, "revision_conflict"}, {410, `{"error":{"code":"expired_day"}}`, "expired_day"}, {403, `<html>forbidden`, ""}} {
+	}{{200, `{"client_id":"42","display_name":"Alice","avatar_id":"1","avatar_url":"https://avatars.githubusercontent.com/u/42?v=4"}`, ""}, {201, `{"client_id":"42","display_name":"Alice","avatar_id":"1","avatar_url":"https://evil.example/a.png"}`, ""}, {202, "", ""}, {204, "", ""}, {409, `{"error":{"code":"revision_conflict"},"revision":"8"}`, "revision_conflict"}, {410, `{"error":{"code":"expired_day"}}`, "expired_day"}, {403, `<html>forbidden`, ""}} {
 		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer test" {
@@ -54,7 +54,7 @@ func TestProtocol(t *testing.T) {
 			case 200, 201, 202:
 				var receipt ranking.CompleteResponse
 				receipt, err = c.CompleteRegistration(t.Context(), "test", "id")
-				if receipt.Status != tc.status || (tc.status == 202 && receipt.RetryAfter != 5) || (tc.status != 202 && receipt.ClientID != "42") {
+				if receipt.Status != tc.status || (tc.status == 202 && receipt.RetryAfter != 5) || (tc.status != 202 && receipt.ClientID != "42") || (tc.status == 200 && receipt.AvatarURL != "https://avatars.githubusercontent.com/u/42?v=4") || (tc.status == 201 && receipt.AvatarURL != "") {
 					t.Errorf("incorrect receipt: %+v", receipt)
 				}
 			default:
