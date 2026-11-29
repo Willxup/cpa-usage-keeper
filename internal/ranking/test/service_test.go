@@ -146,7 +146,8 @@ func TestRankingRegistrationReopenAndDisabledSeat(t *testing.T) {
 	ctx := t.Context()
 	store := ranking.NewSettings(db)
 	var starts atomic.Int32
-	credentials := make(chan string, 2)
+	var unbanned atomic.Bool
+	credentials := make(chan string, 3)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/clients/register/start":
@@ -161,8 +162,12 @@ func TestRankingRegistrationReopenAndDisabledSeat(t *testing.T) {
 			var body struct {
 				RequestID string `json:"request_id"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.RequestID != "req-2" {
-				t.Error("completion did not use the reopened request", err)
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || (body.RequestID != "req-2" && body.RequestID != "req-3") {
+				t.Error("completion did not use the expected request", err)
+			}
+			if unbanned.Load() {
+				io.WriteString(w, `{"client_id":"42","display_name":"Alice","avatar_id":"7"}`)
+				return
 			}
 			w.WriteHeader(http.StatusForbidden)
 			io.WriteString(w, `{"error":{"code":"client_disabled"}}`)
@@ -179,7 +184,8 @@ func TestRankingRegistrationReopenAndDisabledSeat(t *testing.T) {
 			t.Fatal("unexpected authorization URL", auth, err)
 		}
 	}
-	if first, second := <-credentials, <-credentials; first == "" || first != second {
+	first, second := <-credentials, <-credentials
+	if first == "" || first != second {
 		t.Fatal("reopened registration did not reuse the writer credential")
 	}
 	var remote *ranking.HTTPError
@@ -187,8 +193,18 @@ func TestRankingRegistrationReopenAndDisabledSeat(t *testing.T) {
 		t.Fatal("expected upstream client_disabled", err)
 	}
 	c, err := store.LoadClient(ctx)
-	if err != nil || c.Status != "disabled" || c.PendingRequestID != "" || c.PendingAuthorizeURL != "" || c.PendingExpiresAt != nil || c.PendingAvatarID != "" || c.WriterSecret == "" {
-		t.Fatal("disabled seat not persisted or pending fields not cleared", err)
+	if err != nil || c.Status != "unregistered" || c.PendingRequestID != "" || c.PendingAuthorizeURL != "" || c.PendingExpiresAt != nil || c.PendingAvatarID != "" || c.WriterSecret == "" {
+		t.Fatal("unbound disabled rejection must reset to unregistered with credential intact", c, err)
+	}
+	unbanned.Store(true)
+	if _, err := s.StartRegistration(ctx, "7", returnTo); err != nil {
+		t.Fatal("could not retry registration after unban", err)
+	}
+	if third := <-credentials; third != first {
+		t.Fatal("retry after unban did not reuse unbound writer credential")
+	}
+	if out, err := s.CompleteRegistration(ctx); err != nil || out.Status != "active" {
+		t.Fatal("expected active seat after unban", out, err)
 	}
 }
 
