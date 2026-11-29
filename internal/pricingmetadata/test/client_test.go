@@ -3,6 +3,7 @@ package test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -77,6 +78,26 @@ func TestLiteLLMNormalizesProvidersAndPreservesMissingAndZeroPrices(t *testing.T
 	free := catalog.Entries[1]
 	if free.ProviderID != "google" || free.Model.Cost.Input == nil || *free.Model.Cost.Input != 0 || free.Model.Cost.CacheWrite != nil {
 		t.Fatalf("unexpected free/missing values: %+v", free)
+	}
+}
+
+func TestLiteLLMProviderAliases(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"xiaomi_mimo", "xiaomi"}, {"meta_llama", "meta"}, {"azure_ai", "azure-ai"},
+		{"bigmodel", "zhipuai"}, {"vertex_ai-openai_models", "google-vertex"},
+		{"bedrock_mantle", "amazon-bedrock-mantle"}, {"vertex_ai-mistral_models", "google-vertex-mistral"},
+		{"vercel_ai_gateway", "vercel"}, {"kyma", "kyma"},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			body := fmt.Sprintf(`{"model":{"litellm_provider":%q,"mode":"chat","input_cost_per_token":0,"output_cost_per_token":0}}`, tc.raw)
+			client := pricingmetadata.NewClient(&http.Client{Transport: catalogTransport(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})})
+			catalog, err := client.Fetch(context.Background(), "litellm")
+			if err != nil || len(catalog.Entries) != 1 || catalog.Entries[0].ProviderID != tc.want || catalog.Entries[0].ProviderName != tc.want {
+				t.Fatalf("expected %s: %+v, %v", tc.want, catalog, err)
+			}
+		})
 	}
 }
 
