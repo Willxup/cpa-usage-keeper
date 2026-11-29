@@ -339,10 +339,13 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .podiumMetricHint {
+  max-width: 100%;
+  overflow: hidden;
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 650;
   line-height: 1.2;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -997,6 +1000,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   padding: $spacing-xl;
 }
 
+.card > :global(.empty-state) {
+  margin: 8px var(--keeper-card-header-padding-x, 22px) 0;
+}
+
 .cardErrorBox {
   display: flex;
   align-items: center;
@@ -1050,7 +1057,39 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
+@media (max-width: 960px) {
+  .podiumGrid,
+  .podiumGrid[data-count='1'],
+  .podiumGrid[data-count='2'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .podiumCard1,
+  .podiumCard2,
+  .podiumCard3 {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .podiumCard1 {
+    order: 1;
+  }
+
+  .podiumCard2 {
+    order: 2;
+  }
+
+  .podiumCard3 {
+    order: 3;
+  }
+}
+
 @include mobile {
+  .card > :global(.empty-state) {
+    margin: 6px 16px 0;
+  }
+
   .card:global(.card-flush) > :global(.card-header) {
     padding: 16px 16px 10px;
     border-bottom: 0;

@@ -172,6 +172,7 @@ describe('admin ranking', () => {
     expect(host.querySelector<HTMLImageElement>('tbody tr:first-child img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
 
     const count = host.querySelector<HTMLElement>('tbody [aria-label="9,007,199,254,740,993"]')!;
+    expect(host.querySelector('tbody [aria-label="420"]')).toBeNull();
     await act(async () => count.focus());
     expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('9,007,199,254,740,993');
 

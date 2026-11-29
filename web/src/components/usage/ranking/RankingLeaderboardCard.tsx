@@ -62,7 +62,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
 
   const count = (value?: string) => {
     const { text, exact } = formatRankingCount(value);
-    if (!exact) return text;
+    if (!exact || exact === text) return text;
     return (
       <span
         tabIndex={0}
