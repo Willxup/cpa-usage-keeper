@@ -22,8 +22,9 @@ func TestPricingSyncRecognizesOfficialModelFamilies(t *testing.T) {
 						provider = "cohere_chat"
 					}
 				}
-				catalog := reviewOfficialPriceCatalog(source, provider, model, "openrouter", model, "0.1", "0.3", "null")
-				preview := previewReviewCatalog(t, source, catalog, model, "custom/"+strings.ReplaceAll(model, "-", "_"))
+				underscored := strings.ReplaceAll(model, "-", "_")
+				catalog := reviewOfficialPriceCatalog(source, provider, model, "azure", underscored, "0.1", "0.3", "null")
+				preview := previewReviewCatalog(t, source, catalog, model, "custom/"+underscored)
 				if len(preview.Matches) != 2 {
 					t.Fatalf("unexpected preview: %+v", preview)
 				}
