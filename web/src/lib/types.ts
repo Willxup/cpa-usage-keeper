@@ -331,6 +331,11 @@ export interface UsageEventsResponse {
   total_pages: number
   next_cursor?: string
   has_more?: boolean
+  live_cursor?: string
+  range_start?: string
+  range_end?: string
+  end_exclusive?: boolean
+  snapshot_at?: string
 }
 
 export interface ErrorEvent {
