@@ -141,6 +141,57 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	}
 }
 
+func TestRankingRegistrationReopenAndDisabledSeat(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	store := ranking.NewSettings(db)
+	var starts atomic.Int32
+	credentials := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/clients/register/start":
+			n := starts.Add(1)
+			var body ranking.StartRequest
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AvatarID != "7" {
+				t.Error("missing selected avatar", err)
+			}
+			credentials <- r.Header.Get("Authorization")
+			fmt.Fprintf(w, `{"request_id":"req-%d","authorize_url":"https://ranking.example/auth/%d"}`, n, n)
+		case "/v1/clients/register/complete":
+			var body struct {
+				RequestID string `json:"request_id"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.RequestID != "req-2" {
+				t.Error("completion did not use the reopened request", err)
+			}
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `{"error":{"code":"client_disabled"}}`)
+		default:
+			t.Error("unexpected upstream path", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL})
+	const returnTo = "https://keeper.example/ranking?ranking_oauth=1"
+	for i, avatar := range []string{"7", ""} {
+		auth, err := s.StartRegistration(ctx, avatar, returnTo)
+		if err != nil || auth.AuthorizeURL != fmt.Sprintf("https://ranking.example/auth/%d", i+1) {
+			t.Fatal("unexpected authorization URL", auth, err)
+		}
+	}
+	if first, second := <-credentials, <-credentials; first == "" || first != second {
+		t.Fatal("reopened registration did not reuse the writer credential")
+	}
+	var remote *ranking.HTTPError
+	if _, err := s.CompleteRegistration(ctx); !errors.As(err, &remote) || remote.Status != 403 || remote.Code != "client_disabled" {
+		t.Fatal("expected upstream client_disabled", err)
+	}
+	c, err := store.LoadClient(ctx)
+	if err != nil || c.Status != "disabled" || c.PendingRequestID != "" || c.PendingAuthorizeURL != "" || c.PendingExpiresAt != nil || c.PendingAvatarID != "" || c.WriterSecret == "" {
+		t.Fatal("disabled seat not persisted or pending fields not cleared", err)
+	}
+}
+
 func TestRankingWorkerSyncsTodayAfterYesterdayRejected(t *testing.T) {
 	db := testDB(t)
 	ctx := t.Context()

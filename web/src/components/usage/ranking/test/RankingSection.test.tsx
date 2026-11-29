@@ -16,6 +16,11 @@ const click = async (text: string) => {
   await act(async () => button!.click());
 };
 const json = (value: unknown, status = 200) => Response.json(value, { status });
+const mockPopup = () => {
+  const popup = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
+  vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+  return popup;
+};
 const snapshot = { board: 'overall', period: 'today', start: '2026-11-24', end: '2026-11-25', generated_at: '2026-11-24T08:30:00Z', entries: [{
   rank: 1, client_id: '42', display_name: 'Alice', avatar_id: '9', metric: '92.45', details: { total_tokens: '9007199254740993', request_count: '1280', success_rate: '99.22', cache_read_rate: null, ttft_mean_ms: '0.50', latency_mean_ms: '1850.00' },
 }] };
@@ -32,7 +37,7 @@ beforeEach(() => {
     const path = String(input).split('/api/v1/ranking/')[1];
     switch (path) {
       case 'avatars/catalog': return json({ default_avatar_id: 3, avatars: [{ avatar_id: 3, path: 'images/default.webp' }] });
-      case 'status': return json({ status: state, client_id: '42', display_name: 'Alice', avatar_id: '3', pending_authorize_url: 'https://example.org/authorize' });
+      case 'status': return json({ status: state, client_id: '42', display_name: 'Alice', avatar_id: '3', pending_authorize_url: 'https://example.org/already-used' });
       case 'register/start': state = 'pending_oauth'; return json({ authorize_url: 'https://example.org/authorize' });
       case 'register/complete': if (completed) state = 'active'; return json(completed ? { status: 'active' } : { status: 'pending_oauth', retry_after_seconds: 9 }, completed ? 201 : 202);
       case 'withdraw': state = 'unregistered'; return new Response(null, { status: 204 });
@@ -84,19 +89,29 @@ describe('admin ranking', () => {
   });
   it('starts with the catalog default, polls on focus and confirms withdrawal', async () => {
     state = 'unregistered';
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const popup = mockPopup();
     await render(); await click('Join Leaderboard');
     expect(document.querySelector('[aria-label="Avatar 3"]')?.getAttribute('aria-pressed')).toBe('true');
     await click('Authorize with GitHub');
     const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
     expect(JSON.parse(String(start[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
-    expect(open).toHaveBeenCalledWith('https://example.org/authorize', '_blank', 'noopener,noreferrer');
+    expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
     expect(host.textContent).toContain('Open authorization page');
     completed = true; await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(host.textContent).toContain('This Instance');
     await click('Leave'); expect(calls().filter(path => path.endsWith('/withdraw'))).toHaveLength(0);
     await click('Confirm withdrawal'); expect(host.textContent).toContain('Join Leaderboard');
     expect(host.textContent).not.toContain('This Instance');
+  });
+  it('reopens authorization with a new request instead of the consumed URL', async () => {
+    state = 'pending_oauth';
+    const popup = mockPopup();
+    await render(); await click('Open authorization page');
+    const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'));
+    expect(start?.[1]?.method).toBe('POST');
+    expect(JSON.parse(String(start?.[1]?.body))).toEqual({ return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    expect(popup.opener).toBeNull();
+    expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
   });
   it('consumes the OAuth return flag once without removing embed mode', async () => {
     window.history.replaceState(null, '', '/sub/ranking?embed=cpamc&ranking_oauth=1');

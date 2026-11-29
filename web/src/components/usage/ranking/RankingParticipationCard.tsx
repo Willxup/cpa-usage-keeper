@@ -21,11 +21,6 @@ interface Props {
   refresh: (force?: boolean) => Promise<void>;
   onAuthRequired?: () => void;
 }
-function openAuthorization(url: string) {
-  // 只允许打开授权服务返回的网页，不执行其他 URL 协议。
-  if (!/^https?:\/\//i.test(url)) throw new Error('Invalid authorization URL');
-  window.open(url, '_blank', 'noopener,noreferrer');
-}
 
 export function RankingParticipationCard({ status, catalog, refresh, onAuthRequired }: Props) {
   const { t } = useTranslation();
@@ -56,13 +51,22 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     setChoice(undefined); setFailed(false); setModal('join');
     void catalog.refresh();
   };
-  const join = async () => {
-    if (!avatarId) return;
+  const authorize = async (selectedAvatar?: string) => {
     const url = new URL(appPath('/ranking'), window.location.origin);
     url.searchParams.set('ranking_oauth', '1');
-    const { authorize_url } = await startRegistration(avatarId, url.href);
-    setModal(null);
-    try { openAuthorization(authorize_url); } finally { await status.refresh(); }
+    // 点击时先打开空窗，等新的一次性授权链接返回后再导航。
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) throw new Error('Authorization popup blocked');
+    popup.opener = null;
+    try {
+      const { authorize_url } = await startRegistration(selectedAvatar, url.href);
+      setModal(null);
+      if (!/^https?:\/\//i.test(authorize_url)) throw new Error('Invalid authorization URL');
+      popup.location.replace(authorize_url);
+    } catch (err) {
+      popup.close();
+      throw err;
+    } finally { await status.refresh(); }
   };
   const lastSync = [seat?.today_synced_at, seat?.yesterday_synced_at].filter((v): v is string => Boolean(v)).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   const errorBox = <div className={styles.errorBox} role="alert">{t('ranking.action_failed')}</div>;
@@ -74,7 +78,7 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
       {!seat && status.loading && <LoadingSpinner size={14} />}
       {(seat?.status === 'unregistered' || seat?.status === 'withdrawn') && <MainActionButton onClick={openJoin}>{t('ranking.join_action')}</MainActionButton>}
       {pending && <><div className={styles.pending}><LoadingSpinner size={14} />{t('ranking.waiting')}</div>
-        <Button variant="secondary" size="sm" onClick={() => void run('open', async () => openAuthorization(seat.pending_authorize_url))}>{t('ranking.reopen')}</Button>
+        <Button variant="secondary" size="sm" loading={busy === 'open'} onClick={() => void run('open', () => authorize())}>{t('ranking.reopen')}</Button>
         <Button variant="ghost" size="sm" loading={busy === 'cancel'} onClick={() => void run('cancel', async () => { await cancelRegistration(); await status.refresh(); })}>{t('common.cancel')}</Button></>}
       {bound && <><Button variant="secondary" size="sm" loading={busy === 'sync'} onClick={() => void run('sync', async () => { await syncRanking(); await status.refresh(); })}>{t('ranking.sync_now')}</Button>
         <Button variant="danger" appearance="ghost" size="sm" onClick={() => { setFailed(false); setModal('withdraw'); }}>{t('ranking.leave')}</Button></>}
@@ -86,7 +90,7 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     </Card>
     <Modal open={modal === 'join'} title={t('ranking.join_modal_title')} width={480} onClose={() => setModal(null)} closeDisabled={Boolean(busy)} footer={<>
       <Button variant="secondary" disabled={Boolean(busy)} onClick={() => setModal(null)}>{t('common.cancel')}</Button>
-      <Button variant="primary" loading={busy === 'join'} disabled={!avatarId || catalog.loading || Boolean(catalog.error)} onClick={() => void run('join', join)}>{t('ranking.authorize')}</Button>
+      <Button variant="primary" loading={busy === 'join'} disabled={!avatarId || catalog.loading || Boolean(catalog.error)} onClick={() => void run('join', () => authorize(avatarId))}>{t('ranking.authorize')}</Button>
     </>}>
       {failed && errorBox}
       {catalog.loading ? <div className={styles.busy}><LoadingSpinner size={24} /></div> : catalog.error ? <div className={styles.errorBox} role="alert">{t('ranking.load_failed')}<Button size="sm" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button></div>

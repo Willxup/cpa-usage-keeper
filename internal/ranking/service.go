@@ -80,6 +80,7 @@ type Completion struct {
 
 func (c *ClientState) clearPending() {
 	c.PendingRequestID = ""
+	c.PendingAvatarID = ""
 	c.PendingAuthorizeURL = ""
 	c.PendingExpiresAt = nil
 }
@@ -162,6 +163,9 @@ func (s *Service) StartRegistration(ctx context.Context, avatarID, returnTo stri
 	if err := s.store.SaveClient(ctx, c); err != nil {
 		return Authorization{}, err
 	}
+	if avatarID == "" {
+		avatarID = c.PendingAvatarID
+	}
 	ans, err := s.client.StartRegistration(ctx, c.WriterSecret, StartRequest{c.ServerID, returnTo, avatarID})
 	if err != nil {
 		return Authorization{}, err
@@ -169,6 +173,7 @@ func (s *Service) StartRegistration(ctx context.Context, avatarID, returnTo stri
 	expires := s.now().UTC().Add(10 * time.Minute)
 	c.Status = "pending_oauth"
 	c.PendingRequestID = ans.RequestID
+	c.PendingAvatarID = avatarID
 	c.PendingAuthorizeURL = ans.AuthorizeURL
 	c.PendingExpiresAt = &expires
 	return Authorization{ans.AuthorizeURL, expires}, s.store.SaveClient(ctx, c)
@@ -188,12 +193,17 @@ func (s *Service) CompleteRegistration(ctx context.Context) (Completion, error) 
 	}
 	ans, err := s.client.CompleteRegistration(ctx, c.WriterSecret, c.PendingRequestID)
 	if err != nil {
-		if isBusiness(err, 410, "registration_request_expired") || isBusiness(err, 403, "github_authorization_denied") {
-			c.clearPending()
+		switch {
+		case isBusiness(err, 410, "registration_request_expired"), isBusiness(err, 403, "github_authorization_denied"):
 			c.Status = "unregistered"
-			if saveErr := s.store.SaveClient(ctx, c); saveErr != nil {
-				return Completion{}, saveErr
-			}
+		case isBusiness(err, 403, "client_disabled"):
+			c.Status = "disabled"
+		default:
+			return Completion{}, err
+		}
+		c.clearPending()
+		if saveErr := s.store.SaveClient(ctx, c); saveErr != nil {
+			return Completion{}, saveErr
 		}
 		return Completion{}, err
 	}

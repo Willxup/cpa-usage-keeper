@@ -24,6 +24,7 @@ type ClientState struct {
 	Status           string `json:"status"`
 	Seat
 	PendingRequestID    string     `json:"pending_request_id,omitempty"`
+	PendingAvatarID     string     `json:"pending_avatar_id,omitempty"`
 	PendingAuthorizeURL string     `json:"pending_authorize_url,omitempty"`
 	PendingExpiresAt    *time.Time `json:"pending_expires_at,omitempty"`
 }
