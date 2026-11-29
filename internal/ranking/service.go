@@ -196,8 +196,9 @@ func (s *Service) CompleteRegistration(ctx context.Context) (Completion, error) 
 		switch {
 		case isBusiness(err, 410, "registration_request_expired"),
 			isBusiness(err, 403, "github_authorization_denied"),
-			isBusiness(err, 403, "client_disabled"):
-			// 注册未完成前上游不会绑定密钥，回退为未注册以便解封或重试时正常发起授权。
+			isBusiness(err, 403, "client_disabled"),
+			isBusiness(err, 503, "registration_closed"):
+			// 注册未完成前上游不会绑定密钥，回退为未注册以便恢复开放或解封后正常发起授权。
 			c.Status = "unregistered"
 			c.clearPending()
 			if saveErr := s.store.SaveClient(ctx, c); saveErr != nil {

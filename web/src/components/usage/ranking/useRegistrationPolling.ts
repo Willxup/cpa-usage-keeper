@@ -31,7 +31,7 @@ export function useRegistrationPolling(pending: boolean, refresh: (force?: boole
       } catch (err) {
         if (controller.signal.aborted) return;
         onError(err);
-        if (err instanceof ApiError && [401, 403, 409, 410].includes(err.status)) {
+        if (err instanceof ApiError && ([401, 403, 409, 410].includes(err.status) || (err.status === 503 && err.code === 'registration_closed'))) {
           finished = true;
           await refresh(false);
         }

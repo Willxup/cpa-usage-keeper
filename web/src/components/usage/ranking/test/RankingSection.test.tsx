@@ -120,4 +120,22 @@ describe('admin ranking', () => {
     expect(calls().filter(path => path.endsWith('/register/complete'))).toHaveLength(1);
     expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
   });
+  it('stops polling and refreshes status when registration_closed is returned on completion', async () => {
+    state = 'pending_oauth';
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input).split('/api/v1/ranking/')[1];
+      if (path === 'register/complete') {
+        state = 'unregistered';
+        return json({ error: { code: 'registration_closed' } }, 503);
+      }
+      if (path === 'status') return json({ status: state, client_id: '', display_name: '', avatar_id: '', pending_authorize_url: 'https://example.org/auth' });
+      if (path === 'avatars/catalog') return json({ default_avatar_id: 3, avatars: [{ avatar_id: 3, path: 'images/default.webp' }] });
+      return json(snapshot);
+    });
+    await render();
+    expect(calls().filter(path => path.endsWith('/register/complete'))).toHaveLength(1);
+    expect(host.textContent).toContain('Join Leaderboard');
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(calls().filter(path => path.endsWith('/register/complete'))).toHaveLength(1);
+  });
 });

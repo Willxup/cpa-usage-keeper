@@ -44,6 +44,8 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 				io.WriteString(w, `{"error":{"code":"registration_request_expired"}}`)
 			case 403:
 				io.WriteString(w, `{"error":{"code":"github_authorization_denied"}}`)
+			case 503:
+				io.WriteString(w, `{"error":{"code":"registration_closed"}}`)
 			case 200, 201:
 				io.WriteString(w, `{"client_id":"42","display_name":"Alice","avatar_id":"1"}`)
 			}
@@ -88,7 +90,7 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	if err != nil || st.Status != "unregistered" || st.PendingAuthorizeURL != "" {
 		t.Fatal(st, err)
 	}
-	for _, code := range []int32{410, 403} {
+	for _, code := range []int32{410, 403, 503} {
 		start()
 		status.Store(code)
 		if _, err := s.CompleteRegistration(ctx); err == nil {
