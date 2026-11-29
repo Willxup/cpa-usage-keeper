@@ -1,0 +1,564 @@
+@use '@/styles/variables' as *;
+@use '@/styles/mixins' as *;
+
+$spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+// 头部右侧控制区：复用原生 PillSwitcher 与 MainActionButton，不覆盖通用控件色彩与阴影。
+.headerControls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.periodSwitcher,
+.periodOption {
+  min-width: 0;
+}
+
+.participationSlot,
+.participationTriggerWrap {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+// 与紧凑胶囊切换器保持同一套外槽+内胶囊紧凑尺寸，完全沿用 MainActionButton 原生主题外观。
+.profileShell {
+  min-height: 34px;
+  padding: 3px;
+  max-width: 220px;
+
+  :global(.main-action-button) {
+    min-height: 26px;
+    padding: 4px 12px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+}
+
+.profileShellBound {
+  :global(.main-action-button) {
+    padding: 3px 11px 3px 5px;
+  }
+}
+
+.profileTriggerName {
+  min-width: 0;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.restrictedDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger-color);
+  flex: 0 0 auto;
+}
+
+// 卡片头部下方的独立榜单维度透镜栏：干净纯白表面 + 中性 Keeper 胶囊轨道。
+.lensBarShell {
+  padding: 11px var(--keeper-card-header-padding-x, 22px);
+  border-bottom: 1px solid var(--border-color);
+  background: #ffffff;
+  min-width: 0;
+}
+
+.lensTrack {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  max-width: 100%;
+  padding: 4px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  border: 1px solid var(--border-color);
+  border-radius: $radius-full;
+  background: var(--bg-secondary);
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.lensGlider {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  z-index: 0;
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: $radius-full;
+  border: 1px solid var(--border-color);
+  background: #ffffff;
+  box-shadow: var(--shadow);
+  will-change: transform, width;
+  transition: none;
+
+  &[data-animated='true'] {
+    transition:
+      transform 0.34s $spring-ease,
+      width 0.34s $spring-ease,
+      opacity 0.18s ease;
+  }
+}
+
+.lensButton {
+  --lens-accent: var(--primary-color);
+
+  position: relative;
+  z-index: 1;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: $radius-full;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color $transition-fast,
+    background-color $transition-fast,
+    border-color $transition-fast;
+
+  &:hover:not(:disabled) {
+    color: var(--text-primary);
+
+    .lensIcon {
+      color: var(--lens-accent);
+    }
+  }
+
+  // 在 4px 内边距可横向滚动轨道内收紧焦点环偏移，防止上下左右被裁切。
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 0;
+  }
+
+  &[aria-pressed='true'] {
+    color: var(--text-primary);
+
+    .lensIcon {
+      color: var(--lens-accent);
+    }
+  }
+}
+
+// 无 DOM 尺寸环境（如单元测试）时的中性激活态回退。
+.lensTrack:not([data-glider-ready='true']) .lensButton[aria-pressed='true'] {
+  border-color: var(--border-color);
+  background: #ffffff;
+  box-shadow: var(--shadow);
+}
+
+.lensOverall {
+  --lens-accent: #6366f1;
+}
+
+.lensUsage {
+  --lens-accent: #8b5cf6;
+}
+
+.lensCache {
+  --lens-accent: #0ea5e9;
+}
+
+.lensSuccess {
+  --lens-accent: #10b981;
+}
+
+.lensTtft {
+  --lens-accent: #f59e0b;
+}
+
+.lensIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+  transition: color $transition-fast;
+
+  svg {
+    display: block;
+  }
+}
+
+.lensLabel {
+  display: inline-block;
+  line-height: 1.1;
+}
+
+// 参榜弹窗内部样式：1:1 保持 Keeper 原生中性表面与边框语义。
+.modalTitleTrack {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.badge {
+  @include card-count-badge;
+}
+
+.badgeActive {
+  color: var(--success-badge-text);
+  background: var(--success-badge-bg);
+}
+
+.badgeRestricted {
+  color: var(--failure-badge-text);
+  background: var(--failure-badge-bg);
+}
+
+.modalStack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.avatarGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  justify-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  max-height: min(340px, 50vh);
+  overflow-y: auto;
+}
+
+.choice {
+  width: 52px;
+  height: 52px;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: transparent;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  transition:
+    border-color $transition-fast,
+    background-color $transition-fast,
+    box-shadow $transition-fast,
+    transform $transition-fast;
+
+  img,
+  > span {
+    display: block;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  &:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-secondary);
+    transform: translateY(-1px);
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--primary-color);
+    background: var(--bg-secondary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 18%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.profileIdentity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.profileIdentityText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+
+  strong {
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  span {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.syncFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+
+  > div {
+    padding: 11px 13px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--bg-secondary);
+  }
+
+  dt {
+    color: var(--text-secondary);
+    font-size: 11px;
+  }
+
+  dd {
+    margin: 4px 0 0;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pendingCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirmText {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.joinRulesList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px 12px 28px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.6;
+
+  li::marker {
+    color: var(--text-secondary);
+  }
+}
+
+.joinBanNotice {
+  padding: 10px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 12px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.profileFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.profileFooterRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.busy {
+  display: grid;
+  place-items: center;
+  padding: $spacing-xl;
+}
+
+.modalErrorBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: 14px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:global([data-theme='white']) {
+  .lensTrack {
+    background: var(--bg-tertiary);
+  }
+
+  .choice:hover,
+  .choice[aria-pressed='true'],
+  .syncFacts > div,
+  .pendingCard,
+  .joinRulesList {
+    background: var(--bg-tertiary);
+  }
+}
+
+:global([data-theme='dark']) {
+  .lensBarShell {
+    background: var(--bg-primary);
+  }
+
+  .lensTrack {
+    background: var(--bg-secondary);
+  }
+
+  .lensGlider,
+  .lensTrack:not([data-glider-ready='true']) .lensButton[aria-pressed='true'] {
+    border-color: var(--border-color);
+    background: var(--floating-surface);
+    box-shadow: var(--shadow);
+  }
+
+  .lensOverall {
+    --lens-accent: #818cf8;
+  }
+
+  .lensUsage {
+    --lens-accent: #a78bfa;
+  }
+
+  .lensCache {
+    --lens-accent: #38bdf8;
+  }
+
+  .lensSuccess {
+    --lens-accent: #34d399;
+  }
+
+  .lensTtft {
+    --lens-accent: #fbbf24;
+  }
+}
+
+@include mobile {
+  .headerControls {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .periodSwitcher {
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .periodOption {
+    padding: 6px 7px;
+  }
+
+  .profileShell {
+    min-height: 32px;
+    padding: 2px;
+    max-width: 146px;
+
+    :global(.main-action-button) {
+      min-height: 26px;
+      padding: 3px 9px;
+      font-size: 11px;
+    }
+  }
+
+  .profileShellBound {
+    :global(.main-action-button) {
+      padding: 2px 8px 2px 4px;
+    }
+  }
+
+  .profileTriggerName {
+    max-width: 84px;
+  }
+
+  .lensBarShell {
+    padding: 9px 14px;
+  }
+
+  .lensButton {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 4px 12px;
+    font-size: 12px;
+  }
+
+  .avatarGrid {
+    grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+    gap: 8px;
+  }
+
+  .choice {
+    width: 48px;
+    height: 48px;
+  }
+
+  .syncFacts {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lensGlider,
+  .lensGlider[data-animated='true'],
+  .lensButton,
+  .lensIcon,
+  .choice {
+    transition: none;
+  }
+
+  .choice:hover {
+    transform: none;
+  }
+}

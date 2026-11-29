@@ -1,18 +1,17 @@
-import { useCallback, useImperativeHandle, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useImperativeHandle, useMemo, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { PillSwitcher } from '@/components/ui/PillSwitcher';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
-import { Select } from '@/components/ui/Select';
-import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { ApiError } from '@/lib/api';
-import { formatRankingCount, formatRankingDuration, formatRankingUTC } from './formatRankingMetrics';
+import { formatRankingCount, formatRankingDuration } from './formatRankingMetrics';
 import { boards, fetchLeaderboard, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
 import { RankingAvatar } from './RankingAvatar';
+import { RankingBoardLensBar, RankingHeaderControls } from './RankingBoardControls';
+import { buildTtftScale, RankingPodiumStage, RankingTtftRuler } from './RankingPodiumStage';
 import { useRankingResource, type CatalogResource } from './useRankingResource';
 import styles from './RankingSection.module.scss';
 
@@ -27,9 +26,37 @@ interface Props {
 const detailKeys = ['total_tokens', 'request_count', 'success_rate', 'cache_read_rate', 'ttft_mean_ms', 'latency_mean_ms'] as const;
 const percent = (value?: string | null) => value == null ? '—' : `${value} %`;
 
+// 将非延迟类榜单主指标归一化至 [0, 1] 比例条宽度（ttft 独立采用动态刻度三段式时间标尺与圆点游标）：
+// - usage 在 BigInt 整数域完成万分比缩放，并用幂次缓和幂律跨度，杜绝大整数精度丢失。
+function computeMetricRatios(board: Board, entries: ReadonlyArray<Entry>): number[] {
+  if (!entries.length || board === 'ttft') return [];
+
+  if (board === 'usage') {
+    const parsed = entries.map((e) => (/^\d+$/.test(e.metric) ? BigInt(e.metric) : 0n));
+    const maxTokens = parsed.reduce((acc, v) => (v > acc ? v : acc), 0n);
+    if (maxTokens <= 0n) return entries.map(() => 0);
+    return parsed.map((v) => {
+      if (v <= 0n) return 0;
+      const linear = Number((v * 10000n) / maxTokens) / 10000;
+      return Math.min(1, Math.max(0.06, Math.pow(linear, 0.62)));
+    });
+  }
+
+  return entries.map((e) => {
+    const val = Number.parseFloat(e.metric);
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return Math.min(1, Math.max(0.06, val / 100));
+  });
+}
+
 function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Props, 'catalog' | 'highlightClientId'> & { data: Leaderboard; loading: boolean }) {
   const { t } = useTranslation();
   const tip = usePortalTooltip();
+  const ratios = useMemo(() => computeMetricRatios(data.board, data.entries), [data.board, data.entries]);
+  const ttftScale = useMemo(
+    () => (data.board === 'ttft' ? buildTtftScale(data.entries) : undefined),
+    [data.board, data.entries],
+  );
 
   const count = (value?: string) => {
     const { text, exact } = formatRankingCount(value);
@@ -63,47 +90,24 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
     return formatPrimaryText(value);
   };
 
-  const podium = data.entries.slice(0, 3);
-
   const renderRankBadge = (rank: number) => {
-    if (rank > 3) return rank;
+    if (rank > 3) return <span className={styles.rankPlain}>{rank}</span>;
     const toneClass = rank === 1 ? styles.rankBadge1 : rank === 2 ? styles.rankBadge2 : styles.rankBadge3;
     return <span className={`${styles.rankBadge} ${toneClass}`}>{rank}</span>;
   };
 
   return (
-    <div className={styles.results} aria-busy={loading}>
-      <div className={styles.podiumGrid} data-count={podium.length} aria-label={`${t('ranking.rank')} 1-${podium.length}`}>
-        {podium.map((entry: Entry, idx) => {
-          const pos = idx + 1;
-          const local = entry.client_id === highlightClientId;
-          const rawText = formatPrimaryText(entry.metric);
-          const sizeClass = rawText.length >= 11 ? styles.podiumValueCompact : rawText.length >= 8 ? styles.podiumValueMedium : '';
-          const posClass = pos === 1 ? styles.podiumCard1 : pos === 2 ? styles.podiumCard2 : styles.podiumCard3;
-          return (
-            <article
-              key={entry.client_id}
-              className={`${styles.podiumCard} ${posClass} ${local ? styles.podiumLocal : ''}`.trim()}
-              data-ranking-podium-rank={pos}
-            >
-              <div className={styles.podiumRank}>
-                <span>{t('ranking.rank')}</span>
-                <strong>{String(pos).padStart(2, '0')}</strong>
-              </div>
-              <div className={styles.podiumAvatarWrap}>
-                <RankingAvatar path={catalog.pathFor(entry.avatar_id)} size={46} />
-              </div>
-              <div className={styles.podiumIdentity}>
-                <strong className={styles.podiumName}>{entry.display_name}</strong>
-                {local && <span className={styles.badge}>{t('ranking.this_instance')}</span>}
-              </div>
-              <span className={`${styles.podiumValue} ${sizeClass}`.trim()}>
-                {renderPrimaryMetric(entry.metric)}
-              </span>
-            </article>
-          );
-        })}
-      </div>
+    <div className={styles.results} data-board={data.board} aria-busy={loading}>
+      <RankingPodiumStage
+        board={data.board}
+        entries={data.entries}
+        ratios={ratios}
+        ttftScale={ttftScale}
+        catalog={catalog}
+        highlightClientId={highlightClientId}
+        formatPrimaryText={formatPrimaryText}
+        renderPrimaryMetric={renderPrimaryMetric}
+      />
 
       <div className={styles.tableWrapper}>
         <table className={styles.table}>
@@ -116,20 +120,53 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
             </tr>
           </thead>
           <tbody>
-            {data.entries.map((entry) => {
+            {data.entries.map((entry, idx) => {
               const local = entry.client_id === highlightClientId;
               const d = entry.details;
+              const ratio = ratios[idx] ?? 0;
+              const rowToneClass = entry.rank === 1
+                ? styles.rowTop1
+                : entry.rank === 2
+                  ? styles.rowTop2
+                  : entry.rank === 3
+                    ? styles.rowTop3
+                    : '';
               return (
-                <tr key={entry.client_id} className={local ? styles.local : undefined}>
+                <tr
+                  key={entry.client_id}
+                  className={`${styles.tableRow} ${rowToneClass} ${local ? styles.local : ''}`.trim()}
+                  style={{ '--row-index': Math.min(idx, 12) } as CSSProperties}
+                >
                   <td>{renderRankBadge(entry.rank)}</td>
                   <td>
                     <div className={styles.identity}>
-                      <RankingAvatar path={catalog.pathFor(entry.avatar_id)} size={28} />
+                      <span className={styles.rowAvatarFrame}>
+                        <RankingAvatar path={catalog.pathFor(entry.avatar_id)} size={28} />
+                      </span>
                       <span className={styles.participantName}>{entry.display_name}</span>
-                      {local && <span className={styles.badge}>{t('ranking.this_instance')}</span>}
+                      {local && (
+                        <span className={styles.instanceBadge}>
+                          <span className={styles.liveDot} aria-hidden="true" />
+                          {t('ranking.this_instance')}
+                        </span>
+                      )}
                     </div>
                   </td>
-                  <td className={styles.primaryMetricCell}>{renderPrimaryMetric(entry.metric)}</td>
+                  <td
+                    className={styles.primaryMetricCell}
+                    style={data.board === 'ttft' ? undefined : ({ '--metric-ratio': ratio.toFixed(4) } as CSSProperties)}
+                  >
+                    <div className={styles.metricMeterWrap}>
+                      <span className={styles.metricValue}>{renderPrimaryMetric(entry.metric)}</span>
+                      {data.board === 'ttft' ? (
+                        <RankingTtftRuler metric={entry.metric} scale={ttftScale} compact />
+                      ) : (
+                        <span className={styles.metricTrack} aria-hidden="true">
+                          <span className={styles.metricFill} />
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   {data.board === 'overall' && (
                     <>
                       <td>{count(d?.total_tokens)}</td>
@@ -153,7 +190,6 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
 
 export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuthRequired, action }: Props) {
   const { t } = useTranslation();
-  const compact = useMediaQuery('(max-width: 768px)');
   const [board, setBoard] = useState<Board>('overall');
   const [period, setPeriod] = useState<Period>('today');
   const load = useCallback((signal: AbortSignal, force: boolean) => fetchLeaderboard(board, period, signal, force), [board, period]);
@@ -162,7 +198,7 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
   const snapshot = error ? undefined : data;
   const help = t(`ranking.help_${board}`);
   const interval = snapshot?.board === board && snapshot.period === period
-    ? t('ranking.interval', { start: snapshot.start, end: snapshot.end, generated: formatRankingUTC(snapshot.generated_at) })
+    ? t('ranking.interval', { start: snapshot.start, end: snapshot.end })
     : '';
   const boardOptions = boards.map((value) => ({ value, label: t(`ranking.board_${value}`) }));
   const periodOptions = periods.map((value) => ({ value, label: t(`ranking.${value}`) }));
@@ -182,38 +218,21 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
         </div>
       }
       extra={
-        <div className={styles.headerExtra}>
-          <div className={styles.filterGroup}>
-            {compact ? (
-              <>
-                <Select
-                  className={styles.pillSelect}
-                  ariaLabel={t('ranking.board')}
-                  options={boardOptions}
-                  value={board}
-                  onChange={(v) => setBoard(v as Board)}
-                  dropdownMinWidth={180}
-                />
-                <Select
-                  className={styles.pillSelect}
-                  ariaLabel={t('ranking.period')}
-                  options={periodOptions}
-                  value={period}
-                  onChange={(v) => setPeriod(v as Period)}
-                  dropdownMinWidth={150}
-                />
-              </>
-            ) : (
-              <>
-                <PillSwitcher variant="compact" ariaLabel={t('ranking.board')} options={boardOptions} value={board} onChange={setBoard} />
-                <PillSwitcher variant="compact" ariaLabel={t('ranking.period')} options={periodOptions} value={period} onChange={setPeriod} />
-              </>
-            )}
-          </div>
-          {action && <div className={styles.participationSlot}>{action}</div>}
-        </div>
+        <RankingHeaderControls
+          period={period}
+          periodOptions={periodOptions}
+          onPeriodChange={setPeriod}
+          periodAriaLabel={t('ranking.period')}
+          action={action}
+        />
       }
     >
+      <RankingBoardLensBar
+        board={board}
+        boardOptions={boardOptions}
+        onBoardChange={setBoard}
+        boardAriaLabel={t('ranking.board')}
+      />
       {unavailable ? (
         <EmptyState title={t('ranking.not_ready_title')} />
       ) : error ? (

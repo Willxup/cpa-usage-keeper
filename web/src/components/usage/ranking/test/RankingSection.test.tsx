@@ -11,7 +11,7 @@ const fetchMock = vi.fn<typeof fetch>();
 let root: Root, host: HTMLDivElement, state: Participation, completed: boolean;
 const calls = () => fetchMock.mock.calls.map(([input]) => String(input));
 const click = async (text: string) => {
-  const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === text && !b.disabled);
+  const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === text && !b.disabled);
   expect(button, `missing button ${text}`).toBeDefined();
   await act(async () => button!.click());
 };
@@ -118,11 +118,35 @@ afterEach(async () => {
 });
 
 describe('admin ranking', () => {
-  it('renders a single leaderboard card with podium, exact counts, fallback avatars and local seat', async () => {
+  it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, exact counts, fallback avatars and local seat', async () => {
     const ref = await render();
     expect(host.querySelectorAll('.card')).toHaveLength(1);
+    expect(host.querySelector('[data-board="overall"]')).not.toBeNull();
     expect(host.querySelectorAll('[data-ranking-podium-rank]')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('This Instance');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('NO.1');
+    expect(host.querySelector('[data-ranking-podium-rank="2"]')?.textContent).toContain('NO.2');
+    expect(host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')?.style.getPropertyValue('--podium-ratio')).toBe('0.9245');
+
+    const helpBtn = host.querySelector<HTMLButtonElement>('[aria-label="Leaderboard scoring and interval"]')!;
+    const descId = helpBtn.getAttribute('aria-describedby')!;
+    const helpDescription = document.getElementById(descId)?.textContent ?? '';
+    expect(helpDescription).toContain('Interval: UTC 2026-11-24 to 2026-11-25 (exclusive)');
+    expect(helpDescription).not.toContain('Cache updated');
+
+    const telemetryStrips = host.querySelectorAll('[data-ranking-podium-telemetry]');
+    expect(telemetryStrips).toHaveLength(2);
+    expect(telemetryStrips[0]?.textContent).toContain('9007199.25 B');
+    expect(telemetryStrips[0]?.textContent).toContain('99.22%');
+    expect(telemetryStrips[0]?.textContent).toContain('<1 ms');
+
+    const ratioValues = () => Array.from(host.querySelectorAll<HTMLElement>('tbody td'))
+      .map((td) => td.style.getPropertyValue('--metric-ratio'))
+      .filter(Boolean);
+    expect(ratioValues()).toEqual(['0.9245', '0.8810']);
+
     expect(host.querySelector('tbody img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
 
     const count = host.querySelector<HTMLElement>('tbody [aria-label="9,007,199,254,740,993"]')!;
@@ -137,12 +161,80 @@ describe('admin ranking', () => {
     await click('Token Usage');
     expect(host.querySelectorAll('th')).toHaveLength(9);
     expect(host.querySelector('tbody')?.textContent).toContain('92.45 pts');
-    await act(async () => pending.resolve(json({ ...snapshot, board: 'usage', entries: [{ ...snapshot.entries[0], metric: '1520394102' }] })));
+    await act(async () => pending.resolve(json({
+      ...snapshot,
+      board: 'usage',
+      entries: [
+        { ...snapshot.entries[0], metric: '1520394102', details: undefined },
+        { ...snapshot.entries[1], metric: '380098525', details: undefined },
+      ],
+    })));
+    expect(host.querySelector('[data-board="usage"]')).not.toBeNull();
     expect(host.querySelectorAll('th')).toHaveLength(3);
+    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-ranking-podium-telemetry]')).toHaveLength(0);
     expect(host.querySelector('tbody')?.textContent).toContain('1.52 B');
+    const usageRatios = ratioValues().map(Number);
+    expect(usageRatios[0]).toBe(1);
+    expect(usageRatios[1]).toBeGreaterThan(0);
+    expect(usageRatios[1]).toBeLessThan(1);
+
+    // Fast sub-second TTFT distribution
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      entries: [
+        { ...snapshot.entries[0], metric: '200.00', details: undefined },
+        { ...snapshot.entries[1], metric: '400.00', details: undefined },
+      ],
+    }));
+    await click('First-Token Latency');
+    expect(host.querySelector('[data-board="ttft"]')).not.toBeNull();
+    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(0);
+    expect(ratioValues()).toEqual([]);
+
+    const podiumCard1 = host.querySelector('[data-ranking-podium-rank="1"]')!;
+    const podiumCard2 = host.querySelector('[data-ranking-podium-rank="2"]')!;
+    expect(podiumCard1.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(podiumCard2.querySelector('[data-ranking-ttft-delta="diff"]')?.textContent).toBe('+200 ms');
+
+    const fastTicks = Array.from(podiumCard1.querySelectorAll('[data-ranking-ttft-ticks] span'), (s) => s.textContent);
+    expect(fastTicks).toEqual(['0ms', '200ms', '300ms', '500ms+']);
+
+    const rulers = Array.from(host.querySelectorAll<HTMLElement>('[data-ranking-ttft-ruler]'));
+    expect(rulers).toHaveLength(4);
+    expect(rulers[0]?.getAttribute('data-zone')).toBe('fast');
+    expect(rulers[1]?.getAttribute('data-zone')).toBe('slow');
+    expect(rulers[2]?.getAttribute('data-zone')).toBe('fast');
+    expect(rulers[3]?.getAttribute('data-zone')).toBe('slow');
+    expect(parseFloat(rulers[0]!.style.getPropertyValue('--ttft-pos'))).toBeLessThan(
+      parseFloat(rulers[1]!.style.getPropertyValue('--ttft-pos')),
+    );
+
+    // Slow multi-second TTFT distribution: scale adapts to seconds and #1 (1500ms) lands in fast, not slow
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      period: 'week',
+      entries: [
+        { ...snapshot.entries[0], rank: 1, metric: '1500.00', details: undefined },
+        { ...snapshot.entries[1], rank: 2, metric: '3200.00', details: undefined },
+        { rank: 3, client_id: '44', display_name: 'Carol', avatar_id: '3', metric: '5800.00' },
+      ],
+    }));
+    await click('Last Week');
+    const slowPodium1 = host.querySelector('[data-ranking-podium-rank="1"]')!;
+    const slowPodium2 = host.querySelector('[data-ranking-podium-rank="2"]')!;
+    const slowPodium3 = host.querySelector('[data-ranking-podium-rank="3"]')!;
+    const slowTicks = Array.from(slowPodium1.querySelectorAll('[data-ranking-ttft-ticks] span'), (s) => s.textContent);
+    expect(slowTicks).toContain('1s');
+    expect(slowPodium1.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('fast');
+    expect(slowPodium2.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('moderate');
+    expect(slowPodium3.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('slow');
   });
 
-  it('uses unified pill Select dropdowns for both board and period on mobile viewports', async () => {
+  it('renders accessible board lens bar and period glider buttons across mobile and desktop viewports', async () => {
     vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
       matches: query === '(max-width: 768px)',
       media: query,
@@ -155,10 +247,31 @@ describe('admin ranking', () => {
     }) as unknown as MediaQueryList);
 
     await render();
-    const selects = host.querySelectorAll('button[aria-haspopup="listbox"]');
-    expect(selects).toHaveLength(2);
-    expect(selects[0]?.getAttribute('aria-label')).toBe('Leaderboard type');
-    expect(selects[1]?.getAttribute('aria-label')).toBe('Period');
+    expect(host.querySelectorAll('button[aria-haspopup="listbox"]')).toHaveLength(0);
+
+    const boardGroup = host.querySelector('[role="group"][aria-label="Leaderboard type"]');
+    const periodGroup = host.querySelector('[role="group"][aria-label="Period"]');
+    expect(boardGroup).not.toBeNull();
+    expect(periodGroup).not.toBeNull();
+
+    const boardButtons = Array.from(boardGroup!.querySelectorAll('button'));
+    expect(boardButtons.map((b) => b.textContent)).toEqual([
+      'Overall',
+      'Token Usage',
+      'Cache Reuse',
+      'Reliability',
+      'First-Token Latency',
+    ]);
+    expect(boardButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+
+    const periodButtons = Array.from(periodGroup!.querySelectorAll('button'));
+    expect(periodButtons.map((b) => b.textContent)).toEqual([
+      'Today',
+      'Yesterday',
+      'Last Week',
+      'Last Month',
+    ]);
+    expect(periodButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
   });
 
   it.each([401, 403])('clears the previous seat when status refresh returns %i', async (status) => {
@@ -194,8 +307,8 @@ describe('admin ranking', () => {
     await click('Join Leaderboard');
     expect(document.querySelector('[aria-label="Avatar 3"]')?.getAttribute('aria-pressed')).toBe('true');
 
-    const authorizeBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Authorize with GitHub')!;
-    const cancelBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!;
+    const authorizeBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Authorize with GitHub')!;
+    const cancelBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Cancel')!;
     expect(authorizeBtn.classList.contains('btn-action')).toBe(true);
     expect(cancelBtn.classList.contains('btn-action')).toBe(true);
 
@@ -209,8 +322,10 @@ describe('admin ranking', () => {
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(host.textContent).toContain('This Instance');
 
-    const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
-    await act(async () => manageTrigger.click());
+    const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')
+      ?? Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Alice');
+    expect(manageTrigger).toBeDefined();
+    await act(async () => manageTrigger!.click());
     await click('Leave');
     expect(calls().filter((path) => path.endsWith('/withdraw'))).toHaveLength(0);
     await click('Confirm withdrawal');
