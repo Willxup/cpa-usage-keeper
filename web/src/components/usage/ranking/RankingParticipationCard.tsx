@@ -45,6 +45,8 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     setBusy(name);
     try { await action(); } catch (err) { handleError(err); } finally { setBusy(''); }
   };
+  const defaultId = catalog.data?.default_avatar_id;
+  const avatarId = choice ?? (defaultId == null ? undefined : String(defaultId));
   const openJoin = () => {
     setChoice(undefined); setFailed(false); setModal('join');
     void catalog.refresh();
@@ -88,15 +90,12 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     </Card>
     <Modal open={modal === 'join'} title={t('ranking.join_modal_title')} width={480} onClose={() => setModal(null)} closeDisabled={Boolean(busy)} footer={<>
       <Button variant="secondary" disabled={Boolean(busy)} onClick={() => setModal(null)}>{t('common.cancel')}</Button>
-      <Button variant="primary" loading={busy === 'join'} disabled={Boolean(busy)} onClick={() => void run('join', () => authorize(choice))}>{t('ranking.authorize')}</Button>
+      <Button variant="primary" loading={busy === 'join'} disabled={!avatarId || catalog.loading || Boolean(catalog.error)} onClick={() => void run('join', () => authorize(avatarId))}>{t('ranking.authorize')}</Button>
     </>}>
       {failed && errorBox}
       {catalog.loading ? <div className={styles.busy}><LoadingSpinner size={24} /></div> : catalog.error ? <div className={styles.errorBox} role="alert">{t('ranking.load_failed')}<Button size="sm" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button></div>
-        : <div className={styles.grid}>{catalog.data?.avatars.map(item => {
-          const id = String(item.avatar_id);
-          return <button type="button" key={item.avatar_id} className={styles.choice} aria-pressed={choice === id} aria-label={t('ranking.avatar', { id: item.avatar_id })} onClick={() => setChoice(prev => prev === id ? undefined : id)}>
-            <RankingAvatar path={item.path} size={44} /></button>;
-        })}</div>}
+        : <div className={styles.grid}>{catalog.data?.avatars.map(item => <button type="button" key={item.avatar_id} className={styles.choice} aria-pressed={avatarId === String(item.avatar_id)} aria-label={t('ranking.avatar', { id: item.avatar_id })} onClick={() => setChoice(String(item.avatar_id))}>
+          <RankingAvatar path={item.path} size={44} /></button>)}</div>}
     </Modal>
     <Modal open={modal === 'withdraw'} width={420} title={t('ranking.withdraw_modal_title')} closeDisabled={Boolean(busy)} onClose={() => setModal(null)} footer={<>
       <Button variant="secondary" disabled={Boolean(busy)} onClick={() => setModal(null)}>{t('common.cancel')}</Button>

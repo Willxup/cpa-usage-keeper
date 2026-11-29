@@ -87,15 +87,14 @@ describe('admin ranking', () => {
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     fetchMock.mockResolvedValueOnce(json({ ...snapshot, period: 'yesterday' })); await click('Retry'); expect(host.querySelector('tbody')).not.toBeNull();
   });
-  it('omits avatar_id when unselected, sends explicit selection, polls on focus and confirms withdrawal', async () => {
+  it('starts with the catalog default, polls on focus and confirms withdrawal', async () => {
     state = 'unregistered';
     const popup = mockPopup();
     await render(); await click('Join Leaderboard');
-    const avatarBtn = document.querySelector<HTMLButtonElement>('[aria-label="Avatar 3"]')!;
-    expect(avatarBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('[aria-label="Avatar 3"]')?.getAttribute('aria-pressed')).toBe('true');
     await click('Authorize with GitHub');
-    const firstStart = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
-    expect(JSON.parse(String(firstStart[1]?.body))).toEqual({ return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
+    expect(JSON.parse(String(start[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
     expect(host.textContent).toContain('Open authorization page');
     completed = true; await act(async () => { window.dispatchEvent(new Event('focus')); });
@@ -103,13 +102,6 @@ describe('admin ranking', () => {
     await click('Leave'); expect(calls().filter(path => path.endsWith('/withdraw'))).toHaveLength(0);
     await click('Confirm withdrawal'); expect(host.textContent).toContain('Join Leaderboard');
     expect(host.textContent).not.toContain('This Instance');
-    await click('Join Leaderboard');
-    const nextAvatarBtn = document.querySelector<HTMLButtonElement>('[aria-label="Avatar 3"]')!;
-    await act(async () => nextAvatarBtn.click());
-    expect(nextAvatarBtn.getAttribute('aria-pressed')).toBe('true');
-    await click('Authorize with GitHub');
-    const startCalls = fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/register/start'));
-    expect(JSON.parse(String(startCalls.at(-1)?.[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
   });
   it('reopens authorization with a new request instead of the consumed URL', async () => {
     state = 'pending_oauth';
