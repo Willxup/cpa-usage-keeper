@@ -582,6 +582,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   gap: 8px;
   margin: 0;
   padding: 12px 14px 12px 28px;
+  list-style: disc;
   border: 1px solid var(--border-color);
   border-radius: 14px;
   background: var(--bg-secondary);
@@ -771,6 +772,18 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   .syncFacts {
     grid-template-columns: 1fr;
+  }
+
+  .stepFooterSwap,
+  .profileFooter {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .profileFooterRight {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
   }
 }
 

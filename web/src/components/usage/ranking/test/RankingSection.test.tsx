@@ -422,6 +422,11 @@ describe('admin ranking', () => {
     expect(manageTrigger).toBeDefined();
     expect(manageTrigger!.querySelector('img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/42?v=4');
     await act(async () => manageTrigger!.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    await click('Leave');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await click('Cancel');
+    expect(dialog.contains(document.activeElement)).toBe(true);
     await click('Leave');
     expect(calls().filter((path) => path.endsWith('/withdraw'))).toHaveLength(0);
     await click('Confirm withdrawal');

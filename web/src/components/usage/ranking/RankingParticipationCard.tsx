@@ -184,6 +184,17 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     };
   }, [step, viewKey, fallbackOpen, catalog.loading]);
 
+  // 内部步骤切换卸载原按钮后，若焦点落回 body，自动归位至弹窗新步骤的首个可交互按钮以维持焦点环。
+  useLayoutEffect(() => {
+    if (step === null || direction === 'none') return;
+    const dialog = viewportRef.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const target = dialog.querySelector<HTMLElement>(
+      '.modal-footer button:not(:disabled), .modal-body button:not(:disabled), .modal-close:not(:disabled)',
+    );
+    (target ?? dialog).focus();
+  }, [step, viewKey, direction]);
+
   const authorize = async (selectedAvatar?: string) => {
     const url = new URL(appPath('/ranking'), window.location.origin);
     url.searchParams.set('ranking_oauth', '1');
