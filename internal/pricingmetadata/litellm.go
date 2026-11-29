@@ -73,8 +73,14 @@ func liteLLMProviderID(provider string) string {
 		return "google-vertex"
 	case "vertex_ai-anthropic_models":
 		return "google-vertex-anthropic"
+	case "vertex_ai-mistral_models":
+		return "google-vertex-mistral"
 	case "bedrock", "bedrock_converse":
 		return "amazon-bedrock"
+	case "bedrock_mantle":
+		return "amazon-bedrock-mantle"
+	case "azure_ai":
+		return "azure-ai"
 	case "x_ai":
 		return "xai"
 	case "moonshot":
@@ -85,6 +91,12 @@ func liteLLMProviderID(provider string) string {
 		return "alibaba"
 	case "cohere_chat":
 		return "cohere"
+	case "xiaomi_mimo":
+		return "xiaomi"
+	case "meta_llama":
+		return "meta"
+	case "vercel_ai_gateway":
+		return "vercel"
 	default:
 		return provider
 	}
