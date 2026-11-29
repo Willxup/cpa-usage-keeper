@@ -84,6 +84,7 @@ func TestLiteLLMNormalizesProvidersAndPreservesMissingAndZeroPrices(t *testing.T
 func TestLiteLLMProviderAliases(t *testing.T) {
 	for _, tc := range []struct{ raw, want string }{
 		{"xiaomi_mimo", "xiaomi"}, {"meta_llama", "meta"}, {"azure_ai", "azure-ai"},
+		{"bigmodel", "zhipuai"}, {"vertex_ai-openai_models", "google-vertex"},
 		{"bedrock_mantle", "amazon-bedrock-mantle"}, {"vertex_ai-mistral_models", "google-vertex-mistral"},
 		{"vercel_ai_gateway", "vercel"}, {"kyma", "kyma"},
 	} {

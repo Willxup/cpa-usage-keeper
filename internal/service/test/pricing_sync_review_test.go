@@ -98,6 +98,8 @@ func TestPricingSyncPrefersLiteLLMOfficialProviderAliases(t *testing.T) {
 		{"dashscope", "qwen-plus", "alibaba-cn", 0.4, 1.2},
 		{"qwencloud", "qwen-plus", "alibaba", 0.4, 1.2},
 		{"qwen_ai_platform", "qwen-plus", "alibaba-cn", 0.4, 1.2},
+		{"bigmodel", "glm-5.3-flashx", "zhipuai", 0.285714, 1},
+		{"vertex_ai-openai_models", "gemma-4-26b-a4b-it-maas", "google-vertex", 0.15, 0.6},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			catalog := fmt.Sprintf(`{

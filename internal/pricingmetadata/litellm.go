@@ -69,7 +69,7 @@ func liteLLMProviderID(provider string) string {
 		return "openai"
 	case "gemini":
 		return "google"
-	case "vertex_ai", "vertex_ai-language-models":
+	case "vertex_ai", "vertex_ai-language-models", "vertex_ai-openai_models":
 		return "google-vertex"
 	case "vertex_ai-anthropic_models":
 		return "google-vertex-anthropic"
@@ -91,6 +91,8 @@ func liteLLMProviderID(provider string) string {
 		return "alibaba"
 	case "cohere_chat":
 		return "cohere"
+	case "bigmodel":
+		return "zhipuai"
 	case "xiaomi_mimo":
 		return "xiaomi"
 	case "meta_llama":
