@@ -17,8 +17,12 @@ export function RankingSection({ ref, onAuthRequired }: { ref?: Ref<RankingHandl
   useImperativeHandle(ref, () => ({ refresh }), [refresh]);
   const seat = status.data;
   return <div className={styles.section}>
-    <RankingParticipationCard status={status} catalog={catalog} refresh={refresh} onAuthRequired={onAuthRequired} />
-    <RankingLeaderboardCard ref={board} catalog={catalog} onAuthRequired={onAuthRequired}
-      highlightClientId={seat?.status === 'active' || seat?.status === 'disabled' ? seat.client_id : undefined} />
+    <RankingLeaderboardCard
+      ref={board}
+      catalog={catalog}
+      onAuthRequired={onAuthRequired}
+      highlightClientId={seat?.status === 'active' || seat?.status === 'disabled' ? seat.client_id : undefined}
+      action={<RankingParticipationCard status={status} catalog={catalog} refresh={refresh} onAuthRequired={onAuthRequired} />}
+    />
   </div>;
 }

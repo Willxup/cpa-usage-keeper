@@ -1,11 +1,11 @@
 export const rankingEn = {
   participation_title: 'Participation', participation_help_label: 'About participation',
-  participation_help: 'Only model names, token usage, request counts and average latency are reported by UTC day. API keys, request URLs and conversation content are not included.',
+  participation_help: 'Display name is synced from GitHub upon authorization. Only model names, token usage, request counts and average latency are reported by UTC day; API keys, request URLs and conversation content are not included.',
   unregistered: 'Not joined', pending_oauth: 'Pending authorization', active: 'Participating', disabled: 'Restricted',
   join_action: 'Join Leaderboard', waiting: 'Waiting for GitHub authorization', reopen: 'Open authorization page',
   sync_now: 'Sync now', leave: 'Leave', last_sync: 'Last sync', join_modal_title: 'Choose an avatar', avatar: 'Avatar {{id}}', authorize: 'Authorize with GitHub',
   withdraw_modal_title: 'Leave leaderboard?', withdraw_body: 'Reporting will stop and your entry will be removed. You can rejoin anytime.', confirm_withdraw: 'Confirm withdrawal',
-  leaderboard_title: 'Leaderboard', leaderboard_help_label: 'Leaderboard scoring and interval', board: 'Leaderboard type', period: 'Period', people: '{{count}}',
+  leaderboard_title: 'Leaderboard', leaderboard_help_label: 'Leaderboard scoring and interval', board: 'Leaderboard type', period: 'Period',
   board_overall: 'Overall', board_usage: 'Token Usage', board_cache: 'Cache Reuse', board_success: 'Reliability', board_ttft: 'First-Token Latency',
   today: 'Today', yesterday: 'Yesterday', week: 'Last Week', month: 'Last Month',
   help_overall: 'Scores combine usage (40), reliability (30), cache reuse (20) and first-token latency (10), for a total of 100 points.',
@@ -17,11 +17,11 @@ export const rankingEn = {
   empty_title: 'No leaderboard entries', not_ready_title: 'Leaderboard cache is being generated. Refresh later.', load_failed: 'Could not load ranking data.', action_failed: 'The ranking action failed. Try again.',
 };
 export const rankingZh: typeof rankingEn = {
-  participation_title: '本机参榜', participation_help_label: '参榜上报说明', participation_help: '仅按 UTC 自然日汇总上报模型名称、Token 用量、请求数与平均延迟，不包含 API Key、请求地址或对话内容。',
+  participation_title: '本机参榜', participation_help_label: '参榜上报说明', participation_help: '参榜昵称由 GitHub 授权自动同步；仅按 UTC 自然日汇总上报模型名称、Token 用量、请求数与平均延迟，不包含 API Key、请求地址或对话内容。',
   unregistered: '未加入', pending_oauth: '待授权', active: '已参榜', disabled: '已受限', join_action: '加入排行榜', waiting: '等待 GitHub 授权', reopen: '打开授权页',
   sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '选择头像', avatar: '头像 {{id}}', authorize: '前往 GitHub 授权',
   withdraw_modal_title: '退出排行榜？', withdraw_body: '退出后将停止上报并从榜单移除，后续可随时重新授权加入。', confirm_withdraw: '确认退出',
-  leaderboard_title: '排行榜', leaderboard_help_label: '计分口径与统计区间', board: '榜单维度', period: '统计周期', people: '{{count}} 位',
+  leaderboard_title: '排行榜', leaderboard_help_label: '计分口径与统计区间', board: '榜单维度', period: '统计周期',
   board_overall: '综合总榜', board_usage: '用量榜', board_cache: '缓存复用榜', board_success: '成功率榜', board_ttft: '首字响应榜', today: '今日', yesterday: '昨日', week: '上周', month: '上月',
   help_overall: '按用量(40)、稳定性(30)、缓存复用(20)、首字响应(10)加权计算满分 100 分。', help_usage: '按 Token 总用量排名，用量越高排名越靠前。', help_cache: '按缓存复用率排名，复用率越高排名越靠前。',
   help_success: '按实际成功率的 Wilson 置信下限计分，得分越高排名越靠前。', help_ttft: '实测平均首字延迟，越低排名越靠前。', interval: '统计区间：UTC {{start}} ~ {{end}}（不含结束日）· 缓存更新：{{generated}}',
@@ -30,11 +30,11 @@ export const rankingZh: typeof rankingEn = {
   empty_title: '暂无上榜数据', not_ready_title: '榜单缓存生成中，请稍后刷新', load_failed: '排行榜数据加载失败', action_failed: '参榜操作失败，请重试',
 };
 export const rankingTw: typeof rankingEn = {
-  participation_title: '本機參榜', participation_help_label: '參榜上報說明', participation_help: '僅按 UTC 自然日彙總上報模型名稱、Token 用量、請求數與平均延遲，不包含 API Key、請求網址或對話內容。',
+  participation_title: '本機參榜', participation_help_label: '參榜上報說明', participation_help: '參榜暱稱由 GitHub 授權自動同步；僅按 UTC 自然日彙總上報模型名稱、Token 用量、請求數與平均延遲，不包含 API Key、請求網址或對話內容。',
   unregistered: '未加入', pending_oauth: '待授權', active: '已參榜', disabled: '已受限', join_action: '加入排行榜', waiting: '等待 GitHub 授權', reopen: '開啟授權頁',
   sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '選擇頭像', avatar: '頭像 {{id}}', authorize: '前往 GitHub 授權',
   withdraw_modal_title: '退出排行榜？', withdraw_body: '退出後將停止上報並從榜單移除，後續可隨時重新授權加入。', confirm_withdraw: '確認退出',
-  leaderboard_title: '排行榜', leaderboard_help_label: '計分方式與統計區間', board: '榜單類型', period: '統計週期', people: '{{count}} 位',
+  leaderboard_title: '排行榜', leaderboard_help_label: '計分方式與統計區間', board: '榜單類型', period: '統計週期',
   board_overall: '綜合總榜', board_usage: '用量榜', board_cache: '快取複用榜', board_success: '成功率榜', board_ttft: '首字回應榜', today: '今日', yesterday: '昨日', week: '上週', month: '上月',
   help_overall: '按用量(40)、穩定性(30)、快取複用(20)、首字回應(10)加權計算滿分 100 分。', help_usage: '按 Token 總用量排名，用量越高排名越靠前。', help_cache: '按快取複用率排名，複用率越高排名越靠前。',
   help_success: '按實際成功率的 Wilson 信賴下限計分，得分越高排名越靠前。', help_ttft: '實測平均首字延遲，越低排名越靠前。', interval: '統計區間：UTC {{start}} ~ {{end}}（不含結束日）· 快取更新：{{generated}}',

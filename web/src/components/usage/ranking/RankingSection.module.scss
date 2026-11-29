@@ -1,39 +1,683 @@
 @use '@/styles/variables' as *;
 @use '@/styles/mixins' as *;
 
-.section { display: grid; align-content: start; min-width: 0; gap: 18px; }
-.card { min-width: 0; height: auto; min-height: auto; overflow: visible; }
-.card > :global(.card-header):last-child { margin-bottom: 0; }
-.card :global(.keeper-card-title) { white-space: nowrap; }
-.card > :global(.card-header) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-.meta, .controls, .identity, .seat, .pending, .errorBox {
-  display: flex; align-items: center; gap: $spacing-sm;
+.section {
+  display: grid;
+  align-content: start;
+  min-width: 0;
 }
-.controls, .seat { flex-wrap: wrap; }
-.seat { justify-content: space-between; }
-.identity { min-width: 0; overflow-wrap: anywhere; }
-.badge { @include card-count-badge; }
-.avatar { display: inline-block; border-radius: $radius-md; flex: none; background: var(--bg-tertiary); object-fit: cover; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); justify-items: center; gap: $spacing-sm; padding: 4px; max-height: 320px; overflow-y: auto; }
-.choice {
-  width: 52px; height: 52px; display: grid; place-items: center; cursor: pointer; background: var(--bg-secondary);
-  border: 1px solid var(--border-color); border-radius: $radius-md; transition: border-color $transition-fast, background-color $transition-fast;
-  &:hover { border-color: var(--border-hover); background: var(--bg-hover); }
-  &[aria-pressed='true'], &:focus-visible { border-color: var(--primary-color); outline: 2px solid var(--primary-color); outline-offset: 1px; }
+
+.card {
+  min-width: 0;
+  height: auto;
+  min-height: auto;
+  overflow: visible;
 }
-.busy { display: grid; place-items: center; padding: $spacing-lg; }
-.errorBox { padding: $spacing-sm $spacing-md; color: var(--danger-color); }
-.tableWrapper { max-width: 100%; overflow-x: auto; border-radius: 0 0 var(--keeper-card-radius, 18px) var(--keeper-card-radius, 18px); transition: opacity $transition-fast; }
-.tableWrapper[aria-busy='true'] { opacity: .6; }
+
+.card :global(.keeper-card-title) {
+  white-space: nowrap;
+}
+
+.card > :global(.card-header) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.meta,
+.identity,
+.modalTitleTrack {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.identity {
+  min-width: 0;
+}
+
+.participantName {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.headerExtra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.filterGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.participationSlot,
+.participationTriggerWrap {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+// 与紧凑胶囊切换器保持同一套外槽+内胶囊层级与圆润度。
+.profileShell {
+  min-height: 34px;
+  padding: 3px;
+  max-width: 220px;
+
+  :global(.main-action-button) {
+    min-height: 26px;
+    padding: 4px 12px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+}
+
+.profileShellBound {
+  :global(.main-action-button) {
+    padding: 3px 11px 3px 5px;
+  }
+}
+
+.profileTriggerName {
+  min-width: 0;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.restrictedDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger-color);
+  flex: 0 0 auto;
+}
+
+// 移动端两个下拉统一为 Keeper 胶囊外观，拒绝默认方框与浮夸阴影。
+.pillSelect {
+  min-width: 0;
+
+  > button {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+    transition: border-color $transition-fast, background-color $transition-fast, box-shadow $transition-fast;
+
+    &:hover:not(:disabled) {
+      border-color: var(--border-hover);
+      background: color-mix(in srgb, var(--bg-secondary) 60%, var(--bg-tertiary));
+    }
+
+    &:focus,
+    &:focus-visible,
+    &[aria-expanded='true'] {
+      outline: none;
+      border-color: var(--primary-color);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 16%, transparent);
+    }
+  }
+}
+
+.badge {
+  @include card-count-badge;
+}
+
+.badgeActive {
+  color: var(--success-badge-text);
+  background: var(--success-badge-bg);
+}
+
+.badgeRestricted {
+  color: var(--failure-badge-text);
+  background: var(--failure-badge-bg);
+}
+
+// 全部头像统一为正圆。
+.avatar {
+  display: inline-block;
+  border-radius: 50%;
+  flex: none;
+  background: var(--bg-tertiary);
+  object-fit: cover;
+}
+
+// 前三名优胜领奖台 + 表格容器
+.results {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: opacity $transition-fast;
+}
+
+.results[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.podiumGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+  padding: 18px var(--keeper-card-header-padding-x, 22px) 22px;
+
+  &[data-count='1'] {
+    grid-template-columns: minmax(0, 360px);
+    justify-content: center;
+
+    .podiumCard1 {
+      grid-column: 1;
+    }
+  }
+}
+
+.podiumCard {
+  --podium-accent: var(--primary-color);
+
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    'rank avatar'
+    '. .'
+    'identity value';
+  min-width: 0;
+  min-height: 132px;
+  gap: 8px 12px;
+  padding: 15px 16px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-top: 3px solid var(--podium-accent);
+  border-radius: 20px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--podium-accent) 10%, var(--bg-secondary)),
+    var(--bg-secondary)
+  );
+  box-shadow: var(--shadow);
+
+  &::after {
+    position: absolute;
+    right: -38px;
+    bottom: -50px;
+    width: 112px;
+    height: 112px;
+    border: 16px solid color-mix(in srgb, var(--podium-accent) 13%, transparent);
+    border-radius: 50%;
+    pointer-events: none;
+    content: '';
+  }
+}
+
+.podiumCard1 {
+  --podium-accent: #c99a2e;
+
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 142px;
+}
+
+.podiumCard2 {
+  --podium-accent: #9aa0a6;
+
+  grid-column: 1;
+  grid-row: 1;
+  transform: translateY(10px);
+}
+
+.podiumCard3 {
+  --podium-accent: #b7794a;
+
+  grid-column: 3;
+  grid-row: 1;
+  transform: translateY(10px);
+}
+
+.podiumLocal {
+  border-color: color-mix(in srgb, var(--podium-accent) 48%, var(--border-color));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--podium-accent) 16%, transparent), var(--shadow);
+}
+
+.podiumRank {
+  position: relative;
+  z-index: 1;
+  grid-area: rank;
+  display: grid;
+  align-self: start;
+  gap: 2px;
+
+  span {
+    color: var(--text-secondary);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  strong {
+    color: var(--podium-accent);
+    font-size: 30px;
+    font-style: italic;
+    font-weight: 850;
+    line-height: 0.94;
+    letter-spacing: -0.06em;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.podiumAvatarWrap {
+  position: relative;
+  z-index: 1;
+  grid-area: avatar;
+  align-self: start;
+  justify-self: end;
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--podium-accent) 42%, var(--border-color));
+  background: var(--bg-primary);
+}
+
+.podiumIdentity {
+  position: relative;
+  z-index: 1;
+  grid-area: identity;
+  align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.podiumName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.podiumValue {
+  position: relative;
+  z-index: 1;
+  grid-area: value;
+  align-self: end;
+  justify-self: end;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.podiumValueMedium {
+  font-size: 16px;
+}
+
+.podiumValueCompact {
+  font-size: 14px;
+}
+
+// 表格与前三名奖牌圆章
+.tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  border-top: 1px solid var(--border-color);
+  border-radius: 0 0 var(--keeper-card-radius, 24px) var(--keeper-card-radius, 24px);
+}
+
 .table {
-  border-collapse: collapse; width: 100%; font-size: 12px;
-  td, th { padding: 11px 14px; border-bottom: 1px solid var(--border-color); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  th { background: var(--bg-quinary); color: var(--text-secondary); font-weight: 600; }
-  td:first-child, th:first-child { text-align: center; width: 64px; padding-left: var(--keeper-card-header-padding-x, 20px); }
-  td:nth-child(2), th:nth-child(2) { text-align: left; }
-  td:last-child, th:last-child { padding-right: var(--keeper-card-header-padding-x, 20px); }
-  tbody tr:last-child td { border-bottom: 0; }
-  tbody tr:hover { background: var(--bg-hover); }
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+
+  td,
+  th {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  th {
+    background: color-mix(in srgb, var(--bg-secondary) 76%, transparent);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  td:first-child,
+  th:first-child {
+    text-align: center;
+    width: 64px;
+    padding-left: var(--keeper-card-header-padding-x, 22px);
+  }
+
+  td:nth-child(2),
+  th:nth-child(2) {
+    text-align: left;
+  }
+
+  td:last-child,
+  th:last-child {
+    padding-right: var(--keeper-card-header-padding-x, 22px);
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tbody tr:hover {
+    background: var(--bg-hover);
+  }
 }
-.local { background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-primary)); }
-@media (prefers-reduced-motion: reduce) { .tableWrapper { transition: none; } }
+
+.primaryMetricCell {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.rankBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.rankBadge1 {
+  color: #fff;
+  background: #c99a2e;
+}
+
+.rankBadge2 {
+  color: var(--text-primary);
+  border: 1px solid color-mix(in srgb, #9aa0a6 55%, var(--border-color));
+  background: color-mix(in srgb, #9aa0a6 20%, var(--bg-secondary));
+}
+
+.rankBadge3 {
+  color: #fff;
+  background: #b7794a;
+}
+
+.local {
+  background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-primary));
+}
+
+// 弹窗与提示条统一样式
+.modalStack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  justify-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  max-height: min(340px, 50vh);
+  overflow-y: auto;
+}
+
+.choice {
+  width: 52px;
+  height: 52px;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: transparent;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  transition: border-color $transition-fast, background-color $transition-fast, box-shadow $transition-fast, transform $transition-fast;
+
+  &:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-secondary);
+    transform: translateY(-1px);
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--primary-color);
+    background: var(--bg-secondary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 18%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.profileIdentity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.profileIdentityText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+
+  strong {
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  span {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.syncFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+
+  > div {
+    padding: 11px 13px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--bg-secondary);
+  }
+
+  dt {
+    color: var(--text-secondary);
+    font-size: 11px;
+  }
+
+  dd {
+    margin: 4px 0 0;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pendingCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirmText {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.profileFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.profileFooterRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.busy {
+  display: grid;
+  place-items: center;
+  padding: $spacing-xl;
+}
+
+.cardErrorBox,
+.modalErrorBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: 14px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cardErrorBox {
+  margin: 16px var(--keeper-card-header-padding-x, 22px);
+}
+
+@include mobile {
+  .card > :global(.card-header) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .card > :global(.card-header) > :global(.keeper-card-actions),
+  .headerExtra {
+    display: contents;
+  }
+
+  .participationSlot {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .filterGroup {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  .profileTriggerName {
+    max-width: 96px;
+  }
+
+  .podiumGrid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 16px 16px;
+    gap: 10px;
+  }
+
+  .podiumCard1,
+  .podiumCard2,
+  .podiumCard3 {
+    grid-column: 1;
+    grid-row: auto;
+    min-height: 112px;
+    transform: none;
+  }
+
+  .podiumCard1 {
+    order: 1;
+  }
+
+  .podiumCard2 {
+    order: 2;
+  }
+
+  .podiumCard3 {
+    order: 3;
+  }
+
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+    gap: 8px;
+  }
+
+  .choice {
+    width: 48px;
+    height: 48px;
+  }
+
+  .syncFacts {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .results,
+  .choice {
+    transition: none;
+  }
+
+  .choice:hover {
+    transform: none;
+  }
+}
