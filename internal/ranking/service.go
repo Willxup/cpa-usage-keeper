@@ -215,6 +215,7 @@ func (s *Service) CompleteRegistration(ctx context.Context) (Completion, error) 
 		return Completion{"pending_oauth", ans.RetryAfter, 202}, nil
 	}
 	c.Status = "active"
+	c.ActivatedDay = s.now().UTC().Format(time.DateOnly)
 	c.Seat = ans.Seat
 	c.clearPending()
 	if err := s.store.SaveClient(ctx, c); err != nil {

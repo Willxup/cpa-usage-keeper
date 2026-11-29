@@ -22,6 +22,7 @@ type ClientState struct {
 	ServerIDSource   string `json:"server_id_source,omitempty"`
 	WriterSecret     string `json:"writer_secret,omitempty"`
 	Status           string `json:"status"`
+	ActivatedDay     string `json:"activated_day,omitempty"`
 	Seat
 	PendingRequestID    string     `json:"pending_request_id,omitempty"`
 	PendingAvatarID     string     `json:"pending_avatar_id,omitempty"`

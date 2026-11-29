@@ -383,3 +383,99 @@ func TestWorkerConflictGatewayAndSeatRecovery(t *testing.T) {
 		t.Fatal("query failure sent a report")
 	}
 }
+
+func TestActivationDaySkipsPreJoinYesterdayAndCatchesUpNextDay(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	for _, ts := range []time.Time{
+		time.Date(2026, 11, 29, 18, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC),
+	} {
+		if err := db.Create(&entities.UsageEvent{EventKey: ts.Format(time.RFC3339), Model: "gpt-5", Timestamp: ts}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var synced []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/v1/clients/register/start":
+			io.WriteString(w, `{"request_id":"req-1","authorize_url":"https://ranking.example/auth"}`)
+		case r.Method == "POST" && r.URL.Path == "/v1/clients/register/complete":
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, `{"client_id":"42","display_name":"Alice","avatar_id":"1"}`)
+		case r.Method == "POST" && r.URL.Path == "/v1/clients/withdraw":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/v1/clients/report/"):
+			day := strings.TrimPrefix(r.URL.Path, "/v1/clients/report/")
+			var body struct {
+				Revision string `json:"revision"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode report: %v", err)
+				return
+			}
+			synced = append(synced, day)
+			fmt.Fprintf(w, `{"revision":%q}`, body.Revision)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
+	const returnTo = "https://keeper.example/ranking?ranking_oauth=1"
+	if _, err := s.StartRegistration(ctx, "", returnTo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteRegistration(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TriggerSync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(synced, ",") != "2026-11-30" {
+		t.Fatalf("expected only activation day 2026-11-30, got %v", synced)
+	}
+
+	// 跨过 UTC 零点后，激活日成为昨日，零点前尾段迟到事件仍正常补齐。
+	late := time.Date(2026, 11, 30, 23, 58, 0, 0, time.UTC)
+	nextMorning := time.Date(2026, 12, 1, 0, 5, 0, 0, time.UTC)
+	for _, ts := range []time.Time{late, nextMorning} {
+		if err := db.Create(&entities.UsageEvent{EventKey: ts.Format(time.RFC3339), Model: "gpt-5", Timestamp: ts}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	synced = nil
+	now = nextMorning
+	if err := s.TriggerSync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(synced, ",") != "2026-11-30,2026-12-01" {
+		t.Fatalf("expected yesterday catch-up + today sync, got %v", synced)
+	}
+
+	// 退榜并于次日重新加入后，再次以新激活日为下界，不回溯前一日。
+	if err := s.Withdraw(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rejoinDay := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	if err := db.Create(&entities.UsageEvent{EventKey: rejoinDay.Format(time.RFC3339), Model: "gpt-5", Timestamp: rejoinDay}).Error; err != nil {
+		t.Fatal(err)
+	}
+	synced = nil
+	now = rejoinDay
+	if _, err := s.StartRegistration(ctx, "", returnTo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteRegistration(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TriggerSync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(synced, ",") != "2026-12-02" {
+		t.Fatalf("expected rejoin to skip pre-rejoin yesterday 2026-12-01, got %v", synced)
+	}
+}

@@ -59,6 +59,9 @@ func (s *Service) syncRound(ctx context.Context) (bool, time.Time, error) {
 	now := s.now().UTC()
 	var firstErr error
 	for _, day := range []time.Time{now.AddDate(0, 0, -1), now} {
+		if len(c.ActivatedDay) == len(time.DateOnly) && day.Format(time.DateOnly) < c.ActivatedDay {
+			continue
+		}
 		err = s.syncDay(ctx, &c, &r, day)
 		if ctx.Err() != nil {
 			return c.Status == "disabled", s.retryAt, ctx.Err()
