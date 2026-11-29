@@ -2,11 +2,11 @@ export const USAGE_TAB_OPTIONS = [
   'overview',
   'realtime',
   'analysis',
+  'ranking',
   'events',
   'credentials',
   'ai-provider',
   'models',
-  'ranking',
   'settings',
 ] as const;
 
@@ -17,11 +17,11 @@ const USAGE_TAB_PATHS: Record<UsageTab, string> = {
   overview: '/overview',
   realtime: '/realtime',
   analysis: '/analysis',
+  ranking: '/ranking',
   events: '/request-events',
   'credentials': '/credentials',
   'ai-provider': '/ai-provider',
   models: '/models',
-  ranking: '/ranking',
   settings: '/settings',
 };
 

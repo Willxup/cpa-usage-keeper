@@ -743,8 +743,18 @@ for (const [tab, expected] of [
 }
 
 describe('UsagePage tab labels', () => {
-  it('adds ranking between models and settings only when enabled, without usage filters', () => {
-    expect(getUsageTabOptions(key => key, true).map(tab => tab.value).slice(-3)).toEqual(['models', 'ranking', 'settings']);
+  it('adds ranking right after analysis only when enabled, without usage filters', () => {
+    expect(getUsageTabOptions(key => key, true).map(tab => tab.value)).toEqual([
+      'overview',
+      'realtime',
+      'analysis',
+      'ranking',
+      'events',
+      'credentials',
+      'ai-provider',
+      'models',
+      'settings',
+    ]);
     expect(getUsageTabOptions(key => key, false).some(tab => tab.value === 'ranking')).toBe(false);
     expect(shouldShowRangeControls('ranking')).toBe(false);
     expect(shouldShowApiKeyFilter('ranking')).toBe(false);
