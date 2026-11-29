@@ -325,8 +325,10 @@ func pricingModelFamily(model string) string {
 		return "minimax"
 	case strings.HasPrefix(normalized, "moonshot") || strings.HasPrefix(normalized, "kimi"):
 		return "moonshot"
-	case strings.HasPrefix(normalized, "doubao"), strings.HasPrefix(normalized, "seed"):
+	case strings.HasPrefix(normalized, "doubao"):
 		return "doubao"
+	case strings.HasPrefix(normalized, "seed"), strings.HasPrefix(normalized, "dolaseed"):
+		return "byteplus"
 	// Mistral 的子系列不都以厂商品牌开头，open/labs 仍属于模型身份。
 	case strings.HasPrefix(normalized, "mistral"), strings.HasPrefix(normalized, "devstral"),
 		strings.HasPrefix(normalized, "codestral"), strings.HasPrefix(normalized, "magistral"),
@@ -369,6 +371,8 @@ func officialPricingProvidersByFamily(family string) []string {
 		return []string{"moonshotai-cn", "moonshotai"}
 	case "doubao":
 		return []string{"volcengine", "byteplus", "doubao"}
+	case "byteplus":
+		return []string{"byteplus", "volcengine", "doubao"}
 	case "mistral":
 		return []string{"mistral", "google-vertex-mistral", "azure-ai"}
 	case "cohere":
