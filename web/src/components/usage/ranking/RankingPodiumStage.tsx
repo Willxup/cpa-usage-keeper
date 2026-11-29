@@ -297,7 +297,7 @@ export function RankingPodiumStage({
           return (
             <article
               key={entry.client_id}
-              className={`${styles.podiumCard} ${slotClass} ${toneClass} ${local ? styles.podiumLocal : ''}`.trim()}
+              className={`${styles.podiumCard} ${slotClass} ${toneClass}`.trim()}
               style={{
                 '--podium-step': stageOrder,
                 ...(board !== 'ttft' && { '--podium-ratio': ratio.toFixed(4) }),

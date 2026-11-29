@@ -251,24 +251,6 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   grid-row: 1;
 }
 
-.podiumLocal {
-  --settings-item-border-hover: color-mix(in srgb, var(--primary-color) 58%, var(--border-hover));
-  --settings-item-shadow-hover:
-    0 0 0 2px color-mix(in srgb, var(--primary-color) 16%, transparent),
-    0 3px 6px -1px rgba(0, 0, 0, 0.08),
-    0 10px 20px -3px rgba(0, 0, 0, 0.12);
-
-  border-color: color-mix(in srgb, var(--primary-color) 48%, var(--border-color));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 14%, transparent), var(--shadow);
-
-  :global([data-theme='dark']) & {
-    --settings-item-shadow-hover:
-      0 0 0 2px color-mix(in srgb, var(--primary-color) 18%, transparent),
-      0 4px 8px -1px rgba(0, 0, 0, 0.35),
-      0 12px 24px -4px rgba(0, 0, 0, 0.48);
-  }
-}
-
 // 顶部身份栏：左渐变环圆头像 + 昵称，右大气 NO.1/2/3 荣誉印章
 .podiumHeader {
   display: flex;
