@@ -33,5 +33,31 @@ export function formatRankingDuration(value: string | null | undefined): string 
   return pair(86400, 'd', 3600, 'h');
 }
 
-export const formatRankingUTC = (value?: string | null) => value && Number.isFinite(Date.parse(value))
-  ? `${new Date(value).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '—';
+function createTimeFormatter(timeZone?: string): Intl.DateTimeFormat {
+  const baseOptions: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  };
+  const normalizedZone = timeZone?.trim();
+  if (normalizedZone) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { ...baseOptions, timeZone: normalizedZone });
+    } catch {
+      // 非法时区标识回退至运行环境默认时区，避免渲染抛错。
+    }
+  }
+  return new Intl.DateTimeFormat('en-CA', baseOptions);
+}
+
+export function formatRankingTime(value?: string | null, timeZone?: string): string {
+  if (!value) return '—';
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return '—';
+  const parts = createTimeFormatter(timeZone).formatToParts(new Date(timestamp));
+  const lookup = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${lookup('year')}-${lookup('month')}-${lookup('day')} ${lookup('hour')}:${lookup('minute')}`;
+}

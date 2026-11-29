@@ -29,7 +29,6 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   height: auto;
   min-height: auto;
   overflow: visible;
-  background-color: #ffffff;
 }
 
 :global([data-theme='dark']) .card {
@@ -37,20 +36,20 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --rank2-soft: rgba(245, 158, 11, 0.18);
   --rank3-soft: rgba(56, 189, 248, 0.16);
   --podium-surface: #252321;
-
-  background-color: var(--bg-primary);
 }
 
 .card :global(.keeper-card-title) {
   white-space: nowrap;
 }
 
-.card > :global(.card-header) {
+.card:global(.card-flush) > :global(.card-header) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
+  padding-bottom: 12px;
+  border-bottom: 0;
 }
 
 .card > :global(.card-header) > :global(.keeper-card-actions) {
@@ -134,17 +133,13 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 // -----------------------------------------------------------------------------
-// Keeper Podium Stage — 柔和顶角光晕卡片 + 雕塑感 NO.1/2/3 勋章 + 细分割线遥测
+// Keeper Podium Stage — 统一通透卡片画布 + 悬浮顶角柔光领奖台 + 无框微遥测
 // -----------------------------------------------------------------------------
 .podiumStage {
   position: relative;
-  padding: 20px var(--keeper-card-header-padding-x, 22px) 22px;
-  border-bottom: 1px solid var(--border-color);
-  background: #ffffff;
-}
-
-:global([data-theme='dark']) .podiumStage {
-  background: var(--bg-primary);
+  padding: 4px var(--keeper-card-header-padding-x, 22px) 18px;
+  border-bottom: 0;
+  background: transparent;
 }
 
 .podiumGrid {
@@ -663,14 +658,14 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
-// 底部无框细分割线微遥测条（彻底消除卡片套小框的局促感）
+// 底部无分割线通透微遥测条（由上方进度条自然分区，消除卡片内多余横竖线）
 .telemetryStrip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  padding-top: 12px;
-  margin-top: 2px;
-  border-top: 1px solid color-mix(in srgb, var(--border-color) 85%, transparent);
+  gap: 12px;
+  padding-top: 4px;
+  margin-top: 0;
+  border-top: 0;
   min-width: 0;
 }
 
@@ -681,22 +676,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   justify-content: center;
   gap: 3px;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-
-  &:first-child {
-    padding-left: 0;
-  }
-
-  &:last-child {
-    padding-right: 0;
-  }
-
-  &:not(:first-child) {
-    border-left: 1px solid color-mix(in srgb, var(--border-color) 85%, transparent);
-  }
 }
 
 .telemetryHead {
@@ -786,15 +769,15 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   td,
   th {
     padding: 11px 14px;
-    border-bottom: 1px solid var(--border-color);
     text-align: right;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
-  // 对齐 RequestEventsDetailsCard：表头无灰底色带，保持纯净透明 + 底部分割线
+  // 对齐 RequestEventsDetailsCard：表头无灰底色带，仅保留克制清晰的表头底部分割线
   th {
     background: transparent;
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 82%, transparent);
     color: var(--text-secondary);
     font-size: 11px;
     font-weight: 700;
@@ -802,6 +785,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   td {
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 48%, transparent);
     color: var(--text-primary);
     transition: background-color 0.16s ease;
   }
@@ -869,7 +853,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
 .local {
   td {
-    background: color-mix(in srgb, var(--primary-color) 7%, #ffffff);
+    background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-primary));
   }
 
   td:first-child {
@@ -1022,9 +1006,48 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   font-weight: 600;
 }
 
+.sourceFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 18px var(--keeper-card-header-padding-x, 22px) 18px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sourcePrefix {
+  color: var(--text-tertiary);
+}
+
+.sourceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 4px;
+  transition: color $transition-fast;
+
+  &:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
 @include mobile {
-  .card > :global(.card-header) {
-    padding: 16px 16px 14px;
+  .card:global(.card-flush) > :global(.card-header) {
+    padding: 16px 16px 10px;
+    border-bottom: 0;
     gap: 10px 12px;
   }
 
@@ -1034,7 +1057,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .podiumStage {
-    padding: 14px 16px 16px;
+    padding: 2px 16px 14px;
   }
 
   .podiumGrid,
@@ -1091,6 +1114,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   .cardErrorBox {
     margin: 14px 16px;
+  }
+
+  .sourceFooter {
+    padding: 14px 16px 16px;
   }
 }
 

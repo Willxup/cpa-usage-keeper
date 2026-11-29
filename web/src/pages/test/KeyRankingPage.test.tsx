@@ -21,7 +21,7 @@ it('keeps viewer ranking read-only, refreshes only the board and gates the nav i
     await act(async () => root.render(<KeyRankingPage onNavigate={() => {}} rankingEnabled />));
     expect(host.querySelector('[href="/key-ranking"]')).not.toBeNull();
     expect(host.querySelectorAll('.card')).toHaveLength(1);
-    expect(host.textContent).toContain('Alice'); expect(host.textContent).not.toContain('This Instance');
+    expect(host.textContent).toContain('Alice'); expect(host.textContent).not.toContain('My Rank');
     expect(host.querySelector('[data-dashboard-filter]')).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!.click());
     expect(requests.sort()).toEqual(['/api/v1/ranking/avatars/catalog', '/api/v1/ranking/leaderboards/overall/today', '/api/v1/ranking/leaderboards/overall/today?refresh=1']);

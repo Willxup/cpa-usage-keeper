@@ -6,7 +6,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
+import { IconExternalLink, IconGithub } from '@/components/ui/icons';
 import { ApiError } from '@/lib/api';
+import { RANKING_SERVICE_REPOSITORY_URL } from '@/utils/constants';
 import { formatRankingCount, formatRankingDuration } from './formatRankingMetrics';
 import { boards, fetchLeaderboard, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
 import { RankingAvatar } from './RankingAvatar';
@@ -247,6 +249,19 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
       ) : (
         <RankingResults key={`${snapshot.board}/${snapshot.period}`} data={snapshot} loading={loading} catalog={catalog} highlightClientId={highlightClientId} />
       )}
+      <div className={styles.sourceFooter} data-ranking-source-footer="">
+        <span className={styles.sourcePrefix}>{t('ranking.service_source_prefix')}</span>
+        <a
+          className={styles.sourceLink}
+          href={RANKING_SERVICE_REPOSITORY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <IconGithub size={12} aria-hidden="true" />
+          <span>cpa-usage-ranking</span>
+          <IconExternalLink size={11} aria-hidden="true" />
+        </a>
+      </div>
     </Card>
   );
 }

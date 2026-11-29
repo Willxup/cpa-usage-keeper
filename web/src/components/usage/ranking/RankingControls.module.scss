@@ -3,7 +3,7 @@
 
 $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-// 头部右侧控制区：复用原生 PillSwitcher 与 MainActionButton，不覆盖通用控件色彩与阴影。
+// 头部右侧控制区：复用原生 PillSwitcher(toolbar) 与 MainActionButton，1:1 对齐 40px 外高、30px 内高与 12px 字号。
 .headerControls {
   display: inline-flex;
   flex-wrap: wrap;
@@ -14,9 +14,22 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   max-width: 100%;
 }
 
-.periodSwitcher,
-.periodOption {
+.periodSwitcher {
+  min-height: 40px;
   min-width: 0;
+  padding: 4px;
+}
+
+.headerControls .periodSwitcher .periodOption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  min-width: 0;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .participationSlot,
@@ -28,29 +41,34 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   max-width: 100%;
 }
 
-// 与紧凑胶囊切换器保持同一套外槽+内胶囊紧凑尺寸，完全沿用 MainActionButton 原生主题外观。
-.profileShell {
-  min-height: 34px;
-  padding: 3px;
-  max-width: 220px;
+// 与周期切换器保持 1:1 统一高度（桌面 40px、移动端 38px）与 12px 字号，完全沿用 MainActionButton 原生主题色彩。
+.profileShell:global(.main-action-button-shell) {
+  min-height: 40px;
+  padding: 4px;
+  max-width: min(280px, 100%);
 
-  :global(.main-action-button) {
-    min-height: 26px;
-    padding: 4px 12px;
-    font-size: 11px;
+  :global(.btn.btn-action.main-action-button) {
+    min-height: 30px;
+    padding: 5px 14px;
+    font-size: 12px;
     font-weight: 700;
   }
 }
 
-.profileShellBound {
-  :global(.main-action-button) {
-    padding: 3px 11px 3px 5px;
+.profileShellBound:global(.main-action-button-shell) {
+  :global(.btn.btn-action.main-action-button) {
+    padding: 4px 13px 4px 7px;
+    gap: 7px;
+
+    > span:not(:global(.loading-spinner)) {
+      gap: 7px;
+    }
   }
 }
 
 .profileTriggerName {
   min-width: 0;
-  max-width: 140px;
+  max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -64,11 +82,11 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   flex: 0 0 auto;
 }
 
-// 卡片头部下方的独立榜单维度透镜栏：干净纯白表面 + 中性 Keeper 胶囊轨道。
+// 卡片头部下方的独立榜单维度透镜栏：透明融入卡片底面，去除多余横向分割线与同心双边框。
 .lensBarShell {
-  padding: 11px var(--keeper-card-header-padding-x, 22px);
-  border-bottom: 1px solid var(--border-color);
-  background: #ffffff;
+  padding: 2px var(--keeper-card-header-padding-x, 22px) 14px;
+  border-bottom: 0;
+  background: transparent;
   min-width: 0;
 }
 
@@ -83,7 +101,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  border: 1px solid var(--border-color);
+  border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
   border-radius: $radius-full;
   background: var(--bg-secondary);
 
@@ -102,9 +120,9 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   opacity: 0;
   pointer-events: none;
   border-radius: $radius-full;
-  border: 1px solid var(--border-color);
+  border: 0;
   background: #ffffff;
-  box-shadow: var(--shadow);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   will-change: transform, width;
   transition: none;
 
@@ -128,7 +146,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   gap: 6px;
   min-height: 30px;
   padding: 5px 14px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: $radius-full;
   background: transparent;
   color: var(--text-secondary);
@@ -141,7 +159,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   transition:
     color $transition-fast,
     background-color $transition-fast,
-    border-color $transition-fast;
+    box-shadow $transition-fast;
 
   &:hover:not(:disabled) {
     color: var(--text-primary);
@@ -166,11 +184,11 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
-// 无 DOM 尺寸环境（如单元测试）时的中性激活态回退。
+// 无 DOM 尺寸环境（如单元测试）时的无内边框激活态回退，与 PillSwitcher 保持 1:1 一致。
 .lensTrack:not([data-glider-ready='true']) .lensButton[aria-pressed='true'] {
-  border-color: var(--border-color);
+  border: 0;
   background: #ffffff;
-  box-shadow: var(--shadow);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .lensOverall {
@@ -212,7 +230,109 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   line-height: 1.1;
 }
 
-// 参榜弹窗内部样式：1:1 保持 Keeper 原生中性表面与边框语义。
+// 参榜弹窗内部样式：1:1 保持 Keeper 原生中性表面与边框语义，并支持多步骤平滑高度与方向位移过渡。
+.participationModal {
+  transition: width 0.32s $spring-ease;
+}
+
+.stepViewport {
+  overflow: hidden;
+  will-change: height;
+}
+
+.stepPanel {
+  min-width: 0;
+
+  &[data-direction='forward'] {
+    animation: modal-step-forward 0.28s $spring-ease backwards;
+  }
+
+  &[data-direction='backward'] {
+    animation: modal-step-backward 0.28s $spring-ease backwards;
+  }
+}
+
+.stepTitleSwap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+
+  &[data-direction='forward'] {
+    animation: modal-title-forward 0.22s $spring-ease backwards;
+  }
+
+  &[data-direction='backward'] {
+    animation: modal-title-backward 0.22s $spring-ease backwards;
+  }
+}
+
+.stepFooterSwap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $spacing-sm;
+  width: 100%;
+  min-width: 0;
+
+  &[data-direction='forward'],
+  &[data-direction='backward'] {
+    animation: modal-footer-fade 0.22s ease backwards;
+  }
+}
+
+@keyframes modal-step-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modal-step-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modal-title-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modal-title-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modal-footer-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .modalTitleTrack {
   display: inline-flex;
   flex-wrap: wrap;
@@ -449,7 +569,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
 :global([data-theme='dark']) {
   .lensBarShell {
-    background: var(--bg-primary);
+    background: transparent;
   }
 
   .lensTrack {
@@ -458,9 +578,9 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   .lensGlider,
   .lensTrack:not([data-glider-ready='true']) .lensButton[aria-pressed='true'] {
-    border-color: var(--border-color);
+    border: 0;
     background: var(--floating-surface);
-    box-shadow: var(--shadow);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
   }
 
   .lensOverall {
@@ -487,44 +607,59 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 @include mobile {
   .headerControls {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
     width: 100%;
-    justify-content: space-between;
-    gap: 6px;
   }
 
   .periodSwitcher {
+    min-height: 38px;
     gap: 2px;
-    padding: 2px;
+    padding: 3px;
   }
 
-  .periodOption {
-    padding: 6px 7px;
+  .headerControls .periodSwitcher .periodOption {
+    min-height: 30px;
+    padding: 6px 10px;
+    font-size: 12px;
   }
 
-  .profileShell {
-    min-height: 32px;
-    padding: 2px;
-    max-width: 146px;
+  .participationSlot,
+  .participationTriggerWrap {
+    max-width: 100%;
+  }
 
-    :global(.main-action-button) {
-      min-height: 26px;
-      padding: 3px 9px;
-      font-size: 11px;
+  .profileShell:global(.main-action-button-shell) {
+    min-height: 38px;
+    padding: 3px;
+    max-width: 100%;
+
+    :global(.btn.btn-action.main-action-button) {
+      min-height: 30px;
+      padding: 5px 13px;
+      font-size: 12px;
     }
   }
 
-  .profileShellBound {
-    :global(.main-action-button) {
-      padding: 2px 8px 2px 4px;
+  .profileShellBound:global(.main-action-button-shell) {
+    :global(.btn.btn-action.main-action-button) {
+      padding: 4px 12px 4px 6px;
+      gap: 6px;
+
+      > span:not(:global(.loading-spinner)) {
+        gap: 6px;
+      }
     }
   }
 
   .profileTriggerName {
-    max-width: 84px;
+    max-width: none;
   }
 
   .lensBarShell {
-    padding: 9px 14px;
+    padding: 0 16px 12px;
   }
 
   .lensButton {
@@ -550,12 +685,22 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .participationModal,
   .lensGlider,
   .lensGlider[data-animated='true'],
   .lensButton,
   .lensIcon,
   .choice {
     transition: none;
+  }
+
+  .stepPanel[data-direction='forward'],
+  .stepPanel[data-direction='backward'],
+  .stepTitleSwap[data-direction='forward'],
+  .stepTitleSwap[data-direction='backward'],
+  .stepFooterSwap[data-direction='forward'],
+  .stepFooterSwap[data-direction='backward'] {
+    animation: none;
   }
 
   .choice:hover {

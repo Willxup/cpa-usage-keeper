@@ -6,7 +6,15 @@ import { useAvatarCatalog, useRankingResource } from './useRankingResource';
 import styles from './RankingSection.module.scss';
 
 export type { RankingHandle } from './RankingLeaderboardCard';
-export function RankingSection({ ref, onAuthRequired }: { ref?: Ref<RankingHandle>; onAuthRequired?: () => void }) {
+export function RankingSection({
+  ref,
+  timezone,
+  onAuthRequired,
+}: {
+  ref?: Ref<RankingHandle>;
+  timezone?: string;
+  onAuthRequired?: () => void;
+}) {
   const board = useRef<RankingHandle>(null);
   const catalog = useAvatarCatalog(onAuthRequired);
   const status = useRankingResource(fetchRankingStatus, onAuthRequired);
@@ -22,7 +30,7 @@ export function RankingSection({ ref, onAuthRequired }: { ref?: Ref<RankingHandl
       catalog={catalog}
       onAuthRequired={onAuthRequired}
       highlightClientId={seat?.status === 'active' || seat?.status === 'disabled' ? seat.client_id : undefined}
-      action={<RankingParticipationCard status={status} catalog={catalog} refresh={refresh} onAuthRequired={onAuthRequired} />}
+      action={<RankingParticipationCard status={status} catalog={catalog} timezone={timezone} refresh={refresh} onAuthRequired={onAuthRequired} />}
     />
   </div>;
 }

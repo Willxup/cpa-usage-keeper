@@ -165,7 +165,7 @@ export function RankingHeaderControls({
   return (
     <div className={styles.headerControls}>
       <PillSwitcher
-        variant="compact"
+        variant="toolbar"
         ariaLabel={periodAriaLabel}
         options={periodOptions}
         value={period}

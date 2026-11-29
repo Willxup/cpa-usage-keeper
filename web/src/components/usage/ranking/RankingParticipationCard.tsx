@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -6,7 +6,7 @@ import { MainActionButton } from '@/components/ui/MainActionButton';
 import { Modal } from '@/components/ui/Modal';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { ApiError, appPath } from '@/lib/api';
-import { formatRankingUTC } from './formatRankingMetrics';
+import { formatRankingTime } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
 import { cancelRegistration, startRegistration, syncRanking, withdrawRanking, type RankingStatus } from './rankingApi';
 import { type useRankingResource, type CatalogResource } from './useRankingResource';
@@ -17,15 +17,26 @@ interface Props {
   status: ReturnType<typeof useRankingResource<RankingStatus>>;
   catalog: CatalogResource;
   refresh: (force?: boolean) => Promise<void>;
+  timezone?: string;
   onAuthRequired?: () => void;
 }
 
-export function RankingParticipationCard({ status, catalog, refresh, onAuthRequired }: Props) {
+type ModalStep = 'modal' | 'join_confirm' | 'withdraw';
+type StepDirection = 'none' | 'forward' | 'backward';
+
+export function RankingParticipationCard({ status, catalog, refresh, timezone, onAuthRequired }: Props) {
   const { t } = useTranslation();
-  const [step, setStep] = useState<'modal' | 'join_confirm' | 'withdraw' | null>(null);
+  const [step, setStep] = useState<ModalStep | null>(null);
+  const [direction, setDirection] = useState<StepDirection>('none');
   const [choice, setChoice] = useState<string>();
   const [busy, setBusy] = useState('');
   const [failed, setFailed] = useState(false);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const prevHeightRef = useRef(0);
+  const avatarGridRef = useRef<HTMLDivElement | null>(null);
+  const avatarScrollTopRef = useRef(0);
+
   const seat = status.data;
   const bound = seat?.status === 'active' || seat?.status === 'disabled';
   const pending = seat?.status === 'pending_oauth';
@@ -35,6 +46,7 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
   if (Boolean(pending) !== wasPending) {
     setWasPending(Boolean(pending));
     if (wasPending && bound) {
+      setDirection('none');
       setStep(null);
       setFailed(false);
     }
@@ -61,7 +73,31 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
   const defaultId = catalog.data?.default_avatar_id;
   const avatarId = choice ?? (defaultId == null ? undefined : String(defaultId));
 
+  const viewKey = step === 'withdraw'
+    ? 'withdraw'
+    : step === 'join_confirm'
+      ? 'join_confirm'
+      : bound
+        ? 'bound'
+        : pending
+          ? 'pending'
+          : 'avatar';
+
+  // 切换前记录当前视口高度与头像列表滚动偏移，供提交后 FLIP 平滑过渡与返回还原使用。
+  const transitionToStep = (nextStep: ModalStep, dir: StepDirection) => {
+    if (avatarGridRef.current) {
+      avatarScrollTopRef.current = avatarGridRef.current.scrollTop;
+    }
+    prevHeightRef.current = viewportRef.current?.offsetHeight ?? 0;
+    setFailed(false);
+    setDirection(dir);
+    setStep(nextStep);
+  };
+
   const openJoin = () => {
+    avatarScrollTopRef.current = 0;
+    prevHeightRef.current = 0;
+    setDirection('none');
     setChoice(undefined);
     setFailed(false);
     setStep('modal');
@@ -69,15 +105,75 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
   };
 
   const openManage = () => {
+    prevHeightRef.current = 0;
+    setDirection('none');
     setFailed(false);
     setStep('modal');
   };
 
   const closeModal = () => {
     if (busy) return;
+    prevHeightRef.current = 0;
+    setDirection('none');
     setFailed(false);
     setStep(null);
   };
+
+  // 步骤切换后同步还原头像网格 scrollTop，并以 FLIP 弹簧曲线平滑插值视口高度。
+  useLayoutEffect(() => {
+    if (step === null) return;
+    if (viewKey === 'avatar' && avatarGridRef.current && avatarScrollTopRef.current > 0) {
+      avatarGridRef.current.scrollTop = avatarScrollTopRef.current;
+    }
+
+    const viewport = viewportRef.current;
+    const nextHeight = innerRef.current?.offsetHeight ?? 0;
+    const prevHeight = prevHeightRef.current;
+    prevHeightRef.current = 0;
+
+    const prefersReducedMotion = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (
+      prefersReducedMotion
+      || !viewport
+      || prevHeight <= 0
+      || nextHeight <= 0
+      || Math.abs(prevHeight - nextHeight) <= 1
+    ) {
+      if (viewport) {
+        viewport.style.height = '';
+        viewport.style.transition = '';
+      }
+      return;
+    }
+
+    viewport.style.transition = 'none';
+    viewport.style.height = `${prevHeight}px`;
+    void viewport.offsetHeight;
+    viewport.style.transition = 'height 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
+    viewport.style.height = `${nextHeight}px`;
+
+    const clearHeight = () => {
+      viewport.style.height = '';
+      viewport.style.transition = '';
+    };
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.target === viewport && event.propertyName === 'height') {
+        clearHeight();
+      }
+    };
+
+    viewport.addEventListener('transitionend', onTransitionEnd);
+    const fallbackTimer = window.setTimeout(clearHeight, 360);
+
+    return () => {
+      viewport.removeEventListener('transitionend', onTransitionEnd);
+      window.clearTimeout(fallbackTimer);
+      clearHeight();
+    };
+  }, [step, viewKey, catalog.loading]);
 
   const authorize = async (selectedAvatar?: string) => {
     const url = new URL(appPath('/ranking'), window.location.origin);
@@ -110,7 +206,7 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     </QuestionMarkHelp>
   );
 
-  const modalTitle = step === 'withdraw'
+  const modalTitleContent = step === 'withdraw'
     ? t('ranking.withdraw_modal_title')
     : step === 'join_confirm'
       ? t('ranking.join_confirm_title')
@@ -126,18 +222,35 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
         </span>
       );
 
-  const modalFooter = step === 'withdraw' ? (
+  const modalTitle = (
+    <span key={viewKey} className={styles.stepTitleSwap} data-direction={direction}>
+      {modalTitleContent}
+    </span>
+  );
+
+  const modalFooterContent = step === 'withdraw' ? (
     <>
-      <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={() => { setFailed(false); setStep('modal'); }}>
+      <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={() => transitionToStep('modal', 'backward')}>
         {t('common.cancel')}
       </Button>
-      <Button variant="danger" appearance="action" loading={busy === 'withdraw'} onClick={() => void run('withdraw', async () => { await withdrawRanking(); setStep(null); await refresh(true); })}>
+      <Button
+        variant="danger"
+        appearance="action"
+        loading={busy === 'withdraw'}
+        onClick={() => void run('withdraw', async () => {
+          await withdrawRanking();
+          prevHeightRef.current = 0;
+          setDirection('none');
+          setStep(null);
+          await refresh(true);
+        })}
+      >
         {t('ranking.confirm_withdraw')}
       </Button>
     </>
   ) : step === 'join_confirm' ? (
     <>
-      <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={() => { setFailed(false); setStep('modal'); }}>
+      <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={() => transitionToStep('modal', 'backward')}>
         {t('ranking.back')}
       </Button>
       <Button
@@ -147,6 +260,8 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
         disabled={!avatarId}
         onClick={() => void run('join', async () => {
           await authorize(avatarId);
+          prevHeightRef.current = viewportRef.current?.offsetHeight ?? 0;
+          setDirection('forward');
           setStep('modal');
         })}
       >
@@ -155,7 +270,7 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     </>
   ) : bound && seat ? (
     <div className={styles.profileFooter}>
-      <Button variant="danger" appearance="action" disabled={Boolean(busy)} onClick={() => { setFailed(false); setStep('withdraw'); }}>
+      <Button variant="danger" appearance="action" disabled={Boolean(busy)} onClick={() => transitionToStep('withdraw', 'forward')}>
         {t('ranking.leave')}
       </Button>
       <div className={styles.profileFooterRight}>
@@ -169,7 +284,19 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     </div>
   ) : pending ? (
     <>
-      <Button variant="secondary" appearance="action" loading={busy === 'cancel'} disabled={Boolean(busy) && busy !== 'cancel'} onClick={() => void run('cancel', async () => { await cancelRegistration(); setStep(null); await status.refresh(); })}>
+      <Button
+        variant="secondary"
+        appearance="action"
+        loading={busy === 'cancel'}
+        disabled={Boolean(busy) && busy !== 'cancel'}
+        onClick={() => void run('cancel', async () => {
+          await cancelRegistration();
+          prevHeightRef.current = 0;
+          setDirection('none');
+          setStep(null);
+          await status.refresh();
+        })}
+      >
         {t('common.cancel')}
       </Button>
       <Button variant="primary" appearance="action" loading={busy === 'open'} disabled={Boolean(busy) && busy !== 'open'} onClick={() => void run('open', () => authorize())}>
@@ -185,14 +312,17 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
         variant="primary"
         appearance="action"
         disabled={!avatarId || catalog.loading || Boolean(catalog.error)}
-        onClick={() => {
-          setFailed(false);
-          setStep('join_confirm');
-        }}
+        onClick={() => transitionToStep('join_confirm', 'forward')}
       >
         {t('ranking.authorize')}
       </Button>
     </>
+  );
+
+  const modalFooter = (
+    <div key={viewKey} className={styles.stepFooterSwap} data-direction={direction}>
+      {modalFooterContent}
+    </div>
   );
 
   return (
@@ -232,83 +362,94 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
       <Modal
         open={step !== null}
         title={modalTitle}
-        width={step === 'withdraw' ? 420 : step === 'join_confirm' || bound || pending ? 460 : 520}
+        width={bound || pending || step === 'withdraw' ? 460 : 500}
+        className={styles.participationModal}
         onClose={closeModal}
         closeDisabled={Boolean(busy)}
         footer={modalFooter}
       >
-        {step === 'withdraw' ? (
-          <div className={styles.modalStack}>
-            <p className={styles.confirmText}>{t('ranking.withdraw_body')}</p>
-            {failed && errorBox}
-          </div>
-        ) : step === 'join_confirm' ? (
-          <div className={styles.modalStack}>
-            <p className={styles.confirmText}>{t('ranking.join_confirm_intro')}</p>
-            <ul className={styles.joinRulesList}>
-              <li>{t('ranking.join_rule_no_fake')}</li>
-              <li>{t('ranking.join_rule_no_ads')}</li>
-            </ul>
-            <div className={styles.joinBanNotice}>{t('ranking.join_rule_ban_notice')}</div>
-            {failed && errorBox}
-          </div>
-        ) : bound && seat ? (
-          <div className={styles.modalStack}>
-            {failed && errorBox}
-            <div className={styles.profileIdentity}>
-              <RankingAvatar size={52} path={catalog.pathFor(seat.avatar_id)} />
-              <div className={styles.profileIdentityText}>
-                <strong>{seat.display_name}</strong>
-                <span>#{seat.client_id}</span>
+        <div ref={viewportRef} className={styles.stepViewport}>
+          <div key={viewKey} ref={innerRef} className={styles.stepPanel} data-direction={direction}>
+            {step === 'withdraw' ? (
+              <div className={styles.modalStack}>
+                <p className={styles.confirmText}>{t('ranking.withdraw_body')}</p>
+                {failed && errorBox}
               </div>
-            </div>
-            <dl className={styles.syncFacts}>
-              <div>
-                <dt>ID</dt>
-                <dd>#{seat.client_id}</dd>
+            ) : step === 'join_confirm' ? (
+              <div className={styles.modalStack}>
+                <p className={styles.confirmText}>{t('ranking.join_confirm_intro')}</p>
+                <ul className={styles.joinRulesList}>
+                  <li>{t('ranking.join_rule_no_fake')}</li>
+                  <li>{t('ranking.join_rule_no_ads')}</li>
+                </ul>
+                <div className={styles.joinBanNotice}>{t('ranking.join_rule_ban_notice')}</div>
+                {failed && errorBox}
               </div>
-              <div>
-                <dt>{t('ranking.last_sync')}</dt>
-                <dd>{formatRankingUTC(lastSync)}</dd>
+            ) : bound && seat ? (
+              <div className={styles.modalStack}>
+                {failed && errorBox}
+                <div className={styles.profileIdentity}>
+                  <RankingAvatar size={52} path={catalog.pathFor(seat.avatar_id)} />
+                  <div className={styles.profileIdentityText}>
+                    <strong>{seat.display_name}</strong>
+                    <span>#{seat.client_id}</span>
+                  </div>
+                </div>
+                <dl className={styles.syncFacts}>
+                  <div>
+                    <dt>ID</dt>
+                    <dd>#{seat.client_id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('ranking.last_sync')}</dt>
+                    <dd>{formatRankingTime(lastSync, timezone)}</dd>
+                  </div>
+                </dl>
               </div>
-            </dl>
-          </div>
-        ) : pending ? (
-          <div className={styles.modalStack}>
-            {failed && errorBox}
-            <div className={styles.pendingCard}>
-              <LoadingSpinner size={18} />
-              <span>{t('ranking.waiting')}</span>
-            </div>
-          </div>
-        ) : (
-          <div className={styles.modalStack}>
-            {failed && errorBox}
-            {catalog.loading ? (
-              <div className={styles.busy}><LoadingSpinner size={24} /></div>
-            ) : catalog.error ? (
-              <div className={styles.modalErrorBox} role="alert">
-                <span>{t('ranking.load_failed')}</span>
-                <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button>
+            ) : pending ? (
+              <div className={styles.modalStack}>
+                {failed && errorBox}
+                <div className={styles.pendingCard}>
+                  <LoadingSpinner size={18} />
+                  <span>{t('ranking.waiting')}</span>
+                </div>
               </div>
             ) : (
-              <div className={styles.avatarGrid}>
-                {catalog.data?.avatars.map((item) => (
-                  <button
-                    type="button"
-                    key={item.avatar_id}
-                    className={styles.choice}
-                    aria-pressed={avatarId === String(item.avatar_id)}
-                    aria-label={t('ranking.avatar', { id: item.avatar_id })}
-                    onClick={() => setChoice(String(item.avatar_id))}
+              <div className={styles.modalStack}>
+                {failed && errorBox}
+                {catalog.loading ? (
+                  <div className={styles.busy}><LoadingSpinner size={24} /></div>
+                ) : catalog.error ? (
+                  <div className={styles.modalErrorBox} role="alert">
+                    <span>{t('ranking.load_failed')}</span>
+                    <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button>
+                  </div>
+                ) : (
+                  <div
+                    ref={avatarGridRef}
+                    className={styles.avatarGrid}
+                    onScroll={(e) => {
+                      avatarScrollTopRef.current = e.currentTarget.scrollTop;
+                    }}
                   >
-                    <RankingAvatar path={item.path} size={44} />
-                  </button>
-                ))}
+                    {catalog.data?.avatars.map((item) => (
+                      <button
+                        type="button"
+                        key={item.avatar_id}
+                        className={styles.choice}
+                        aria-pressed={avatarId === String(item.avatar_id)}
+                        aria-label={t('ranking.avatar', { id: item.avatar_id })}
+                        onClick={() => setChoice(String(item.avatar_id))}
+                      >
+                        <RankingAvatar path={item.path} size={44} />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
+        </div>
       </Modal>
     </>
   );

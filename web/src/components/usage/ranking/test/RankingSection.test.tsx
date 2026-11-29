@@ -61,9 +61,9 @@ const snapshot = {
   ],
 };
 
-const render = async (onAuthRequired?: () => void) => {
+const render = async (onAuthRequired?: () => void, timezone?: string) => {
   const ref = createRef<RankingHandle>();
-  await act(async () => root.render(<RankingSection ref={ref} onAuthRequired={onAuthRequired} />));
+  await act(async () => root.render(<RankingSection ref={ref} timezone={timezone} onAuthRequired={onAuthRequired} />));
   return ref;
 };
 
@@ -119,16 +119,30 @@ afterEach(async () => {
 
 describe('admin ranking', () => {
   it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, exact counts, fallback avatars and local seat', async () => {
-    const ref = await render();
+    const ref = await render(undefined, 'Asia/Shanghai');
     expect(host.querySelectorAll('.card')).toHaveLength(1);
     expect(host.querySelector('[data-board="overall"]')).not.toBeNull();
     expect(host.querySelectorAll('[data-ranking-podium-rank]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
-    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('This Instance');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
+    expect(host.querySelector('tbody tr:first-child')?.textContent).toContain('My Rank');
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('NO.1');
     expect(host.querySelector('[data-ranking-podium-rank="2"]')?.textContent).toContain('NO.2');
     expect(host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')?.style.getPropertyValue('--podium-ratio')).toBe('0.9245');
+
+    const sourceLink = host.querySelector<HTMLAnchorElement>('a[href="https://github.com/router-for-me/cpa-usage-ranking"]');
+    expect(sourceLink).not.toBeNull();
+    expect(sourceLink?.getAttribute('target')).toBe('_blank');
+    expect(sourceLink?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(sourceLink?.textContent).toBe('cpa-usage-ranking');
+    expect(host.querySelector('[data-ranking-source-footer]')?.textContent).toContain('Source');
+
+    const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
+    await act(async () => manageTrigger.click());
+    expect(document.body.textContent).toContain('2026-11-24 16:00');
+    expect(document.body.textContent).not.toContain('2026-11-24 08:00 UTC');
+    await click('Close');
 
     const helpBtn = host.querySelector<HTMLButtonElement>('[aria-label="Leaderboard scoring and interval"]')!;
     const descId = helpBtn.getAttribute('aria-describedby')!;
@@ -277,10 +291,11 @@ describe('admin ranking', () => {
   it.each([401, 403])('clears the previous seat when status refresh returns %i', async (status) => {
     const onAuthRequired = vi.fn();
     const ref = await render(onAuthRequired);
-    expect(host.textContent).toContain('This Instance');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
     fetchMock.mockResolvedValueOnce(json({}, status));
     await act(async () => ref.current!.refresh());
-    expect(host.textContent).not.toContain('This Instance');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).not.toContain('My Rank');
+    expect(host.querySelector('tbody')?.textContent).not.toContain('My Rank');
     expect(onAuthRequired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
   });
 
@@ -331,7 +346,7 @@ describe('admin ranking', () => {
 
     completed = true;
     await act(async () => { window.dispatchEvent(new Event('focus')); });
-    expect(host.textContent).toContain('This Instance');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
 
     const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')
       ?? Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Alice');
@@ -341,7 +356,7 @@ describe('admin ranking', () => {
     expect(calls().filter((path) => path.endsWith('/withdraw'))).toHaveLength(0);
     await click('Confirm withdrawal');
     expect(host.textContent).toContain('Join Leaderboard');
-    expect(host.textContent).not.toContain('This Instance');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).not.toContain('My Rank');
   });
 
   it('reopens authorization with a new request instead of the consumed URL', async () => {
