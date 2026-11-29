@@ -300,7 +300,7 @@ describe('admin ranking', () => {
     expect(host.querySelector('tbody')).not.toBeNull();
   });
 
-  it('starts with the catalog default, uses action pill buttons, polls on focus and confirms withdrawal', async () => {
+  it('requires secondary rule confirmation before GitHub authorization, polls on focus and confirms withdrawal', async () => {
     state = 'unregistered';
     const popup = mockPopup();
     await render();
@@ -313,6 +313,17 @@ describe('admin ranking', () => {
     expect(cancelBtn.classList.contains('btn-action')).toBe(true);
 
     await click('Authorize with GitHub');
+    expect(document.body.textContent).toContain('Before joining the leaderboard');
+    expect(document.body.textContent).toContain('No data manipulation');
+    expect(document.body.textContent).toContain('No advertising or spam');
+    expect(document.body.textContent).toContain('permanently banned');
+    expect(calls().filter((path) => path.endsWith('/register/start'))).toHaveLength(0);
+
+    await click('Back');
+    expect(document.querySelector('[aria-label="Avatar 3"]')?.getAttribute('aria-pressed')).toBe('true');
+    await click('Authorize with GitHub');
+    await click('Agree & authorize');
+
     const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
     expect(JSON.parse(String(start[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');

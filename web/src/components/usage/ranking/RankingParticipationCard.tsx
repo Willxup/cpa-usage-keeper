@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -11,7 +11,7 @@ import { RankingAvatar } from './RankingAvatar';
 import { cancelRegistration, startRegistration, syncRanking, withdrawRanking, type RankingStatus } from './rankingApi';
 import { type useRankingResource, type CatalogResource } from './useRankingResource';
 import { useRegistrationPolling } from './useRegistrationPolling';
-import styles from './RankingSection.module.scss';
+import styles from './RankingControls.module.scss';
 
 interface Props {
   status: ReturnType<typeof useRankingResource<RankingStatus>>;
@@ -22,23 +22,23 @@ interface Props {
 
 export function RankingParticipationCard({ status, catalog, refresh, onAuthRequired }: Props) {
   const { t } = useTranslation();
-  const [step, setStep] = useState<'modal' | 'withdraw' | null>(null);
+  const [step, setStep] = useState<'modal' | 'join_confirm' | 'withdraw' | null>(null);
   const [choice, setChoice] = useState<string>();
   const [busy, setBusy] = useState('');
   const [failed, setFailed] = useState(false);
   const seat = status.data;
   const bound = seat?.status === 'active' || seat?.status === 'disabled';
   const pending = seat?.status === 'pending_oauth';
-  const wasPendingRef = useRef(false);
+  const [wasPending, setWasPending] = useState(Boolean(pending));
 
   // 挂起授权完成变为已参榜时自动收起弹窗，直接展示榜单本实例高亮。
-  useEffect(() => {
-    if (wasPendingRef.current && bound) {
+  if (Boolean(pending) !== wasPending) {
+    setWasPending(Boolean(pending));
+    if (wasPending && bound) {
       setStep(null);
       setFailed(false);
     }
-    wasPendingRef.current = Boolean(pending);
-  }, [bound, pending]);
+  }
 
   const handleError = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) onAuthRequired?.();
@@ -110,17 +110,21 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
     </QuestionMarkHelp>
   );
 
-  const modalTitle = step === 'withdraw' ? t('ranking.withdraw_modal_title') : (
-    <span className={styles.modalTitleTrack}>
-      <span>{bound || pending ? t('ranking.participation_title') : t('ranking.join_modal_title')}</span>
-      {helpNode}
-      {seat && (bound || pending) && (
-        <span className={`${styles.badge} ${seat.status === 'active' ? styles.badgeActive : seat.status === 'disabled' ? styles.badgeRestricted : ''}`.trim()}>
-          {t(`ranking.${seat.status}`)}
+  const modalTitle = step === 'withdraw'
+    ? t('ranking.withdraw_modal_title')
+    : step === 'join_confirm'
+      ? t('ranking.join_confirm_title')
+      : (
+        <span className={styles.modalTitleTrack}>
+          <span>{bound || pending ? t('ranking.participation_title') : t('ranking.join_modal_title')}</span>
+          {helpNode}
+          {seat && (bound || pending) && (
+            <span className={`${styles.badge} ${seat.status === 'active' ? styles.badgeActive : seat.status === 'disabled' ? styles.badgeRestricted : ''}`.trim()}>
+              {t(`ranking.${seat.status}`)}
+            </span>
+          )}
         </span>
-      )}
-    </span>
-  );
+      );
 
   const modalFooter = step === 'withdraw' ? (
     <>
@@ -129,6 +133,24 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
       </Button>
       <Button variant="danger" appearance="action" loading={busy === 'withdraw'} onClick={() => void run('withdraw', async () => { await withdrawRanking(); setStep(null); await refresh(true); })}>
         {t('ranking.confirm_withdraw')}
+      </Button>
+    </>
+  ) : step === 'join_confirm' ? (
+    <>
+      <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={() => { setFailed(false); setStep('modal'); }}>
+        {t('ranking.back')}
+      </Button>
+      <Button
+        variant="primary"
+        appearance="action"
+        loading={busy === 'join'}
+        disabled={!avatarId}
+        onClick={() => void run('join', async () => {
+          await authorize(avatarId);
+          setStep('modal');
+        })}
+      >
+        {t('ranking.confirm_authorize')}
       </Button>
     </>
   ) : bound && seat ? (
@@ -159,7 +181,15 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
       <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={closeModal}>
         {t('common.cancel')}
       </Button>
-      <Button variant="primary" appearance="action" loading={busy === 'join'} disabled={!avatarId || catalog.loading || Boolean(catalog.error)} onClick={() => void run('join', () => authorize(avatarId))}>
+      <Button
+        variant="primary"
+        appearance="action"
+        disabled={!avatarId || catalog.loading || Boolean(catalog.error)}
+        onClick={() => {
+          setFailed(false);
+          setStep('join_confirm');
+        }}
+      >
         {t('ranking.authorize')}
       </Button>
     </>
@@ -202,7 +232,7 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
       <Modal
         open={step !== null}
         title={modalTitle}
-        width={step === 'withdraw' ? 420 : bound || pending ? 460 : 520}
+        width={step === 'withdraw' ? 420 : step === 'join_confirm' || bound || pending ? 460 : 520}
         onClose={closeModal}
         closeDisabled={Boolean(busy)}
         footer={modalFooter}
@@ -210,6 +240,16 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
         {step === 'withdraw' ? (
           <div className={styles.modalStack}>
             <p className={styles.confirmText}>{t('ranking.withdraw_body')}</p>
+            {failed && errorBox}
+          </div>
+        ) : step === 'join_confirm' ? (
+          <div className={styles.modalStack}>
+            <p className={styles.confirmText}>{t('ranking.join_confirm_intro')}</p>
+            <ul className={styles.joinRulesList}>
+              <li>{t('ranking.join_rule_no_fake')}</li>
+              <li>{t('ranking.join_rule_no_ads')}</li>
+            </ul>
+            <div className={styles.joinBanNotice}>{t('ranking.join_rule_ban_notice')}</div>
             {failed && errorBox}
           </div>
         ) : bound && seat ? (
@@ -252,7 +292,7 @@ export function RankingParticipationCard({ status, catalog, refresh, onAuthRequi
                 <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button>
               </div>
             ) : (
-              <div className={styles.grid}>
+              <div className={styles.avatarGrid}>
                 {catalog.data?.avatars.map((item) => (
                   <button
                     type="button"
