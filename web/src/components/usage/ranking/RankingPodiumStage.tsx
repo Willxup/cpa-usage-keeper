@@ -259,8 +259,10 @@ export function RankingPodiumStage({
     >
       <div className={styles.podiumGrid} data-count={podium.length}>
         {podium.map((entry, idx) => {
-          const pos = idx + 1;
-          const isChampion = pos === 1;
+          const slot = idx + 1;
+          const actualRank = Number.isInteger(entry.rank) && entry.rank > 0 ? entry.rank : slot;
+          const medalRank = Math.min(actualRank, 3);
+          const isCenterSlot = slot === 1;
           const local = entry.client_id === highlightClientId;
           const ratio = ratios[idx] ?? 0;
           const rawText = formatPrimaryText(entry.metric);
@@ -269,33 +271,39 @@ export function RankingPodiumStage({
             : rawText.length >= 9
               ? styles.podiumValueMedium
               : '';
-          const posClass = pos === 1
+          const slotClass = slot === 1
             ? styles.podiumCard1
-            : pos === 2
+            : slot === 2
               ? styles.podiumCard2
               : styles.podiumCard3;
-          const avatarSize = isChampion ? 54 : 48;
-          // 冠军居中率先入场，亚军与季军按阶梯延迟升起；动画采用 backwards 以释放完成后的 hover transform。
-          const stageOrder = pos === 1 ? 0 : pos === 2 ? 1 : 2;
+          const toneClass = medalRank === 1
+            ? styles.podiumTone1
+            : medalRank === 2
+              ? styles.podiumTone2
+              : styles.podiumTone3;
+          const avatarSize = isCenterSlot ? 54 : 48;
+          // 居中主位率先入场，左右次位按阶梯延迟升起；动画采用 backwards 以释放完成后的 hover transform。
+          const stageOrder = slot - 1;
           const details = board === 'overall' ? entry.details : undefined;
           const currentMs = board === 'ttft' ? Number(entry.metric) : Number.NaN;
           const isFastestTtft = board === 'ttft' && (
-            pos === 1
+            actualRank === 1
             || !Number.isFinite(bestTtftMs)
             || !Number.isFinite(currentMs)
-            || currentMs - bestTtftMs < 0.05
+            || currentMs <= bestTtftMs
           );
-          const ttftDeltaMs = board === 'ttft' && !isFastestTtft ? currentMs - bestTtftMs : 0;
+          const ttftDeltaMs = board === 'ttft' && !isFastestTtft ? Math.max(0, currentMs - bestTtftMs) : 0;
 
           return (
             <article
               key={entry.client_id}
-              className={`${styles.podiumCard} ${posClass} ${local ? styles.podiumLocal : ''}`.trim()}
+              className={`${styles.podiumCard} ${slotClass} ${toneClass} ${local ? styles.podiumLocal : ''}`.trim()}
               style={{
                 '--podium-step': stageOrder,
                 ...(board !== 'ttft' && { '--podium-ratio': ratio.toFixed(4) }),
               } as CSSProperties}
-              data-ranking-podium-rank={pos}
+              data-ranking-podium-slot={slot}
+              data-ranking-podium-rank={actualRank}
             >
               <header className={styles.podiumHeader}>
                 <div className={styles.podiumIdentitySide}>
@@ -326,11 +334,11 @@ export function RankingPodiumStage({
 
                 <span className={styles.podiumCrest}>
                   <span className={styles.podiumEmblemBox} aria-hidden="true">
-                    <PodiumEmblem rank={pos} />
+                    <PodiumEmblem rank={medalRank} />
                   </span>
                   <span className={styles.podiumRankLabel}>
                     <span className={styles.podiumRankPrefix}>NO.</span>
-                    <strong className={styles.podiumRankNum}>{pos}</strong>
+                    <strong className={styles.podiumRankNum}>{actualRank}</strong>
                   </span>
                 </span>
               </header>

@@ -254,6 +254,47 @@ describe('admin ranking', () => {
     expect(slowPodium1.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('fast');
     expect(slowPodium2.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('moderate');
     expect(slowPodium3.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('slow');
+
+    // Tied upstream competition ranks (1, 1, 3) and close non-tied TTFT runner-up (100.00 vs 100.02 ms)
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      period: 'yesterday',
+      entries: [
+        { rank: 1, client_id: '42', display_name: 'Alice', avatar_id: '3', metric: '100.00' },
+        { rank: 1, client_id: '43', display_name: 'Bob', avatar_id: '3', metric: '100.00' },
+        { rank: 3, client_id: '44', display_name: 'Carol', avatar_id: '3', metric: '100.02' },
+      ],
+    }));
+    await click('Yesterday');
+    const slot1 = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    const slot2 = host.querySelector('[data-ranking-podium-slot="2"]')!;
+    const slot3 = host.querySelector('[data-ranking-podium-slot="3"]')!;
+    expect(slot1.textContent).toContain('NO.1');
+    expect(slot2.textContent).toContain('NO.1');
+    expect(slot3.textContent).toContain('NO.3');
+    expect(slot1.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(slot2.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(slot3.querySelector('[data-ranking-ttft-delta="fastest"]')).toBeNull();
+    expect(slot3.querySelector('[data-ranking-ttft-delta="diff"]')?.textContent).toBe('+<1 ms');
+
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      period: 'month',
+      entries: [
+        { rank: 1, client_id: '42', display_name: 'Alice', avatar_id: '3', metric: '100.00' },
+        { rank: 2, client_id: '43', display_name: 'Bob', avatar_id: '3', metric: '100.02' },
+      ],
+    }));
+    await click('Last Month');
+    const closeSlot1 = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    const closeSlot2 = host.querySelector('[data-ranking-podium-slot="2"]')!;
+    expect(closeSlot1.textContent).toContain('NO.1');
+    expect(closeSlot2.textContent).toContain('NO.2');
+    expect(closeSlot1.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(closeSlot2.querySelector('[data-ranking-ttft-delta="fastest"]')).toBeNull();
+    expect(closeSlot2.querySelector('[data-ranking-ttft-delta="diff"]')?.textContent).toBe('+<1 ms');
   });
 
   it('renders accessible board lens bar and period glider buttons across mobile and desktop viewports', async () => {

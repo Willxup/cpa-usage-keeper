@@ -217,30 +217,36 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   @include settings-card-hover-lift;
 }
 
-.podiumCard1 {
+.podiumTone1 {
   --podium-c1: var(--rank1-c1);
   --podium-c2: var(--rank1-c2);
   --podium-soft: var(--rank1-soft);
+}
 
+.podiumTone2 {
+  --podium-c1: var(--rank2-c1);
+  --podium-c2: var(--rank2-c2);
+  --podium-soft: var(--rank2-soft);
+}
+
+.podiumTone3 {
+  --podium-c1: var(--rank3-c1);
+  --podium-c2: var(--rank3-c2);
+  --podium-soft: var(--rank3-soft);
+}
+
+.podiumCard1 {
   grid-column: 2;
   grid-row: 1;
   padding: 18px 19px;
 }
 
 .podiumCard2 {
-  --podium-c1: var(--rank2-c1);
-  --podium-c2: var(--rank2-c2);
-  --podium-soft: var(--rank2-soft);
-
   grid-column: 1;
   grid-row: 1;
 }
 
 .podiumCard3 {
-  --podium-c1: var(--rank3-c1);
-  --podium-c2: var(--rank3-c2);
-  --podium-soft: var(--rank3-soft);
-
   grid-column: 3;
   grid-row: 1;
 }
