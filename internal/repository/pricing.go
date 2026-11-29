@@ -27,15 +27,25 @@ var modelPriceSettingColumns = []string{
 	"updated_at",
 }
 
+// ListUsedModels 返回至少存在一条成功请求事件的本地模型列表。
+// 先通过 model 覆盖索引收集去重候选，再用 EXISTS 短路校验成功记录，避免全表按 failed 回表扫描。
 func ListUsedModels(db *gorm.DB) ([]string, error) {
 	if db == nil {
 		return nil, fmt.Errorf("database is nil")
 	}
 
+	// 调用方可能传入已链式初始化的句柄（clone == 0），子查询与外层查询必须各自克隆独立 Statement。
+	subqueryDB := db.Session(&gorm.Session{NewDB: true})
+	distinctModels := subqueryDB.Model(&entities.UsageEvent{}).Distinct("model")
+	succeededExists := subqueryDB.Model(&entities.UsageEvent{}).
+		Select("1").
+		Where("usage_events.model = candidates.model AND usage_events.failed = ?", false)
+
 	var modelsList []sql.NullString
-	if err := db.Model(&entities.UsageEvent{}).
-		Distinct().
-		Pluck("model", &modelsList).Error; err != nil {
+	if err := db.Session(&gorm.Session{}).
+		Table("(?) AS candidates", distinctModels).
+		Where("EXISTS (?)", succeededExists).
+		Pluck("candidates.model", &modelsList).Error; err != nil {
 		return nil, fmt.Errorf("list used models: %w", err)
 	}
 
