@@ -143,6 +143,7 @@ export function LoginPage({ loading = false, oidcEnabled = false, onOIDCLogin, a
               <Input
                 type="password"
                 autoComplete="off"
+                className={styles.input}
                 label={t('auth.api_key_label')}
                 placeholder={t('auth.api_key_placeholder')}
                 value={apiKey}
@@ -154,6 +155,7 @@ export function LoginPage({ loading = false, oidcEnabled = false, onOIDCLogin, a
               <Input
                 type="password"
                 autoComplete="current-password"
+                className={styles.input}
                 label={t('auth.password_label')}
                 placeholder={t('auth.password_placeholder')}
                 value={password}

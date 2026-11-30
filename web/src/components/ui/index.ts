@@ -2,7 +2,8 @@ export { Button } from './Button';
 export { Card } from './Card';
 export { ChartSurface, type ChartSurfaceProps } from './ChartSurface';
 export { EmptyState } from './EmptyState';
-export { Input } from './Input';
+export { FormField, type FormFieldAs, type FormFieldProps, type FormFieldRenderProps } from './FormField';
+export { Input, type InputProps, type InputSize, type InputVariant } from './Input';
 export { LanguageSwitcher } from './LanguageSwitcher';
 export { LoadingSpinner } from './LoadingSpinner';
 export { MainActionButton } from './MainActionButton';
@@ -13,7 +14,7 @@ export { PillSwitcher, type PillSwitcherOption, type PillSwitcherProps } from '.
 export { PortalTooltip, usePortalTooltip } from './PortalTooltip';
 export { QuestionMarkHelp } from './QuestionMarkHelp';
 export { QuestionMarkHelpButton } from './QuestionMarkHelpButton';
-export { SearchInput } from './SearchInput';
+export { SearchInput, type SearchInputProps, type SearchInputSize } from './SearchInput';
 export { SectionToolbar, type SectionToolbarProps } from './SectionToolbar';
 export { Select, type SelectOption, type SelectProps, type SelectSize, type SelectVariant } from './Select';
 export { SwitchControl, type SwitchControlProps } from './SwitchControl';

@@ -224,20 +224,19 @@
   }
 }
 
-.input,
 textarea {
   width: 100%;
   border: 1px solid var(--border-color);
-  border-radius: $radius-md;
+  border-radius: var(--keeper-radius-sm);
   padding: 10px 12px;
-  background-color: var(--bg-secondary);
+  background-color: var(--keeper-surface-subtle);
   color: var(--text-primary);
   transition: border-color $transition-fast, box-shadow $transition-fast;
 
   &:focus {
     outline: none;
     border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba($primary-color, 0.18);
+    box-shadow: var(--keeper-focus-ring);
   }
 
   &:disabled {
@@ -249,28 +248,11 @@ textarea {
   }
 
   &[aria-invalid='true'] {
-    border-color: var(--failure-badge-text);
+    border-color: var(--danger-color);
   }
 
   &[aria-invalid='true']:focus {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--failure-badge-text) 18%, transparent);
-  }
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-xs;
-  margin-bottom: $spacing-md;
-
-  label {
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .hint {
-    color: var(--text-secondary);
-    font-size: 13px;
+    box-shadow: var(--keeper-error-ring);
   }
 }
 

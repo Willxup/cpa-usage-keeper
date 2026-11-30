@@ -140,9 +140,9 @@ function ApiKeyAliasModal({ item, displayName, onSaveAlias, onClose }: {
         <Button variant="secondary" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
         <Button loading={saving} disabled={!dirty || saving} onClick={() => void save()}>{t('common.save')}</Button>
       </>}>
-      <form {...enterSave} onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <form {...enterSave} className={styles.apiKeyAliasModalForm} onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <p className={styles.apiKeyAliasModalName}>{displayName}</p>
-        <Input label={t('usage_stats.api_key_settings_alias')} value={alias} maxLength={128} disabled={saving}
+        <Input label={t('usage_stats.api_key_settings_alias')} variant="subtle" value={alias} maxLength={128} disabled={saving}
           onChange={(event) => setAlias(event.target.value)} />
         {error && <p className="error-box" role="alert">{error}</p>}
       </form>

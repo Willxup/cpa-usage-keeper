@@ -93,7 +93,7 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
       </>}>
       <form {...enterSave} className={styles.credentialEditForm} onSubmit={(event) => { event.preventDefault(); void save() }}>
         <p className={styles.credentialEditName}>{displayName}</p>
-        <Input label={t('usage_stats.credentials_edit_alias')} value={alias} maxLength={50} disabled={saving || readOnly}
+        <Input label={t('usage_stats.credentials_edit_alias')} variant="subtle" value={alias} maxLength={50} disabled={saving || readOnly}
           placeholder={t('usage_stats.credentials_alias_placeholder')}
           hint={t('usage_stats.credentials_edit_alias_hint')} onChange={(event) => setAlias(event.target.value)} />
         <div className={styles.credentialEditStatusRow}>
@@ -108,7 +108,7 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
           />
         </div>
         {!statusSupported && <p className="hint">{t('usage_stats.credentials_edit_unsupported')}</p>}
-        <Input label={t('usage_stats.credentials_edit_priority')} type="text" value={priority} disabled={saving || readOnly}
+        <Input label={t('usage_stats.credentials_edit_priority')} variant="subtle" type="text" value={priority} disabled={saving || readOnly}
           hint={t('usage_stats.credentials_priority_order_hint')} onChange={(event) => setPriority(event.target.value)} />
         {selection.kind === 'ai-provider' && identity.type.trim().toLowerCase() === 'openai' &&
           <p className="hint">{t('usage_stats.credentials_priority_openai_scope')}</p>}

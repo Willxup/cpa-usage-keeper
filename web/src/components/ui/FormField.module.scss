@@ -1,0 +1,42 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  display: block;
+  color: var(--text-primary);
+  font-size: var(--keeper-control-font-size);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.error {
+  padding: 6px 10px;
+  border: 1px solid rgba(198, 87, 70, 0.4);
+  border-radius: var(--keeper-radius-sm);
+  background: var(--bg-error-light);
+  color: var(--failure-badge-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
