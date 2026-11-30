@@ -11,9 +11,10 @@ interface MenuScrollAreaProps {
   id?: string;
   role?: AriaRole;
   ariaLabel?: string;
+  ariaLabelledBy?: string;
 }
 
-export function MenuScrollArea({ children, id, role, ariaLabel }: MenuScrollAreaProps) {
+export function MenuScrollArea({ children, id, role, ariaLabel, ariaLabelledBy }: MenuScrollAreaProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -255,7 +256,7 @@ export function MenuScrollArea({ children, id, role, ariaLabel }: MenuScrollArea
   }, []);
 
   return <div ref={rootRef} className={styles.root} data-menu-scroll-area>
-    <div ref={viewportRef} className={styles.viewport} id={id} role={role} aria-label={ariaLabel} data-menu-scroll-viewport>
+    <div ref={viewportRef} className={styles.viewport} id={id} role={role} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy} data-menu-scroll-viewport>
       <div ref={contentRef} className={styles.content}>{children}</div>
     </div>
     <div ref={trackRef} className={styles.track} aria-hidden="true" data-menu-scrollbar hidden>

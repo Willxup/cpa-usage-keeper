@@ -100,7 +100,9 @@ describe('CompletePricingSyncModal', () => {
     const sourceLabel = document.getElementById(source.getAttribute('aria-labelledby')!)!
     expect(sourceLabel.textContent).toBe('usage_stats.pricing_settings_sync_source')
     await act(async () => source.click())
-    expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+    const sourceListbox = document.querySelector<HTMLElement>('[role="listbox"]')
+    expect(sourceListbox).not.toBeNull()
+    expect(sourceListbox?.getAttribute('aria-labelledby')).toBe(sourceLabel.id)
     await act(async () => {
       sourceLabel.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
       sourceLabel.click()

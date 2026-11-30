@@ -424,10 +424,16 @@ export function Select({
             id={searchable ? undefined : listboxId}
             role={searchable ? undefined : 'listbox'}
             aria-label={searchable ? undefined : ariaLabel}
+            aria-labelledby={searchable || ariaLabel ? undefined : ariaLabelledBy}
             style={dropdownStyle}
           >
             {touchSearch && <div className={styles.touchSearchField}>{searchField}</div>}
-            <MenuScrollArea id={searchable ? listboxId : undefined} role={searchable ? 'listbox' : undefined} ariaLabel={searchable ? ariaLabel : undefined}>
+            <MenuScrollArea
+              id={searchable ? listboxId : undefined}
+              role={searchable ? 'listbox' : undefined}
+              ariaLabel={searchable ? ariaLabel : undefined}
+              ariaLabelledBy={searchable && !ariaLabel ? ariaLabelledBy : undefined}
+            >
               {optionButtons}
             </MenuScrollArea>
             {search && visibleOptions.length === 0 ? <div role="status" className={styles.noResults}>{search.noResultsText}</div> : null}

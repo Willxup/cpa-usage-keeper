@@ -410,4 +410,60 @@ describe('Select pill geometry, sizes, and variants', () => {
       vi.restoreAllMocks();
     }
   });
+
+  it('forwards ariaLabelledBy to the popup listbox while preserving explicit ariaLabel precedence', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <div>
+          <span id="field-heading">Pricing source</span>
+          <Select
+            value="a"
+            options={[{ value: 'a', label: 'Models.dev' }]}
+            onChange={vi.fn()}
+            ariaLabelledBy="field-heading"
+          />
+        </div>,
+      ));
+      await act(async () => container.querySelector('button')!.click());
+      const standardListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(standardListbox.getAttribute('aria-labelledby')).toBe('field-heading');
+      expect(standardListbox.getAttribute('aria-label')).toBeNull();
+
+      await act(async () => root.render(
+        <div>
+          <span id="search-heading">Model</span>
+          <Select
+            value="a"
+            options={[{ value: 'a', label: 'Alpha' }]}
+            onChange={vi.fn()}
+            ariaLabelledBy="search-heading"
+            search={{ placeholder: 'Find', noResultsText: 'None' }}
+          />
+        </div>,
+      ));
+      await act(async () => container.querySelector<HTMLInputElement>('input[role="combobox"]')!.click());
+      const searchListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(searchListbox.getAttribute('aria-labelledby')).toBe('search-heading');
+
+      await act(async () => root.render(
+        <Select
+          value="a"
+          options={[{ value: 'a', label: 'Alpha' }]}
+          onChange={vi.fn()}
+          ariaLabel="Rows per page: 10"
+          ariaLabelledBy="ignored-heading"
+        />,
+      ));
+      await act(async () => container.querySelector('button')!.click());
+      const explicitListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(explicitListbox.getAttribute('aria-label')).toBe('Rows per page: 10');
+      expect(explicitListbox.getAttribute('aria-labelledby')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
