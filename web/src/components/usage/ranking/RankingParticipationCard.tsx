@@ -6,6 +6,7 @@ import { MainActionButton } from '@/components/ui/MainActionButton';
 import { Modal } from '@/components/ui/Modal';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { IconChevronDown } from '@/components/ui/icons';
+import { isCPAMCEmbed } from '@/embed/cpamcEmbed';
 import { ApiError, appPath } from '@/lib/api';
 import { formatRankingTime } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
@@ -196,14 +197,18 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
   }, [step, viewKey, direction]);
 
   const authorize = async (selectedAvatar?: string) => {
-    const url = new URL(appPath('/ranking'), window.location.origin);
-    url.searchParams.set('ranking_oauth', '1');
+    let returnTo: string | undefined;
+    if (!isCPAMCEmbed()) {
+      const url = new URL(appPath('/ranking'), window.location.origin);
+      url.searchParams.set('ranking_oauth', '1');
+      returnTo = url.href;
+    }
     // 点击时先打开空窗，等新的一次性授权链接返回后再导航。
     const popup = window.open('about:blank', '_blank');
     if (!popup) throw new Error('Authorization popup blocked');
     popup.opener = null;
     try {
-      const { authorize_url } = await startRegistration(selectedAvatar, url.href);
+      const { authorize_url } = await startRegistration(selectedAvatar, returnTo);
       if (!/^https?:\/\//i.test(authorize_url)) throw new Error('Invalid authorization URL');
       popup.location.replace(authorize_url);
     } catch (err) {

@@ -449,13 +449,24 @@ describe('admin ranking', () => {
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
   });
 
-  it('consumes the OAuth return flag once without removing embed mode', async () => {
+  it('consumes the OAuth return flag once without removing embed mode and omits return_to when starting OAuth inside CPAMC embed', async () => {
     window.history.replaceState(null, '', '/sub/ranking?embed=cpamc&ranking_oauth=1');
     completed = true;
     await render();
     expect(window.location.search).toBe('?embed=cpamc');
     expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
     expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    state = 'unregistered';
+    const popup = mockPopup();
+    await render();
+    await click('Join Leaderboard');
+    await click('Agree & authorize');
+    const start = fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/register/start')).pop()!;
+    expect(JSON.parse(String(start[1]?.body))).toEqual({});
+    expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
   });
 
   it('stops polling and refreshes status when registration_closed is returned on completion', async () => {

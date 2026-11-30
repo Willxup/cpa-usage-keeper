@@ -104,6 +104,9 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 }
 
 func validReturnURL(raw string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return true
+	}
 	u, err := url.Parse(raw)
 	if err != nil || strings.ContainsAny(raw, " \\") || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
@@ -121,6 +124,7 @@ func newServerID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 func (s *Service) StartRegistration(ctx context.Context, avatarID, returnTo string) (Authorization, error) {
+	returnTo = strings.TrimSpace(returnTo)
 	if !validReturnURL(returnTo) {
 		return Authorization{}, ErrInvalidRequest
 	}

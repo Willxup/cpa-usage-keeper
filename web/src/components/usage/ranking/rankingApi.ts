@@ -115,7 +115,7 @@ export async function fetchCatalog(signal: AbortSignal): Promise<AvatarCatalog> 
   return data;
 }
 export const fetchRankingStatus = async (signal: AbortSignal): Promise<RankingStatus> => (await request('status', { signal })).json();
-export const startRegistration = async (avatar_id: string | undefined, return_to: string): Promise<{ authorize_url: string }> =>
+export const startRegistration = async (avatar_id: string | undefined, return_to?: string): Promise<{ authorize_url: string }> =>
   (await post('register/start', { avatar_id, return_to })).json();
 export const completeRegistration = async (signal: AbortSignal): Promise<{ status: 'active' | 'pending_oauth'; retry_after_seconds?: number }> =>
   (await post('register/complete', undefined, signal)).json();

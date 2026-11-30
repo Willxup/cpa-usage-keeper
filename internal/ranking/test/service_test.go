@@ -26,7 +26,7 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	ctx := t.Context()
 	store := ranking.NewSettings(db)
 	var status atomic.Int32
-	var lastStartAvatar string
+	var lastStartAvatar, lastReturnTo string
 	status.Store(202)
 	now := time.Now().UTC()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +37,7 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 				t.Errorf("decode start body: %v", err)
 			}
 			lastStartAvatar = body.AvatarID
+			lastReturnTo = body.ReturnTo
 			c, err := store.LoadClient(r.Context())
 			if err != nil || len(c.WriterSecret) != 43 || r.Header.Get("Authorization") != "Bearer "+c.WriterSecret {
 				t.Error("secret not persisted before start")
@@ -96,11 +97,11 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	if err != nil || st.Status != "unregistered" || st.PendingAuthorizeURL != "" {
 		t.Fatal(st, err)
 	}
-	if _, err := s.StartRegistration(ctx, "", "http://127.0.0.1:8080/sub/ranking?oauth=1"); err != nil {
-		t.Fatal(err)
+	if _, err := s.StartRegistration(ctx, "", ""); err != nil {
+		t.Fatal("empty return_to rejected", err)
 	}
-	if lastStartAvatar != "" {
-		t.Fatalf("expired pending avatar leaked into fresh registration: %q", lastStartAvatar)
+	if lastStartAvatar != "" || lastReturnTo != "" {
+		t.Fatalf("expired pending avatar or empty return_to leaked: avatar=%q return_to=%q", lastStartAvatar, lastReturnTo)
 	}
 	if err := s.CancelPendingRegistration(ctx); err != nil {
 		t.Fatal(err)
