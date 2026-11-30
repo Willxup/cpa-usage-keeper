@@ -37,7 +37,8 @@
   }
 
   &:focus-visible {
-    outline: none;
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
     box-shadow: var(--keeper-focus-ring);
   }
 
@@ -110,6 +111,7 @@
   }
 
   &:focus-visible {
+    outline-color: var(--danger-color);
     box-shadow: var(--keeper-error-ring);
   }
 }
@@ -121,15 +123,27 @@
 .raised {
   &.primary {
     box-shadow: 0 8px 20px rgba($primary-color, 0.18);
+
+    &:focus-visible {
+      box-shadow: var(--keeper-focus-ring), 0 8px 20px rgba($primary-color, 0.18);
+    }
   }
 
   &.secondary,
   &.ghost {
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+
+    &:focus-visible {
+      box-shadow: var(--keeper-focus-ring), 0 8px 20px rgba(0, 0, 0, 0.08);
+    }
   }
 
   &.danger {
     box-shadow: none;
+
+    &:focus-visible {
+      box-shadow: var(--keeper-error-ring);
+    }
   }
 
   &:hover:not(:disabled) {

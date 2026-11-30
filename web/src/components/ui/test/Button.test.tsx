@@ -39,6 +39,21 @@ describe('Button', () => {
     expect(buttonCSS).toMatch(/\.sizeMd\s*\{[^}]*min-height:\s*var\(--keeper-control-height-md\);/);
     expect(componentsStyles).not.toMatch(/(?:^|\n)\.btn\s*\{/);
   });
+
+  it('preserves a visible keyboard focus indicator on both flat and raised variants', () => {
+    expect(buttonCSS).toMatch(
+      /\.button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary-color\);[^}]*box-shadow:\s*var\(--keeper-focus-ring\);/,
+    );
+    expect(buttonCSS).toMatch(
+      /\.raised\.primary:focus-visible\s*\{[^}]*box-shadow:\s*var\(--keeper-focus-ring\),/,
+    );
+    expect(buttonCSS).toMatch(
+      /\.raised\.secondary:focus-visible,[\s\S]*?\.raised\.ghost:focus-visible\s*\{[^}]*box-shadow:\s*var\(--keeper-focus-ring\),/,
+    );
+    expect(buttonCSS).toMatch(
+      /\.raised\.danger:focus-visible\s*\{[^}]*box-shadow:\s*var\(--keeper-error-ring\);/,
+    );
+  });
 });
 
 describe('MainActionButton', () => {
