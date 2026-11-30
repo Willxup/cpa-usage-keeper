@@ -37,6 +37,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
   const prevHeightRef = useRef(0);
+  const wasOpenRef = useRef(false);
   const avatarGridRef = useRef<HTMLDivElement | null>(null);
   const avatarScrollTopRef = useRef(0);
 
@@ -185,16 +186,23 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     };
   }, [step, viewKey, fallbackOpen, catalog.loading]);
 
-  // 内部步骤切换卸载原按钮后，若焦点落回 body，自动归位至弹窗新步骤的首个可交互按钮以维持焦点环。
+  // 弹窗保持打开期间，步骤切换、异步轮询回退或重试若卸载当前按钮使焦点落回 body，自动归位至弹窗内按钮。
   useLayoutEffect(() => {
-    if (step === null || direction === 'none') return;
+    if (step === null) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      return;
+    }
     const dialog = viewportRef.current?.closest<HTMLElement>('[role="dialog"]');
     if (!dialog || dialog.contains(document.activeElement)) return;
     const target = dialog.querySelector<HTMLElement>(
-      '.modal-footer button:not(:disabled), .modal-body button:not(:disabled), .modal-close:not(:disabled)',
+      '.modal-footer button:not(:disabled), .modal-body button:not(:disabled), .modal-close-floating:not(:disabled)',
     );
     (target ?? dialog).focus();
-  }, [step, viewKey, direction]);
+  }, [step, viewKey, catalog.loading]);
 
   const authorize = async (selectedAvatar?: string) => {
     let returnTo: string | undefined;
