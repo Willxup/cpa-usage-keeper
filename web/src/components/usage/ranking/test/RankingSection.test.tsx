@@ -141,6 +141,7 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-ranking-source-footer]')?.textContent).toContain('Source');
 
     const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
+    expect(manageTrigger.querySelector('[data-ranking-status-dot="active"]')).not.toBeNull();
     await act(async () => manageTrigger.click());
     expect(document.body.textContent).toContain('2026-11-24 16:00');
     expect(document.body.textContent).not.toContain('2026-11-24 08:00 UTC');

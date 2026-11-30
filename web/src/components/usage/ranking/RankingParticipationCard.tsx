@@ -353,7 +353,11 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
           >
             <RankingAvatar size={20} url={seat.avatar_url} path={catalog.pathFor(seat.avatar_id)} defaultPath={catalog.defaultPath} />
             <span className={styles.profileTriggerName}>{seat.display_name}</span>
-            {seat.status === 'disabled' && <span className={styles.restrictedDot} aria-hidden="true" />}
+            <span
+              className={`${styles.statusDot} ${seat.status === 'disabled' ? styles.restrictedDot : styles.activeDot}`}
+              data-ranking-status-dot={seat.status}
+              aria-hidden="true"
+            />
           </MainActionButton>
         ) : pending ? (
           <MainActionButton shellClassName={styles.profileShell} onClick={openManage}>

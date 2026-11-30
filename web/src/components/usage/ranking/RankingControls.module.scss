@@ -74,12 +74,21 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   white-space: nowrap;
 }
 
-.restrictedDot {
+.statusDot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--danger-color);
   flex: 0 0 auto;
+}
+
+.activeDot {
+  background: var(--success-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--success-color) 18%, transparent);
+}
+
+.restrictedDot {
+  background: var(--danger-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger-color) 18%, transparent);
 }
 
 // 卡片头部下方的独立榜单维度透镜栏：透明融入卡片底面，去除多余横向分割线与同心双边框。
