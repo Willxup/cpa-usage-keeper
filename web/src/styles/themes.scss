@@ -4,6 +4,7 @@
 
 // 浅色主题（默认）
 :root {
+  color-scheme: light;
   // Keeper 全局视觉基础：普通页面、embed 与 Portal Modal 共用。
   --keeper-card-radius: 24px;
   --keeper-card-padding: 20px;
@@ -91,6 +92,7 @@
 
 // 纯白主题
 [data-theme='white'] {
+  color-scheme: light;
   --keeper-menu-selected-bg: color-mix(in srgb, var(--text-primary) 8%, var(--bg-primary));
   --bg-secondary: #ffffff;
   --bg-primary: #ffffff;
@@ -149,6 +151,7 @@
 
 // 深色主题（#191919）
 [data-theme='dark'] {
+  color-scheme: dark;
   --keeper-menu-selected-bg: var(--bg-hover);
   // 极简暖灰：深色模式（提升对比度与层级）
   --bg-secondary: #151412; // 页面背景
