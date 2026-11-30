@@ -23,8 +23,7 @@
 .listLabel,
 .modelActions,
 .sectionHeading,
-.editorFooter,
-.deleteFooter {
+.editorFooter {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -582,10 +581,6 @@
   padding: 0;
 }
 
-.deleteFooter {
-  justify-content: flex-end;
-}
-
 @keyframes priceInvalidOdd {
   0%, 100% { transform: translateX(0); }
   35% { transform: translateX(-3px); }
@@ -770,7 +765,6 @@
 details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 .historyNotice { display: flex; align-items: start; gap: 8px; padding: 12px 0; background: none; }
 .historyNotice > svg { flex-shrink: 0; }
-.deleteFooter { justify-content: space-between; }
 @container pricing-list (max-width: 399px) {
   .modelPrices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

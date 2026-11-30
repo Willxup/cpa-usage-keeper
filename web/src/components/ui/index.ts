@@ -16,6 +16,11 @@ export {
 } from './Button';
 export { Card } from './Card';
 export { ChartSurface, type ChartSurfaceProps } from './ChartSurface';
+export {
+  ConfirmModal,
+  type ConfirmModalProps,
+  type ConfirmModalVariant,
+} from './ConfirmModal';
 export { EmptyState, type EmptyStateProps, type EmptyStateVariant } from './EmptyState';
 export {
   FilterPillBar,
@@ -36,7 +41,7 @@ export { LoadingSpinner } from './LoadingSpinner';
 export { MainActionButton, type MainActionButtonProps } from './MainActionButton';
 export { MenuScrollArea } from './MenuScrollArea';
 export { MetricChip, type MetricChipProps } from './MetricChip';
-export { Modal } from './Modal';
+export { Modal, type ModalBodyPadding, type ModalProps } from './Modal';
 export {
   PaginationBar,
   type PaginationBarProps,
@@ -48,7 +53,13 @@ export {
   type PillSwitcherProps,
   type PillSwitcherVariant,
 } from './PillSwitcher';
-export { PortalTooltip, usePortalTooltip } from './PortalTooltip';
+export {
+  PortalTooltip,
+  usePortalTooltip,
+  type PortalTooltipContent,
+  type PortalTooltipProps,
+  type PortalTooltipState,
+} from './PortalTooltip';
 export { QuestionMarkHelp } from './QuestionMarkHelp';
 export { QuestionMarkHelpButton } from './QuestionMarkHelpButton';
 export { SearchInput, type SearchInputProps, type SearchInputSize } from './SearchInput';

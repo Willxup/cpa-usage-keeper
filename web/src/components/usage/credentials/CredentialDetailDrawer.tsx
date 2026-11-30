@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { IconRefreshCw } from '@/components/ui/icons'
@@ -621,20 +622,20 @@ export function CredentialDetailDrawer({
         )}
       </Modal>
       </CredentialDetailOpenContext.Provider>
-      <Modal
+      <ConfirmModal
         open={open && resetTarget?.id === identityId}
         title={t('usage_stats.credentials_stats_reset')}
-        onClose={() => setResetTarget(null)}
-        closeDisabled={resettingStats}
+        description={t('usage_stats.credentials_stats_reset_body', { name: resetTarget?.name ?? '' })}
+        cancelText={t('common.cancel')}
+        confirmText={t('usage_stats.credentials_stats_reset_confirm')}
+        confirmVariant="danger"
+        loading={resettingStats}
         width={440}
-        footer={<>
-          <Button type="button" variant="secondary" appearance="action" disabled={resettingStats} onClick={() => setResetTarget(null)}>{t('common.cancel')}</Button>
-          <Button type="button" variant="danger" appearance="action" loading={resettingStats} onClick={() => void confirmStatsReset()}>{t('usage_stats.credentials_stats_reset_confirm')}</Button>
-        </>}
+        onClose={() => setResetTarget(null)}
+        onConfirm={confirmStatsReset}
       >
-        <p>{t('usage_stats.credentials_stats_reset_body', { name: resetTarget?.name ?? '' })}</p>
         {statsResetError ? <p className={styles.statsResetError} role="alert">{statsResetError}</p> : null}
-      </Modal>
+      </ConfirmModal>
       {open ? (
         <RequestEventLogModal
           loadingEventId={requestLogLoadingEventId}

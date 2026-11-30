@@ -2,9 +2,9 @@ import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'reac
 import { useTranslation } from 'react-i18next'
 import { CountBadge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { IconHistory, IconPlus, IconRefreshCw, IconTrash2 } from '@/components/ui/icons'
-import { Modal } from '@/components/ui/Modal'
 import type { UseModelPricingDataReturn } from '@/components/usage/hooks/useModelPricingData'
 import { ApiError } from '@/lib/api'
 import type { ModelPricingConfig, PricingBasePrices, PricingRecalculationTask } from '@/lib/types'
@@ -195,14 +195,19 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
       errorCode={recalculation.errorCode} connectionError={recalculation.connectionError}
       onStart={recalculation.start} onRefreshCurrent={recalculation.refreshCurrent} onReloadPricing={pricing.loadPricing}
       onClose={() => setRecalculationOpen(false)} onAuthRequired={onAuthRequired} />
-    <Modal open={deleteTarget !== null} title={t('usage_stats.pricing_settings_delete_title')}
-      onClose={() => { if (!deleting) setDeleteTarget(null) }} closeDisabled={deleting}
-      footer={<div className={styles.deleteFooter}>
-        <Button type="button" variant="secondary" appearance="action" disabled={deleting} onClick={() => setDeleteTarget(null)}>{t('common.cancel')}</Button>
-        <Button type="button" variant="danger" appearance="action" disabled={pricingLocked} loading={deleting} onClick={() => void deleteModel()}>{t('common.delete')}</Button>
-      </div>}>
-      {deleteTarget ? <p>{t('usage_stats.pricing_settings_delete_body', { model: deleteTarget.model })}</p> : null}
+    <ConfirmModal
+      open={deleteTarget !== null}
+      title={t('usage_stats.pricing_settings_delete_title')}
+      description={deleteTarget ? t('usage_stats.pricing_settings_delete_body', { model: deleteTarget.model }) : undefined}
+      cancelText={t('common.cancel')}
+      confirmText={t('common.delete')}
+      confirmVariant="danger"
+      confirmDisabled={pricingLocked}
+      loading={deleting}
+      onClose={() => { if (!deleting) setDeleteTarget(null) }}
+      onConfirm={deleteModel}
+    >
       {deleteError ? <p className={styles.listError} role="alert">{deleteError}</p> : null}
-    </Modal>
+    </ConfirmModal>
   </section>
 })

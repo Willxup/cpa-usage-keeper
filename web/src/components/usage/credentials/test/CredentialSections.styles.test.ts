@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 const credentialStyles = readFileSync(new URL('../CredentialSections.module.scss', import.meta.url), 'utf8')
 const paginationStyles = readFileSync(new URL('../../../ui/PaginationBar.module.scss', import.meta.url), 'utf8')
+const portalTooltipStyles = readFileSync(new URL('../../../ui/PortalTooltip.module.scss', import.meta.url), 'utf8')
 const quotaStyles = readFileSync(new URL('../quota/CredentialQuota.module.scss', import.meta.url), 'utf8')
 const healthStyles = readFileSync(new URL('../CredentialHealthPanel.module.scss', import.meta.url), 'utf8')
 const inspectionStyles = readFileSync(new URL('../inspection/QuotaInspection.module.scss', import.meta.url), 'utf8')
@@ -72,8 +73,8 @@ describe('Credential section layout and accessibility', () => {
   })
 
   it('keeps expiry tooltips above scrolling content without intercepting pointers', () => {
-    expect(credentialStyles).toMatch(/\.credentialExpiryTooltip\s*\{[\s\S]*?position:\s*fixed;/)
-    expect(credentialStyles).toMatch(/\.credentialExpiryTooltip\s*\{[\s\S]*?pointer-events:\s*none;/)
+    expect(portalTooltipStyles).toMatch(/\.tooltip\s*\{[\s\S]*?position:\s*fixed;/)
+    expect(portalTooltipStyles).toMatch(/\.tooltip\s*\{[\s\S]*?pointer-events:\s*none;/)
     expect(credentialStyles).toMatch(/\.credentialExpiryTooltip\s*\{[\s\S]*?white-space:\s*nowrap;/)
     expect(cssBlock('.credentialExpiryTooltip')).not.toContain('overflow-wrap:')
   })

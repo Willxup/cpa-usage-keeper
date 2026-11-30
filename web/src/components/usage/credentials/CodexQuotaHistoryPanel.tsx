@@ -9,9 +9,8 @@ import quotaRequestIcon from '@/assets/icons/quota-request.svg'
 import quotaTokenIcon from '@/assets/icons/quota-token.svg'
 import quotaUnusedIcon from '@/assets/icons/quota-unused.svg'
 import { ApiError, deleteCodexQuotaHistoryCycle, fetchCodexQuotaHistory, isCostsBusy, type FetchCodexQuotaHistoryOptions } from '@/lib/api'
-import { Button } from '@/components/ui/Button'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { IconButton } from '@/components/ui/IconButton'
-import { Modal } from '@/components/ui/Modal'
 import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { IconCheck, IconChevronDown, IconTrash2 } from '@/components/ui/icons'
 import type { CodexQuotaHistoryCycle, CodexQuotaHistoryResponse, CodexQuotaHistoryTransition, CodexQuotaHistoryWindow } from '@/lib/types'
@@ -281,16 +280,16 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
       ) : !error ? (
         <div className={styles.emptyState}>{t('usage_stats.credentials_quota_history_empty')}</div>
       ) : null}
-      <Modal
+      <ConfirmModal
         open={deleteTarget !== null}
         title={t('usage_stats.credentials_quota_history_delete_title')}
-        onClose={closeDelete}
-        closeDisabled={deleting}
+        cancelText={t('common.cancel')}
+        confirmText={t('common.delete')}
+        confirmVariant="danger"
+        loading={deleting}
         width={460}
-        footer={<div className={styles.deleteActions}>
-          <Button variant="secondary" appearance="action" onClick={closeDelete} disabled={deleting}>{t('common.cancel')}</Button>
-          <Button variant="danger" appearance="action" onClick={() => void confirmDelete()} loading={deleting}>{t('common.delete')}</Button>
-        </div>}
+        onClose={closeDelete}
+        onConfirm={confirmDelete}
       >
         {deleteTarget ? <>
           <p>{t('usage_stats.credentials_quota_history_delete_description')}</p>
@@ -303,7 +302,7 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
           })}</p>
         </> : null}
         {deleteError ? <p role="alert">{deleteError}</p> : null}
-      </Modal>
+      </ConfirmModal>
     </div>
   )
 }

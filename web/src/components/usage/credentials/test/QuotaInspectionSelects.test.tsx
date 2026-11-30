@@ -94,6 +94,12 @@ describe('quota inspection select accessibility', () => {
     expect(buttons[0].className).toContain('btn-action')
     expect(buttons[1].className).toContain(confirmVariant)
     expect(buttons[1].className).toContain('btn-action')
+    expect(buttons[1].disabled).toBe(false)
+
+    // Unchecking the only invalid account disables confirmation via ConfirmModal.confirmDisabled.
+    const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    await act(async () => checkbox.click())
+    expect(buttons[1].disabled).toBe(true)
   })
 
   it('uses the theme-aware failure color in quota workflow errors', async () => {

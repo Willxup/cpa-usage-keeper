@@ -557,6 +557,14 @@ textarea {
   max-height: 65vh;
 }
 
+.modal-body-flush {
+  padding: 0;
+}
+
+.modal-body-compact {
+  padding: $spacing-md;
+}
+
 .modal-footer {
   padding: $spacing-md $spacing-lg;
   border-top: 1px solid var(--border-color);
@@ -614,6 +622,10 @@ textarea {
   .modal-body {
     padding: $spacing-md;
     max-height: min(60vh, calc(100vh - 180px));
+  }
+
+  .modal-body.modal-body-flush {
+    padding: 0;
   }
 
   @supports (height: 100dvh) {
