@@ -12,6 +12,7 @@ import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionIt
 import { getUsageTabPath, handleUsageTabKeyActivation, resolveInitialUsageTab, shouldHandleUsageNavigation, USAGE_TAB_OPTIONS, type UsageTab } from '@/lib/usageNavigation';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { MainActionButton } from '@/components/ui/MainActionButton';
@@ -60,7 +61,7 @@ import { getDailyAverageCardUsage, isDailyAverageRange } from '@/utils/usage/ove
 import type { Theme } from '@/types';
 import { BrandLink } from '@/components/BrandLink';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
-import { DashboardToolbar } from '@/components/dashboard/DashboardToolbar';
+import { DashboardToolbar, DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS } from '@/components/dashboard/DashboardToolbar';
 import { cpamcEmbedSearch, isCPAMCEmbed } from '@/embed/cpamcEmbed';
 import styles from './UsagePage.module.scss';
 
@@ -1948,8 +1949,12 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                     <div className={styles.usageFilterTransitionInner}>
                       <div className={styles.usageFilterBar}>
                     <div className={styles.apiKeyFilterGroup}>
-                    <label className={`${styles.usageFilterField} ${styles.apiKeyFilterField}`.trim()}>
-                      <span className={styles.usageFilterLabel}>{t('usage_stats.api_key_filter')}</span>
+                    <FormField
+                      as="div"
+                      className={`${styles.usageFilterField} ${styles.apiKeyFilterField}`.trim()}
+                      label={t('usage_stats.api_key_filter')}
+                      labelClassName={styles.usageFilterLabel}
+                    >
                       <Select
                         value={selectedApiKeyId}
                         options={apiKeySelectOptions}
@@ -1961,7 +1966,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                         fullWidth={false}
                         dropdownMinWidth={180}
                       />
-                    </label>
+                    </FormField>
                   </div>
                     {showRangeControls && <TimeRangeControl
                       value={timeRange}
@@ -2010,6 +2015,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                   selectedOption={selectedApiKeyOption}
                   onOpen={scopedApiKeys.ensureFresh}
                   onChange={setSelectedApiKeyId}
+                  variant="ghost"
+                  triggerClassName={DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS}
                   ariaLabel={`${t('usage_stats.api_key_filter')}: ${selectedApiKeyOption.label}`}
                   fullWidth={false}
                   dropdownMinWidth={180}

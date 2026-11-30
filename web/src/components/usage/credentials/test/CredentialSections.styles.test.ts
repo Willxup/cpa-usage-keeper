@@ -124,4 +124,10 @@ describe('Credential section layout and accessibility', () => {
     expect(credentialStyles).toMatch(/prefers-reduced-motion:\s*reduce\),\s*\(update:\s*slow\)[\s\S]*?\.credentialPlanBadgeEnterprise::before[\s\S]*?animation:\s*none/)
     expect(credentialStyles).not.toMatch(/prefers-reduced-motion:[\s\S]*?\.credentialPlanBadgeFree::before/)
   })
+
+  it('uses Select props instead of trigger-piercing rules for pagination and schedule selects', () => {
+    expect(scssRule(credentialStyles, '.credentialPaginationSelect')).not.toContain(':global(button)')
+    expect(scssRule(inspectionStyles, '.credentialInspectionPageSizeSelect')).not.toContain('> button')
+    expect(scssRule(settingsStyles, '.credentialAutoRefreshWeekdaySelect')).not.toContain('> button')
+  })
 })

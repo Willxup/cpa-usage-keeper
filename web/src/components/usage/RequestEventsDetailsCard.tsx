@@ -1444,11 +1444,12 @@ export function RequestEventsDetailsCard({
                 value={effectiveModelFilter}
                 options={modelOptions}
                 onChange={onModelFilterChange}
+                size="lg"
                 search={{
                   placeholder: t('usage_stats.request_events_search_model'),
                   noResultsText: t('usage_stats.request_events_no_matching_models'),
                 }}
-                className={`${styles.requestEventsSelect} ${styles.usagePillControl}`}
+                className={styles.requestEventsSelect}
                 ariaLabel={t('usage_stats.request_events_filter_model')}
                 fullWidth={false}
               />
@@ -1461,11 +1462,12 @@ export function RequestEventsDetailsCard({
                 value={effectiveSourceFilter}
                 options={sourceOptions}
                 onChange={onSourceFilterChange}
+                size="lg"
                 search={{
                   placeholder: t('usage_stats.request_events_search_source'),
                   noResultsText: t('usage_stats.request_events_no_matching_sources'),
                 }}
-                className={`${styles.requestEventsSelect} ${styles.usagePillControl}`}
+                className={styles.requestEventsSelect}
                 ariaLabel={t('usage_stats.request_events_filter_source')}
                 fullWidth={false}
               />
@@ -1478,7 +1480,8 @@ export function RequestEventsDetailsCard({
                 value={effectiveResultFilter}
                 options={resultOptions}
                 onChange={onResultFilterChange}
-                className={`${styles.requestEventsResultSelect} ${styles.usagePillControl}`}
+                size="lg"
+                className={styles.requestEventsResultSelect}
                 ariaLabel={t('usage_stats.request_events_filter_result')}
                 fullWidth={false}
               />

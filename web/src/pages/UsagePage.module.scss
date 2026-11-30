@@ -195,30 +195,6 @@
   box-shadow: 0 0 0 3px rgba($error-color, 0.18);
 }
 
-// Usage 子页面统一复用这组 pill 控件，避免每个卡片单独维护按钮/输入框圆角。
-.usagePillControl {
-  min-height: 40px;
-  border-radius: 999px;
-  border-color: var(--border-color);
-  background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
-
-  &:focus,
-  &:focus-visible {
-    border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba($primary-color, 0.14);
-    outline: none;
-  }
-
-  > button,
-  > input[role='combobox'] {
-    min-height: 40px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
-  }
-}
-
 .usagePillShell {
   display: inline-flex;
   align-items: stretch;
@@ -540,7 +516,7 @@
   min-width: 0;
   max-width: 280px;
   min-height: 46px;
-  padding: 5px 6px 5px 12px;
+  padding: 4px 6px 4px 12px;
   border: 1px solid var(--border-color);
   border-radius: 9999px;
   background: color-mix(in srgb, var(--bg-secondary) 78%, transparent);
@@ -574,25 +550,9 @@
 }
 
 .apiKeySelectControl {
-  min-width: 0;
-
-  :global(button) {
-    border-radius: 9999px;
-  }
-}
-
-.apiKeySelectControl {
   width: 172px;
+  min-width: 0;
   flex: 0 0 172px;
-
-  :global(button) {
-    height: 34px;
-    border-color: var(--border-color);
-    background: var(--bg-primary);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
-    font-size: 12px;
-    font-weight: 700;
-  }
 }
 
 .apiKeyFilterGroup .usageFilterLabel {
@@ -2594,13 +2554,6 @@
 
 .requestEventsSelect {
   min-width: 170px;
-}
-
-.requestEventsSelect input,
-.requestEventsSelect button,
-.requestEventsResultSelect button {
-  height: 40px;
-  font-size: 12px;
 }
 
 .requestEventsResultSelect {

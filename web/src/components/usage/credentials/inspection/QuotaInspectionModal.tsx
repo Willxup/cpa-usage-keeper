@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FormField } from '@/components/ui/FormField'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
@@ -229,17 +230,23 @@ export function QuotaInspectionModal({
                 {resultPageData.results.map((result) => <InspectionResultRow key={result.auth_index} result={result} />)}
               </div>
               <div className={styles.credentialInspectionResultsFooter}>
-                <label className={styles.credentialInspectionPageSizeControl}>
-                  <span>{t('usage_stats.rows_per_page')}</span>
+                <FormField
+                  as="div"
+                  className={styles.credentialInspectionPageSizeControl}
+                  label={t('usage_stats.rows_per_page')}
+                  labelClassName={styles.credentialInspectionPageSizeLabel}
+                >
                   <Select
                     value={String(resultPageData.pageSize)}
                     options={INSPECTION_RESULT_PAGE_SIZE_OPTIONS.map((option) => ({ value: String(option), label: String(option) }))}
                     onChange={(next) => handleResultPageSizeChange(Number(next))}
+                    size="sm"
+                    variant="subtle"
                     ariaLabel={`${t('usage_stats.rows_per_page')}: ${resultPageData.pageSize}`}
                     className={styles.credentialInspectionPageSizeSelect}
                     fullWidth={false}
                   />
-                </label>
+                </FormField>
                 <div className={styles.credentialInspectionPagination}>
                   <button type="button" onClick={() => setResultPage(resultPageData.page - 1)} disabled={resultPageData.page <= 1}>{t('usage_stats.previous_page')}</button>
                   <span>{resultPageData.page} / {resultPageData.totalPages}</span>

@@ -107,7 +107,10 @@ export function CredentialsPagination({
                 value={sortValue ?? ''}
                 options={sortOptions}
                 onChange={onSortChange}
+                size="sm"
+                variant="subtle"
                 className={`${styles.credentialPaginationSelect} ${styles.credentialPaginationSortSelect}`}
+                triggerClassName={styles.credentialPaginationSelectTrigger}
                 ariaLabel={selectedSortLabel ? `${sortLabel}: ${selectedSortLabel}` : sortLabel}
                 fullWidth
                 dropdownMinWidth={180}
@@ -121,7 +124,10 @@ export function CredentialsPagination({
             value={String(pageSize)}
             options={CREDENTIAL_PAGE_SIZE_SELECT_OPTIONS}
             onChange={(value) => onPageSizeChange(Number(value))}
+            size="sm"
+            variant="subtle"
             className={`${styles.credentialPaginationSelect} ${styles.credentialPaginationPageSizeSelect}`}
+            triggerClassName={styles.credentialPaginationSelectTrigger}
             ariaLabel={`${rowsPerPageLabel}: ${pageSize}`}
             fullWidth={false}
             dropdownMinWidth={72}

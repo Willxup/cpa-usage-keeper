@@ -328,4 +328,11 @@ describe('UsagePage responsive layout and accessibility', () => {
     expect(pillSwitcherStyles).toMatch(/\.option[\s\S]*?&:focus-visible\s*\{[^}]*outline-offset:\s*(?:0|1px);/)
   })
 
+  it('keeps UsagePage selects free of trigger-piercing overrides', () => {
+    expect(usagePageStyles).not.toContain('.usagePillControl')
+    expect(styleRuleBlock(usagePageStyles, '.apiKeySelectControl {')).not.toContain(':global(button)')
+    expect(usagePageStyles).not.toMatch(/\.requestEventsSelect\s+(?:input|button)/)
+    expect(usagePageStyles).not.toMatch(/\.requestEventsResultSelect\s+button/)
+  })
+
 })

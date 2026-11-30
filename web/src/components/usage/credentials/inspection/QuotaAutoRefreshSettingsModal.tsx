@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FormField } from '@/components/ui/FormField'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
@@ -271,8 +272,12 @@ export function QuotaAutoRefreshSettingsForm({
               ))}
             </div>
             {unit === 'week' ? (
-              <label className={styles.credentialAutoRefreshIntervalField}>
-                <span className={styles.credentialAutoRefreshIntervalLabel}>{t('usage_stats.credentials_auto_refresh_weekday')}</span>
+              <FormField
+                as="div"
+                className={styles.credentialAutoRefreshIntervalField}
+                label={t('usage_stats.credentials_auto_refresh_weekday')}
+                labelClassName={styles.credentialAutoRefreshIntervalLabel}
+              >
                 <Select
                   value={value}
                   options={[
@@ -284,7 +289,7 @@ export function QuotaAutoRefreshSettingsForm({
                   ariaLabel={`${t('usage_stats.credentials_auto_refresh_weekday')}: ${t(value ? `usage_stats.credentials_auto_refresh_weekday_${value}` : 'usage_stats.credentials_auto_refresh_select')}`}
                   className={styles.credentialAutoRefreshWeekdaySelect}
                 />
-              </label>
+              </FormField>
             ) : (
               <label className={styles.credentialAutoRefreshIntervalField}>
                 <span className={styles.credentialAutoRefreshIntervalLabel}>{t('usage_stats.credentials_auto_refresh_value')}</span>
