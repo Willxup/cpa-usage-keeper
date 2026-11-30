@@ -15,5 +15,5 @@ export { QuestionMarkHelp } from './QuestionMarkHelp';
 export { QuestionMarkHelpButton } from './QuestionMarkHelpButton';
 export { SearchInput } from './SearchInput';
 export { SectionToolbar, type SectionToolbarProps } from './SectionToolbar';
-export { Select } from './Select';
+export { Select, type SelectOption, type SelectProps, type SelectSize, type SelectVariant } from './Select';
 export { SwitchControl, type SwitchControlProps } from './SwitchControl';
