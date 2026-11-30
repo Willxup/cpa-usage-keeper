@@ -1,7 +1,9 @@
+import { Button } from '@/components/ui/Button'
+import { FormField } from '@/components/ui/FormField'
+import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
 import type { PricingBasePrices, PricingPriceBranch } from '@/lib/types'
 import { validatePricingBranchDraft, type PricingBranchDraft } from './pricingBranchDraft'
 import styles from './PricingSettings.module.scss'
@@ -85,43 +87,105 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
 
   const field = (path: string, label: string, value: string, inputType = 'text') => {
     const error = errors[path] ?? (path.startsWith('context.') ? errors.context : path.startsWith('period.') ? errors.period : undefined)
-    const descriptionId = `${formId}-${path.replace(/[^a-z0-9]/gi, '-')}-error`
-    return <label key={path} className={`${styles.field} ${error ? styles.invalid : ''}`}
-      data-shake={error && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}>
-      <span>{label}</span>
-      {inputType === 'time' ? <div className={styles.clockFields}>
-        <Select value={value.split(':')[0] ?? ''} disabled={locked} ariaLabel={`${label} · HH`}
-          dataAttributes={{ 'data-pricing-field': path }} ariaInvalid={Boolean(error)} ariaDescribedBy={error ? descriptionId : undefined}
-          options={Array.from({ length: 24 }, (_, hour) => { const text = String(hour).padStart(2, '0'); return { value: text, label: text } })}
-          onChange={(hour) => edit(path, `${hour}:${value.split(':')[1] || '00'}`)} />
-        <span aria-hidden="true">:</span>
-        <Select value={value.split(':')[1] ?? ''} disabled={locked} ariaLabel={`${label} · mm`}
-          dataAttributes={{ 'data-pricing-minute': path }} ariaInvalid={Boolean(error)} ariaDescribedBy={error ? descriptionId : undefined}
-          options={Array.from({ length: 60 }, (_, minute) => { const text = String(minute).padStart(2, '0'); return { value: text, label: text } })}
-          onChange={(minute) => edit(path, `${value.split(':')[0] || '00'}:${minute}`)} />
-      </div> : <input type={inputType} min={inputType === 'number' ? 0 : undefined}
+    const errorText = error
+      ? t(`usage_stats.pricing_settings_error_${['required', 'invalid', 'conflict'].includes(error) ? error : 'invalid'}`)
+      : undefined
+    const shake = error && shakeAttempt ? (shakeAttempt % 2 ? 'odd' : 'even') : undefined
+    const shakeClass = shake === 'odd' ? styles.shakeOdd : shake === 'even' ? styles.shakeEven : undefined
+    const fieldId = `${formId}-${path.replace(/[^a-z0-9]/gi, '-')}`
+
+    if (inputType === 'time') {
+      return <FormField
+        key={path}
+        as="group"
+        id={fieldId}
+        className={styles.field}
+        label={label}
+        labelClassName={styles.fieldLabel}
+        error={errorText}
+        srOnlyError
+        data-shake={shake}
+      >
+        {({ describedBy }) => <div className={styles.clockFields}>
+          <Select
+            value={value.split(':')[0] ?? ''}
+            disabled={locked}
+            ariaLabel={`${label} · HH`}
+            dataAttributes={{ 'data-pricing-field': path }}
+            ariaInvalid={Boolean(error)}
+            ariaDescribedBy={describedBy}
+            triggerClassName={shakeClass}
+            options={Array.from({ length: 24 }, (_, hour) => { const text = String(hour).padStart(2, '0'); return { value: text, label: text } })}
+            onChange={(hour) => edit(path, `${hour}:${value.split(':')[1] || '00'}`)}
+          />
+          <span aria-hidden="true">:</span>
+          <Select
+            value={value.split(':')[1] ?? ''}
+            disabled={locked}
+            ariaLabel={`${label} · mm`}
+            dataAttributes={{ 'data-pricing-minute': path }}
+            ariaInvalid={Boolean(error)}
+            ariaDescribedBy={describedBy}
+            triggerClassName={shakeClass}
+            options={Array.from({ length: 60 }, (_, minute) => { const text = String(minute).padStart(2, '0'); return { value: text, label: text } })}
+            onChange={(minute) => edit(path, `${value.split(':')[0] || '00'}:${minute}`)}
+          />
+        </div>}
+      </FormField>
+    }
+
+    return <FormField
+      key={path}
+      as="label"
+      id={fieldId}
+      className={styles.field}
+      label={label}
+      labelClassName={styles.fieldLabel}
+      error={errorText}
+      srOnlyError
+      data-shake={shake}
+    >
+      <Input
+        type={inputType}
+        min={inputType === 'number' ? 0 : undefined}
         step={inputType === 'number' ? (path.startsWith('context.') ? 1 : 'any') : undefined}
-        value={value} onChange={(event) => edit(path, event.target.value)}
-        disabled={locked} data-pricing-field={path} aria-invalid={Boolean(error)} aria-describedby={error ? descriptionId : undefined} />}
-      {error ? <span id={descriptionId} className={styles.screenReaderOnly}>
-        {t(`usage_stats.pricing_settings_error_${['required', 'invalid', 'conflict'].includes(error) ? error : 'invalid'}`)}
-      </span> : null}
-    </label>
+        value={value}
+        onChange={(event) => edit(path, event.target.value)}
+        disabled={locked}
+        data-pricing-field={path}
+        invalid={Boolean(error)}
+        className={shakeClass}
+      />
+    </FormField>
   }
 
   const select = (path: 'context.type' | 'period.type', label: string, value: string, options: Array<[string, string]>) => {
     const error = errors[path] ?? errors[path.split('.')[0]]
-    const descriptionId = `${formId}-${path.replace('.', '-')}-error`
-    return <label className={`${styles.field} ${error ? styles.invalid : ''}`}
-      data-shake={error && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}>
-      <span>{label}</span>
-      <Select value={value} disabled={locked} onChange={(value) => edit(path, value)} dataAttributes={{ 'data-pricing-field': path }}
-        ariaLabel={label} ariaInvalid={Boolean(error)} ariaDescribedBy={error ? descriptionId : undefined}
-        options={options.map(([value, label]) => ({ value, label }))} />
-      {error ? <span id={descriptionId} className={styles.screenReaderOnly}>
-        {t(`usage_stats.pricing_settings_error_${error === 'conflict' ? 'conflict' : 'invalid'}`)}
-      </span> : null}
-    </label>
+    const errorText = error
+      ? t(`usage_stats.pricing_settings_error_${error === 'conflict' ? 'conflict' : 'invalid'}`)
+      : undefined
+    const shake = error && shakeAttempt ? (shakeAttempt % 2 ? 'odd' : 'even') : undefined
+    const shakeClass = shake === 'odd' ? styles.shakeOdd : shake === 'even' ? styles.shakeEven : undefined
+    return <FormField
+      as="div"
+      id={`${formId}-${path.replace('.', '-')}`}
+      className={styles.field}
+      label={label}
+      labelClassName={styles.fieldLabel}
+      error={errorText}
+      srOnlyError
+      data-shake={shake}
+    >
+      <Select
+        value={value}
+        disabled={locked}
+        onChange={(nextValue) => edit(path, nextValue)}
+        dataAttributes={{ 'data-pricing-field': path }}
+        ariaInvalid={Boolean(error)}
+        triggerClassName={shakeClass}
+        options={options.map(([optValue, optLabel]) => ({ value: optValue, label: optLabel }))}
+      />
+    </FormField>
   }
 
   const conflictNames = conflictIds.filter((id) => id !== draft.id)

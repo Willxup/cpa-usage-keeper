@@ -80,6 +80,10 @@ describe('PricingRecalculationModal', () => {
     await renderModal()
     const date = document.querySelector<HTMLButtonElement>('[data-recalculation-date]')!
     const hour = document.querySelector<HTMLButtonElement>('[data-recalculation-hour]')!
+    expect(date.closest('label')).toBeNull()
+    expect(hour.closest('label')).toBeNull()
+    expect(document.getElementById(date.getAttribute('aria-labelledby')!)?.textContent).toBe('usage_stats.pricing_recalculation_start_date')
+    expect(document.getElementById(hour.getAttribute('aria-labelledby')!)?.textContent).toBe('usage_stats.pricing_recalculation_start_hour')
     expect(date.disabled).toBe(true)
     expect(hour.disabled).toBe(true)
     expect(date.textContent).toBe('common.loading')
@@ -92,6 +96,14 @@ describe('PricingRecalculationModal', () => {
     expect(hour.disabled).toBe(false)
     expect(date.textContent).toBe('2026-09-22')
     expect(hour.textContent).toBe('11:30')
+    const dateLabel = document.getElementById(date.getAttribute('aria-labelledby')!)!
+    await act(async () => date.click())
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+    await act(async () => {
+      dateLabel.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      dateLabel.click()
+    })
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
   })
 
   it('uses one saved model snapshot and server hours, preserving the half-hour offset in the start request', async () => {

@@ -444,16 +444,28 @@
   font-weight: 600;
 }
 
+.fieldLabel {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .modelField {
   width: min(340px, 100%);
 }
 
 .styleField {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   white-space: nowrap;
+}
+
+.styleSelect {
+  flex: 0 0 120px;
+  width: 120px;
 }
 
 .sectionHeading h3 {
@@ -468,48 +480,6 @@
   background: color-mix(in srgb, var(--border-color) 48%, transparent);
   color: var(--text-secondary);
   font-size: 12px;
-}
-
-.field input,
-.field select,
-.modelField select,
-.styleField select {
-  box-sizing: border-box;
-  width: 100%;
-  height: 38px;
-  min-height: 38px;
-  min-width: 0;
-  padding: 7px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
-  outline: none;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-}
-
-.styleField select {
-  flex: 0 0 120px;
-  width: 120px;
-}
-
-.field input:focus-visible,
-.field select:focus-visible,
-.modelField select:focus-visible,
-.styleField select:focus-visible {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 18%, transparent);
-}
-
-.invalid input,
-.invalid select,
-.field input[aria-invalid='true'],
-.field select[aria-invalid='true'],
-.modelField select[aria-invalid='true'],
-.styleField select[aria-invalid='true'] {
-  border-color: var(--danger-color);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger-color) 13%, transparent);
 }
 
 .priceGrid {
@@ -616,17 +586,6 @@
   justify-content: flex-end;
 }
 
-.screenReaderOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 @keyframes priceInvalidOdd {
   0%, 100% { transform: translateX(0); }
   35% { transform: translateX(-3px); }
@@ -639,13 +598,11 @@
   70% { transform: translateX(3px); }
 }
 
-.invalid[data-shake='odd'] input,
-.invalid[data-shake='odd'] select {
+.shakeOdd {
   animation: priceInvalidOdd 200ms ease;
 }
 
-.invalid[data-shake='even'] input,
-.invalid[data-shake='even'] select {
+.shakeEven {
   animation: priceInvalidEven 200ms ease;
 }
 
@@ -732,7 +689,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .conditionRow > label:nth-child(-n + 2) {
+  .conditionRow > .field:nth-child(-n + 2) {
     grid-column: 1 / -1;
   }
 
@@ -797,8 +754,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .invalid[data-shake] input,
-  .invalid[data-shake] select {
+  .shakeOdd,
+  .shakeEven {
     animation: none;
   }
 }
@@ -820,7 +777,6 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 @media (pointer: coarse) {
   .settings :global(.btn.btn-action), .editorModal :global(.btn.btn-action) { min-height: 44px; }
   .iconDelete { min-width: 44px; }
-  .field input, .field select, .modelField select, .styleField select { min-height: 44px; font-size: 16px; }
 }
 
 .modelActions :global(.btn) { flex-shrink: 0; white-space: nowrap; }
@@ -837,21 +793,9 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 .footerActions { display: flex; justify-content: flex-end; gap: 12px; margin-left: auto; }
 .editorFooter > .historyNotice { flex: 1; min-width: 180px; padding: 0; }
 .field > div, .modelField > div { min-width: 0; }
-.styleField > div { width: 120px; }
-.invalid button[aria-haspopup='listbox'] { border-color: var(--danger-color); }
-.invalid[data-shake='odd'] button[aria-haspopup='listbox'] { animation: priceInvalidOdd 200ms ease; }
-.invalid[data-shake='even'] button[aria-haspopup='listbox'] { animation: priceInvalidEven 200ms ease; }
-@media (prefers-reduced-motion: reduce) {
- .invalid[data-shake] button[aria-haspopup='listbox'] { animation: none; }
-}
-@media (pointer: coarse) {
- .editorModal button[aria-haspopup='listbox'] { min-height: 44px; }
-}
 
 .clockFields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
 
-// 下拉触发器沿用请求日志的胶囊轮廓，桌面与输入框统一为 38px；触屏保留 44px。
-.editorModal button[aria-haspopup='listbox'] { height: 38px; border-radius: 999px; box-shadow: none; }
 .modelHeading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
 .modelHeading h3 { margin: 0; font-size: 13px; }
 .modelHeading .modelField { flex: 1 1 180px; max-width: 340px; }

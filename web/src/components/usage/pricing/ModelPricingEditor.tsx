@@ -1,10 +1,12 @@
+import { Button } from '@/components/ui/Button'
+import { FormField } from '@/components/ui/FormField'
+import { IconGitBranch, IconPlus, IconTrash2, IconInfo, IconChevronDown } from '@/components/ui/icons'
+import { Input } from '@/components/ui/Input'
+import { Modal } from '@/components/ui/Modal'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
 import { Select } from '@/components/ui/Select'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { IconGitBranch, IconPlus, IconTrash2, IconInfo, IconChevronDown } from '@/components/ui/icons'
-import { Modal } from '@/components/ui/Modal'
 import { ApiError } from '@/lib/api'
 import type { ModelPricingConfig, PricingBasePrices, PricingConditionalMultiplier, PricingPriceBranch, PricingStyle } from '@/lib/types'
 import { ModelPricingBranchEditor } from './ModelPricingBranchEditor'
@@ -309,18 +311,33 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
 
   const field = (path: string, label: string, value: string, onChange: (value: string) => void, type = 'text') => {
     const error = errors[path]
-    const descriptionId = `${formId}-${path.replace(/[^a-z0-9]/gi, '-')}-error`
-    return <label key={path} className={`${styles.field} ${error ? styles.invalid : ''}`}
-      data-shake={error && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}>
-      <span>{label}</span>
-      <input type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined}
-        value={value} onChange={(event) => onChange(event.target.value)} disabled={saving || locked}
-        data-pricing-field={path} aria-invalid={Boolean(error)}
-        aria-describedby={error ? descriptionId : undefined} />
-      {error ? <span id={descriptionId} className={styles.screenReaderOnly}>
-        {t(`usage_stats.pricing_settings_error_${['required', 'invalid', 'duplicate', 'conflict'].includes(error) ? error : 'invalid'}`)}
-      </span> : null}
-    </label>
+    const errorText = error
+      ? t(`usage_stats.pricing_settings_error_${['required', 'invalid', 'duplicate', 'conflict'].includes(error) ? error : 'invalid'}`)
+      : undefined
+    const shake = error && shakeAttempt ? (shakeAttempt % 2 ? 'odd' : 'even') : undefined
+    return <FormField
+      key={path}
+      as="label"
+      id={`${formId}-${path.replace(/[^a-z0-9]/gi, '-')}`}
+      className={styles.field}
+      label={label}
+      labelClassName={styles.fieldLabel}
+      error={errorText}
+      srOnlyError
+      data-shake={shake}
+    >
+      <Input
+        type={type}
+        min={type === 'number' ? 0 : undefined}
+        step={type === 'number' ? 'any' : undefined}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={saving || locked}
+        data-pricing-field={path}
+        invalid={Boolean(error)}
+        className={shake === 'odd' ? styles.shakeOdd : shake === 'even' ? styles.shakeEven : undefined}
+      />
+    </FormField>
   }
 
   return <Modal open={open} title={<span className={styles.editorTitle}>{initialConfig ? <ModelNameTitle name={initialConfig.model} /> : t('usage_stats.pricing_settings_editor_title')}{dirty ? <span className={styles.dirtyBadge}>{t('usage_stats.pricing_settings_unsaved')}</span> : null}</span>}
@@ -344,29 +361,48 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
       <div className={styles.settingsLayout}>
       <div className={styles.configColumn}>
       <div className={styles.modelHeading}>
-      {!initialConfig ? <label className={`${styles.modelField} ${errors.model ? styles.invalid : ''}`}
-        data-shake={errors.model && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}>
-        <span>{t('usage_stats.pricing_settings_model')}</span>
-        <Select value={draft.model} disabled={saving || locked} dataAttributes={{ 'data-pricing-field': 'model' }} ariaInvalid={Boolean(errors.model)}
-          ariaLabel={t('usage_stats.pricing_settings_model')} ariaDescribedBy={errors.model ? `${formId}-model-error` : undefined}
+      {!initialConfig ? <FormField
+        as="div"
+        id={`${formId}-model`}
+        className={styles.modelField}
+        label={t('usage_stats.pricing_settings_model')}
+        labelClassName={styles.fieldLabel}
+        error={errors.model ? t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'required' : 'invalid'}`) : undefined}
+        srOnlyError
+        data-shake={errors.model && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
+      >
+        <Select
+          value={draft.model}
+          disabled={saving || locked}
+          dataAttributes={{ 'data-pricing-field': 'model' }}
+          ariaInvalid={Boolean(errors.model)}
+          triggerClassName={errors.model && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
           options={modelOptions.map((model) => ({ value: model, label: model }))}
           onChange={(model) => {
             setDraft((current) => ({ ...current, model }))
             setErrors({}); setRequestError(''); setShakeAttempt(0); focusPath.current = null
-          }} />
-        {errors.model ? <span id={`${formId}-model-error`} className={styles.screenReaderOnly}>
-          {t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'required' : 'invalid'}`)}
-        </span> : null}
-      </label> : <h3>{t('usage_stats.pricing_settings_default_prices')}</h3>}
-        <label className={`${styles.styleField} ${errors.pricing_style ? styles.invalid : ''}`}>{t('usage_stats.model_price_style')}
-          <Select value={draft.pricingStyle} disabled={saving || locked} dataAttributes={{ 'data-pricing-field': 'pricing_style' }} ariaInvalid={Boolean(errors.pricing_style)}
-            ariaLabel={t('usage_stats.model_price_style')} ariaDescribedBy={errors.pricing_style ? `${formId}-pricing-style-error` : undefined}
+          }}
+        />
+      </FormField> : <h3>{t('usage_stats.pricing_settings_default_prices')}</h3>}
+        <FormField
+          as="div"
+          id={`${formId}-pricing-style`}
+          className={styles.styleField}
+          label={t('usage_stats.model_price_style')}
+          labelClassName={styles.fieldLabel}
+          error={errors.pricing_style ? t('usage_stats.pricing_settings_error_invalid') : undefined}
+          srOnlyError
+        >
+          <Select
+            className={styles.styleSelect}
+            value={draft.pricingStyle}
+            disabled={saving || locked}
+            dataAttributes={{ 'data-pricing-field': 'pricing_style' }}
+            ariaInvalid={Boolean(errors.pricing_style)}
             options={['openai', 'claude'].map((value) => ({ value, label: t(`usage_stats.model_price_style_${value}`) }))}
-            onChange={(value) => { setDraft((current) => ({ ...current, pricingStyle: value as PricingStyle })); clearError('pricing_style') }} />
-          {errors.pricing_style ? <span id={`${formId}-pricing-style-error`} className={styles.screenReaderOnly}>
-            {t('usage_stats.pricing_settings_error_invalid')}
-          </span> : null}
-        </label>
+            onChange={(value) => { setDraft((current) => ({ ...current, pricingStyle: value as PricingStyle })); clearError('pricing_style') }}
+          />
+        </FormField>
       </div>
       {!initialConfig ? <div className={styles.sectionHeading}><h3>{t('usage_stats.pricing_settings_default_prices')}</h3></div> : null}
       <div className={styles.priceGrid}>

@@ -1,11 +1,12 @@
+import { Button } from '@/components/ui/Button'
+import { FormField } from '@/components/ui/FormField'
+import { IconInfo, IconChevronDown } from '@/components/ui/icons'
+import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { Modal } from '@/components/ui/Modal'
 import { ApiError, fetchPricingRecalculationOptions } from '@/lib/api'
 import type { ModelPricingConfig, PricingRecalculationOptions, PricingRecalculationTask, StartPricingRecalculationResponse } from '@/lib/types'
-import { IconInfo, IconChevronDown } from '@/components/ui/icons'
 import { buildPricingRecalculationHours } from './pricingRecalculationHours'
 import { PricingRuleCounts } from './PricingRuleCounts'
 import styles from './PricingRecalculationModal.module.scss'
@@ -239,21 +240,41 @@ export function PricingRecalculationModal({
         <p className={styles.intro}>{t('usage_stats.pricing_recalculation_intro')}</p>
         <div className={styles.range}>
           <div className={styles.startFields}>
-            <label>{t('usage_stats.pricing_recalculation_start_date')}
-              <Select dataAttributes={{ 'data-recalculation-date': true }} value={optionsLoading ? '' : selectedDate} placeholder={optionsLoading ? t('common.loading') : undefined} disabled={!dates.length || optionsLoading || reloading || starting}
-                ariaLabel={t('usage_stats.pricing_recalculation_start_date')}
+            <FormField
+              as="div"
+              className={`${styles.startField} ${styles.startDateField}`}
+              label={t('usage_stats.pricing_recalculation_start_date')}
+              labelClassName={styles.startFieldLabel}
+            >
+              <Select
+                dataAttributes={{ 'data-recalculation-date': true }}
+                triggerClassName={styles.startFieldTrigger}
+                value={optionsLoading ? '' : selectedDate}
+                placeholder={optionsLoading ? t('common.loading') : undefined}
+                disabled={!dates.length || optionsLoading || reloading || starting}
                 options={dates.map((date) => ({ value: date, label: date }))}
                 onChange={(date) => {
                   setSelectedDate(date)
                   setSelectedHour(hours.filter((hour) => hour.date === date).at(-1)?.value ?? '')
-                }} />
-            </label>
-            <label>{t('usage_stats.pricing_recalculation_start_hour')}
-              <Select dataAttributes={{ 'data-recalculation-hour': true }} value={optionsLoading ? '' : selectedHour} placeholder={optionsLoading ? t('common.loading') : undefined} disabled={!hoursOnDate.length || optionsLoading || reloading || starting}
-                ariaLabel={t('usage_stats.pricing_recalculation_start_hour')}
+                }}
+              />
+            </FormField>
+            <FormField
+              as="div"
+              className={`${styles.startField} ${styles.startHourField}`}
+              label={t('usage_stats.pricing_recalculation_start_hour')}
+              labelClassName={styles.startFieldLabel}
+            >
+              <Select
+                dataAttributes={{ 'data-recalculation-hour': true }}
+                triggerClassName={styles.startFieldTrigger}
+                value={optionsLoading ? '' : selectedHour}
+                placeholder={optionsLoading ? t('common.loading') : undefined}
+                disabled={!hoursOnDate.length || optionsLoading || reloading || starting}
                 options={hoursOnDate.map((hour) => ({ value: hour.value, label: hour.hourLabel }))}
-                onChange={setSelectedHour} />
-            </label>
+                onChange={setSelectedHour}
+              />
+            </FormField>
           </div>
           <span className={styles.rangeArrow} aria-hidden="true">→</span>
           <div className={styles.rangeEnd}><strong>{t('usage_stats.pricing_recalculation_until_now')}</strong></div>

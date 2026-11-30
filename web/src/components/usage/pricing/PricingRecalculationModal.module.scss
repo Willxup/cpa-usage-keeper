@@ -37,27 +37,32 @@
   flex: 0 1 320px;
 }
 
-.startFields label {
+.startField {
   position: relative;
   display: grid;
   gap: 6px;
   min-width: 0;
   flex: 1;
+}
+
+.startFieldLabel {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
-.startFields button { font-variant-numeric: tabular-nums; }
+.startFieldTrigger {
+  font-variant-numeric: tabular-nums;
+}
 
 .rangeEnd {
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  height: 38px;
+  height: var(--keeper-control-height-md);
   padding: 0 12px;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
+  border-radius: var(--keeper-radius-pill);
   background: var(--bg-primary);
   white-space: nowrap;
 }
@@ -244,9 +249,9 @@
 
 
 // 时间输入保留两个字段；箭头按控件高度居中，不参与标签高度计算。
-.startFields label:first-child { flex: 1.55; }
-.startFields label:last-child { flex: 1; }
-.rangeArrow { display: flex; align-items: center; justify-content: center; height: 38px; flex: 0 0 20px; color: var(--text-secondary); font-size: 18px; }
+.startDateField { flex: 1.55; }
+.startHourField { flex: 1; }
+.rangeArrow { display: flex; align-items: center; justify-content: center; height: var(--keeper-control-height-md); flex: 0 0 20px; color: var(--text-secondary); font-size: 18px; }
 .impact { display: flex; align-items: start; gap: 8px; }
 .impact svg { flex-shrink: 0; }
 .savedPricing summary { list-style: none; }
@@ -264,20 +269,18 @@
   .rangeEnd { grid-column: 3; grid-row: 2; }
 }
 @media (pointer: coarse) {
-  .startFields button { min-height: 44px; font-size: 14px; }
-  .rangeArrow, .rangeEnd { min-height: 44px; }
+  .startFieldTrigger { font-size: 14px; }
+  .rangeArrow, .rangeEnd { min-height: var(--keeper-touch-target-min); }
   .footer :global(.btn.btn-action) { min-height: 44px; }
 }
 
 @media (max-width: 479px) and (pointer: coarse) {
   // 手机日期至少容纳完整 YYYY-MM-DD；小时仅需 HH:mm。
   .startFields { gap: 8px; }
-  .startFields label:first-child { flex: 1.75; }
-  .startFields button { padding-inline: 8px; gap: 4px; }
+  .startDateField { flex: 1.75; }
+  .startFieldTrigger { padding-inline: 8px; gap: 4px; }
 
 }
-
-.startFields button[aria-haspopup="listbox"] { height: 38px; border-radius: 999px; box-shadow: none; }
 
 .modal :global(.modal-body) { min-height: 0; padding-bottom: 20px; }
 .modal :global(.modal-footer) { flex: 0 0 auto; }

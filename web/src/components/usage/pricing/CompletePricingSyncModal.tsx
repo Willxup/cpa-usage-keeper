@@ -1,8 +1,10 @@
+import { Button } from '@/components/ui/Button'
+import { FormField } from '@/components/ui/FormField'
+import { Input } from '@/components/ui/Input'
+import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { Modal } from '@/components/ui/Modal'
 import { ApiError, applyPricingSync, fetchPricingModels, fetchPricingSync } from '@/lib/api'
 import type { ModelPricingConfig, PricingBasePrices, PricingSyncFetchMatch, PricingSyncFetchResponse, PricingSyncSource } from '@/lib/types'
 import { readPricingSyncSource, storePricingSyncSource } from './pricingSyncSource'
@@ -230,12 +232,24 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
     </div>}>
     <div ref={bodyRef} className={styles.body}>
       <div className={styles.toolbar}>
-        <label>{t('usage_stats.pricing_settings_sync_source')}
-          <Select className={styles.sourceSelect} fullWidth={false} value={source} dataAttributes={{ 'data-sync-source': true }} disabled={locked || applying} onChange={chooseSource}
-            ariaLabel={t('usage_stats.pricing_settings_sync_source')}
-            options={[{ value: 'models-dev', label: 'Models.dev' }, { value: 'litellm', label: 'LiteLLM' }]} />
-        </label>
-        <Button type="button" appearance="action" variant="secondary" disabled={locked || fetching || applying}
+        <FormField
+          as="div"
+          className={styles.sourceField}
+          label={t('usage_stats.pricing_settings_sync_source')}
+          labelClassName={styles.sourceLabel}
+        >
+          <Select
+            className={styles.sourceSelect}
+            triggerClassName={styles.sourceSelectTrigger}
+            fullWidth={false}
+            value={source}
+            dataAttributes={{ 'data-sync-source': true }}
+            disabled={locked || applying}
+            onChange={chooseSource}
+            options={[{ value: 'models-dev', label: 'Models.dev' }, { value: 'litellm', label: 'LiteLLM' }]}
+          />
+        </FormField>
+        <Button type="button" size="md" appearance="action" variant="secondary" disabled={locked || fetching || applying}
           onClick={() => void loadPreview()}>{t('usage_stats.pricing_settings_sync_fetch')}</Button>
       </div>
       <p className={styles.note}>{t('usage_stats.pricing_settings_sync_scope')}</p>
@@ -273,18 +287,33 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
               })}</p>
               <div className={styles.priceGrid}>{priceKeys.map((key) => {
                 const error = fieldErrors[`${index}.${key}`]
-                const errorId = `sync-${index}-${key}-error`
-                return <label key={key} className={styles.priceField}>
-                  <span>{t(`usage_stats.pricing_settings_${key}`)}</span>
-                  <input type="number" min={0} step="any" value={draft.prices[key]} disabled={locked || applying}
-                    data-sync-index={index} data-sync-price={key} aria-invalid={Boolean(error)}
-                    aria-describedby={error ? errorId : undefined}
-                    onChange={(event) => editPrice(index, key, event.target.value)} />
-                  <small>{t('usage_stats.pricing_settings_sync_current')}: {existing ? `$${existing.base_prices[key]}` : '—'}</small>
-                  {error ? <span id={errorId} className={styles.screenReaderOnly}>
-                    {t(`usage_stats.pricing_settings_error_${error === 'required' ? 'required' : 'invalid'}`)}
-                  </span> : null}
-                </label>
+                const errorText = error
+                  ? t(`usage_stats.pricing_settings_error_${error === 'required' ? 'required' : 'invalid'}`)
+                  : undefined
+                return <FormField
+                  key={key}
+                  as="label"
+                  id={`sync-${index}-${key}`}
+                  className={styles.priceField}
+                  label={t(`usage_stats.pricing_settings_${key}`)}
+                  labelClassName={styles.priceLabel}
+                  hint={<small>{t('usage_stats.pricing_settings_sync_current')}: {existing ? `$${existing.base_prices[key]}` : '—'}</small>}
+                  error={errorText}
+                  srOnlyError
+                >
+                  <Input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={draft.prices[key]}
+                    disabled={locked || applying}
+                    data-sync-index={index}
+                    data-sync-price={key}
+                    invalid={Boolean(error)}
+                    className={error ? styles.syncInvalid : undefined}
+                    onChange={(event) => editPrice(index, key, event.target.value)}
+                  />
+                </FormField>
               })}</div>
             </article>
           })}</div> : <p className={styles.empty}>{t('usage_stats.pricing_settings_sync_no_matches')}</p>}
