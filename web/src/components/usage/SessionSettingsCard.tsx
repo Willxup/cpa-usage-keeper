@@ -7,7 +7,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { IconCheck, IconPencil, IconX } from '@/components/ui/icons';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { AuthManagedSessionItem } from '@/lib/types';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './SessionSettingsCard.module.scss';
 
 export interface SessionSettingsCardProps {
   sessions: AuthManagedSessionItem[];

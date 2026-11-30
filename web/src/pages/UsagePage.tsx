@@ -62,6 +62,7 @@ import type { Theme } from '@/types';
 import { BrandLink } from '@/components/BrandLink';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { DashboardToolbar, DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS } from '@/components/dashboard/DashboardToolbar';
+import { PageShell } from '@/components/dashboard/PageShell';
 import { cpamcEmbedSearch, isCPAMCEmbed } from '@/embed/cpamcEmbed';
 import styles from './UsagePage.module.scss';
 
@@ -1812,85 +1813,85 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
   });
   const dailyAverageCardUsage = getDailyAverageCardUsage(currentOverviewUsage, usage, reserveDailyAverageCard, loading);
 
-  return (
-    <div className={`${styles.pageShell} ${!isEmbeddedInCPAMC ? styles.standalone : ''}`.trim()} data-keeper-page="usage">
-      <div className={styles.pageFrame}>
-        {isEmbeddedInCPAMC ? <header className={styles.topBar}>
-          <div className={styles.brandBlock}>
-            <BrandLink className={styles.eyebrow} />
-          </div>
-          <div className={styles.topBarActions}>
-            <LanguageSwitcher />
-            <div className={styles.themeSwitcher} role="tablist" aria-label={t('usage_stats.theme_switch')}>
-              {themeOptions.map((option) => {
-                const active = theme === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`${styles.themePill} ${active ? styles.themePillActive : ''}`.trim()}
-                    onClick={() => setTheme(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            {shouldShowUpdateCheckButton(versionInfo) && (
-              <div className={styles.updateCheckSwitcher} role="group" aria-label={t('usage_stats.check_updates')}>
-                <button
-                  type="button"
-                  className={`${styles.updateCheckPill} ${styles.updateCheckPillActive} ${updateCheckLoading ? styles.updateCheckPillLoading : ''}`.trim()}
-                  onClick={() => void handleUpdateCheck()}
-                  disabled={updateCheckLoading}
-                  aria-busy={updateCheckLoading}
-                  aria-pressed={hasNewVersion}
-                >
-                  {updateCheckLoading ? (
-                    <span className={styles.updateCheckPillInner}>
-                      <LoadingSpinner size={12} className={styles.updateCheckSpinner} />
-                      <span>{t('common.loading')}</span>
-                    </span>
-                  ) : (
-                    <span className={styles.updateCheckPillInner}>
-                      <span>{t('usage_stats.check_updates')}</span>
-                      {hasNewVersion && <span className={styles.updateCheckDot} aria-hidden="true" />}
-                    </span>
-                  )}
-                </button>
-              </div>
-            )}
-            <MainActionButton
+  const pageHeader = isEmbeddedInCPAMC ? (
+    <header className={styles.topBar}>
+      <div className={styles.brandBlock}>
+        <BrandLink className={styles.eyebrow} />
+      </div>
+      <div className={styles.topBarActions}>
+        <LanguageSwitcher />
+        <div className={styles.themeSwitcher} role="tablist" aria-label={t('usage_stats.theme_switch')}>
+          {themeOptions.map((option) => {
+            const active = theme === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`${styles.themePill} ${active ? styles.themePillActive : ''}`.trim()}
+                onClick={() => setTheme(option.value)}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        {shouldShowUpdateCheckButton(versionInfo) && (
+          <div className={styles.updateCheckSwitcher} role="group" aria-label={t('usage_stats.check_updates')}>
+            <button
               type="button"
-              aria-label={t('common.logout')}
-              onClick={handleRequestLogout}
-              disabled={loggingOut}
-              loading={loggingOut}
+              className={`${styles.updateCheckPill} ${styles.updateCheckPillActive} ${updateCheckLoading ? styles.updateCheckPillLoading : ''}`.trim()}
+              onClick={() => void handleUpdateCheck()}
+              disabled={updateCheckLoading}
+              aria-busy={updateCheckLoading}
+              aria-pressed={hasNewVersion}
             >
-              {loggingOut ? t('common.loading') : t('common.logout')}
-            </MainActionButton>
+              {updateCheckLoading ? (
+                <span className={styles.updateCheckPillInner}>
+                  <LoadingSpinner size={12} className={styles.updateCheckSpinner} />
+                  <span>{t('common.loading')}</span>
+                </span>
+              ) : (
+                <span className={styles.updateCheckPillInner}>
+                  <span>{t('usage_stats.check_updates')}</span>
+                  {hasNewVersion && <span className={styles.updateCheckDot} aria-hidden="true" />}
+                </span>
+              )}
+            </button>
           </div>
-        </header> : <DashboardHeader
-          backToCPA={cpaManagementURL || undefined}
-          onLogout={handleRequestLogout}
-          loggingOut={loggingOut}
-          onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
-          checkingUpdates={updateCheckLoading}
-          updateAvailable={hasNewVersion}
-        />}
+        )}
+        <MainActionButton
+          type="button"
+          aria-label={t('common.logout')}
+          onClick={handleRequestLogout}
+          disabled={loggingOut}
+          loading={loggingOut}
+        >
+          {loggingOut ? t('common.loading') : t('common.logout')}
+        </MainActionButton>
+      </div>
+    </header>
+  ) : (
+    <DashboardHeader
+      backToCPA={cpaManagementURL || undefined}
+      onLogout={handleRequestLogout}
+      loggingOut={loggingOut}
+      onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
+      checkingUpdates={updateCheckLoading}
+      updateAvailable={hasNewVersion}
+    />
+  );
 
-        <main className={styles.contentColumn}>
-          <div className={styles.container}>
-            {loading && !usage && activeTab === 'overview' && (
-              <div className={styles.loadingOverlay} aria-busy="true">
-                <div className={styles.loadingOverlayContent}>
-                  <LoadingSpinner size={28} className={styles.loadingOverlaySpinner} />
-                  <span className={styles.loadingOverlayText}>{t('common.loading')}</span>
-                </div>
-              </div>
-            )}
+  return (
+    <>
+    <PageShell
+      page="usage"
+      mode={isEmbeddedInCPAMC ? 'embedded' : 'standalone'}
+      header={pageHeader}
+      loading={loading && !usage && activeTab === 'overview'}
+      containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
+    >
 
             {topNotice && (
               <div
@@ -2247,9 +2248,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                 />
               </div>
             )}
-          </div>
-        </main>
-      </div>
+    </PageShell>
       {credentialEditSelection && <CredentialEditModal
         key={`${credentialEditSelection.kind}:${credentialEditSelection.row.identity.id}`}
         selection={credentialEditSelection}
@@ -2289,6 +2288,6 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
         onClose={() => setLogoutConfirmOpen(false)}
         onConfirm={handleConfirmLogout}
       />
-    </div>
+    </>
   );
 }

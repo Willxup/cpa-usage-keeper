@@ -10,7 +10,7 @@ import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import { buildUsageChartTooltipStyle, getUsageChartTheme } from '@/utils/usage/chartConfig';
 import { buildComparisonView, formatComparisonBucket, type ComparisonRow } from './usageComparisonData';
 import styles from './UsageComparisonCharts.module.scss';
-import usageStyles from '@/pages/UsagePage.module.scss';
+import usageStyles from './OverviewActivity.module.scss';
 
 const EMPTY: UsageComparisonItem[] = [];
 const EMPTY_BUCKETS: string[] = [];

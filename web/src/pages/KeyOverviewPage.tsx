@@ -22,8 +22,8 @@ import type { UsageOverviewPayload } from '@/components/usage/hooks/useUsageData
 import { getCurrentOverviewUsage, getDailyAverageCardUsage, getOverviewDisplayLoading, isDailyAverageRange } from '@/utils/usage/overview';
 import { clampStoredUsageRangeStateToCurrentBounds, resolveUsageRangeRecoveryTimeZone, type StoredUsageRangeState } from '@/utils/usage/customRange';
 import { buildUsageRangeQuery } from '@/utils/usage/rangeQuery';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import { loadKeyViewerTimeRange, persistKeyViewerTimeRange } from '@/features/key-viewer/timeRange';
-import styles from '@/features/key-viewer/KeyViewerShell.module.scss';
 
 const OVERVIEW_REALTIME_WINDOW_STORAGE_KEY = 'cli-proxy-usage-overview-realtime-window-v1';
 const DEFAULT_REALTIME_WINDOW: OverviewRealtimeWindow = '15m';
@@ -408,7 +408,7 @@ export function KeyOverviewPage({ page = 'overview', apiKey, onNavigate, onAuthR
       onAuthRequired={onAuthRequired}
     >
       {page === 'overview' && <>
-      {(displayError || displayComparisonsError) && <div className={styles.errorBox}>{displayError || displayComparisonsError}</div>}
+      {(displayError || displayComparisonsError) && <InlineNotice variant="danger">{displayError || displayComparisonsError}</InlineNotice>}
 
       <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQueryKey, apiKey?.id])} source={visibleUsage} refreshSignal={overviewChartRefresh}>
         <StatCards

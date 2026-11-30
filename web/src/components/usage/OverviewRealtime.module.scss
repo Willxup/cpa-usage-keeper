@@ -1,0 +1,554 @@
+@use '../../styles/variables' as *;
+@use '../../styles/mixins' as *;
+@use './statCard';
+
+.errorBox {
+  padding: 10px;
+  background-color: rgba($error-color, 0.1);
+  border: 1px solid var(--error-color);
+  border-radius: $radius-sm;
+  color: var(--error-color);
+  font-size: 12px;
+}
+
+.statCard {
+  @include statCard.base;
+}
+
+.overviewRealtimeSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.overviewRealtimeToolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+// 实时窗口按内容占宽，由标题栏在空间不足时自然换行。
+@include mobile {
+  .overviewRealtimeToolbar > .overviewRealtimeActions {
+    width: auto;
+  }
+}
+
+.overviewRealtimeHeading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.overviewRealtimeTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.overviewRealtimeWindowSwitcher {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: color-mix(in srgb, var(--bg-secondary) 78%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.overviewRealtimeWindowButton {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  min-width: 44px;
+  padding: 8px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.overviewRealtimeWindowButtonActive {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
+}
+
+.overviewRealtimeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+
+  @include mobile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.overviewRealtimeLoading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 180px;
+  border: 1px solid var(--border-color);
+  border-radius: $radius-lg;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.overviewRealtimeCard {
+  min-width: 0;
+  min-height: 310px;
+  padding: var(--keeper-card-padding);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.overviewRealtimeCardFull {
+  grid-column: 1 / -1;
+  min-height: 330px;
+}
+
+.overviewRealtimeResponseUsageRow {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+
+  @include mobile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.overviewRealtimeLatencyScatterCard {
+  min-height: 396px;
+}
+
+.overviewRealtimeCurrentUsageCard {
+  min-height: 396px;
+}
+
+.overviewRealtimeCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.overviewRealtimeMetrics,
+.overviewRealtimePairedMetrics {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  margin: 0;
+}
+
+.overviewRealtimeMetric,
+.overviewRealtimePairedMetric {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+
+  &:first-child { padding-left: 0; }
+  &:last-child { padding-right: 0; }
+}
+
+.overviewRealtimeMetric {
+  gap: 2px;
+  padding: 0 12px;
+}
+
+.overviewRealtimePairedMetric {
+  gap: 3px;
+  padding: 0 14px;
+}
+
+.overviewRealtimeMetric + .overviewRealtimeMetric::before,
+.overviewRealtimePairedMetric + .overviewRealtimePairedMetric::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 22px;
+  background: var(--border-color);
+}
+
+.overviewRealtimePairedMetric + .overviewRealtimePairedMetric::before {
+  height: 24px;
+}
+
+.overviewRealtimeScreenReaderOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+.overviewRealtimeMetricLabel,
+.overviewRealtimePairedMetricLabel,
+.overviewRealtimePairedMetricTokenLabel,
+.overviewRealtimePairedMetricRequestLabel {
+  color: #7a746d;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+
+  :global([data-theme='dark']) & { color: var(--text-tertiary); }
+}
+
+.overviewRealtimeMetricLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.overviewRealtimeMetricDot,
+.overviewRealtimePairedMetricDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.overviewRealtimePairedMetricTokenDot { background: #8b5cf6; }
+.overviewRealtimePairedMetricRequestDot { background: #0ea5e9; }
+
+.overviewRealtimePairedMetricValues {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.overviewRealtimePairedMetricSeries {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.overviewRealtimePairedMetricTokenLabel,
+.overviewRealtimePairedMetricRequestLabel {
+  letter-spacing: 0.02em;
+}
+
+.overviewRealtimeMetricValue,
+.overviewRealtimePairedMetricValue {
+  color: var(--text-primary);
+  font-weight: 750;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.overviewRealtimeMetricValue {
+  margin: 0;
+  font-size: 14px;
+}
+
+.overviewRealtimePairedMetricValue { font-size: 13px; }
+
+.overviewRealtimeMetricUp .overviewRealtimeMetricValue,
+.overviewRealtimePairedMetricValueUp {
+  color: #147a3a;
+
+  :global([data-theme='dark']) & { color: #22c55e; }
+}
+
+.overviewRealtimeMetricDown .overviewRealtimeMetricValue,
+.overviewRealtimePairedMetricValueDown {
+  color: #dc2626;
+
+  :global([data-theme='dark']) & { color: #f87171; }
+}
+
+.overviewRealtimeMetricFlat .overviewRealtimeMetricValue,
+.overviewRealtimePairedMetricValueFlat {
+  color: var(--text-secondary);
+}
+
+@mixin realtime-stacked-header {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+
+  .overviewRealtimeMetrics,
+  .overviewRealtimePairedMetrics {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 1180px) {
+  .overviewRealtimeResponseUsageRow .overviewRealtimeCardHeader { @include realtime-stacked-header; }
+}
+
+@media (max-width: 960px) {
+  .overviewRealtimeCardHeader { @include realtime-stacked-header; }
+}
+
+// 指标换行后由间距区分，不让新行从竖线开始。
+@media (max-width: 720px) {
+  .overviewRealtimePairedMetrics { flex-wrap: wrap; gap: 10px 18px; }
+  .overviewRealtimePairedMetric {
+    padding: 0;
+    & + &::before { display: none; }
+  }
+}
+
+@media (max-width: 480px) {
+  .overviewRealtimeMetrics { flex-wrap: wrap; gap: 10px 18px; }
+  .overviewRealtimeMetric {
+    padding: 0;
+    & + &::before { display: none; }
+  }
+}
+
+.overviewRealtimeChartFrame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 220px;
+  height: 220px;
+
+  :global(canvas) {
+    touch-action: pan-x pan-y !important;
+  }
+}
+
+.overviewRealtimeCardFull .overviewRealtimeChartFrame {
+  min-height: 240px;
+  height: 240px;
+}
+
+.overviewRealtimeLatencyScatterCard .overviewRealtimeChartFrame {
+  min-height: 300px;
+  height: 300px;
+}
+
+.overviewRealtimeEmptyOverlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+
+  span {
+    max-width: min(220px, 82%);
+    padding: 7px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+    color: var(--text-tertiary);
+    font-size: 12px;
+    font-weight: 750;
+    line-height: 1.2;
+    text-align: center;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+  }
+}
+
+.overviewRealtimeDimensionTabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.overviewRealtimeDimensionTab {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 7px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.overviewRealtimeDimensionTabActive {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.overviewRealtimeRibbon {
+  display: grid;
+  grid-template-columns: minmax(0, 35%) minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  min-height: 260px;
+  flex: 1 0 auto;
+
+  @media (max-width: 520px) {
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
+.overviewRealtimeRibbonCanvasWrap {
+  position: relative;
+  min-width: 0;
+}
+
+.overviewRealtimeRibbonCanvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.overviewRealtimeRibbonTotal {
+  fill: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.overviewRealtimeRibbonRows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.overviewRealtimeRibbonRow {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 62px;
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color) 55%, transparent);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.overviewRealtimeRibbonTopline {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.overviewRealtimeRibbonDot {
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 50%;
+}
+
+.overviewRealtimeRibbonName {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.overviewRealtimeRibbonShare {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.5;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.overviewRealtimeRibbonMetrics {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-left: 15px;
+  color: #7a746d;
+  font-size: 10px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+
+  :global([data-theme='dark']) & { color: var(--text-tertiary); }
+
+  @media (max-width: 520px) {
+    flex-flow: column nowrap;
+    align-items: flex-start;
+  }
+
+  > span {
+    white-space: nowrap;
+  }
+
+  strong {
+    margin-left: 3px;
+    color: var(--text-secondary);
+    font-weight: 650;
+  }
+}
+
+.overviewRealtimeRibbonCache strong {
+  color: var(--text-primary);
+}
+
+.overviewRealtimeEmpty {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 700;
+}

@@ -1,0 +1,436 @@
+@use '../../styles/variables' as *;
+@use '../../styles/mixins' as *;
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+  padding: 16px;
+}
+
+.detailsFixedCard {
+  display: flex;
+  flex-direction: column;
+  height: 520px;
+  overflow: hidden;
+  overflow: clip;
+
+  @include mobile {
+    height: 420px;
+  }
+}
+
+.sessionSettingsBody[data-scroll-boundary-contained='true'] {
+  overscroll-behavior-y: contain;
+}
+
+.sessionSettingsCard:global(.card) {
+  height: auto;
+  min-height: auto;
+  overflow: visible;
+}
+
+.sessionSettingsBody {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 12px;
+  max-height: var(--settings-list-scroll-height);
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sessionSettingsList {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sessionSettingsItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'summary actions'
+    'client client'
+    'details details';
+  align-items: start;
+  gap: 12px 16px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--border-color) 86%, transparent);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--bg-secondary) 76%, transparent);
+}
+
+.sessionSettingsItem {
+  --settings-item-shadow-hover: 0 3px 6px -1px rgba(0, 0, 0, 0.08), 0 10px 20px -3px rgba(0, 0, 0, 0.12);
+  --settings-item-border-hover: color-mix(in srgb, var(--border-primary) 45%, var(--border-color));
+}
+
+:global([data-theme='dark']) .sessionSettingsItem {
+  --settings-item-shadow-hover: 0 4px 8px -1px rgba(0, 0, 0, 0.35), 0 12px 24px -4px rgba(0, 0, 0, 0.48);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sessionSettingsItem {
+    // 浮起位移与过渡沿用 Overview，结合层次阴影与克制边框反馈。
+    transition:
+      transform $transition-fast,
+      box-shadow $transition-fast,
+      border-color $transition-fast;
+
+    &:hover {
+      z-index: 1;
+      transform: translateY(-2px);
+      box-shadow: var(--settings-item-shadow-hover);
+      border-color: var(--settings-item-border-hover);
+    }
+  }
+
+  .sessionSettingsList {
+    // 为卡片上移与阴影预留紧凑边界空间，避免滚动容器裁切或留白过大。
+    padding: 4px 2px 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sessionSettingsItem {
+    transition: none;
+
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
+.sessionSettingsSummary {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  grid-area: summary;
+  gap: 5px;
+}
+
+.sessionSettingsBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.sessionSettingsDetails {
+  display: grid;
+  grid-area: details;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
+}
+
+.sessionSettingsDetailItem {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sessionSettingsDetailLabel {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.sessionSettingsDetailValue {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sessionSettingsType {
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.sessionSettingsCurrent {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sessionSettingsCurrentDot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-color) 18%, transparent);
+  animation: sessionSettingsCurrentPulse 1.6s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@keyframes sessionSettingsCurrentPulse {
+  0%,
+  100% {
+    opacity: 0.64;
+    transform: scale(0.9);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sessionSettingsCurrentDot {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sessionSettingsNameRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.sessionSettingsAliasEditor {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sessionSettingsAliasEditorEditing {
+  width: min(236px, 100%);
+}
+
+.sessionSettingsAliasDisplayLayout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sessionSettingsAliasEditLayout {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) max-content;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sessionSettingsAliasEditActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sessionSettingsAliasInput {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1;
+
+  &:focus {
+    outline: 2px solid color-mix(in srgb, var(--primary-color) 72%, transparent);
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    opacity: 0.7;
+  }
+}
+
+.sessionSettingsAliasEditButton,
+.sessionSettingsAliasIconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--border-color) 88%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-primary) 88%, var(--bg-secondary));
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
+
+  &:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary-color) 36%, var(--border-color));
+    background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-primary));
+    color: var(--text-primary);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.54;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.sessionSettingsName {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessionSettingsClient {
+  display: grid;
+  grid-area: client;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: var(--bg-tertiary);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sessionSettingsClientLabel {
+  color: var(--text-tertiary);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sessionSettingsClientValue {
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sessionSettingsSource {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: $radius-full;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sessionSettingsSourceStandard {
+  background: color-mix(in srgb, #3b82f6 12%, var(--bg-primary));
+  color: #3b82f6;
+}
+
+.sessionSettingsSourceEmbed {
+  background: color-mix(in srgb, #f59e0b 13%, var(--bg-primary));
+  color: #d97706;
+  padding-inline: 4px;
+}
+
+.sessionSettingsActions {
+  display: flex;
+  grid-area: actions;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.sessionSettingsLogoutButton {
+  min-width: 92px;
+  justify-content: center;
+}
+
+@include mobile {
+  .sessionSettingsCard:global(.card) {
+    height: auto;
+    overflow: visible;
+  }
+
+  .sessionSettingsBody {
+    max-height: var(--settings-list-scroll-height);
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sessionSettingsItem {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'summary'
+      'client'
+      'details'
+      'actions';
+    align-items: stretch;
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .sessionSettingsClient {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+
+  .sessionSettingsDetails {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px 12px;
+  }
+
+  .sessionSettingsActions {
+    justify-content: stretch;
+  }
+
+  .sessionSettingsLogoutButton {
+    width: 100%;
+  }
+}

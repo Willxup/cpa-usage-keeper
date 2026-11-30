@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChartData, ChartOptions, Plugin } from 'chart.js';
 import type { OverviewRealtimeBlock } from '@/lib/types';
 import i18n from '@/i18n';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from '../OverviewRealtime.module.scss';
 
 const chartCapture = vi.hoisted(() => ({
   lineCalls: [] as Array<{ data: ChartData<'line', Array<number | null>, string>; options: ChartOptions<'line'>; plugins?: Plugin<'line'>[] }>,

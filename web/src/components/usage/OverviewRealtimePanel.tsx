@@ -21,7 +21,7 @@ import {
   formatPerMinuteValue,
 } from '@/utils/usage';
 import { LoadingSpinner, PillSwitcher, SectionToolbar } from '@/components/ui';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewRealtime.module.scss';
 
 type RealtimeDimensionKey = 'models' | 'api_keys' | 'credentials' | 'ai_providers';
 

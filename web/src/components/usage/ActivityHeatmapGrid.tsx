@@ -2,7 +2,7 @@ import { disambiguateTimeLabels } from '@/utils/usage/timeLabels';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { UsageActivityBlock } from '@/lib/types';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 const TOOLTIP_OFFSET = 8;
 const TOOLTIP_SAFE_WIDTH = 220;

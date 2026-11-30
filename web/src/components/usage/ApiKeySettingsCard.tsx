@@ -11,7 +11,7 @@ import { useCredentialEnterSave } from './credentials/useCredentialEnterSave';
 import { formatCredentialTimestamp } from './credentials/credentialViewModels';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { CpaApiKeySettingsItem } from '@/lib/types';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './ApiKeySettingsCard.module.scss';
 
 type ClipboardWriter = Pick<Clipboard, 'writeText'>;
 type CopyTextArea = {

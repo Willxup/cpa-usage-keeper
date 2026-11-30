@@ -49,7 +49,7 @@ import {
   LATENCY_SOURCE_FIELD,
   normalizeAuthIndex,
 } from '@/utils/usage';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './RequestEvents.module.scss';
 import {
   REQUEST_EVENT_COLUMN_IDS,
   normalizeRequestEventColumnOrder,
@@ -1504,6 +1504,7 @@ export function RequestEventsDetailsCard({
           <div className={styles.hint}>{t('common.loading')}</div>
         ) : rows.length === 0 ? (
           <EmptyState
+            className={styles.requestEventsEmptyState}
             title={t('usage_stats.request_events_empty_title')}
             description={t('usage_stats.request_events_empty_desc')}
           />

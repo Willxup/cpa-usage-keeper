@@ -1,0 +1,912 @@
+@use '../../styles/variables' as *;
+@use '../../styles/mixins' as *;
+@use '../../styles/menu';
+
+.errorBox {
+  padding: 10px;
+  background-color: rgba($error-color, 0.1);
+  border: 1px solid var(--error-color);
+  border-radius: $radius-sm;
+  color: var(--error-color);
+  font-size: 12px;
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+  padding: 16px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+
+  th,
+  td {
+    padding: 10px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  th {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-tertiary);
+    background-color: var(--bg-secondary);
+    white-space: nowrap;
+  }
+
+
+  td {
+    color: var(--text-primary);
+  }
+
+  tbody tr:hover {
+    background-color: var(--bg-tertiary);
+  }
+}
+
+.modelCell {
+  font-weight: 500;
+  min-width: 110px;
+  max-width: 240px;
+  word-break: break-all;
+}
+
+.requestEventsDeletedTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: $radius-full;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  color: var(--danger-badge-text, #991b1b);
+  background: var(--danger-badge-bg, #fee2e2);
+  border: 1px solid var(--danger-badge-border, #fca5a5);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.requestEventsTableWrapper[data-scroll-boundary-contained='true'],
+.requestEventsLogSectionPanelInner[data-scroll-boundary-contained='true'] {
+  overscroll-behavior-y: contain;
+}
+
+.apiKeySettingsCopyIconButton {
+  appearance: none;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--primary-color) 54%, transparent);
+    outline-offset: -2px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+}
+
+.apiKeySettingsCopyIconButtonCopied {
+  color: var(--success-color);
+}
+
+.requestEventsCard:global(.card) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.requestEventsCard > .hint,
+.requestEventsEmptyState {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 400px;
+  align-items: center;
+  justify-content: center;
+}
+
+.requestEventsTitleMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.requestEventsCountBadge {
+  @include card-count-badge;
+}
+
+.requestEventsActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.requestEventsColumnSettingsModal {
+  max-width: min(560px, calc(100vw - 28px));
+}
+
+.requestEventsColumnSettingsModalBody {
+  padding: 18px 22px;
+}
+
+.requestEventsColumnSettingsPanel {
+  display: grid;
+  gap: 14px;
+}
+
+.requestEventsColumnSettingsDescription {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.requestEventsColumnSettingsAnnouncement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.requestEventsColumnSettingsList {
+  display: grid;
+  gap: 6px;
+}
+
+.requestEventsColumnSettingsRow {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: $radius-md;
+  background: color-mix(in srgb, var(--bg-secondary) 78%, transparent);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.requestEventsColumnSettingsRowDragging {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  border-color: color-mix(in srgb, var(--primary-color) 55%, var(--border-color));
+  background: color-mix(in srgb, var(--primary-color) 9%, var(--bg-primary));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+  will-change: transform;
+}
+
+.requestEventsColumnDragHandle {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: $radius-sm;
+  padding: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: grab;
+  touch-action: none;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.requestEventsColumnSettingsLabel {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requestEventsColumnVisibilityControl {
+  position: relative;
+  display: inline-flex;
+  width: 42px;
+  height: 24px;
+  cursor: pointer;
+
+  input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  input:checked + .requestEventsColumnVisibilityTrack {
+    border-color: color-mix(in srgb, #38bdf8 68%, var(--border-color));
+    background: linear-gradient(135deg, #2563eb 0%, #38bdf8 58%, #67e8f9 100%);
+  }
+
+  input:checked + .requestEventsColumnVisibilityTrack .requestEventsColumnVisibilityThumb {
+    transform: translateX(18px);
+  }
+
+  input:focus-visible + .requestEventsColumnVisibilityTrack {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+  }
+}
+
+.requestEventsColumnVisibilityControlDisabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
+.requestEventsColumnVisibilityTrack {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 24px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border-color) 76%, #dbeafe);
+  border-radius: 999px;
+  background: color-mix(in srgb, #dbeafe 34%, var(--bg-primary));
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.requestEventsColumnVisibilityThumb {
+  position: absolute;
+  z-index: 1;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fff, color-mix(in srgb, var(--bg-primary) 86%, #dbeafe));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 4px 10px rgba(15, 23, 42, 0.22);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .requestEventsColumnVisibilityTrack,
+  .requestEventsColumnVisibilityThumb {
+    transition: none;
+  }
+}
+
+.requestEventsExportMenu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    height: 6px;
+  }
+}
+
+.requestEventsExportDropdown {
+  @include menu.surface;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 2020;
+  width: max-content;
+  min-width: 128px;
+
+  button { @include menu.item; }
+}
+
+.requestEventsToolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: $spacing-sm;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border-color);
+
+  @include mobile {
+    padding: 16px 18px;
+  }
+}
+
+.requestEventsFiltersGroup {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: $spacing-sm;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.requestEventsFilterItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+}
+
+.requestEventsFilterLabel {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.requestEventsSelect {
+  min-width: 170px;
+}
+
+.requestEventsResultSelect {
+  min-width: 118px;
+}
+
+.requestEventsFilterActionSlot {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  min-height: 40px;
+}
+
+.requestEventsPaginationFooter {
+  --usage-pagination-bar-height: 51px;
+
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $spacing-md;
+  height: var(--usage-pagination-bar-height);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 22px;
+  border-top: 1px solid var(--border-color);
+
+  @include mobile {
+    padding: 0 18px;
+  }
+}
+
+.requestEventsPaginationControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.requestEventsPaginationPage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.requestEventsPaginationLabel {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.requestEventsPaginationLoaded,
+.requestEventsPaginationTotal {
+  font-variant-numeric: tabular-nums;
+}
+
+.requestEventsPaginationLoaded {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.requestEventsPaginationTotal {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@include mobile {
+  .requestEventsPaginationFooter {
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .requestEventsPaginationControls {
+    width: max-content;
+    min-width: 100%;
+    flex: 0 0 auto;
+  }
+
+}
+
+
+
+.requestEventsTableWrapper {
+  overflow: auto;
+  height: clamp(520px, 68vh, 760px);
+  border: 0;
+  border-radius: 0;
+
+  .table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+}
+
+.requestEventsVirtualSpacerRow {
+  pointer-events: none;
+
+  td {
+    height: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+
+.requestEventsNoWrapCell {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestEventsStackedCell {
+  min-width: 0;
+  vertical-align: middle;
+
+  > span {
+    display: block;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.requestEventsStackedPrimary,
+.requestEventsPrimaryCell {
+  color: var(--text-primary);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.requestEventsStackedSecondary {
+  margin-top: 3px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.requestEventsStackedResponse {
+  display: block;
+  margin-top: 3px;
+  color: #d97706;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requestEventsStackedLabel {
+  color: var(--text-secondary);
+}
+
+.requestEventsTokenMetricRow,
+.requestEventsCacheMetrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 3px;
+  min-height: 18px;
+}
+
+.requestEventsCacheMetrics {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 0;
+}
+
+.requestEventsTokenMetric,
+.requestEventsCacheMetric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: none;
+  overflow: visible;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.requestEventsMetricIconSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  overflow: visible;
+}
+
+.requestEventsCacheIcon {
+  transform: scale(0.9);
+  transform-origin: center;
+}
+
+.requestEventsTokenMetricInput {
+  color: #0284c7;
+}
+
+.requestEventsTokenMetricOutput {
+  color: #16a34a;
+}
+
+.requestEventsTokenMetricReasoning {
+  color: #8b5cf6;
+}
+
+.requestEventsCacheMetricRead {
+  color: #d97706;
+}
+
+.requestEventsCacheMetricWrite {
+  color: #db2777;
+}
+
+.requestEventsCacheMetric {
+  gap: 5px;
+  padding: 1px 3px;
+}
+
+.requestEventsCacheRate {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.requestEventsMetadataCopyButton {
+  width: 1.75em;
+  height: 1.75em;
+  margin-left: 4px;
+  font-size: inherit;
+  vertical-align: middle;
+}
+
+.requestEventsTooltipCell {
+  cursor: default;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -3px;
+  }
+}
+
+.requestEventsSourceCell,
+.requestEventsAPIKeyCell {
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.requestEventsSourceCell {
+  max-width: 280px;
+}
+
+.requestEventsAPIKeyCell {
+  min-width: 18ch;
+  max-width: 240px;
+}
+
+.requestEventsSourceStack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.requestEventsSourceIdentity {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+}
+
+.requestEventsSourceValue {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requestEventsSourceTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.requestEventsExecutorCell {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requestEventsLogViewer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 120px;
+}
+
+.requestEventsLargeLogModalHeader {
+  padding: 18px 54px 12px 20px;
+}
+
+.requestEventsLargeLogModalBody {
+  padding: 14px 22px 6px;
+  max-height: none;
+  overflow: visible;
+}
+
+.requestEventsLargeLogModalFooter {
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 20px 18px;
+  border-top: 0;
+}
+
+.requestEventsLargeLogModal {
+  .requestEventsLogViewer {
+    gap: 0;
+    min-height: 0;
+  }
+}
+
+.requestEventsLargeLogPrompt {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.requestEventsLogSections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.requestEventsLogSection {
+  border: 1px solid var(--border-color);
+  border-radius: $radius-sm;
+  background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+  overflow: hidden;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--accent-color) 35%, var(--border-color));
+  }
+}
+
+.requestEventsLogSectionOpen {
+  border-color: color-mix(in srgb, var(--primary-color) 26%, var(--border-color));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.06);
+}
+
+.requestEventsLogSectionHeader {
+  display: flex;
+  align-items: stretch;
+}
+
+.requestEventsLogSectionTrigger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  border: 0;
+  padding: 9px 10px 9px 12px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.18s ease, color 0.18s ease;
+
+  &:hover {
+    background: color-mix(in srgb, var(--primary-color) 6%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--primary-color) 54%, transparent);
+    outline-offset: -2px;
+  }
+}
+
+.requestEventsLogSectionCopyButton {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin: 5px 7px 5px 0;
+  border: 0;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+
+  &:hover {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--primary-color) 54%, transparent);
+    outline-offset: -2px;
+  }
+}
+
+.requestEventsLogSectionCopyButtonCopied {
+  color: var(--success-color);
+}
+
+.requestEventsLogSectionCopyButtonFailed {
+  color: var(--danger-color);
+}
+
+.requestEventsLogSectionTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requestEventsLogSectionChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: $radius-full;
+  color: var(--text-secondary);
+  transition: transform 0.2s ease, background-color 0.18s ease, color 0.18s ease;
+
+  svg {
+    display: block;
+  }
+
+  .requestEventsLogSectionTrigger:hover &,
+  .requestEventsLogSectionTrigger:focus-visible & {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+  }
+
+  .requestEventsLogSectionOpen & {
+    color: var(--primary-color);
+    transform: rotate(180deg);
+  }
+}
+
+.requestEventsLogSectionPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.22s ease, opacity 0.16s ease;
+}
+
+.requestEventsLogSectionOpen .requestEventsLogSectionPanel {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.requestEventsLogSectionPanelInner {
+  min-height: 0;
+  max-height: min(58vh, 520px);
+  overflow: auto;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  scrollbar-gutter: stable;
+}
+
+.requestEventsLogVirtualSpacer {
+  position: relative;
+  min-height: 100%;
+}
+
+.requestEventsLogVirtualLine {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  min-height: 18px;
+  margin: 0;
+  padding: 0 12px;
+  color: var(--text-primary);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  will-change: transform;
+}

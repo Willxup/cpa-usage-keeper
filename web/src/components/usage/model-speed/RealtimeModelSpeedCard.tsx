@@ -12,7 +12,7 @@ import { ModelSpeedLegend } from './ModelSpeedLegend';
 import { ModelSpeedTooltip } from './ModelSpeedTooltip';
 import { useModelSpeedSelection } from './modelSpeedSelection';
 import { MODEL_SPEED_ANIMATION_MS, useModelSpeedAnimation, type ModelSpeedRefreshSignal } from './modelSpeedAnimation';
-import usageStyles from '@/pages/UsagePage.module.scss';
+import usageStyles from '../OverviewRealtime.module.scss';
 import styles from './ModelSpeedChart.module.scss';
 
 type SpeedPoint = { x: number | null; y: number };

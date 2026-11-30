@@ -8,7 +8,7 @@ import {
   parseActivityTime,
 } from './ActivityHeatmapGrid';
 import { OverviewActivityCards } from './OverviewActivityCards';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 const ACTIVITY_WINDOWS: readonly { value: UsageActivityWindow; labelKey: string }[] = [
   { value: 'day', labelKey: 'usage_stats.recent_activity_window_day' },
