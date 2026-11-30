@@ -1049,7 +1049,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   .podiumCard1,
   .podiumCard2,
-  .podiumCard3 {
+  .podiumCard3,
+  .podiumGrid[data-count='1'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard2 {
     grid-column: 1;
     grid-row: auto;
   }
@@ -1096,7 +1099,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   .podiumCard1,
   .podiumCard2,
-  .podiumCard3 {
+  .podiumCard3,
+  .podiumGrid[data-count='1'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard2 {
     grid-column: 1;
     grid-row: auto;
     padding: 14px 15px;
