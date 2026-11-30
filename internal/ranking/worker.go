@@ -116,10 +116,11 @@ func (s *Service) syncDay(ctx context.Context, c *ClientState, r *ReportState, d
 			return err
 		}
 		payload, err := json.Marshal(struct {
-			Version  int                      `json:"schema_version"`
-			Revision int64                    `json:"revision,string"`
-			Items    []repository.RankingItem `json:"items"`
-		}{1, state.Revision, snapshot.Items})
+			Version         int                      `json:"schema_version"`
+			Revision        int64                    `json:"revision,string"`
+			ReportingClient string                   `json:"reporting_client"`
+			Items           []repository.RankingItem `json:"items"`
+		}{1, state.Revision, ReportingClient, snapshot.Items})
 		if err != nil {
 			return err
 		}

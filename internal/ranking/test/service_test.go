@@ -285,13 +285,15 @@ func TestWorkerConflictGatewayAndSeatRecovery(t *testing.T) {
 			t.Error("wrong day or method", r.URL.Path)
 		}
 		var body struct {
-			Revision string
-			Items    []struct {
+			SchemaVersion   int    `json:"schema_version"`
+			Revision        string `json:"revision"`
+			ReportingClient string `json:"reporting_client"`
+			Items           []struct {
 				RequestCount string `json:"request_count"`
-			}
+			} `json:"items"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Items) != 1 {
-			t.Error("partial/empty report", err)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.SchemaVersion != 1 || body.ReportingClient != "keeper" || len(body.Items) != 1 {
+			t.Error("partial/empty report or wrong reporting_client", body, err)
 			return
 		}
 		switch mode.Load() {
@@ -426,10 +428,11 @@ func TestActivationDaySkipsPreJoinYesterdayAndCatchesUpNextDay(t *testing.T) {
 		case r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/v1/clients/report/"):
 			day := strings.TrimPrefix(r.URL.Path, "/v1/clients/report/")
 			var body struct {
-				Revision string `json:"revision"`
+				Revision        string `json:"revision"`
+				ReportingClient string `json:"reporting_client"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode report: %v", err)
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ReportingClient != "keeper" {
+				t.Errorf("decode report: body=%+v err=%v", body, err)
 				return
 			}
 			synced = append(synced, day)

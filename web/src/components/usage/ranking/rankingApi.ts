@@ -21,6 +21,7 @@ export interface Entry {
   display_name: string;
   avatar_id: string;
   avatar_url?: string | null;
+  reporting_clients?: string[];
   metric: string;
   details?: {
     total_tokens: string;

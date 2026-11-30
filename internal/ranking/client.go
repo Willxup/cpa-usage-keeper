@@ -17,7 +17,10 @@ import (
 	"unicode/utf8"
 )
 
-const DefaultBaseURL = "https://ranking.router-for.ai"
+const (
+	DefaultBaseURL  = "https://ranking.router-for.ai"
+	ReportingClient = "keeper"
+)
 
 type Client struct {
 	base string
