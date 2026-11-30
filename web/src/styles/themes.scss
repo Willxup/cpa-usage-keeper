@@ -6,7 +6,10 @@
 :root {
   color-scheme: light;
   // Keeper 全局视觉基础：普通页面、embed 与 Portal Modal 共用。
+  --keeper-radius-pill: 999px;
   --keeper-card-radius: 24px;
+  --keeper-subcard-radius: 16px;
+  --keeper-radius-sm: 8px;
   --keeper-card-padding: 20px;
   --keeper-card-header-padding-x: 22px;
   --keeper-card-header-padding-top: 20px;
@@ -20,9 +23,28 @@
   --keeper-card-subtitle-line-height: 1.5;
   --keeper-body-font-size: 12px;
   --keeper-control-font-size: 12px;
+  --keeper-control-height-xs: 28px;
   --keeper-control-height-sm: 32px;
   --keeper-control-height-md: 36px;
+  --keeper-control-height-lg: 40px;
   --keeper-toolbar-control-height: 42px;
+  --keeper-touch-target-min: 44px;
+  --settings-list-scroll-height: 480px;
+  --keeper-surface-subtle: var(--bg-secondary);
+  --keeper-focus-ring: 0 0 0 3px color-mix(in srgb, var(--primary-color) 20%, transparent);
+  --keeper-error-ring: 0 0 0 3px color-mix(in srgb, var(--danger-color) 18%, transparent);
+  --keeper-notice-warning-bg: rgba(180, 122, 24, 0.11);
+  --keeper-notice-warning-border: rgba(180, 122, 24, 0.34);
+  --keeper-notice-warning-text: #8c5a10;
+  --keeper-z-overlay: 5;
+  --keeper-z-sticky: 10;
+  --keeper-z-toolbar: 30;
+  --keeper-z-header: 100;
+  --keeper-z-dropdown: 1000;
+  --keeper-z-modal: 2000;
+  --keeper-z-modal-popover: 2010;
+  --keeper-z-tooltip: 2100;
+  --keeper-z-toast: 3000;
   --keeper-menu-selected-bg: var(--bg-hover);
   --keeper-menu-hover-bg: color-mix(in srgb, var(--bg-hover) 60%, transparent);
 
@@ -93,6 +115,10 @@
 // 纯白主题
 [data-theme='white'] {
   color-scheme: light;
+  --keeper-surface-subtle: var(--bg-tertiary);
+  --keeper-notice-warning-bg: rgba(180, 122, 24, 0.09);
+  --keeper-notice-warning-border: rgba(180, 122, 24, 0.32);
+  --keeper-notice-warning-text: #8c5a10;
   --keeper-menu-selected-bg: color-mix(in srgb, var(--text-primary) 8%, var(--bg-primary));
   --bg-secondary: #ffffff;
   --bg-primary: #ffffff;
@@ -152,6 +178,12 @@
 // 深色主题（#191919）
 [data-theme='dark'] {
   color-scheme: dark;
+  --keeper-surface-subtle: var(--bg-tertiary);
+  --keeper-focus-ring: 0 0 0 3px color-mix(in srgb, var(--text-secondary) 36%, transparent);
+  --keeper-error-ring: 0 0 0 3px rgba(229, 122, 107, 0.32);
+  --keeper-notice-warning-bg: rgba(232, 179, 76, 0.16);
+  --keeper-notice-warning-border: rgba(232, 179, 76, 0.38);
+  --keeper-notice-warning-text: #f3cd7a;
   --keeper-menu-selected-bg: var(--bg-hover);
   // 极简暖灰：深色模式（提升对比度与层级）
   --bg-secondary: #151412; // 页面背景

@@ -1700,10 +1700,6 @@
   flex: 1 0 auto;
 }
 
-.settingsSections {
-  --settings-list-scroll-height: 480px;
-}
-
 .requestEventsTableWrapper[data-scroll-boundary-contained='true'],
 .requestEventsLogSectionPanelInner[data-scroll-boundary-contained='true'],
 .apiKeySettingsBody[data-scroll-boundary-contained='true'],

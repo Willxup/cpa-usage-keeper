@@ -51,8 +51,14 @@ $breakpoint-tablet: 1024px;
 $breakpoint-desktop: 1280px;
 
 // Z-index
+$z-overlay: 5;
+$z-sticky: 10;
+$z-toolbar: 30;
+$z-header: 100;
 $z-dropdown: 1000;
 $z-modal: 2000;
+$z-modal-popover: 2010;
+$z-tooltip: 2100;
 $z-notification: 3000;
 
 // 字体
