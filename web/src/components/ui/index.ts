@@ -17,6 +17,11 @@ export {
 export { Card } from './Card';
 export { ChartSurface, type ChartSurfaceProps } from './ChartSurface';
 export { EmptyState, type EmptyStateProps, type EmptyStateVariant } from './EmptyState';
+export {
+  FilterPillBar,
+  type FilterPillBarOption,
+  type FilterPillBarProps,
+} from './FilterPillBar';
 export { FormField, type FormFieldAs, type FormFieldProps, type FormFieldRenderProps } from './FormField';
 export {
   IconButton,
@@ -32,6 +37,11 @@ export { MainActionButton, type MainActionButtonProps } from './MainActionButton
 export { MenuScrollArea } from './MenuScrollArea';
 export { MetricChip, type MetricChipProps } from './MetricChip';
 export { Modal } from './Modal';
+export {
+  PaginationBar,
+  type PaginationBarProps,
+  type PaginationBarVariant,
+} from './PaginationBar';
 export {
   PillSwitcher,
   type PillSwitcherOption,

@@ -59,10 +59,16 @@ describe('quota inspection select accessibility', () => {
     })
     expect(document.querySelector('[role="listbox"]')).toBeNull()
     await act(async () => trigger.click())
-    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(item => item.textContent === '20')!
-    await act(async () => option.click())
+    const pageSizeOption = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .find(item => item.textContent === '20')!
+    await act(async () => pageSizeOption.click())
     expect(trigger.getAttribute('aria-label')).toBe('usage_stats.rows_per_page: 20')
     expect(trigger.textContent).toBe('20')
+
+    // Verify shared PaginationBar navigation controls remain wired after page size changes.
+    const nextButton = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent === 'usage_stats.next_page')!
+    expect(nextButton.disabled).toBe(true)
   })
 
   it.each([

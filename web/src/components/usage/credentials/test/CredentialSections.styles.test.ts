@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const credentialStyles = readFileSync(new URL('../CredentialSections.module.scss', import.meta.url), 'utf8')
+const paginationStyles = readFileSync(new URL('../../../ui/PaginationBar.module.scss', import.meta.url), 'utf8')
 const quotaStyles = readFileSync(new URL('../quota/CredentialQuota.module.scss', import.meta.url), 'utf8')
 const healthStyles = readFileSync(new URL('../CredentialHealthPanel.module.scss', import.meta.url), 'utf8')
 const inspectionStyles = readFileSync(new URL('../inspection/QuotaInspection.module.scss', import.meta.url), 'utf8')
@@ -105,11 +106,11 @@ describe('Credential section layout and accessibility', () => {
     expect(credentialStyles).toMatch(/\.credentialRequestBreakdown\s*\{[\s\S]*?white-space:\s*nowrap;/)
   })
 
-  it('sizes sorting by its content', () => {
-    expect(scssRule(credentialStyles, '.credentialPaginationSortControl')).toContain('display: inline-grid')
-    expect(scssRule(credentialStyles, '.credentialPaginationSortSizer', 1)).toContain('visibility: hidden')
-    expect(scssRule(credentialStyles, '.credentialPaginationSortSizer', 1)).toContain('white-space: nowrap')
-    expect(scssRule(credentialStyles, '.credentialPaginationSortSelect', 1)).toContain('width: 100%')
+  it('sizes sorting by its content via shared PaginationBar', () => {
+    expect(scssRule(paginationStyles, '.sortControl')).toContain('display: inline-grid')
+    expect(scssRule(paginationStyles, '.sortSizer', 1)).toContain('visibility: hidden')
+    expect(scssRule(paginationStyles, '.sortSizer', 1)).toContain('white-space: nowrap')
+    expect(scssRule(paginationStyles, '.sortSelect', 1)).toContain('width: 100%')
   })
 
   it('collapses disabled schedules and keeps their form inside the viewport', () => {
@@ -126,8 +127,9 @@ describe('Credential section layout and accessibility', () => {
   })
 
   it('uses Select props instead of trigger-piercing rules for pagination and schedule selects', () => {
-    expect(scssRule(credentialStyles, '.credentialPaginationSelect')).not.toContain(':global(button)')
-    expect(scssRule(inspectionStyles, '.credentialInspectionPageSizeSelect')).not.toContain('> button')
+    expect(scssRule(paginationStyles, '.select')).not.toContain(':global(button)')
+    expect(credentialStyles).not.toContain('.credentialPaginationSelect')
+    expect(inspectionStyles).not.toContain('.credentialInspectionPageSizeSelect')
     expect(scssRule(settingsStyles, '.credentialAutoRefreshWeekdaySelect')).not.toContain('> button')
   })
 })
