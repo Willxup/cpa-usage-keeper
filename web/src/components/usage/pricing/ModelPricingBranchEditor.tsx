@@ -1,13 +1,13 @@
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
+import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { Select } from '@/components/ui/Select'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PricingBasePrices, PricingPriceBranch } from '@/lib/types'
 import { validatePricingBranchDraft, type PricingBranchDraft } from './pricingBranchDraft'
 import styles from './PricingSettings.module.scss'
-import realtimeStyles from '@/pages/UsagePage.module.scss'
 
 type FieldErrors = Record<string, string>
 type PriceKey = keyof PricingBasePrices
@@ -215,15 +215,20 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
           </div> : null}
           <div className={styles.daysField}>
             <span id={`${formId}-days-label`}>{t('usage_stats.pricing_settings_branch_days')}</span>
-            <div className={`${realtimeStyles.overviewRealtimeWindowSwitcher} ${styles.daysSwitcher}`}
-              role="group" aria-labelledby={`${formId}-days-label`}>
-              {(['all', 'weekday', 'weekend'] as const).map((days) => <button key={days} type="button"
-                className={`${realtimeStyles.overviewRealtimeWindowButton} ${draft.days === days ? realtimeStyles.overviewRealtimeWindowButtonActive : ''}`.trim()}
-                data-pricing-field="days" aria-pressed={draft.days === days} aria-invalid={Boolean(errors.days)}
-                disabled={locked} onClick={() => edit('days', days)}>
-                {t(`usage_stats.pricing_settings_days_${days}`)}
-              </button>)}
-            </div>
+            <PillSwitcher
+              variant="text"
+              ariaLabelledBy={`${formId}-days-label`}
+              className={styles.daysSwitcher}
+              value={draft.days}
+              onChange={(days) => edit('days', days)}
+              options={(['all', 'weekday', 'weekend'] as const).map((days) => ({
+                value: days,
+                label: t(`usage_stats.pricing_settings_days_${days}`),
+                disabled: locked,
+                ariaInvalid: Boolean(errors.days),
+                dataAttributes: { 'data-pricing-field': 'days' },
+              }))}
+            />
             <p className={styles.hint}>{t('usage_stats.pricing_settings_days_hint')}</p>
           </div>
           {select('period.type', t('usage_stats.pricing_settings_branch_period', { timezone: timezone ? ` · ${timezone}` : '' }), draft.period.type, [

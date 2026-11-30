@@ -32,7 +32,12 @@ export { MainActionButton, type MainActionButtonProps } from './MainActionButton
 export { MenuScrollArea } from './MenuScrollArea';
 export { MetricChip, type MetricChipProps } from './MetricChip';
 export { Modal } from './Modal';
-export { PillSwitcher, type PillSwitcherOption, type PillSwitcherProps } from './PillSwitcher';
+export {
+  PillSwitcher,
+  type PillSwitcherOption,
+  type PillSwitcherProps,
+  type PillSwitcherVariant,
+} from './PillSwitcher';
 export { PortalTooltip, usePortalTooltip } from './PortalTooltip';
 export { QuestionMarkHelp } from './QuestionMarkHelp';
 export { QuestionMarkHelpButton } from './QuestionMarkHelpButton';

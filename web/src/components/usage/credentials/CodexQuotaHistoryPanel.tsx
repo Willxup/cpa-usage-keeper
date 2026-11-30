@@ -12,6 +12,7 @@ import { ApiError, deleteCodexQuotaHistoryCycle, fetchCodexQuotaHistory, isCosts
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
+import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { IconCheck, IconChevronDown, IconTrash2 } from '@/components/ui/icons'
 import type { CodexQuotaHistoryCycle, CodexQuotaHistoryResponse, CodexQuotaHistoryTransition, CodexQuotaHistoryWindow } from '@/lib/types'
 import { useThemeStore } from '@/stores'
@@ -225,25 +226,27 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
   return (
     <div className={styles.panel} data-codex-quota-history-panel="true">
       {history && history.windows.length > 1 ? (
-        <div className={styles.windowSwitcher} aria-label={t('usage_stats.credentials_quota_history_window_selector')}>
-          {history.windows.map((window) => {
+        <PillSwitcher
+          variant="compact"
+          className={styles.windowSwitcher}
+          ariaLabel={t('usage_stats.credentials_quota_history_window_selector')}
+          value={history.selected_window?.window_role ?? null}
+          onChange={(windowRole) => void loadHistory({ windowRole })}
+          options={history.windows.map((window) => {
             const selected = sameQuotaWindow(window, history.selected_window)
-            return (
-              <button
-                key={window.window_role}
-                type="button"
-                className={styles.segmentButton}
-                aria-pressed={selected}
-                disabled={deleting || (loading && selected)}
-                onClick={() => void loadHistory({ windowRole: window.window_role })}
-              >
-                {formatWindowLabel(window, t)}
-                {history.windows.some((other) => other.window_role !== window.window_role && formatWindowLabel(other, t) === formatWindowLabel(window, t))
-                  ? ` · ${window.window_role === 'primary' ? 'Primary' : 'Secondary'}` : ''}
-              </button>
+            const windowLabel = formatWindowLabel(window, t)
+            const hasDuplicate = history.windows.some(
+              (other) => other.window_role !== window.window_role && formatWindowLabel(other, t) === windowLabel,
             )
+            return {
+              value: window.window_role,
+              label: hasDuplicate
+                ? `${windowLabel} · ${window.window_role === 'primary' ? 'Primary' : 'Secondary'}`
+                : windowLabel,
+              disabled: deleting || (loading && selected),
+            }
           })}
-        </div>
+        />
       ) : null}
 
       {error ? (
