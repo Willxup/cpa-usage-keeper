@@ -9,6 +9,7 @@ export interface AuthSessionAPIKeySummary {
 export interface AuthSessionResponse {
   authenticated: boolean
   oidc_login_enabled?: boolean
+  ranking_enabled?: boolean
   role?: AuthRole
   api_key?: AuthSessionAPIKeySummary
 }

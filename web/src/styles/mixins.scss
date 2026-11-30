@@ -80,3 +80,35 @@
   font-weight: 900;
   font-variant-numeric: tabular-nums;
 }
+
+// 复用设置项卡片的轻量上浮、层次阴影与克制边框反馈。
+@mixin settings-card-hover-lift {
+  --settings-item-shadow-hover: 0 3px 6px -1px rgba(0, 0, 0, 0.08), 0 10px 20px -3px rgba(0, 0, 0, 0.12);
+  --settings-item-border-hover: color-mix(in srgb, var(--border-primary) 45%, var(--border-color));
+
+  :global([data-theme='dark']) & {
+    --settings-item-shadow-hover: 0 4px 8px -1px rgba(0, 0, 0, 0.35), 0 12px 24px -4px rgba(0, 0, 0, 0.48);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    transition:
+      transform $transition-fast,
+      box-shadow $transition-fast,
+      border-color $transition-fast;
+
+    &:hover {
+      z-index: 1;
+      transform: translateY(-2px);
+      box-shadow: var(--settings-item-shadow-hover);
+      border-color: var(--settings-item-border-hover);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    &:hover {
+      transform: none;
+    }
+  }
+}

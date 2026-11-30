@@ -5,8 +5,7 @@ import { ApiError, fetchKeyAnalysis, fetchKeyAnalysisLatency, isCostsBusy, isUsa
 import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthSessionAPIKeySummary, UsageCustomRange, UsageTimeRange } from '@/lib/types';
 import { AnalysisPanel, TimeRangeControl } from '@/components/usage';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
-import { KeyViewerShell } from '@/features/key-viewer/KeyViewerShell';
-import type { KeyViewerPath } from '@/features/key-viewer/navigation';
+import { KeyViewerShell, type KeyViewerPageProps } from '@/features/key-viewer/KeyViewerShell';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { buildUsageStatsQueryKey, useThemeStore } from '@/stores';
 import {
@@ -22,13 +21,9 @@ const loadTimeRange = (): StoredUsageRangeState => {
   return loadKeyViewerTimeRange();
 };
 
-export interface KeyAnalysisPageProps {
-  apiKey?: AuthSessionAPIKeySummary;
-  onNavigate: (path: KeyViewerPath) => void;
-  onAuthRequired?: () => void;
-}
+export type KeyAnalysisPageProps = KeyViewerPageProps;
 
-export function KeyAnalysisPage({ apiKey, onNavigate, onAuthRequired }: KeyAnalysisPageProps) {
+export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequired }: KeyAnalysisPageProps) {
   const { t } = useTranslation();
   const isMobile = useMediaQuery('(max-width: 768px)');
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
@@ -171,6 +166,7 @@ export function KeyAnalysisPage({ apiKey, onNavigate, onAuthRequired }: KeyAnaly
 
   return (
     <KeyViewerShell
+      rankingEnabled={rankingEnabled}
       activePage="analysis"
       apiKey={apiKey}
       loading={analysisLoading && !currentAnalysis}

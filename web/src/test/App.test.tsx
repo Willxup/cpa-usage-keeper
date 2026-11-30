@@ -35,6 +35,7 @@ vi.mock('../pages/KeyOverviewPage', () => ({
     <button data-navigate onClick={() => onNavigate('/key-analysis')}>Overview</button>
   ),
 }));
+vi.mock('../pages/KeyRankingPage', () => ({ KeyRankingPage: () => <div>Public leaderboard</div> }));
 vi.mock('../pages/KeyAnalysisPage', () => ({ KeyAnalysisPage: () => <div>Analysis</div> }));
 
 describe('App session and navigation', () => {
@@ -68,6 +69,23 @@ describe('App session and navigation', () => {
     expect(useUsageStatsStore.getState()).toMatchObject({ error: '', realtimeError: '' });
     expect(container.querySelector('[data-key-login]')).not.toBeNull();
     expect(container.querySelector('footer')!.dataset.loadVersion).toBe('false');
+  });
+
+  it.each([
+    ['admin', '/ranking', true, '/ranking', 'Admin'],
+    ['admin', '/ranking', false, '/', 'Admin'],
+    ['api_key_viewer', '/key-ranking', true, '/key-ranking', 'Public leaderboard'],
+    ['api_key_viewer', '/key-ranking', false, '/key-overview', 'Overview'],
+    ['api_key_viewer', '/ranking', true, '/key-overview', 'Overview'],
+  ] as const)('waits for the %s capability before normalizing %s (%s)', async (role, path, enabled, expected, page) => {
+    window.history.replaceState(null, '', `/cpa${path}?embed=cpamc`);
+    const session = Promise.withResolvers<object>();
+    api.getSession.mockReturnValue(session.promise);
+    await act(async () => root.render(<App />));
+    expect(window.location.pathname).toBe(`/cpa${path}`);
+    await act(async () => session.resolve({ authenticated: true, role, ranking_enabled: enabled }));
+    expect(window.location.pathname + window.location.search).toBe(`/cpa${expected}?embed=cpamc`);
+    expect(container.textContent).toContain(page);
   });
 
   it('preserves the embed query through session normalization and viewer navigation', async () => {

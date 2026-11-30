@@ -1,0 +1,490 @@
+// @vitest-environment happy-dom
+import { act, createRef } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/i18n';
+import { RankingSection, type RankingHandle } from '../RankingSection';
+import type { Participation } from '../rankingApi';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const fetchMock = vi.fn<typeof fetch>();
+let root: Root, host: HTMLDivElement, state: Participation, completed: boolean;
+const calls = () => fetchMock.mock.calls.map(([input]) => String(input));
+const click = async (text: string) => {
+  const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === text && !b.disabled);
+  expect(button, `missing button ${text}`).toBeDefined();
+  await act(async () => button!.click());
+};
+const json = (value: unknown, status = 200) => Response.json(value, { status });
+const mockPopup = () => {
+  const popup = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
+  vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+  return popup;
+};
+const snapshot = {
+  board: 'overall',
+  period: 'today',
+  start: '2026-11-24',
+  end: '2026-11-25',
+  generated_at: '2026-11-24T08:30:00Z',
+  entries: [
+    {
+      rank: 1,
+      client_id: '42',
+      display_name: 'Alice',
+      avatar_id: '9',
+      avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4',
+      metric: '92.45',
+      details: {
+        total_tokens: '9007199254740993',
+        request_count: '1280',
+        success_rate: '99.22',
+        cache_read_rate: null,
+        ttft_mean_ms: '0.50',
+        latency_mean_ms: '1850.00',
+      },
+    },
+    {
+      rank: 2,
+      client_id: '43',
+      display_name: 'Bob',
+      avatar_id: '3',
+      metric: '88.10',
+      details: {
+        total_tokens: '2500000',
+        request_count: '420',
+        success_rate: '98.50',
+        cache_read_rate: '75.00',
+        ttft_mean_ms: '210.00',
+        latency_mean_ms: '1200.00',
+      },
+    },
+  ],
+};
+
+const render = async (onAuthRequired?: () => void, timezone?: string) => {
+  const ref = createRef<RankingHandle>();
+  await act(async () => root.render(<RankingSection ref={ref} timezone={timezone} onAuthRequired={onAuthRequired} />));
+  return ref;
+};
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/sub/ranking');
+  window.__APP_BASE_PATH__ = '/sub';
+  state = 'active';
+  completed = false;
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  fetchMock.mockReset().mockImplementation(async (input) => {
+    const path = String(input).split('/api/v1/ranking/')[1];
+    switch (path) {
+      case 'avatars/catalog':
+        return json({ default_avatar_id: 3, avatars: [{ avatar_id: 3, path: 'images/default.webp' }] });
+      case 'status':
+        return json({
+          status: state,
+          client_id: '42',
+          display_name: 'Alice',
+          avatar_id: '3',
+          avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4',
+          pending_authorize_url: 'https://example.org/already-used',
+          today_synced_at: '2026-11-24T08:00:00Z',
+          yesterday_synced_at: null,
+        });
+      case 'register/start':
+        state = 'pending_oauth';
+        return json({ authorize_url: 'https://example.org/authorize' });
+      case 'register/complete':
+        if (completed) state = 'active';
+        return json(completed ? { status: 'active' } : { status: 'pending_oauth', retry_after_seconds: 9 }, completed ? 201 : 202);
+      case 'withdraw':
+        state = 'unregistered';
+        return new Response(null, { status: 204 });
+      case 'leaderboards/overall/today':
+      case 'leaderboards/overall/today?refresh=1':
+        return json(snapshot);
+      default:
+        throw new Error(`Unexpected request ${path}`);
+    }
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  delete window.__APP_BASE_PATH__;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('admin ranking', () => {
+  it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, exact counts, fallback avatars and local seat', async () => {
+    const ref = await render(undefined, 'Asia/Shanghai');
+    expect(host.querySelectorAll('.card')).toHaveLength(1);
+    expect(host.querySelector('[data-board="overall"]')).not.toBeNull();
+    expect(host.querySelectorAll('[data-ranking-podium-rank]')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
+    expect(host.querySelector('tbody tr:first-child')?.textContent).toContain('My Rank');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('NO.1');
+    expect(host.querySelector('[data-ranking-podium-rank="2"]')?.textContent).toContain('NO.2');
+    expect(host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')?.style.getPropertyValue('--podium-ratio')).toBe('0.9245');
+
+    const sourceLink = host.querySelector<HTMLAnchorElement>('a[href="https://github.com/router-for-me/cpa-usage-ranking"]');
+    expect(sourceLink).not.toBeNull();
+    expect(sourceLink?.getAttribute('target')).toBe('_blank');
+    expect(sourceLink?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(sourceLink?.textContent).toBe('cpa-usage-ranking');
+    expect(host.querySelector('[data-ranking-source-footer]')?.textContent).toContain('Source');
+
+    const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
+    expect(manageTrigger.querySelector('[data-ranking-status-dot="active"]')).not.toBeNull();
+    await act(async () => manageTrigger.click());
+    expect(document.body.textContent).toContain('2026-11-24 16:00');
+    expect(document.body.textContent).not.toContain('2026-11-24 08:00 UTC');
+    await click('Close');
+
+    const helpBtn = host.querySelector<HTMLButtonElement>('[aria-label="Leaderboard scoring and interval"]')!;
+    const descId = helpBtn.getAttribute('aria-describedby')!;
+    const helpDescription = document.getElementById(descId)?.textContent ?? '';
+    expect(helpDescription).toContain('Interval: UTC 2026-11-24 to 2026-11-25 (exclusive)');
+    expect(helpDescription).not.toContain('Cache updated');
+
+    const telemetryStrips = host.querySelectorAll('[data-ranking-podium-telemetry]');
+    expect(telemetryStrips).toHaveLength(2);
+    expect(telemetryStrips[0]?.textContent).toContain('9007199.25 B');
+    expect(telemetryStrips[0]?.textContent).toContain('99.22%');
+    expect(telemetryStrips[0]?.textContent).toContain('<1 ms');
+
+    const ratioValues = () => Array.from(host.querySelectorAll<HTMLElement>('tbody td'))
+      .map((td) => td.style.getPropertyValue('--metric-ratio'))
+      .filter(Boolean);
+    expect(ratioValues()).toEqual(['0.9245', '0.8810']);
+
+    const firstRowImg = host.querySelector<HTMLImageElement>('tbody tr:first-child img')!;
+    const secondRowImg = host.querySelector<HTMLImageElement>('tbody tr:nth-child(2) img')!;
+    expect(firstRowImg.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/42?v=4');
+    expect(firstRowImg.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(secondRowImg.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
+    await act(async () => { firstRowImg.dispatchEvent(new Event('error')); });
+    expect(host.querySelector<HTMLImageElement>('tbody tr:first-child img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
+
+    const count = host.querySelector<HTMLElement>('tbody [aria-label="9,007,199,254,740,993"]')!;
+    expect(host.querySelector('tbody [aria-label="420"]')).toBeNull();
+    await act(async () => count.focus());
+    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('9,007,199,254,740,993');
+
+    await act(async () => ref.current!.refresh(true));
+    expect(calls().slice(-2)).toEqual(expect.arrayContaining(['/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/overall/today?refresh=1']));
+
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    await click('Token Usage');
+    expect(host.querySelectorAll('th')).toHaveLength(9);
+    expect(host.querySelector('tbody')?.textContent).toContain('92.45 pts');
+    await act(async () => pending.resolve(json({
+      ...snapshot,
+      board: 'usage',
+      entries: [
+        { ...snapshot.entries[0], metric: '1520394102', details: undefined },
+        { ...snapshot.entries[1], metric: '380098525', details: undefined },
+      ],
+    })));
+    expect(host.querySelector('[data-board="usage"]')).not.toBeNull();
+    expect(host.querySelectorAll('th')).toHaveLength(3);
+    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-ranking-podium-telemetry]')).toHaveLength(0);
+    expect(host.querySelector('tbody')?.textContent).toContain('1.52 B');
+    const usageRatios = ratioValues().map(Number);
+    expect(usageRatios[0]).toBe(1);
+    expect(usageRatios[1]).toBeGreaterThan(0);
+    expect(usageRatios[1]).toBeLessThan(1);
+
+    // Fast sub-second TTFT distribution
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      entries: [
+        { ...snapshot.entries[0], metric: '200.00', details: undefined },
+        { ...snapshot.entries[1], metric: '400.00', details: undefined },
+      ],
+    }));
+    await click('First-Token Latency');
+    expect(host.querySelector('[data-board="ttft"]')).not.toBeNull();
+    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(0);
+    expect(ratioValues()).toEqual([]);
+
+    const podiumCard1 = host.querySelector('[data-ranking-podium-rank="1"]')!;
+    const podiumCard2 = host.querySelector('[data-ranking-podium-rank="2"]')!;
+    expect(podiumCard1.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(podiumCard2.querySelector('[data-ranking-ttft-delta="diff"]')?.textContent).toBe('+200 ms');
+
+    const fastTicks = Array.from(podiumCard1.querySelectorAll('[data-ranking-ttft-ticks] span'), (s) => s.textContent);
+    expect(fastTicks).toEqual(['0ms', '200ms', '300ms', '500ms+']);
+
+    const rulers = Array.from(host.querySelectorAll<HTMLElement>('[data-ranking-ttft-ruler]'));
+    expect(rulers).toHaveLength(4);
+    expect(rulers[0]?.getAttribute('data-zone')).toBe('fast');
+    expect(rulers[1]?.getAttribute('data-zone')).toBe('slow');
+    expect(rulers[2]?.getAttribute('data-zone')).toBe('fast');
+    expect(rulers[3]?.getAttribute('data-zone')).toBe('slow');
+    expect(parseFloat(rulers[0]!.style.getPropertyValue('--ttft-pos'))).toBeLessThan(
+      parseFloat(rulers[1]!.style.getPropertyValue('--ttft-pos')),
+    );
+
+    // Slow multi-second TTFT distribution: scale adapts to seconds and #1 (1500ms) lands in fast, not slow
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      period: 'week',
+      entries: [
+        { ...snapshot.entries[0], rank: 1, metric: '1500.00', details: undefined },
+        { ...snapshot.entries[1], rank: 2, metric: '3200.00', details: undefined },
+        { rank: 3, client_id: '44', display_name: 'Carol', avatar_id: '3', metric: '5800.00' },
+      ],
+    }));
+    await click('Last Week');
+    const slowPodium1 = host.querySelector('[data-ranking-podium-rank="1"]')!;
+    const slowPodium2 = host.querySelector('[data-ranking-podium-rank="2"]')!;
+    const slowPodium3 = host.querySelector('[data-ranking-podium-rank="3"]')!;
+    const slowTicks = Array.from(slowPodium1.querySelectorAll('[data-ranking-ttft-ticks] span'), (s) => s.textContent);
+    expect(slowTicks).toContain('1s');
+    expect(slowPodium1.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('fast');
+    expect(slowPodium2.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('moderate');
+    expect(slowPodium3.querySelector('[data-ranking-ttft-ruler]')?.getAttribute('data-zone')).toBe('slow');
+
+    // Tied upstream competition ranks (1, 1, 3) and close non-tied TTFT runner-up (100.00 vs 100.02 ms)
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      period: 'yesterday',
+      entries: [
+        { rank: 1, client_id: '42', display_name: 'Alice', avatar_id: '3', metric: '100.00' },
+        { rank: 1, client_id: '43', display_name: 'Bob', avatar_id: '3', metric: '100.00' },
+        { rank: 3, client_id: '44', display_name: 'Carol', avatar_id: '3', metric: '100.02' },
+      ],
+    }));
+    await click('Yesterday');
+    const slot1 = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    const slot2 = host.querySelector('[data-ranking-podium-slot="2"]')!;
+    const slot3 = host.querySelector('[data-ranking-podium-slot="3"]')!;
+    expect(slot1.textContent).toContain('NO.1');
+    expect(slot2.textContent).toContain('NO.1');
+    expect(slot3.textContent).toContain('NO.3');
+    expect(slot1.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(slot2.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(slot3.querySelector('[data-ranking-ttft-delta="fastest"]')).toBeNull();
+    expect(slot3.querySelector('[data-ranking-ttft-delta="diff"]')?.textContent).toBe('+<1 ms');
+
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'ttft',
+      period: 'month',
+      entries: [
+        { rank: 1, client_id: '42', display_name: 'Alice', avatar_id: '3', metric: '100.00' },
+        { rank: 2, client_id: '43', display_name: 'Bob', avatar_id: '3', metric: '100.02' },
+      ],
+    }));
+    await click('Last Month');
+    const closeSlot1 = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    const closeSlot2 = host.querySelector('[data-ranking-podium-slot="2"]')!;
+    expect(closeSlot1.textContent).toContain('NO.1');
+    expect(closeSlot2.textContent).toContain('NO.2');
+    expect(closeSlot1.querySelector('[data-ranking-ttft-delta="fastest"]')?.textContent).toBe('Fastest');
+    expect(closeSlot2.querySelector('[data-ranking-ttft-delta="fastest"]')).toBeNull();
+    expect(closeSlot2.querySelector('[data-ranking-ttft-delta="diff"]')?.textContent).toBe('+<1 ms');
+  });
+
+  it('renders accessible board lens bar and period glider buttons across mobile and desktop viewports', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(max-width: 768px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }) as unknown as MediaQueryList);
+
+    await render();
+    expect(host.querySelectorAll('button[aria-haspopup="listbox"]')).toHaveLength(0);
+
+    const boardGroup = host.querySelector('[role="group"][aria-label="Leaderboard type"]');
+    const periodGroup = host.querySelector('[role="group"][aria-label="Period"]');
+    expect(boardGroup).not.toBeNull();
+    expect(periodGroup).not.toBeNull();
+
+    const boardButtons = Array.from(boardGroup!.querySelectorAll('button'));
+    expect(boardButtons.map((b) => b.textContent)).toEqual([
+      'Overall',
+      'Token Usage',
+      'Cache Reuse',
+      'Reliability',
+      'First-Token Latency',
+    ]);
+    expect(boardButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+
+    const periodButtons = Array.from(periodGroup!.querySelectorAll('button'));
+    expect(periodButtons.map((b) => b.textContent)).toEqual([
+      'Today',
+      'Yesterday',
+      'Last Week',
+      'Last Month',
+    ]);
+    expect(periodButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+  });
+
+  it.each([401, 403])('clears the previous seat when status refresh returns %i', async (status) => {
+    const onAuthRequired = vi.fn();
+    const ref = await render(onAuthRequired);
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
+    fetchMock.mockResolvedValueOnce(json({}, status));
+    await act(async () => ref.current!.refresh());
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).not.toContain('My Rank');
+    expect(host.querySelector('tbody')?.textContent).not.toContain('My Rank');
+    expect(onAuthRequired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+  });
+
+  it('distinguishes cache generation, empty boards and retryable errors', async () => {
+    await render();
+    fetchMock.mockResolvedValueOnce(json({ error: { code: 'leaderboard_unavailable' } }, 503));
+    await click('Last Week');
+    expect(host.querySelector('.empty-title')?.textContent).toContain('being generated');
+    fetchMock.mockResolvedValueOnce(json({ ...snapshot, period: 'month', entries: [] }));
+    await click('Last Month');
+    expect(host.querySelector('.empty-title')?.textContent).toBe('No leaderboard entries');
+    fetchMock.mockResolvedValueOnce(json({}, 502));
+    await click('Yesterday');
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    fetchMock.mockResolvedValueOnce(json({ ...snapshot, period: 'yesterday' }));
+    await click('Retry');
+    expect(host.querySelector('tbody')).not.toBeNull();
+  });
+
+  it('keeps fallback avatar collapsed and optional when joining, supports selecting a fallback avatar, polls on focus and confirms withdrawal', async () => {
+    state = 'unregistered';
+    const popup = mockPopup();
+    await render();
+    await click('Join Leaderboard');
+
+    expect(document.body.textContent).toContain('No data manipulation');
+    expect(document.body.textContent).toContain('No advertising or spam');
+    expect(document.body.textContent).toContain('permanently banned');
+
+    const fallbackToggle = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
+    expect(fallbackToggle).not.toBeNull();
+    expect(fallbackToggle.textContent).toContain('Fallback avatar');
+    expect(fallbackToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[aria-label="Avatar 3"]')).toBeNull();
+
+    const agreeBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Agree & authorize')!;
+    const cancelBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Cancel')!;
+    expect(agreeBtn.classList.contains('btn-action')).toBe(true);
+    expect(cancelBtn.classList.contains('btn-action')).toBe(true);
+    expect(agreeBtn.disabled).toBe(false);
+
+    // Join directly without picking a fallback avatar -> omits avatar_id
+    await click('Agree & authorize');
+    const firstStart = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
+    expect(JSON.parse(String(firstStart[1]?.body))).toEqual({ return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
+    expect(document.body.textContent).toContain('Open authorization page');
+
+    // Cancel pending, reopen Join modal, expand Fallback avatar and pick Avatar 3
+    fetchMock.mockImplementationOnce(async () => {
+      state = 'unregistered';
+      return new Response(null, { status: 204 });
+    });
+    await click('Cancel');
+    await click('Join Leaderboard');
+    const toggleAgain = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
+    await act(async () => toggleAgain.click());
+    expect(toggleAgain.getAttribute('aria-expanded')).toBe('true');
+    const avatar3 = document.querySelector<HTMLButtonElement>('[aria-label="Avatar 3"]')!;
+    expect(avatar3.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => avatar3.click());
+    expect(avatar3.getAttribute('aria-pressed')).toBe('true');
+
+    await click('Agree & authorize');
+    const registerCalls = fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/register/start'));
+    const secondStart = registerCalls[registerCalls.length - 1]!;
+    expect(JSON.parse(String(secondStart[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+
+    completed = true;
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
+
+    const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')
+      ?? Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Alice');
+    expect(manageTrigger).toBeDefined();
+    expect(manageTrigger!.querySelector('img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/42?v=4');
+    await act(async () => manageTrigger!.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    await click('Leave');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await click('Cancel');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await click('Leave');
+    expect(calls().filter((path) => path.endsWith('/withdraw'))).toHaveLength(0);
+    await click('Confirm withdrawal');
+    expect(host.textContent).toContain('Join Leaderboard');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).not.toContain('My Rank');
+  });
+
+  it('reopens authorization with a new request instead of the consumed URL', async () => {
+    state = 'pending_oauth';
+    const popup = mockPopup();
+    await render();
+    await click('Pending authorization');
+    await click('Open authorization page');
+    const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'));
+    expect(start?.[1]?.method).toBe('POST');
+    expect(JSON.parse(String(start?.[1]?.body))).toEqual({ return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    expect(popup.opener).toBeNull();
+    expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
+  });
+
+  it('consumes the OAuth return flag once without removing embed mode and omits return_to when starting OAuth inside CPAMC embed', async () => {
+    window.history.replaceState(null, '', '/sub/ranking?embed=cpamc&ranking_oauth=1');
+    completed = true;
+    await render();
+    expect(window.location.search).toBe('?embed=cpamc');
+    expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
+    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    state = 'unregistered';
+    const popup = mockPopup();
+    await render();
+    await click('Join Leaderboard');
+    await click('Agree & authorize');
+    const start = fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/register/start')).pop()!;
+    expect(JSON.parse(String(start[1]?.body))).toEqual({});
+    expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
+  });
+
+  it('stops polling and refreshes status when registration_closed is returned on completion', async () => {
+    state = 'pending_oauth';
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input).split('/api/v1/ranking/')[1];
+      if (path === 'register/complete') {
+        state = 'unregistered';
+        return json({ error: { code: 'registration_closed' } }, 503);
+      }
+      if (path === 'status') return json({ status: state, client_id: '', display_name: '', avatar_id: '', pending_authorize_url: 'https://example.org/auth' });
+      if (path === 'avatars/catalog') return json({ default_avatar_id: 3, avatars: [{ avatar_id: 3, path: 'images/default.webp' }] });
+      return json(snapshot);
+    });
+    await render();
+    expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
+    expect(host.textContent).toContain('Join Leaderboard');
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
+  });
+});

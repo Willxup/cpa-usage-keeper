@@ -449,6 +449,7 @@ Docker/Compose 请保持 `APP_HOST` 为空；仅限宿主机访问时，将端�
 | --- | --- | --- | --- |
 | `TZ` | 否 | `Asia/Shanghai` | 统计和展示使用的时区；Today、按天统计、页面时间、日志时间和每日清理时间都会按这个时区计算 |
 | `REQUEST_TIMEOUT` | 否 | `30s` | 请求 CPA HTTP 接口和 Redis 队列的超时时间 |
+| `RANKING_ENABLED` | 否 | `true` | 设为 `false` 可隐藏排行榜页面并关闭排行榜后台同步 |
 | `TLS_SKIP_VERIFY` | 否 | `false` | 跳过 CPA HTTPS 和 Redis 队列 TLS 的证书验证；仅在使用自签名证书时启用 |
 
 ### 存储、日志与备份

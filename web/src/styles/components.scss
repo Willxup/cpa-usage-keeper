@@ -62,6 +62,13 @@
     }
   }
 
+  &.btn-danger.btn-appearance-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--danger-color);
+    &:hover { background: var(--bg-hover); }
+  }
+
   &.btn-full {
     width: 100%;
   }

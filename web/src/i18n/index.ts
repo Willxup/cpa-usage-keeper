@@ -1,4 +1,5 @@
 import i18n from 'i18next';
+import { rankingEn, rankingZh, rankingTw } from './ranking';
 import { initReactI18next } from 'react-i18next';
 
 const LANGUAGE_STORAGE_KEY = 'cpa-usage-keeper-language';
@@ -20,6 +21,7 @@ const getInitialLanguage = (): SupportedLanguage => {
 const resources = {
   en: {
     translation: {
+      ranking: rankingEn,
       common: {
         loading: 'Loading...',
         save: 'Save',
@@ -167,6 +169,7 @@ const resources = {
         tab_events: 'Request Events',
         tab_credentials: 'Credentials',
         tab_ai_provider: 'AI Provider',
+        tab_ranking: 'Ranking',
         tab_settings: 'Settings',
         tab_models: 'Models',
         models_catalog_title: 'Models',
@@ -1033,6 +1036,7 @@ const resources = {
   },
   zh: {
     translation: {
+      ranking: rankingZh,
       common: {
         loading: '加载中...',
         save: '保存',
@@ -1180,6 +1184,7 @@ const resources = {
         tab_events: '请求事件',
         tab_credentials: '认证文件',
         tab_ai_provider: 'AI 供应商',
+        tab_ranking: '排行',
         tab_settings: '设置',
         tab_models: '模型',
         models_catalog_title: '模型',
@@ -2046,6 +2051,7 @@ const resources = {
   },
   'zh-TW': {
     translation: {
+      ranking: rankingTw,
       common: {
         loading: '載入中...',
         save: '儲存',
@@ -2193,6 +2199,7 @@ const resources = {
         tab_events: '請求事件',
         tab_credentials: '認證檔案',
         tab_ai_provider: 'AI 供應商',
+        tab_ranking: '排行',
         tab_settings: '設定',
         tab_models: '模型',
         models_catalog_title: '模型',
