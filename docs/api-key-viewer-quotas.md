@@ -1,17 +1,18 @@
 # Cached quota visualization
 
-LedgiFi patch base: upstream v2.1.1,
-`5c97bee91678e3cd9e75201a8025bfcaadf77681` (November 15, 2026).
+LedgiFi patch base: upstream v2.1.2,
+`047ae17d6df33e643af054a47433ac7aec4179aa` (November 25, 2026).
 The safe endpoint adapts only the quota portion of reference commit
 `4504d36718bfb02bd75cdf81c6a6b8b582877e5b` from
 `bjoern-sobolewski/cpa-usage-keeper`; PR #597 was closed and unmerged.
 
 ## Scope and access
 
-Admin **Credentials** (`/credentials`) uses upstream cards, management controls,
-health and quota panels. Credentials and the API-key viewer's **Quotas** page
-(`/quotas`) share quota freshness and the quota-window timeline. The viewer shows
-the small subscription list directly, without search, filters, sorting or pagination.
+Admin **Credentials** (`/credentials`) uses upstream card and list layouts,
+management controls, health panels and quota panels. Credentials and the
+API-key viewer's **Quotas** page (`/quotas`) share quota freshness and the
+quota-window timeline. The viewer shows the small subscription list directly,
+without search, filters, sorting or pagination.
 Routes respect `APP_BASE_PATH`.
 
 Enable teammate access in the local private environment, then restart Keeper:
@@ -46,12 +47,13 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   stock normalization loses numeric presence there. Their safe reset/freshness
   metadata can still display; Claude's optional extra-usage percentage is retained.
   These optional fields remain unknown rather than adding parser fixes. Existing
-  admin provider behavior is retained.
+  admin provider behavior is retained. The viewer shows Muse cache data under a
+  generic provider label and omits its upstream subscription tier.
 - Countdowns use the server clock and tick each second. Relative resets,
   including zero, are anchored to the cache observation. Passed resets mark the
-  snapshot stale. Viewer timestamps use browser local time. Admin cards use
-  upstream compact reset tooltips in Keeper's selected timezone and the drawer
-  shows the full reset label.
+  snapshot stale. Viewer timestamps use browser local time. Cards, the quota list
+  and the detail drawer use upstream reset tooltips in Keeper's selected timezone
+  when the browser recognizes it.
 - Freshness follows the existing quota scheduler's next due time plus two
   minutes of queue grace. Without an enabled configured schedule, data is
   not classified against a refresh deadline; the UI shows its update age without
@@ -156,7 +158,7 @@ and the repository README for the upstream migration behavior.
 Source and public image live under `ledgifi/cpa-usage-keeper`. Keep upstream
 history and a small maintained patch on `main`; the `upstream` remote tracks
 `Willxup/cpa-usage-keeper`. Release tags use `v<upstream>-ledgifi.<revision>`
-(for this base, `v2.1.1-ledgifi.1`). Use the existing Dockerfile and
+(for this base, `v2.1.2-ledgifi.1`). Use the existing Dockerfile and
 upstream release workflow, targeting only `linux/amd64` for the internal Unraid
 host. The shared release policy accepts the LedgiFi revision suffix and still
 requires the tagged v2 commit to be on `origin/main`. The release workflow runs
@@ -195,11 +197,12 @@ missing percentages and explicit zero resets; other normalization is unchanged.
 ### Customization boundaries
 
 - Keep viewer meters, shared freshness and timeline logic in
-  `web/src/components/usage/quotas/`. Credentials uses
-  `quotas/credentialQuotaPresentation.tsx` for freshness and the timeline. Keep
-  admin meters and tooltips aligned with upstream and pass them the server clock
-  for live countdowns. Keep normalized view-model fields in
-  `credentialViewModels.ts`.
+  `web/src/components/usage/quotas/`. The card and quota list layouts use
+  `quotas/credentialQuotaPresentation.tsx` to add freshness above the upstream
+  quota panel. The same adapter renders the timeline beside either layout. The
+  detail drawer keeps its upstream Overview and tooltip lifecycle. Pass the
+  server clock to the quota panel for live countdowns. Keep normalized view-model
+  fields in `credentialViewModels.ts`.
 - Keep viewer selection, sanitization and DTO projection in
   `internal/api/key_quota.go`. Config, session capabilities, app startup and router
   wiring remain small hooks into upstream patterns. Preserve the default-off
@@ -224,15 +227,21 @@ stream closes and that proxy timeouts clear the 15-second heartbeat. See the
 [v2.1.0](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.1.0) and
 [v2.1.1](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.1.1) release notes.
 
+Upstream v2.1.2 adds list layouts, per-model usage in credential and AI Provider
+details, and Muse quota support. It adds no database migration or change to the
+CPA v8.0.12 minimum. The viewer allows the new canonical Codex plan names and
+still accepts the earlier `pro-5x` value. See the
+[v2.1.2 release notes](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.1.2).
+
 Keep future merges focused on these integration points:
 
 | Upstream integration | Feature-owned implementation | Recheck on sync |
 | --- | --- | --- |
-| Credential cards and drawer | `quotas/credentialQuotaPresentation.tsx`, server clock | Upstream card controls and reset tooltips, unknown/zero values, cache freshness and timeline. |
+| Credential cards, list and drawer | `quotas/credentialQuotaPresentation.tsx`, server clock | Upstream layout controls and reset tooltips, unknown/zero values, cache freshness and timeline. |
 | Admin cache response and viewer route registration | `internal/api/quota_display.go`, `internal/api/key_quota.go` | Cached metadata stays additive; active-key authorization, default-off capability and DTO allowlist remain enforced. |
 | Quota cache and normalization | `PeekCachedQuota`, presence checks, scheduler-based freshness | Retire each safeguard only when upstream supplies equivalent behavior and its existing regression tests pass against that behavior. |
 
-In v2.1.1, upstream cache reads still prune task state and zero-valued normalized
+In v2.1.2, upstream cache reads still prune task state and zero-valued normalized
 Claude/Codex percentages still lose presence. Both local safeguards remain
 necessary. Keep upstream collection, provider parsing, pricing, storage and
 authentication lifecycle intact; prefer current upstream props and hooks over
@@ -248,8 +257,8 @@ key sources or changes active-key eligibility.
    current APIs, names and lifecycle, then reconnect the small integration hooks
    above. Remove custom code that upstream now supplies.
 3. Review the complete customization against the target tag. While the merge is
-   staged, use `git diff --cached --stat v2.1.1` and
-   `git diff --cached v2.1.1`; after committing, use `git diff v2.1.1 HEAD`.
+   staged, use `git diff --cached --stat v2.1.2` and
+   `git diff --cached v2.1.2`; after committing, use `git diff v2.1.2 HEAD`.
    Substitute the reviewed tag on later upgrades. Every remaining difference
    should serve quota presentation, safe viewer access, its regression coverage,
    maintenance documentation or the existing fork publishing adjustments.

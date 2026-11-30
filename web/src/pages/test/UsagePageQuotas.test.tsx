@@ -60,13 +60,13 @@ it('shows quota freshness and the timeline alongside upstream Credential cards a
   expect(container.querySelectorAll('[data-window-lane]')).toHaveLength(1);
   expect(container.textContent).toContain('Update Quotas');
   expect(container.textContent).toContain('Automatic quota refresh is off.');
-  expect(container.querySelector('[data-reset-countdown]')?.textContent).toContain('3s');
+  expect(container.querySelector('[data-quota-reset-countdown]')?.textContent).toContain('3s');
   expect(api.fetchUsageQuotaCache).toHaveBeenCalledTimes(1);
   expect(renderHealth).toHaveBeenCalled();
   renderHealth.mockClear();
   await act(async () => vi.advanceTimersByTime(3000));
   expect(renderHealth).not.toHaveBeenCalled();
-  expect(container.querySelector('[data-reset-countdown]')?.textContent).toContain('Awaiting update');
+  expect(container.querySelector('[data-quota-reset-countdown]')?.textContent).toContain('Awaiting update');
   expect(container.querySelector('[data-quota-freshness]')?.getAttribute('data-status')).toBe('stale');
   expect(api.fetchUsageQuotaCache).toHaveBeenCalledTimes(1);
   await act(async () => triggerHeaderRefresh());
@@ -76,6 +76,23 @@ it('shows quota freshness and the timeline alongside upstream Credential cards a
   expect(api.refreshUsageQuotas).not.toHaveBeenCalled();
 });
 
+
+it('shares freshness and the timeline with the upstream Credential list view', async () => {
+  await act(async () => root.render(<UsagePage />));
+  const listView = container.querySelector<HTMLButtonElement>('button[aria-label="List view"]')!;
+  await act(async () => listView.click());
+
+  expect(listView.getAttribute('aria-pressed')).toBe('true');
+  expect(container.querySelector('[data-quota-freshness]')?.getAttribute('data-status')).toBe('cached');
+  expect(container.querySelector('[data-quota-reset-countdown]')?.textContent).toBe('3s');
+  expect(container.querySelectorAll('[data-window-lane]')).toHaveLength(1);
+
+  const healthMode = container.querySelector<HTMLButtonElement>('button[aria-label="Health"]')!;
+  await act(async () => healthMode.click());
+  expect(container.querySelector('[data-quota-reset-countdown]')).toBeNull();
+  expect(container.querySelectorAll('[data-window-lane]')).toHaveLength(1);
+  expect(api.refreshUsageQuotas).not.toHaveBeenCalled();
+});
 
 it('keeps disabled and deleted accounts out of the timeline and suppresses failed snapshots', async () => {
   const base = await api.fetchUsageIdentitiesPage();

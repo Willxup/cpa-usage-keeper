@@ -1,10 +1,10 @@
 # LedgiFi Keeper patch
 
-Upstream base: v2.1.1 (`5c97bee91678e3cd9e75201a8025bfcaadf77681`).
+Upstream base: v2.1.2 (`047ae17d6df33e643af054a47433ac7aec4179aa`).
 See [feature scope and maintenance](docs/api-key-viewer-quotas.md).
 
 Keep this patch narrow: quota freshness and a timeline alongside upstream admin
-Credentials cards, and a default-off, cache-only API-key viewer page. Reuse existing Keeper UI,
+Credentials views, and a default-off, cache-only API-key viewer page. Reuse existing Keeper UI,
 authentication, collection and scheduler patterns. Preserve upstream history;
 avoid fork-only provider fixes, schema changes, compatibility redirects and
 new release machinery. Provider presence checks prevent unknown quotas from

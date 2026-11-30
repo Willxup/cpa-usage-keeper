@@ -8,6 +8,8 @@ import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import { CredentialSubscriptionBadge } from '@/components/usage/credentials/CredentialSubscriptionBadge';
 import { resolveCredentialSubscriptionBadge } from '@/components/usage/credentials/credentialSubscription';
 import adminStyles from '@/components/usage/credentials/CredentialSections.module.scss';
+import listStyles from '@/components/usage/credentials/list/CredentialList.module.scss';
+import quotaStyles from '@/components/usage/credentials/quota/CredentialQuota.module.scss';
 import { QuotaWindowTimeline } from '@/components/usage/quotas/QuotaWindowTimeline';
 import { Button } from '@/components/ui/Button';
 import { quotaDisplayStatus } from '@/components/usage/quotas/quotaDisplay';
@@ -91,7 +93,12 @@ function QuotaAccounts({ accounts, clockOffset }: { accounts: ViewerQuotaAccount
   const orderedAccounts = useMemo(() => [...accounts].sort((a, b) => a.provider.localeCompare(b.provider) || a.label.localeCompare(b.label)), [accounts]);
 
   return <>
-    <CredentialSectionShell title={t('usage_stats.credentials_title')} subtitle={t('key_quota.shared')}>
+    <CredentialSectionShell
+      title={t('usage_stats.credentials_title')}
+      titleExtra={<p className={styles.description}>{t('key_quota.shared')}</p>}
+      viewMode="list"
+      contentClassName={listStyles.listContent}
+    >
       {orderedAccounts.map((account) => {
         const status = quotaDisplayStatus(account, now);
         const badge = account.subscription && resolveCredentialSubscriptionBadge({ provider: account.provider, plan: account.subscription.plan, tierName: account.subscription.tier });
@@ -103,7 +110,7 @@ function QuotaAccounts({ accounts, clockOffset }: { accounts: ViewerQuotaAccount
               <QuotaFreshness status={status} updatedAt={account.updated_at} now={now} />
             </div>
           </div>
-          <div className={adminStyles.credentialQuotaBars}>
+          <div className={quotaStyles.credentialQuotaBars}>
             {(account.rows.length === 0 || status === 'unavailable') && <p className={styles.description}>{t('key_quota.no_values')}</p>}
             {status !== 'unavailable' && account.rows.map((row) => <QuotaMeter key={row.id} row={row} accountLabel={account.label} stale={status === 'stale'} now={now} />)}
           </div>

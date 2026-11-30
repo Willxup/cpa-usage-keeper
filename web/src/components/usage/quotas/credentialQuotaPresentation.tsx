@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { ViewerQuotaAccount, ViewerQuotaRow } from '@/lib/types'
 import type { CredentialRow, DisplayQuota } from '../credentials/credentialViewModels'
+import { CredentialQuotaPanel } from '../credentials/quota/CredentialQuotaPanel'
 import { QuotaFreshness } from './QuotaFreshness'
 import { QuotaWindowTimeline } from './QuotaWindowTimeline'
 import { quotaDisplayStatus } from './quotaDisplay'
@@ -30,6 +31,13 @@ export function CredentialQuotaFreshness({ row, clockOffset }: { row: Credential
   const now = useQuotaClock(clockOffset)
   const account = credentialQuotaAccount(row)
   return <QuotaFreshness status={quotaDisplayStatus(account, now)} updatedAt={account.updated_at} now={now} />
+}
+
+export function CredentialQuotaPanelWithFreshness(props: Parameters<typeof CredentialQuotaPanel>[0]) {
+  return <div>
+    <CredentialQuotaFreshness row={props.row} clockOffset={props.clockOffset} />
+    <CredentialQuotaPanel {...props} />
+  </div>
 }
 
 export function CredentialQuotaTimeline({ rows, clockOffset, scheduledRefreshEnabled }: { rows: CredentialRow[]; clockOffset: number; scheduledRefreshEnabled?: boolean | null }) {

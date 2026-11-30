@@ -253,7 +253,11 @@ func safeViewerSubscription(provider string, info *quota.SubscriptionInfo) *view
 	if info == nil {
 		return nil
 	}
-	allowed := map[string][]string{"Codex": {"free", "plus", "team", "pro-5x", "pro-20x", "enterprise"}, "Claude": {"free", "pro", "team", "max", "max-5x", "max-20x"}, "Antigravity": {"free", "pro", "ultra-lite", "ultra"}}
+	allowed := map[string][]string{
+		"Codex":       {"free", "go", "plus", "team", "business", "edu", "pro-5x", "pro-10x", "pro-20x", "pro-50x", "enterprise"},
+		"Claude":      {"free", "pro", "team", "max", "max-5x", "max-20x"},
+		"Antigravity": {"free", "pro", "ultra-lite", "ultra"},
+	}
 	if !strings.EqualFold(info.Provider, provider) {
 		return nil
 	}

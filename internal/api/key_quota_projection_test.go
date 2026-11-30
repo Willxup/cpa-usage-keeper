@@ -40,7 +40,18 @@ func TestViewerProjectionInvalidNumbersPlansAndAbsoluteReset(t *testing.T) {
 	if account.Status != "stale" || account.UpdatedAt != nil || account.Rows[0].ResetAt != nil {
 		t.Fatal("zero observation must stay unknown and cannot anchor a reset")
 	}
-	for _, plan := range []struct{ provider, plan string }{{"Codex", "plus"}, {"Codex", "pro-5x"}, {"Claude", "max-20x"}, {"Claude", "team"}, {"Antigravity", "pro"}} {
+	for _, plan := range []struct{ provider, plan string }{
+		{"Codex", "plus"},
+		{"Codex", "pro-5x"},
+		{"Codex", "pro-10x"},
+		{"Codex", "pro-50x"},
+		{"Codex", "business"},
+		{"Codex", "go"},
+		{"Codex", "edu"},
+		{"Claude", "max-20x"},
+		{"Claude", "team"},
+		{"Antigravity", "pro"},
+	} {
 		safe := safeViewerSubscription(plan.provider, &quota.SubscriptionInfo{Provider: strings.ToLower(plan.provider), Plan: plan.plan, TierID: "private-id", TierName: "private-tier"})
 		if safe == nil || safe.Plan != plan.plan || strings.Contains(safe.Tier, "private") {
 			t.Fatal("safe normalized plan lost")
