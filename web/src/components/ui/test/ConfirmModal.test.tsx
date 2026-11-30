@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
 import { ConfirmModal } from '../ConfirmModal';
 
 vi.mock('react-i18next', () => ({
@@ -113,5 +114,12 @@ describe('ConfirmModal', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('defines default common.confirm and common.cancel translations across all locales', () => {
+    expect(i18n.getResource('en', 'translation', 'common.confirm')).toBe('Confirm');
+    expect(i18n.getResource('zh', 'translation', 'common.confirm')).toBe('确认');
+    expect(i18n.getResource('zh-TW', 'translation', 'common.confirm')).toBe('確認');
+    expect(i18n.getResource('en', 'translation', 'common.cancel')).toBe('Cancel');
   });
 });
