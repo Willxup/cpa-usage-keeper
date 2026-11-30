@@ -1,12 +1,25 @@
-export { Button } from './Button';
+export {
+  Button,
+  type ButtonAppearance,
+  type ButtonElevation,
+  type ButtonProps,
+  type ButtonSize,
+  type ButtonVariant,
+} from './Button';
 export { Card } from './Card';
 export { ChartSurface, type ChartSurfaceProps } from './ChartSurface';
 export { EmptyState } from './EmptyState';
 export { FormField, type FormFieldAs, type FormFieldProps, type FormFieldRenderProps } from './FormField';
+export {
+  IconButton,
+  type IconButtonProps,
+  type IconButtonSize,
+  type IconButtonVariant,
+} from './IconButton';
 export { Input, type InputProps, type InputSize, type InputVariant } from './Input';
 export { LanguageSwitcher } from './LanguageSwitcher';
 export { LoadingSpinner } from './LoadingSpinner';
-export { MainActionButton } from './MainActionButton';
+export { MainActionButton, type MainActionButtonProps } from './MainActionButton';
 export { MenuScrollArea } from './MenuScrollArea';
 export { MetricChip, type MetricChipProps } from './MetricChip';
 export { Modal } from './Modal';

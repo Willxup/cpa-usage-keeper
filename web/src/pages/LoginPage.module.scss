@@ -349,10 +349,6 @@
   background-color: var(--login-input-bg);
 }
 
-.form :global(.btn) {
-  border-radius: $radius-full;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .backdrop > span {
     animation: none;

@@ -10,6 +10,7 @@ import quotaTokenIcon from '@/assets/icons/quota-token.svg'
 import quotaUnusedIcon from '@/assets/icons/quota-unused.svg'
 import { ApiError, deleteCodexQuotaHistoryCycle, fetchCodexQuotaHistory, isCostsBusy, type FetchCodexQuotaHistoryOptions } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
+import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
 import { IconCheck, IconChevronDown, IconTrash2 } from '@/components/ui/icons'
 import type { CodexQuotaHistoryCycle, CodexQuotaHistoryResponse, CodexQuotaHistoryTransition, CodexQuotaHistoryWindow } from '@/lib/types'
@@ -708,12 +709,12 @@ const CycleCard = memo(function CycleCard({
         {selected ? <button type="button" className={styles.returnToChart} onClick={onReturnToChart}>
           {t('usage_stats.credentials_quota_history_return_to_chart')}
         </button> : null}
-        <Button type="button" variant="ghost" size="sm" className={styles.deleteCycle}
+        <IconButton variant="danger" size="sm" className={styles.deleteCycle}
           onClick={() => onDelete(cycle)} disabled={deleteDisabled}
-          aria-label={t('usage_stats.credentials_quota_history_delete_title')}
+          ariaLabel={t('usage_stats.credentials_quota_history_delete_title')}
           title={t('usage_stats.credentials_quota_history_delete_title')}>
           <IconTrash2 size={15} aria-hidden="true" />
-        </Button>
+        </IconButton>
       </div>
       <div id={detailsId} hidden={!expanded}>
         {expanded ? <>
