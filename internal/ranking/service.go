@@ -135,6 +135,11 @@ func (s *Service) StartRegistration(ctx context.Context, avatarID, returnTo stri
 	default:
 		return Authorization{}, ErrState
 	}
+	now := s.now().UTC()
+	if c.Status == "pending_oauth" && c.PendingExpiresAt != nil && !now.Before(*c.PendingExpiresAt) {
+		c.Status = "unregistered"
+		c.clearPending()
+	}
 	// 未绑定密钥和本轮身份先落盘；即使 start 响应丢失也能用同一凭据重开。
 	if c.ServerID == "" {
 		var id string
@@ -163,7 +168,7 @@ func (s *Service) StartRegistration(ctx context.Context, avatarID, returnTo stri
 	if err := s.store.SaveClient(ctx, c); err != nil {
 		return Authorization{}, err
 	}
-	if avatarID == "" {
+	if avatarID == "" && c.Status == "pending_oauth" {
 		avatarID = c.PendingAvatarID
 	}
 	ans, err := s.client.StartRegistration(ctx, c.WriterSecret, StartRequest{c.ServerID, returnTo, avatarID})
