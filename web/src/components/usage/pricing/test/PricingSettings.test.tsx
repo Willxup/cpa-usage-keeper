@@ -684,13 +684,15 @@ describe('PricingSettings', () => {
     expect(document.querySelector('[role="listbox"]')).toBeNull()
   })
 
-  it('removes listbox trigger overrides and dead toolbar select rules from pricing stylesheets', () => {
+  it('removes global modal/button overrides and dead toolbar select rules from pricing stylesheets', () => {
     const pricingStyles = readFileSync(resolve(process.cwd(), 'src/components/usage/pricing/PricingSettings.module.scss'), 'utf8')
     const syncStyles = readFileSync(resolve(process.cwd(), 'src/components/usage/pricing/PricingSyncModal.module.scss'), 'utf8')
     const recalcStyles = readFileSync(resolve(process.cwd(), 'src/components/usage/pricing/PricingRecalculationModal.module.scss'), 'utf8')
 
     for (const css of [pricingStyles, syncStyles, recalcStyles]) {
       expect(css).not.toMatch(/button\[aria-haspopup=['"]listbox['"]\]/)
+      expect(css).not.toMatch(/:global\(\.modal-/)
+      expect(css).not.toMatch(/:global\(\.btn\b/)
     }
     expect(syncStyles).not.toMatch(/\.toolbar\s+select\b/)
     expect(recalcStyles).toMatch(/\.rangeEnd\s*\{[^}]*height:\s*var\(--keeper-control-height-md\);/)

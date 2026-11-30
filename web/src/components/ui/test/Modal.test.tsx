@@ -237,6 +237,9 @@ describe('Modal', () => {
   it('defines compact and flush modal body padding helpers including mobile flush protection', () => {
     expect(componentsStyles).toMatch(/\.modal-body-flush\s*\{\s*padding:\s*0;\s*\}/)
     expect(componentsStyles).toMatch(/\.modal-body-compact\s*\{\s*padding:\s*\$spacing-md;\s*\}/)
-    expect(componentsStyles).toMatch(/\.modal-body\.modal-body-flush\s*\{\s*padding:\s*0;\s*\}/)
+    expect(componentsStyles).not.toMatch(/\.modal-body\.modal-body-flush\b/)
+    expect(componentsStyles).toMatch(
+      /@media\s*\(max-width:\s*\$breakpoint-mobile\)[\s\S]*\.modal-body\s*\{[\s\S]*\.modal-body-flush\s*\{\s*padding:\s*0;\s*\}/,
+    )
   })
 })

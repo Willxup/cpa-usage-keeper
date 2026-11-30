@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
+import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Input } from '@/components/ui/Input'
 import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { Select } from '@/components/ui/Select'
@@ -193,7 +194,7 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
 
   return <section className={styles.branchEditor} data-pricing-branch-editor>
     <div className={styles.branchEditorHeading}>
-      <Button type="button" variant="ghost" appearance="action" aria-label={t('usage_stats.pricing_settings_back_to_model')} onClick={onCancel}>←</Button>
+      <Button type="button" variant="ghost" appearance="action" className={styles.actionButton} aria-label={t('usage_stats.pricing_settings_back_to_model')} onClick={onCancel}>←</Button>
       <h3>{t(`usage_stats.pricing_settings_${mode}_branch_title`)}</h3>
     </div>
     <form id={formId} ref={formRef} noValidate onSubmit={submit} className={styles.branchEditorForm}>
@@ -239,9 +240,9 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
             {field('period.start', t('usage_stats.pricing_settings_branch_start'), draft.period.start, 'time')}
             {field('period.end', t('usage_stats.pricing_settings_branch_end'), draft.period.end, 'time')}
           </div> : null}
-          {errors['period.end'] === 'cross_day' ? <p role="alert" className={styles.requestError}>
+          {errors['period.end'] === 'cross_day' ? <InlineNotice variant="danger" role="alert">
             {t('usage_stats.pricing_settings_error_cross_day')}
-          </p> : null}
+          </InlineNotice> : null}
         </fieldset>
         <fieldset className={styles.branchEditorSection}>
           <legend>{t('usage_stats.pricing_settings_branch_prices')}</legend>
@@ -249,10 +250,10 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
         </fieldset>
       </div>
       <p className={styles.hint}>{t('usage_stats.pricing_settings_branch_hint')}</p>
-      {Object.values(errors).includes('default_conflict') ? <p role="alert" className={styles.requestError}>{t('usage_stats.pricing_settings_error_default_conflict')}</p> : null}
-      {conflictNames.length ? <p role="alert" className={styles.requestError}>
+      {Object.values(errors).includes('default_conflict') ? <InlineNotice variant="danger" role="alert">{t('usage_stats.pricing_settings_error_default_conflict')}</InlineNotice> : null}
+      {conflictNames.length ? <InlineNotice variant="danger" role="alert">
         {t('usage_stats.pricing_settings_branch_conflict_with', { names: conflictNames.join(' / ') })}
-      </p> : null}
+      </InlineNotice> : null}
 
     </form>
   </section>

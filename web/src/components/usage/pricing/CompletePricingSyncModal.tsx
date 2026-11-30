@@ -1,5 +1,7 @@
 import { Button } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
+import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
@@ -226,8 +228,8 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
   const selectedCount = drafts.filter((draft) => draft.selected).length
   return <Modal open={open} width={1120} title={t('usage_stats.pricing_settings_sync_title')}
     closeDisabled={applying} onClose={close} footer={<div className={styles.footer}>
-      <Button type="button" appearance="action" variant="secondary" disabled={applying} onClick={close}>{t('common.cancel')}</Button>
-      <Button type="button" appearance="action" disabled={locked || applying || fetching || !preview || selectedCount === 0}
+      <Button type="button" appearance="action" variant="secondary" className={styles.actionButton} disabled={applying} onClick={close}>{t('common.cancel')}</Button>
+      <Button type="button" appearance="action" className={styles.actionButton} disabled={locked || applying || fetching || !preview || selectedCount === 0}
         loading={applying} onClick={() => void apply()}>{t('usage_stats.pricing_settings_sync_apply')}{preview ? `（${selectedCount}）` : ''}</Button>
     </div>}>
     <div ref={bodyRef} className={styles.body}>
@@ -249,22 +251,22 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
             options={[{ value: 'models-dev', label: 'Models.dev' }, { value: 'litellm', label: 'LiteLLM' }]}
           />
         </FormField>
-        <Button type="button" size="md" appearance="action" variant="secondary" disabled={locked || fetching || applying}
+        <Button type="button" size="md" appearance="action" variant="secondary" className={`${styles.actionButton} ${styles.fetchButton}`} disabled={locked || fetching || applying}
           onClick={() => void loadPreview()}>{t('usage_stats.pricing_settings_sync_fetch')}</Button>
       </div>
       <p className={styles.note}>{t('usage_stats.pricing_settings_sync_scope')}</p>
       {preview ? <p className={styles.unit}>{t('usage_stats.pricing_settings_price_unit')}</p> : null}
-      {fetchError ? <p role="alert" className={styles.error}>{fetchError}</p> : null}
-      {fetching ? <p role="status" className={styles.empty}>{t('usage_stats.pricing_settings_sync_fetching')}</p>
-        : !preview ? <p role="status" className={styles.empty}>{t('usage_stats.pricing_settings_sync_empty')}</p> : <>
+      {fetchError ? <InlineNotice variant="danger" role="alert">{fetchError}</InlineNotice> : null}
+      {fetching ? <EmptyState variant="plain" role="status" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_fetching')} />
+        : !preview ? <EmptyState variant="plain" role="status" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_empty')} /> : <>
           <div className={styles.selection}>
             <span>{t('usage_stats.pricing_settings_sync_matches', { matched: drafts.length, selected: selectedCount })}</span>
             <div className={styles.actions}>
-              <Button type="button" appearance="action" variant="ghost" disabled={locked || applying}
+              <Button type="button" appearance="action" variant="ghost" className={styles.actionButton} disabled={locked || applying}
                 onClick={() => setDrafts((current) => current.map((draft) => ({ ...draft, selected: true })))}>
                 {t('usage_stats.pricing_settings_sync_select_all')}
               </Button>
-              <Button type="button" appearance="action" variant="ghost" disabled={locked || applying}
+              <Button type="button" appearance="action" variant="ghost" className={styles.actionButton} disabled={locked || applying}
                 onClick={() => setDrafts((current) => current.map((draft) => ({ ...draft, selected: false })))}>
                 {t('usage_stats.pricing_settings_sync_clear_selection')}
               </Button>
@@ -316,12 +318,12 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
                 </FormField>
               })}</div>
             </article>
-          })}</div> : <p className={styles.empty}>{t('usage_stats.pricing_settings_sync_no_matches')}</p>}
+          })}</div> : <EmptyState variant="plain" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_no_matches')} />}
           {preview.unmatched_models.length ? <details className={styles.unmatched}>
             <summary>{t('usage_stats.pricing_settings_sync_unmatched', { count: preview.unmatched_models.length })}</summary>
             <p>{preview.unmatched_models.join(' · ')} · {t('usage_stats.pricing_settings_sync_unmatched_hint')}</p>
           </details> : null}
-          {applyError ? <p role="alert" className={styles.error}>{applyError}</p> : null}
+          {applyError ? <InlineNotice variant="danger" role="alert">{applyError}</InlineNotice> : null}
         </>}
     </div>
   </Modal>

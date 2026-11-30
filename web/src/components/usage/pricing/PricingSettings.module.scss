@@ -59,25 +59,8 @@
   font-size: 11px;
 }
 
-.searchEmpty {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .recalculationBanner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
   margin-top: 16px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-primary));
-  font-size: 12px;
 }
 
 .modelList {
@@ -154,35 +137,32 @@
   flex-wrap: nowrap;
 }
 
-.empty,
-.notice,
-.listError {
-  margin: 12px 0 0;
-  padding: 12px;
-  border-radius: 14px;
-  font-size: 12px;
+.emptyState {
+  margin-top: 12px;
 }
 
-.empty {
-  color: var(--text-secondary);
+.listNotice {
+  margin-top: 12px;
 }
 
 .notice {
+  margin: 12px 0 0;
   padding: 0;
   color: var(--success-color);
+  font-size: 12px;
 }
 
-.listError {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--bg-error-light);
-  color: var(--danger-color);
+.editorModalBody {
+  min-height: 0;
+  padding-bottom: 20px;
 }
 
-.editorModal :global(.modal-body) {
-  padding: 0;
+.editorModalFooter {
+  flex: 0 0 auto;
+}
+
+.editorModalFooter .editorFooterButton {
+  width: auto;
 }
 
 .editorBody {
@@ -218,10 +198,6 @@
 .branchBody {
   gap: 10px;
   margin-top: 10px;
-}
-
-.branchBody > :global(.btn) {
-  justify-self: start;
 }
 
 .branchCard {
@@ -543,10 +519,6 @@
   margin-top: 10px;
 }
 
-.conditionBody > :global(.btn) {
-  justify-self: start;
-}
-
 .conditionRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(120px, .55fr) auto;
@@ -563,15 +535,6 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--bg-primary);
-}
-
-.requestError {
-  margin: 0;
-  padding: 12px;
-  border-radius: 14px;
-  background: var(--bg-error-light);
-  color: var(--danger-color);
-  font-size: 12px;
 }
 
 .editorFooter {
@@ -625,7 +588,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .conditionRow :global(.btn) {
+  .conditionRow > .iconDelete {
     justify-self: end;
   }
 
@@ -670,12 +633,8 @@
   }
 
   .branchRates { grid-column: 1 / -1; grid-row: 2; }
-  .branchActions { grid-column: 2; grid-row: 1; gap: 3px; }
-  .branchActions :global(.btn) { padding: 4px 7px; min-height: 30px; }
-
-  .branchActions {
-    flex-wrap: nowrap;
-  }
+  .branchActions { grid-column: 2; grid-row: 1; gap: 3px; flex-wrap: nowrap; }
+  .branchActions .branchActionButton { padding: 4px 7px; min-height: 30px; }
 }
 
 @container pricing-editor (max-width: 399px) {
@@ -688,7 +647,7 @@
     grid-column: 1 / -1;
   }
 
-  .conditionRow :global(.btn) {
+  .conditionRow > .iconDelete {
     justify-self: end;
   }
 
@@ -756,9 +715,9 @@
 }
 
 // 标题、图标和底部操作与确认原型一致，提示不改变草稿保存行为。
-.editorTitle { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.editorTitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .dirtyBadge { padding: 2px 8px; border-radius: 999px; background: var(--bg-primary); color: var(--text-secondary); font-size: 12px; font-weight: 400; }
-.iconDelete:global(.btn.btn-ghost.btn-action) { color: var(--danger-color); padding: 7px; background: transparent; border-color: transparent; box-shadow: none; }
+.iconDelete { flex-shrink: 0; }
 .conditionSummary { list-style: none; }
 .conditionSummary::-webkit-details-marker { display: none; }
 .conditionSummary > svg { margin-left: auto; transition: transform 150ms ease; }
@@ -769,20 +728,25 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
   .modelPrices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (pointer: coarse) {
-  .settings :global(.btn.btn-action), .editorModal :global(.btn.btn-action) { min-height: 44px; }
-  .iconDelete { min-width: 44px; }
+  .actionButton { min-height: var(--keeper-touch-target-min); }
+  .iconDelete {
+    width: var(--keeper-touch-target-min);
+    height: var(--keeper-touch-target-min);
+    min-width: var(--keeper-touch-target-min);
+    min-height: var(--keeper-touch-target-min);
+  }
 }
 
-.modelActions :global(.btn) { flex-shrink: 0; white-space: nowrap; }
+.modelActionButton { flex-shrink: 0; white-space: nowrap; }
 .conditionFooter { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-direction: row; }
 @container pricing-editor (max-width: 599px) {
   .conditionFooter { flex-wrap: wrap; }
-  .conditionFooter > :global(.btn) { margin-left: auto; }
+  .conditionFooterButton { margin-left: auto; }
 }
 
 // 条件说明与新增按钮共用一行；窄屏允许换行但操作始终靠右。
 .conditionFooter .hint { flex: 1; min-width: 140px; }
-.conditionFooter > :global(.btn) { flex-shrink: 0; }
+.conditionFooterButton { flex-shrink: 0; }
 .conditionRow > .iconDelete { align-self: end; margin-bottom: 3px; }
 .footerActions { display: flex; justify-content: flex-end; gap: 12px; margin-left: auto; }
 .editorFooter > .historyNotice { flex: 1; min-width: 180px; padding: 0; }
@@ -803,10 +767,6 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 .branchName > span { min-width: 0; overflow-wrap: anywhere; }
 
 .modelHeading:has(> h3) { align-items: center; }
-.editorModal :global(.modal-body) { min-height: 0; padding-bottom: 20px; }
-.editorModal :global(.modal-footer) { flex: 0 0 auto; }
-.editorModal :global(.modal-footer) .editorFooter :global(.btn) { width: auto; }
-.editorTitle { display: flex; min-width: 0; }
 .modelTitleName { display: block; overflow: hidden; overflow-wrap: anywhere; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1.35; text-align: left; cursor: pointer; }
 .modelTitleName:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 

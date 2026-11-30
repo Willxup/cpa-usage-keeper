@@ -45,7 +45,6 @@
 
 .note,
 .unit,
-.empty,
 .match,
 .unmatched,
 .selection {
@@ -63,8 +62,7 @@
   margin: 0;
 }
 
-.empty {
-  margin: 0;
+.emptyState {
   padding: 24px 0;
   text-align: center;
 }
@@ -160,15 +158,6 @@
   overflow-wrap: anywhere;
 }
 
-.error {
-  margin: 0;
-  padding: 11px 12px;
-  border-radius: 12px;
-  background: var(--bg-error-light);
-  color: var(--danger-color);
-  font-size: 12px;
-}
-
 .footer {
   justify-content: space-between;
 }
@@ -188,7 +177,7 @@
   .toolbar { align-items: flex-end; flex-wrap: nowrap; gap: 8px; }
   .sourceField { display: grid; flex: 0 1 auto; min-width: 0; }
 
-  .toolbar > :global(.btn) { flex-shrink: 0; }
+  .fetchButton { flex-shrink: 0; }
   .draft { padding: 10px; }
   .priceGrid { gap: 10px 8px; }
 }
@@ -199,5 +188,5 @@
 
 .toolbar { justify-content: flex-start; }
 @media (pointer: coarse) {
-  .body :global(.btn.btn-action), .footer :global(.btn.btn-action) { min-height: 44px; }
+  .actionButton { min-height: var(--keeper-touch-target-min); }
 }

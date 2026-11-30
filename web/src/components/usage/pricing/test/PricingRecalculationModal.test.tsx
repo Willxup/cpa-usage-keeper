@@ -163,7 +163,7 @@ describe('PricingRecalculationModal', () => {
     expect(dialog.textContent).not.toContain('UTC+05:30')
     expect(dialog.textContent).not.toContain('2026-09-22T09:30:00+05:30')
     expect(dialog.querySelector('[data-recalculation-close]')).toBeNull()
-    expect(dialog.querySelector<HTMLButtonElement>('.modal-close-floating')?.disabled).toBe(true)
+    expect(dialog.querySelector('.modal-close-floating')).toBeNull()
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       document.querySelector('.modal-overlay')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
@@ -173,6 +173,7 @@ describe('PricingRecalculationModal', () => {
     expect(dialog.querySelector('[data-state="active"]')?.textContent).toContain('events')
     await renderModal({ task: { ...runningTask, status: 'completed', stage: 'finalizing' } })
     expect(dialog.querySelectorAll('[data-state="done"]')).toHaveLength(4)
+    expect(dialog.querySelector<HTMLButtonElement>('.modal-close-floating')?.disabled).toBe(false)
     await act(async () => dialog.querySelector<HTMLButtonElement>('[data-recalculation-close]')!.click())
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onStart).not.toHaveBeenCalled()

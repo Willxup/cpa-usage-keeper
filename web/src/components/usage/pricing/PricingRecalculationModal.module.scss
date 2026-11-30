@@ -1,5 +1,14 @@
-.modal :global(.modal-body) {
-  padding: 0;
+.modalBody {
+  min-height: 0;
+  padding-bottom: 20px;
+}
+
+.modalFooter {
+  flex: 0 0 auto;
+}
+
+.modalFooter .footerButton {
+  width: auto;
 }
 
 .body {
@@ -17,8 +26,7 @@
 .range,
 .startFields,
 .progressTitle,
-.footer,
-.connection {
+.footer {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -187,7 +195,6 @@
 .stageConnector::after { content: ''; position: absolute; right: 0; top: -3px; width: 6px; height: 6px; border-top: 1px solid var(--border-color); border-right: 1px solid var(--border-color); transform: rotate(45deg); transition: border-color 180ms ease; }
 .stages li[data-state='done'] .stageConnector { background: var(--success-color); }
 .stages li[data-state='done'] .stageConnector::after { border-color: var(--success-color); }
-.runningModal :global(.modal-close-floating) { display: none; }
 @keyframes stageSpin { to { transform: rotate(360deg); } }
 @media (max-width: 600px) {
   .stages { flex-direction: column; gap: 0; }
@@ -202,32 +209,9 @@
   .stages li, .stageIcon, .stageConnector, .stageConnector::after { transition: none; }
 }
 
-.success,
-.failure,
-.connection {
-  margin: 12px 0 0;
-  padding: 12px;
-  border-radius: 14px;
-}
-
-.success {
-  background: color-mix(in srgb, var(--success-color) 9%, var(--bg-primary));
-  color: var(--success-color);
-}
-
-.failure {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  background: var(--bg-error-light);
-  color: var(--danger-color);
-}
-
-.connection {
-  justify-content: space-between;
-  background: var(--bg-primary);
+.notice,
+.emptyState {
+  margin-top: 12px;
 }
 
 @media (max-width: 620px) {
@@ -271,7 +255,7 @@
 @media (pointer: coarse) {
   .startFieldTrigger { font-size: 14px; }
   .rangeArrow, .rangeEnd { min-height: var(--keeper-touch-target-min); }
-  .footer :global(.btn.btn-action) { min-height: 44px; }
+  .footerButton, .actionButton { min-height: var(--keeper-touch-target-min); }
 }
 
 @media (max-width: 479px) and (pointer: coarse) {
@@ -281,7 +265,3 @@
   .startFieldTrigger { padding-inline: 8px; gap: 4px; }
 
 }
-
-.modal :global(.modal-body) { min-height: 0; padding-bottom: 20px; }
-.modal :global(.modal-footer) { flex: 0 0 auto; }
-.modal :global(.modal-footer) .footer :global(.btn) { width: auto; }

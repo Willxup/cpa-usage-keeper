@@ -1,6 +1,8 @@
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
+import { IconButton } from '@/components/ui/IconButton'
 import { IconGitBranch, IconPlus, IconTrash2, IconInfo, IconChevronDown } from '@/components/ui/icons'
+import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
@@ -146,7 +148,6 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   const formRef = useRef<HTMLFormElement | null>(null)
   const previewInitialized = useRef(false)
   const conditionsRef = useRef<HTMLDetailsElement | null>(null)
-  const errorRef = useRef<HTMLParagraphElement | null>(null)
   const nextRuleId = useRef(initialConfig?.conditional_multipliers.length ?? 0)
   const focusPath = useRef<string | null>(null)
   const [draft, setDraft] = useState(() => makeDraft(initialConfig, modelOptions))
@@ -183,7 +184,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
     }
     const field = [...(formRef.current?.querySelectorAll<HTMLElement>('[data-pricing-field]') ?? [])]
       .find((element) => element.dataset.pricingField === path)
-    const target = field ?? errorRef.current
+    const target = field ?? formRef.current?.querySelector<HTMLElement>('[data-pricing-field="request-error"]')
     target?.focus()
   }, [errors, requestError, shakeAttempt])
 
@@ -341,15 +342,15 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   }
 
   return <Modal open={open} title={<span className={styles.editorTitle}>{initialConfig ? <ModelNameTitle name={initialConfig.model} /> : t('usage_stats.pricing_settings_editor_title')}{dirty ? <span className={styles.dirtyBadge}>{t('usage_stats.pricing_settings_unsaved')}</span> : null}</span>}
-    width={1120} className={styles.editorModal} closeDisabled={saving} onClose={onClose}
+    width={1120} bodyPadding="flush" bodyClassName={styles.editorModalBody} footerClassName={styles.editorModalFooter} closeDisabled={saving} onClose={onClose}
     footer={branchSession ? <div className={styles.editorFooter}>
-      <Button type="button" variant="secondary" appearance="action" onClick={() => setBranchSession(null)}>{t('common.cancel')}</Button>
-      <Button type="submit" form={`${formId}-branch`} appearance="action" disabled={locked}>{t('usage_stats.pricing_settings_save_branch')}</Button>
+      <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.editorFooterButton}`} onClick={() => setBranchSession(null)}>{t('common.cancel')}</Button>
+      <Button type="submit" form={`${formId}-branch`} appearance="action" className={`${styles.actionButton} ${styles.editorFooterButton}`} disabled={locked}>{t('usage_stats.pricing_settings_save_branch')}</Button>
     </div> : <div className={styles.editorFooter}>
       <p className={styles.historyNotice}><IconInfo size={16} />{t('usage_stats.pricing_settings_history_notice')}</p>
         <div className={styles.footerActions}>
-        <Button type="button" variant="secondary" appearance="action" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="submit" form={formId} appearance="action" disabled={locked} loading={saving}>{t('common.save')}</Button>
+        <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.editorFooterButton}`} disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
+        <Button type="submit" form={formId} appearance="action" className={`${styles.actionButton} ${styles.editorFooterButton}`} disabled={locked} loading={saving}>{t('common.save')}</Button>
         </div>
       </div>}>
     {branchSession ? <ModelPricingBranchEditor formId={`${formId}-branch`} key={branchSession.draft.id} initialDraft={branchSession.draft}
@@ -429,22 +430,22 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
               {t(`usage_stats.pricing_settings_${key}`)}<strong>${branch.prices[key] || '—'}</strong>
             </span>)}</div>
             <div className={styles.branchActions}>
-              <Button type="button" variant="secondary" appearance="action" disabled={saving || locked} data-branch-action="edit"
+              <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.branchActionButton}`} disabled={saving || locked} data-branch-action="edit"
                 aria-label={t('usage_stats.pricing_settings_edit_branch_named', { name: branch.name })}
                 onClick={() => openBranch('edit', branch)}>{t('common.edit')}</Button>
-              <Button type="button" variant="secondary" appearance="action" disabled={saving || locked} data-branch-action="copy"
+              <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.branchActionButton}`} disabled={saving || locked} data-branch-action="copy"
                 aria-label={t('usage_stats.pricing_settings_copy_branch_named', { name: branch.name })}
                 onClick={() => openBranch('copy', branch)}>{t('usage_stats.pricing_settings_copy_branch')}</Button>
-              <Button type="button" variant="ghost" appearance="action" disabled={saving || locked} data-branch-action="delete" className={styles.iconDelete}
-                aria-label={t('usage_stats.pricing_settings_delete_branch_named', { name: branch.name })}
+              <IconButton type="button" variant="danger" disabled={saving || locked} data-branch-action="delete" className={styles.iconDelete}
+                ariaLabel={t('usage_stats.pricing_settings_delete_branch_named', { name: branch.name })}
                 onClick={() => { setDraft((current) => ({ ...current, branches: current.branches.filter((item) => item.id !== branch.id) })); setRequestError('') }}>
                 <IconTrash2 size={16} />
-              </Button>
+              </IconButton>
             </div>
           </article>) : null}
           <div className={styles.conditionFooter}>
             <p className={styles.hint}>{t('usage_stats.pricing_settings_branches_hint')}</p>
-            <Button type="button" appearance="action" disabled={saving || locked}
+            <Button type="button" appearance="action" className={`${styles.actionButton} ${styles.conditionFooterButton}`} disabled={saving || locked}
               onClick={() => openBranch('add')}><IconPlus size={16} />{t('usage_stats.pricing_settings_add_branch')}</Button>
           </div>
         </div>
@@ -464,14 +465,14 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
             (value) => editRule(rule.id, 'value', value))}
           {field(`conditional_multipliers[${index}].multiplier`, t('usage_stats.model_price_rules_multiplier'), rule.multiplier,
             (value) => editRule(rule.id, 'multiplier', value), 'number')}
-          <Button type="button" variant="ghost" appearance="action" className={styles.iconDelete} disabled={saving || locked} aria-label={t('usage_stats.pricing_settings_delete_condition')}
+          <IconButton type="button" variant="danger" className={styles.iconDelete} disabled={saving || locked} ariaLabel={t('usage_stats.pricing_settings_delete_condition')}
             onClick={() => { setDraft((current) => ({ ...current, rules: current.rules.filter((item) => item.id !== rule.id) })); setErrors({}) }}>
             <IconTrash2 size={16} />
-          </Button>
+          </IconButton>
         </div>)}
         <div className={styles.conditionFooter}>
         <p className={styles.hint}>{t('usage_stats.pricing_settings_conditions_hint')}</p>
-        <Button type="button" appearance="action" disabled={saving || locked}
+        <Button type="button" appearance="action" className={`${styles.actionButton} ${styles.conditionFooterButton}`} disabled={saving || locked}
           onClick={() => setDraft((current) => ({ ...current, rules: [...current.rules, { id: nextRuleId.current++, key: '', value: '', multiplier: '1' }] }))}>
           <IconPlus size={16} />{t('usage_stats.pricing_settings_add_condition')}
         </Button>
@@ -484,7 +485,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
       <PricingDraftPreview prices={draft.prices} modelMultiplier={draft.modelMultiplier} branches={draft.branches}
         conditions={draft.rules} open={previewOpen} onToggle={setPreviewOpen} showBranchMatches branchTimezone={timezone} />
       </div>
-      {requestError ? <p ref={errorRef} tabIndex={-1} className={styles.requestError} role="alert" data-pricing-field="request-error">{requestError}</p> : null}
+      {requestError ? <InlineNotice tabIndex={-1} variant="danger" role="alert" data-pricing-field="request-error">{requestError}</InlineNotice> : null}
 
     </form>
     }
