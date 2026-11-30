@@ -11,7 +11,7 @@ import { ModelCatalog as ModelCatalogView, type ModelCatalogHandle } from '../..
 import { useModelCatalogData } from '../../models/useModelCatalogData'
 import { useModelPricingData } from '../../hooks/useModelPricingData'
 import { PricingSettings as PricingSettingsView, type PricingSettingsHandle, type PricingSettingsProps } from '../PricingSettings'
-import filterStyles from '../../credentials/CredentialSections.module.scss'
+import badgeStyles from '@/components/ui/Badge.module.scss'
 
 vi.mock('react-i18next', () => ({
   Trans: ({ i18nKey, values }: { i18nKey: string; values: Record<string, number> }) => `${i18nKey}:${JSON.stringify(values)}`,
@@ -127,11 +127,11 @@ describe('PricingSettings', () => {
 
   const priceCount = () => container.querySelector('h2')?.nextElementSibling
 
-  it('places the saved price count beside the title using the provider filter badge style', async () => {
+  it('places the saved price count beside the title using the shared CountBadge', async () => {
     await renderSettings()
     expect(container.querySelector('h2')?.textContent).toBe('usage_stats.model_price_settings_title')
     expect(priceCount()?.textContent).toBe('1')
-    expect(priceCount()?.classList.contains(filterStyles.credentialProviderFilterCount)).toBe(true)
+    expect(priceCount()?.classList.contains(badgeStyles.countBadge)).toBe(true)
     expect(container.textContent).not.toContain('usage_stats.saved_prices')
     expect(container.textContent).toContain('usage_stats.pricing_settings_price_unit')
   })

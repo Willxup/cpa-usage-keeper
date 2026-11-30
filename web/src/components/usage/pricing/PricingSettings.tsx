@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CountBadge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { IconHistory, IconPlus, IconRefreshCw, IconTrash2 } from '@/components/ui/icons'
@@ -13,7 +14,6 @@ import { PricingRecalculationModal } from './PricingRecalculationModal'
 import { PricingRuleCounts } from './PricingRuleCounts'
 import { usePricingRecalculation } from './usePricingRecalculation'
 import styles from './PricingSettings.module.scss'
-import filterStyles from '../credentials/CredentialSections.module.scss'
 
 type PriceKey = keyof PricingBasePrices
 const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
@@ -120,7 +120,7 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
     <div className={styles.listHeader}>
       <div className={styles.titleGroup}>
         <h2>{t('usage_stats.model_price_settings_title')}</h2>
-        <span className={filterStyles.credentialProviderFilterCount}>{pricing.models.length}</span>
+        <CountBadge>{pricing.models.length}</CountBadge>
       </div>
       <div className={styles.headerActions}>
         <Button type="button" variant="secondary" appearance="action" disabled={pricingLocked || pricing.loading || Boolean(pricing.error)}

@@ -1,4 +1,12 @@
 export {
+  Badge,
+  CountBadge,
+  type BadgeProps,
+  type BadgeSize,
+  type BadgeVariant,
+  type CountBadgeProps,
+} from './Badge';
+export {
   Button,
   type ButtonAppearance,
   type ButtonElevation,
@@ -8,7 +16,7 @@ export {
 } from './Button';
 export { Card } from './Card';
 export { ChartSurface, type ChartSurfaceProps } from './ChartSurface';
-export { EmptyState } from './EmptyState';
+export { EmptyState, type EmptyStateProps, type EmptyStateVariant } from './EmptyState';
 export { FormField, type FormFieldAs, type FormFieldProps, type FormFieldRenderProps } from './FormField';
 export {
   IconButton,
@@ -16,6 +24,7 @@ export {
   type IconButtonSize,
   type IconButtonVariant,
 } from './IconButton';
+export { InlineNotice, type InlineNoticeProps, type InlineNoticeVariant } from './InlineNotice';
 export { Input, type InputProps, type InputSize, type InputVariant } from './Input';
 export { LanguageSwitcher } from './LanguageSwitcher';
 export { LoadingSpinner } from './LoadingSpinner';

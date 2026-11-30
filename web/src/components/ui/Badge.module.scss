@@ -1,0 +1,78 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--keeper-radius-pill);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sm {
+  min-height: 20px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.md {
+  min-height: 24px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.neutral {
+  background: var(--keeper-surface-subtle);
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+
+.success {
+  background: var(--success-badge-bg);
+  border-color: var(--success-badge-border);
+  color: var(--success-badge-text);
+}
+
+.warning {
+  background: var(--keeper-notice-warning-bg);
+  border-color: var(--keeper-notice-warning-border);
+  color: var(--keeper-notice-warning-text);
+}
+
+.danger {
+  background: var(--failure-badge-bg);
+  border-color: var(--failure-badge-border);
+  color: var(--failure-badge-text);
+}
+
+.info {
+  background: color-mix(in srgb, var(--info-color) 14%, var(--bg-secondary));
+  border-color: color-mix(in srgb, var(--info-color) 32%, var(--border-color));
+  color: var(--text-primary);
+}
+
+.countBadge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--keeper-radius-pill);
+  background: var(--count-badge-bg);
+  color: var(--count-badge-text);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.countBadgeActive {
+  background: color-mix(in srgb, var(--primary-color) 24%, var(--bg-primary));
+  color: var(--text-primary);
+}
