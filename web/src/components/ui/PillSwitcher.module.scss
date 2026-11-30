@@ -68,18 +68,18 @@
   }
 }
 
-.toolbar .option {
+:where(.toolbar) .option {
   font-size: 12px;
   min-width: 44px;
   padding: 7px 10px;
 }
 
-.compact .option {
+:where(.compact) .option {
   font-size: 11px;
   padding: 6px 8px;
 }
 
-.icon .option {
+:where(.icon) .option {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -90,7 +90,7 @@
   padding: 0;
   touch-action: manipulation;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled):not(.active) {
     color: var(--text-primary);
     background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   }
@@ -101,24 +101,24 @@
   }
 }
 
-.toolbar .active {
+:where(.toolbar) .active {
   background: var(--bg-primary);
   color: var(--text-primary);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
 }
 
-.compact .active {
+:where(.compact) .active {
   background: var(--bg-primary);
   color: var(--text-primary);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-.icon .active {
+:where(.icon) .active {
   color: var(--primary-color);
   background: color-mix(in srgb, var(--primary-color) 13%, var(--bg-primary));
 }
 
-// 纯白主题下强化槽底与激活滑块边界，避免白底白块对比不足。
+// 纯白主题下强化槽底与激活滑块边界，并为未选中项预留同宽透明边防止切换抖动。
 :global([data-theme='white']) {
   .toolbar,
   .compact,
@@ -126,15 +126,17 @@
     background: var(--keeper-surface-subtle);
   }
 
-  .toolbar .active,
-  .compact .active,
-  .icon .active {
+  .option {
+    border: 1px solid transparent;
+  }
+
+  :where(.toolbar, .compact, .icon) .active {
     border: 1px solid var(--border-color);
   }
 }
 
 @media (pointer: coarse), (any-pointer: coarse) {
-  .icon .option {
+  :where(.icon) .option {
     width: 44px;
   }
 }

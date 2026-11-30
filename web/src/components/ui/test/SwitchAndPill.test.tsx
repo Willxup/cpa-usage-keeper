@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { compile } from 'sass';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PillSwitcher } from '../PillSwitcher';
 import pillStyles from '../PillSwitcher.module.scss';
@@ -126,6 +127,13 @@ describe('SwitchControl and PillSwitcher primitives', () => {
     expect(pillSource).toMatch(/\.icon\s*\{[\s\S]*background:\s*var\(--keeper-surface-subtle\);/);
     expect(pillSource).toMatch(
       /:global\(\[data-theme='white'\]\)\s*\{[\s\S]*border:\s*1px solid var\(--border-color\);/,
+    );
+
+    const compiledPillCSS = compile(resolve(process.cwd(), 'src/components/ui/PillSwitcher.module.scss')).css;
+    expect(compiledPillCSS).toContain(':where(.toolbar) .option');
+    expect(compiledPillCSS).toContain(':where(.icon) .option:hover:not(:disabled):not(.active)');
+    expect(compiledPillCSS).toMatch(
+      /:global\(\[data-theme=(?:['"])?white(?:['"])?\]\)\s+\.option\s*\{[^}]*border:\s*1px solid transparent;/,
     );
   });
 
