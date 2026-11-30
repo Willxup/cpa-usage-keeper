@@ -130,6 +130,7 @@ describe('Credential section layout and accessibility', () => {
   it('uses Select props instead of trigger-piercing rules for pagination and schedule selects', () => {
     expect(scssRule(paginationStyles, '.select')).not.toContain(':global(button)')
     expect(credentialStyles).not.toContain('.credentialPaginationSelect')
+    expect(credentialStyles).not.toMatch(/:global\(\.(hint|error-box)\)/)
     expect(inspectionStyles).not.toContain('.credentialInspectionPageSizeSelect')
     expect(scssRule(settingsStyles, '.credentialAutoRefreshWeekdaySelect')).not.toContain('> button')
   })
