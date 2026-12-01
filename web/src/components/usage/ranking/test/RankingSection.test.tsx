@@ -143,6 +143,7 @@ describe('admin ranking', () => {
     const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
     expect(manageTrigger.querySelector('[data-ranking-status-dot="active"]')).not.toBeNull();
     await act(async () => manageTrigger.click());
+    expect(document.querySelector('[role="dialog"] [data-variant="success"]')?.textContent).toBe('Participating');
     expect(document.body.textContent).toContain('2026-11-24 16:00');
     expect(document.body.textContent).not.toContain('2026-11-24 08:00 UTC');
     await click('Close');
@@ -354,13 +355,15 @@ describe('admin ranking', () => {
     await render();
     fetchMock.mockResolvedValueOnce(json({ error: { code: 'leaderboard_unavailable' } }, 503));
     await click('Last Week');
-    expect(host.querySelector('.empty-title')?.textContent).toContain('being generated');
+    expect(host.querySelector('[data-variant="plain"]')?.textContent).toContain('being generated');
     fetchMock.mockResolvedValueOnce(json({ ...snapshot, period: 'month', entries: [] }));
     await click('Last Month');
-    expect(host.querySelector('.empty-title')?.textContent).toBe('No leaderboard entries');
+    expect(host.querySelector('[data-variant="plain"]')?.textContent).toBe('No leaderboard entries');
     fetchMock.mockResolvedValueOnce(json({}, 502));
     await click('Yesterday');
-    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    const boardAlert = host.querySelector('[role="alert"]');
+    expect(boardAlert).not.toBeNull();
+    expect(boardAlert?.getAttribute('data-variant')).toBe('danger');
     fetchMock.mockResolvedValueOnce(json({ ...snapshot, period: 'yesterday' }));
     await click('Retry');
     expect(host.querySelector('tbody')).not.toBeNull();
@@ -374,7 +377,9 @@ describe('admin ranking', () => {
 
     expect(document.body.textContent).toContain('No data manipulation');
     expect(document.body.textContent).toContain('No advertising or spam');
-    expect(document.body.textContent).toContain('permanently banned');
+    const banNotice = document.querySelector('[role="dialog"] [data-variant="warning"]');
+    expect(banNotice?.getAttribute('role')).toBe('status');
+    expect(banNotice?.textContent).toContain('permanently banned');
 
     const fallbackToggle = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
     expect(fallbackToggle).not.toBeNull();
@@ -486,5 +491,37 @@ describe('admin ranking', () => {
     expect(host.textContent).toContain('Join Leaderboard');
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
+  });
+
+  it('uses shared danger Badge for restricted seats and danger InlineNotice for modal retryable errors', async () => {
+    state = 'disabled';
+    await render();
+    const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
+    expect(manageTrigger.querySelector('[data-ranking-status-dot="disabled"]')).not.toBeNull();
+    await act(async () => manageTrigger.click());
+    expect(document.querySelector('[role="dialog"] [data-variant="danger"]')?.textContent).toBe('Restricted');
+    await click('Close');
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    state = 'unregistered';
+    let catalogFailures = 2;
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input).split('/api/v1/ranking/')[1];
+      if (path === 'avatars/catalog') {
+        if (catalogFailures-- > 0) return json({}, 502);
+        return json({ default_avatar_id: 3, avatars: [{ avatar_id: 3, path: 'images/default.webp' }] });
+      }
+      if (path === 'status') return json({ status: 'unregistered' });
+      return json(snapshot);
+    });
+    await render();
+    await click('Join Leaderboard');
+    const toggle = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
+    await act(async () => toggle.click());
+    const catalogAlert = document.querySelector('[role="dialog"] [role="alert"][data-variant="danger"]');
+    expect(catalogAlert?.textContent).toContain('Could not load ranking data.');
+    await click('Retry');
+    expect(document.querySelector('[aria-label="Avatar 3"]')).not.toBeNull();
   });
 });

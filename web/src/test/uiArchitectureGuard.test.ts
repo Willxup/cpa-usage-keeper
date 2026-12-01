@@ -12,6 +12,7 @@ const USAGE_SUBFEATURES = new Set([
   'analysis',
   'model-speed',
   'credentials',
+  'ranking',
 ])
 
 const ALLOWED_BUSINESS_GLOBAL_PREFIXES = [

@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { Modal } from '@/components/ui/Modal';
@@ -235,7 +237,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     ? catalog.data?.avatars.find((item) => String(item.avatar_id) === choice)?.path
     : undefined;
 
-  const errorBox = <div className={styles.modalErrorBox} role="alert">{t('ranking.action_failed')}</div>;
+  const errorBox = <InlineNotice variant="danger" role="alert">{t('ranking.action_failed')}</InlineNotice>;
 
   const helpNode = (
     <QuestionMarkHelp label={t('ranking.participation_help_label')} description={t('ranking.participation_help')}>
@@ -250,9 +252,9 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
         <span>{bound || pending ? t('ranking.participation_title') : t('ranking.join_modal_title')}</span>
         {helpNode}
         {seat && (bound || pending) && (
-          <span className={`${styles.badge} ${seat.status === 'active' ? styles.badgeActive : seat.status === 'disabled' ? styles.badgeRestricted : ''}`.trim()}>
+          <Badge variant={seat.status === 'active' ? 'success' : seat.status === 'disabled' ? 'danger' : 'neutral'}>
             {t(`ranking.${seat.status}`)}
-          </span>
+          </Badge>
         )}
       </span>
     );
@@ -350,7 +352,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     <>
       <div className={styles.participationTriggerWrap}>
         {!seat && status.loading ? (
-          <MainActionButton shellClassName={styles.profileShell} disabled>
+          <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} disabled>
             <LoadingSpinner size={13} />
             <span>{t('ranking.join_action')}</span>
           </MainActionButton>
@@ -360,25 +362,28 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
           </Button>
         ) : bound && seat ? (
           <MainActionButton
-            shellClassName={`${styles.profileShell} ${styles.profileShellBound}`.trim()}
+            shellClassName={styles.profileShell}
+            className={`${styles.profileAction} ${styles.profileActionBound}`}
             aria-label={`${seat.display_name} · ${t('ranking.participation_title')}`}
             onClick={openManage}
           >
-            <RankingAvatar size={20} url={seat.avatar_url} path={catalog.pathFor(seat.avatar_id)} defaultPath={catalog.defaultPath} />
-            <span className={styles.profileTriggerName}>{seat.display_name}</span>
-            <span
-              className={`${styles.statusDot} ${seat.status === 'disabled' ? styles.restrictedDot : styles.activeDot}`}
-              data-ranking-status-dot={seat.status}
-              aria-hidden="true"
-            />
+            <span className={styles.profileBoundContent}>
+              <RankingAvatar size={20} url={seat.avatar_url} path={catalog.pathFor(seat.avatar_id)} defaultPath={catalog.defaultPath} />
+              <span className={styles.profileTriggerName}>{seat.display_name}</span>
+              <span
+                className={`${styles.statusDot} ${seat.status === 'disabled' ? styles.restrictedDot : styles.activeDot}`}
+                data-ranking-status-dot={seat.status}
+                aria-hidden="true"
+              />
+            </span>
           </MainActionButton>
         ) : pending ? (
-          <MainActionButton shellClassName={styles.profileShell} onClick={openManage}>
+          <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} onClick={openManage}>
             <LoadingSpinner size={13} />
             <span>{t('ranking.pending_oauth')}</span>
           </MainActionButton>
         ) : (
-          <MainActionButton shellClassName={styles.profileShell} onClick={openJoin}>
+          <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} onClick={openJoin}>
             {t('ranking.join_action')}
           </MainActionButton>
         )}
@@ -437,7 +442,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
                   <li>{t('ranking.join_rule_no_fake')}</li>
                   <li>{t('ranking.join_rule_no_ads')}</li>
                 </ul>
-                <div className={styles.joinBanNotice}>{t('ranking.join_rule_ban_notice')}</div>
+                <InlineNotice variant="warning">{t('ranking.join_rule_ban_notice')}</InlineNotice>
 
                 <div className={styles.fallbackSection} data-ranking-fallback-avatar="">
                   <button
@@ -468,10 +473,18 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
                       {catalog.loading ? (
                         <div className={styles.busy}><LoadingSpinner size={22} /></div>
                       ) : catalog.error ? (
-                        <div className={styles.modalErrorBox} role="alert">
-                          <span>{t('ranking.load_failed')}</span>
-                          <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>{t('common.retry')}</Button>
-                        </div>
+                        <InlineNotice
+                          variant="danger"
+                          role="alert"
+                          className={styles.fallbackErrorNotice}
+                          action={
+                            <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>
+                              {t('common.retry')}
+                            </Button>
+                          }
+                        >
+                          {t('ranking.load_failed')}
+                        </InlineNotice>
                       ) : (
                         <div
                           ref={avatarGridRef}
