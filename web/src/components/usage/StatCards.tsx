@@ -19,6 +19,7 @@ import {
 import { sparklineOptions } from '@/utils/usage/chartConfig';
 import type { UsageOverviewPayload, UsagePayload } from './hooks/useUsageData';
 import type { SparklineBundle } from './hooks/useSparklines';
+import { CountUpText } from './FirstRevealMotion';
 import { buildDailyAverageMetrics, DailyAverageCard } from './DailyAverageCard';
 import styles from './OverviewActivity.module.scss';
 
@@ -29,7 +30,7 @@ interface StatCardData {
   accent: string;
   accentSoft: string;
   accentBorder: string;
-  value: string;
+  value: ReactNode;
   meta?: ReactNode;
   trend: SparklineBundle | null;
 }
@@ -40,6 +41,7 @@ export interface StatCardsProps {
   dailyAverageUsage: UsageOverviewPayload | null;
   reserveDailyAverage: boolean;
   enterReady?: boolean;
+  firstReveal?: boolean;
   sparklines: {
     requests: SparklineBundle | null;
     tokens: SparklineBundle | null;
@@ -115,12 +117,16 @@ export function buildStatCardMetrics({ usage }: { usage: UsageOverviewPayload | 
   };
 }
 
+const formatLocaleInteger = (value: number): string => Math.round(value).toLocaleString();
+const formatPercentValue = (value: number): string => `${formatFixedTwoDecimals(value)}%`;
+
 export function StatCards({
   usage,
   loading,
   dailyAverageUsage,
   reserveDailyAverage,
   enterReady = true,
+  firstReveal = false,
   sparklines,
 }: StatCardsProps) {
   const { t } = useTranslation();
@@ -146,7 +152,14 @@ export function StatCards({
       accent: '#3b82f6',
       accentSoft: 'rgba(59, 130, 246, 0.18)',
       accentBorder: 'rgba(59, 130, 246, 0.34)',
-      value: loading ? '-' : (usageSnapshot?.total_requests ?? 0).toLocaleString(),
+      value: loading ? '-' : (
+        <CountUpText
+          active={firstReveal}
+          integer
+          value={usageSnapshot?.total_requests ?? 0}
+          format={formatLocaleInteger}
+        />
+      ),
       meta: (
         <>
           <span className={styles.statMetaItem}>
@@ -172,7 +185,14 @@ export function StatCards({
       accent: '#8b5cf6',
       accentSoft: 'rgba(139, 92, 246, 0.18)',
       accentBorder: 'rgba(139, 92, 246, 0.35)',
-      value: loading ? '-' : formatCompactNumber(usageSnapshot?.total_tokens ?? 0),
+      value: loading ? '-' : (
+        <CountUpText
+          active={firstReveal}
+          integer
+          value={usageSnapshot?.total_tokens ?? 0}
+          format={formatCompactNumber}
+        />
+      ),
       meta: (
         <>
           <span className={styles.statMetaItem}>
@@ -198,7 +218,9 @@ export function StatCards({
       accent: '#22c55e',
       accentSoft: 'rgba(34, 197, 94, 0.18)',
       accentBorder: 'rgba(34, 197, 94, 0.32)',
-      value: loading ? '-' : formatPerMinuteValue(rateStats.rpm),
+      value: loading ? '-' : (
+        <CountUpText active={firstReveal} value={rateStats.rpm} format={formatPerMinuteValue} />
+      ),
       meta: (
         <span className={styles.statMetaItem}>
           {t('usage_stats.total_requests')}:{' '}
@@ -214,7 +236,9 @@ export function StatCards({
       accent: '#f97316',
       accentSoft: 'rgba(249, 115, 22, 0.18)',
       accentBorder: 'rgba(249, 115, 22, 0.32)',
-      value: loading ? '-' : formatPerMinuteValue(rateStats.tpm),
+      value: loading ? '-' : (
+        <CountUpText active={firstReveal} value={rateStats.tpm} format={formatPerMinuteValue} />
+      ),
       meta: (
         <span className={styles.statMetaItem}>
           {t('usage_stats.total_tokens')}:{' '}
@@ -230,7 +254,13 @@ export function StatCards({
       accent: '#14b8a6',
       accentSoft: 'rgba(20, 184, 166, 0.18)',
       accentBorder: 'rgba(20, 184, 166, 0.34)',
-      value: loading || cacheReadRateStats.cacheReadRate === null ? '-' : `${formatFixedTwoDecimals(cacheReadRateStats.cacheReadRate)}%`,
+      value: loading || cacheReadRateStats.cacheReadRate === null ? '-' : (
+        <CountUpText
+          active={firstReveal}
+          value={cacheReadRateStats.cacheReadRate}
+          format={formatPercentValue}
+        />
+      ),
       meta: (
         <>
           <span className={styles.statMetaItem}>
@@ -252,7 +282,9 @@ export function StatCards({
       accent: '#f59e0b',
       accentSoft: 'rgba(245, 158, 11, 0.18)',
       accentBorder: 'rgba(245, 158, 11, 0.32)',
-      value: loading ? '-' : formatUsd(totalCost),
+      value: loading ? '-' : (
+        <CountUpText active={firstReveal} value={totalCost} format={formatUsd} />
+      ),
       meta: (
         <>
           <span className={styles.statMetaItem}>
@@ -315,7 +347,7 @@ export function StatCards({
         className={`${styles.primaryStatsRow} ${dailyAverageExpanded ? styles.primaryStatsRowExpanded : ''}`.trim()}
       >
         <div className={styles.dailyAverageSlot} aria-hidden={!dailyAverageExpanded}>
-          <DailyAverageCard usage={dailyAverageUsage} loading={loading} />
+          <DailyAverageCard usage={dailyAverageUsage} loading={loading} firstReveal={firstReveal} />
         </div>
         {primaryCards.map((card) => (
           <div key={card.key} className={styles.primaryStatSlot}>

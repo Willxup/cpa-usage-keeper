@@ -1,4 +1,5 @@
 import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from '@/components/usage/charts/chartLifecycle';
+import { useFirstRevealGate, useFirstRevealRegistry, type FirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -133,9 +134,10 @@ export const scheduleKeyOverviewAutoRefresh = ({
 
 export interface KeyOverviewPageProps extends KeyViewerPageProps {
   page?: 'overview' | 'realtime';
+  firstRevealRegistry?: FirstRevealRegistry;
 }
 
-export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onNavigate, onAuthRequired }: KeyOverviewPageProps) {
+export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onNavigate, onAuthRequired, firstRevealRegistry }: KeyOverviewPageProps) {
   const { t } = useTranslation();
   const isMobile = useMediaQuery('(max-width: 768px)');
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
@@ -351,6 +353,15 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
   }, [realtimeWindow]);
 
   const overviewDisplayLoading = getOverviewDisplayLoading({ loading: loading || error === 'COSTS_BUSY', hasUsage: Boolean(visibleUsage) });
+  const fallbackFirstRevealRegistry = useFirstRevealRegistry();
+  const activeFirstRevealRegistry = firstRevealRegistry ?? fallbackFirstRevealRegistry;
+  const overviewFirstReveal = useFirstRevealGate({
+    registry: activeFirstRevealRegistry,
+    scopeKey: 'overview',
+    enabled: page === 'overview',
+    ready: !overviewDisplayLoading && Boolean(visibleUsage),
+    lockSignature: JSON.stringify([usageRangeQueryKey, apiKey?.id ?? null]),
+  });
   const currentOverviewUsage = visibleUsage;
   const reserveDailyAverageCard = isDailyAverageRange({
     range: timeRange,
@@ -414,6 +425,7 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
         dailyAverageUsage={dailyAverageCardUsage}
         reserveDailyAverage={reserveDailyAverageCard}
         enterReady={!loading || Boolean(visibleUsage)}
+        firstReveal={overviewFirstReveal}
         sparklines={{
           requests: requestsSparkline,
           tokens: tokensSparkline,
