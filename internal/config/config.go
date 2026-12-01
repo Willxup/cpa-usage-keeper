@@ -105,6 +105,8 @@ type Config struct {
 	LoginPassword string
 	// AuthSessionTTL 是登录 session 有效时长。
 	AuthSessionTTL time.Duration
+	// RankingEnabled 控制排行榜入口及自愿参榜后的后台同步。
+	RankingEnabled bool
 	// OIDC 是可选的管理员身份平台登录；配置加载只做本地校验。
 	OIDC oidc.Config
 }
@@ -226,6 +228,10 @@ func Load(options LoadOptions) (*Config, error) {
 		return nil, fmt.Errorf("AUTH_SESSION_TTL must be positive")
 	}
 
+	rankingEnabled, err := getBool("RANKING_ENABLED", true)
+	if err != nil {
+		return nil, err
+	}
 	authEnabledValue := strings.TrimSpace(os.Getenv("AUTH_ENABLED"))
 	authEnabled, err := getBool("AUTH_ENABLED", true)
 	if err != nil {
@@ -316,6 +322,7 @@ func Load(options LoadOptions) (*Config, error) {
 		LogDir:                        filepath.Join(workDir, workDirLogsName),
 		LogRetentionDays:              logRetentionDays,
 		AuthEnabled:                   authEnabled,
+		RankingEnabled:                rankingEnabled,
 		LoginPassword:                 strings.TrimSpace(os.Getenv("LOGIN_PASSWORD")),
 		AuthSessionTTL:                authSessionTTL,
 		UsageRawRetentionDays:         usageRawRetentionDays,

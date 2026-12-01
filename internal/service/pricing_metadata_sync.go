@@ -38,9 +38,10 @@ type pricingCatalogIndex struct {
 }
 
 type pricingSyncCandidate struct {
-	entry         pricingmetadata.Entry
-	score         int
-	idMatchLength int
+	entry          pricingmetadata.Entry
+	score          int
+	idMatchLength  int
+	effortFallback bool
 }
 
 // pricingSyncMatchedPrice 是来源匹配后的内部事实，新拉取接口只公开审核基础价所需字段。
@@ -110,6 +111,9 @@ func buildPricingCatalogIndex(entries []pricingmetadata.Entry) pricingCatalogInd
 		normalized: make(map[string][]pricingmetadata.Entry, len(entries)*3),
 	}
 	for _, entry := range entries {
+		if !isTrustedPricingProvider(entry.ProviderID) {
+			continue
+		}
 		model := entry.Model
 		if strings.TrimSpace(model.ID) == "" && strings.TrimSpace(model.Name) == "" {
 			continue
@@ -146,12 +150,13 @@ func matchPricingCatalogCandidates(model string, index pricingCatalogIndex) []pr
 	}
 
 	var candidates []pricingSyncCandidate
-	add := func(entries []pricingmetadata.Entry, score int) {
+	add := func(entries []pricingmetadata.Entry, score int, matchModel string, effortFallback bool) {
 		for _, entry := range entries {
 			candidates = append(candidates, pricingSyncCandidate{
-				entry:         entry,
-				score:         score,
-				idMatchLength: pricingModelIDMatchLength(model, entry.Model.ID),
+				entry:          entry,
+				score:          score,
+				idMatchLength:  pricingModelIDMatchLength(matchModel, entry.Model.ID),
+				effortFallback: effortFallback,
 			})
 		}
 	}
@@ -160,13 +165,26 @@ func matchPricingCatalogCandidates(model string, index pricingCatalogIndex) []pr
 	if suffix != model {
 		// CPA 前缀可由用户自由配置，价格匹配先使用去前缀后的真实模型 ID；
 		// 完整 ID 仅作为低优先级兜底，不能用于推断 Models.dev 供应商。
-		add(index.exact[strings.ToLower(suffix)], 100)
-		add(index.normalized[normalizePricingModelKey(suffix)], 96)
-		add(index.exact[strings.ToLower(model)], 92)
-		add(index.normalized[normalizePricingModelKey(model)], 90)
+		add(index.exact[strings.ToLower(suffix)], 100, model, false)
+		add(index.normalized[normalizePricingModelKey(suffix)], 96, model, false)
+		add(index.exact[strings.ToLower(model)], 92, model, false)
+		add(index.normalized[normalizePricingModelKey(model)], 90, model, false)
 	} else {
-		add(index.exact[strings.ToLower(model)], 100)
-		add(index.normalized[normalizePricingModelKey(model)], 92)
+		add(index.exact[strings.ToLower(model)], 100, model, false)
+		add(index.normalized[normalizePricingModelKey(model)], 92, model, false)
+	}
+	// 只在查询侧去除强度后缀；保留完整底座 ID，地区命名空间仍参与比较。
+	if baseSuffix, ok := stripGeminiReasoningEffortSuffix(suffix); ok {
+		baseModel := model[:len(model)-(len(suffix)-len(baseSuffix))]
+		if suffix != model {
+			add(index.exact[strings.ToLower(baseSuffix)], 88, baseModel, true)
+			add(index.normalized[normalizePricingModelKey(baseSuffix)], 86, baseModel, true)
+			add(index.exact[strings.ToLower(baseModel)], 84, baseModel, true)
+			add(index.normalized[normalizePricingModelKey(baseModel)], 82, baseModel, true)
+		} else {
+			add(index.exact[strings.ToLower(baseModel)], 86, baseModel, true)
+			add(index.normalized[normalizePricingModelKey(baseModel)], 82, baseModel, true)
+		}
 	}
 
 	return sortedUniquePricingCandidates(model, candidates)
@@ -208,17 +226,20 @@ func sortedUniquePricingCandidates(model string, candidates []pricingSyncCandida
 }
 
 func pricingCandidateLess(model string, left, right pricingSyncCandidate) bool {
-	leftPlanZero := isPlanZeroPricingCandidate(left)
-	rightPlanZero := isPlanZeroPricingCandidate(right)
-	if leftPlanZero != rightPlanZero {
-		return !leftPlanZero
-	}
 	leftRank := pricingProviderRankForModel(model, left.entry.ProviderID)
 	rightRank := pricingProviderRankForModel(model, right.entry.ProviderID)
-	// 已匹配到模型时，官方及既有首选供应商优先于名称格式分数；套餐零价仍后置。
-	// 没有可用首选价格时，第三方候选继续按匹配精度和既有顺序兜底。
+	// 首选池内，官方单独标价的强度变体优先于另一官方来源的底座价。
+	if leftRank < 100 && rightRank < 100 && left.effortFallback != right.effortFallback {
+		return !left.effortFallback
+	}
+	// 先选本家族首选供应商；其余原厂和官方云即使仅命中归一化名称，也优先于聚合报价。
 	if leftRank != rightRank && (leftRank < 100 || rightRank < 100) {
 		return leftRank < rightRank
+	}
+	leftAggregator := isAggregatorPricingProvider(left.entry.ProviderID)
+	rightAggregator := isAggregatorPricingProvider(right.entry.ProviderID)
+	if leftAggregator != rightAggregator {
+		return !leftAggregator
 	}
 	if left.score != right.score {
 		return left.score > right.score
@@ -253,18 +274,18 @@ func isDeprecatedPricingModel(model pricingmetadata.Model) bool {
 	return strings.EqualFold(strings.TrimSpace(model.Status), "deprecated")
 }
 
-func isPlanZeroPricingCandidate(candidate pricingSyncCandidate) bool {
-	if !isPlanPricingProvider(candidate.entry.ProviderID) {
-		return false
-	}
-	input := candidate.entry.Model.Cost.Input
-	output := candidate.entry.Model.Cost.Output
-	return input != nil && output != nil && *input == 0 && *output == 0
+// 只有通用顺位表明确列出的按量价格源才能进入候选索引。
+func isTrustedPricingProvider(providerID string) bool {
+	return pricingProviderRank(providerID) < 100
 }
 
-func isPlanPricingProvider(providerID string) bool {
-	provider := strings.ToLower(strings.TrimSpace(providerID))
-	return strings.Contains(provider, "coding-plan") || strings.Contains(provider, "token-plan")
+func isAggregatorPricingProvider(providerID string) bool {
+	switch strings.ToLower(strings.TrimSpace(providerID)) {
+	case "openrouter", "vercel":
+		return true
+	default:
+		return false
+	}
 }
 
 func pricingProviderRankForModel(model string, providerID string) int {
@@ -284,7 +305,9 @@ func pricingModelFamily(model string) string {
 	identity := strings.ToLower(stripPricingModelPrefix(model))
 	normalized := normalizePricingModelKey(strings.TrimPrefix(identity, "ft:"))
 	switch {
-	case strings.HasPrefix(normalized, "gpt") || strings.HasPrefix(normalized, "chatgpt") || strings.HasPrefix(normalized, "o1") || strings.HasPrefix(normalized, "o3") || strings.HasPrefix(normalized, "o4"):
+	case strings.HasPrefix(normalized, "gpt"), strings.HasPrefix(normalized, "chatgpt"),
+		strings.HasPrefix(normalized, "o1"), strings.HasPrefix(normalized, "o3"), strings.HasPrefix(normalized, "o4"),
+		strings.HasPrefix(normalized, "codex"), strings.HasPrefix(normalized, "computerusepreview"):
 		return "openai"
 	case strings.HasPrefix(normalized, "claude"):
 		return "anthropic"
@@ -292,9 +315,9 @@ func pricingModelFamily(model string) string {
 		return "deepseek"
 	case strings.HasPrefix(normalized, "glm"):
 		return "glm"
-	case strings.HasPrefix(normalized, "qwen"):
+	case strings.HasPrefix(normalized, "qwen"), strings.HasPrefix(normalized, "qwq"):
 		return "qwen"
-	case strings.HasPrefix(normalized, "gemini"):
+	case strings.HasPrefix(normalized, "gemini"), strings.HasPrefix(normalized, "gemma"), strings.HasPrefix(normalized, "learnlm"):
 		return "google"
 	case strings.HasPrefix(normalized, "grok"):
 		return "xai"
@@ -304,6 +327,8 @@ func pricingModelFamily(model string) string {
 		return "moonshot"
 	case strings.HasPrefix(normalized, "doubao"):
 		return "doubao"
+	case strings.HasPrefix(normalized, "seed"), strings.HasPrefix(normalized, "dolaseed"):
+		return "byteplus"
 	// Mistral 的子系列不都以厂商品牌开头，open/labs 仍属于模型身份。
 	case strings.HasPrefix(normalized, "mistral"), strings.HasPrefix(normalized, "devstral"),
 		strings.HasPrefix(normalized, "codestral"), strings.HasPrefix(normalized, "magistral"),
@@ -313,11 +338,11 @@ func pricingModelFamily(model string) string {
 		strings.HasPrefix(normalized, "opencodestral"), strings.HasPrefix(normalized, "labsdevstral"),
 		strings.HasPrefix(normalized, "labsleanstral"):
 		return "mistral"
-	case strings.HasPrefix(normalized, "command"):
+	case strings.HasPrefix(normalized, "command"), strings.HasPrefix(normalized, "c4ai"):
 		return "cohere"
-	case strings.HasPrefix(normalized, "llama"):
-		return "llama"
-	case strings.HasPrefix(normalized, "xiaomi"):
+	case strings.HasPrefix(normalized, "llama"), strings.HasPrefix(normalized, "metallama"), strings.HasPrefix(normalized, "muse"):
+		return "meta"
+	case strings.HasPrefix(normalized, "xiaomi"), strings.HasPrefix(normalized, "mimo"):
 		return "xiaomi"
 	default:
 		return ""
@@ -327,33 +352,35 @@ func pricingModelFamily(model string) string {
 func officialPricingProvidersByFamily(family string) []string {
 	switch family {
 	case "openai":
-		return []string{"openai", "azure", "azure-cognitive-services"}
+		return []string{"openai", "azure", "azure-cognitive-services", "azure-ai"}
 	case "anthropic":
-		return []string{"anthropic", "google-vertex-anthropic"}
+		return []string{"anthropic", "google-vertex-anthropic", "amazon-bedrock", "amazon-bedrock-mantle"}
 	case "deepseek":
-		return []string{"deepseek", "siliconflow-cn", "siliconflow"}
+		return []string{"deepseek", "volcengine", "alibaba-cn", "alibaba", "siliconflow-cn", "siliconflow"}
 	case "glm":
-		return []string{"zai", "zhipuai", "zai-coding-plan", "zhipuai-coding-plan"}
+		return []string{"zai", "zhipuai"}
 	case "qwen":
 		return []string{"alibaba-cn", "alibaba", "aliyun-bailian"}
 	case "google":
 		return []string{"google", "google-vertex"}
 	case "xai":
-		return []string{"xai"}
+		return []string{"xai", "azure-ai"}
 	case "minimax":
-		return []string{"minimax-cn", "minimax", "minimax-cn-coding-plan", "minimax-coding-plan"}
+		return []string{"minimax-cn", "minimax"}
 	case "moonshot":
-		return []string{"moonshotai-cn", "moonshotai", "kimi-for-coding"}
+		return []string{"moonshotai-cn", "moonshotai"}
 	case "doubao":
-		return []string{"doubao"}
+		return []string{"volcengine", "byteplus", "doubao"}
+	case "byteplus":
+		return []string{"byteplus", "volcengine", "doubao"}
 	case "mistral":
-		return []string{"mistral"}
+		return []string{"mistral", "google-vertex-mistral", "azure-ai"}
 	case "cohere":
-		return []string{"cohere"}
-	case "llama":
-		return []string{"llama"}
+		return []string{"cohere", "amazon-bedrock", "amazon-bedrock-mantle", "azure-ai"}
+	case "meta":
+		return []string{"meta", "llama", "amazon-bedrock", "amazon-bedrock-mantle", "azure-ai"}
 	case "xiaomi":
-		return []string{"xiaomi-token-plan-cn", "xiaomi", "xiaomi-token-plan-sgp", "xiaomi-token-plan-ams"}
+		return []string{"xiaomi"}
 	default:
 		return nil
 	}
@@ -369,22 +396,40 @@ func pricingProviderRank(providerID string) int {
 		return 2
 	case "google":
 		return 3
-	case "alibaba-cn", "alibaba":
+	case "alibaba-cn", "alibaba", "aliyun-bailian":
 		return 4
 	case "zai", "zhipuai":
 		return 5
 	case "xai":
 		return 6
-	case "minimax-cn", "minimax", "minimax-cn-coding-plan", "minimax-coding-plan":
+	case "minimax-cn", "minimax":
 		return 7
-	case "xiaomi-token-plan-cn", "xiaomi-token-plan-sgp", "xiaomi-token-plan-ams", "xiaomi":
+	case "xiaomi":
 		return 8
-	case "302ai":
+	case "moonshotai-cn", "moonshotai":
 		return 9
-	case "openrouter":
+	case "volcengine", "byteplus", "doubao":
 		return 10
-	case "vercel":
+	case "mistral":
 		return 11
+	case "cohere":
+		return 12
+	case "meta", "llama":
+		return 13
+	case "google-vertex", "google-vertex-anthropic", "google-vertex-mistral":
+		return 20
+	case "amazon-bedrock":
+		return 21
+	case "azure", "azure-cognitive-services", "azure-ai":
+		return 22
+	case "siliconflow-cn", "siliconflow":
+		return 23
+	case "amazon-bedrock-mantle":
+		return 24
+	case "openrouter":
+		return 30
+	case "vercel":
+		return 31
 	default:
 		return 100
 	}
@@ -398,8 +443,11 @@ func stripPricingModelPrefix(model string) string {
 	// ft: 是计费身份而非 CPA 前缀；包括完整微调 ID，避免再截成普通模型或组织后缀。
 	// 只在原字符串上查找标记，避免 Unicode 小写化改变 UTF-8 长度后错用字节偏移。
 	for index := 0; index+len("ft:") <= len(trimmed); index++ {
-		if (index == 0 || trimmed[index-1] == '/' || trimmed[index-1] == ':') &&
-			strings.EqualFold(trimmed[index:index+len("ft:")], "ft:") {
+		if !strings.EqualFold(trimmed[index:index+len("ft:")], "ft:") {
+			continue
+		}
+		prefix := strings.TrimRightFunc(trimmed[:index], unicode.IsSpace)
+		if prefix == "" || strings.HasSuffix(prefix, "/") || strings.HasSuffix(prefix, ":") {
 			return trimmed[index:]
 		}
 	}
@@ -416,6 +464,30 @@ func stripPricingModelPrefix(model string) string {
 		return strings.TrimSpace(trimmed[index+1:])
 	}
 	return trimmed
+}
+
+func stripGeminiReasoningEffortSuffix(suffix string) (string, bool) {
+	const brand = "gemini"
+	// 品牌必须从身份起点开始，ft: 微调模型不参与底座匹配。
+	if len(suffix) <= len(brand) || !strings.EqualFold(suffix[:len(brand)], brand) {
+		return "", false
+	}
+	boundary := suffix[len(brand)]
+	if boundary != '-' && boundary != '_' && boundary != '.' && !(boundary >= '0' && boundary <= '9') {
+		return "", false
+	}
+	for _, effort := range []string{"minimal", "low", "medium", "high", "xhigh", "max"} {
+		cut := len(suffix) - len(effort) - 1
+		if cut < len(brand) || (suffix[cut] != '-' && suffix[cut] != '_') || !strings.EqualFold(suffix[cut+1:], effort) {
+			continue
+		}
+		base := suffix[:cut]
+		if normalizePricingModelKey(base[len(brand):]) == "" {
+			return "", false
+		}
+		return base, true
+	}
+	return "", false
 }
 
 func isPricingModelVersion(value string) bool {

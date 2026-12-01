@@ -21,9 +21,6 @@ const (
 	codexQuotaHistoryWriteBatchSize = 32
 	// 所有上游重置时间统一使用固定两分钟容差，避免直接时刻的秒级漂移拆分周期。
 	codexQuotaResetTolerance = 120 * time.Second
-	codexQuotaProvider       = "codex"
-	codexPrimaryQuotaKey     = "rate_limit.primary_window"
-	codexSecondaryQuotaKey   = "rate_limit.secondary_window"
 )
 
 // WriteCodexMainQuotaObservations 把 Codex/Claude 主窗口 observation 规范化后写入通用额度历史父子表。
@@ -207,10 +204,18 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 	}
 
 	created := false
+	reusedEarlierCycle := false
 	if !found {
+		// 非 Header 的 0% 已用主动刷新仅在同批真实 Header 证明新周期已启动、且不存在未到期的同窗口时长周期时才允许建周期。
+		if observation.NonHeaderZeroUsage && (!observation.HeaderStarted || (latestFound && latestCycle.WindowSeconds == observation.WindowSeconds && latestCycle.ResetAt.After(observation.FirstObservedAt))) {
+			return nil
+		}
 		cycle = newQuotaCycle(observation, quotaKey)
 		if err := tx.Create(&cycle).Error; err != nil {
 			return fmt.Errorf("create quota cycle: %w", err)
+		}
+		if err := markOverlappingSiblingQuotaCyclesDirty(tx, cycle.Provider, cycle.AuthIndex, quotaKey, cycle.ID, cycle.WindowStartedAt); err != nil {
+			return fmt.Errorf("mark sibling quota cycles dirty on create: %w", err)
 		}
 		created = true
 	} else {
@@ -218,6 +223,7 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 		if observation.LastObservedAt.Before(cycle.LastObservedAt) {
 			return nil
 		}
+		reusedEarlierCycle = latestFound && cycle.ID != latestCycle.ID
 		if err := upgradeQuotaCycleBoundary(tx, &cycle, observation); err != nil {
 			return err
 		}
@@ -233,6 +239,14 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 			return fmt.Errorf("create first quota percent segment: %w", err)
 		}
 		if !created {
+			if err := markQuotaCycleBoundaryDirty(tx, cycle.ID); err != nil {
+				return fmt.Errorf("mark quota cycle dirty on first segment: %w", err)
+			}
+			if reusedEarlierCycle {
+				if err := markOverlappingSiblingQuotaCyclesDirty(tx, cycle.Provider, cycle.AuthIndex, quotaKey, cycle.ID, cycle.WindowStartedAt); err != nil {
+					return fmt.Errorf("mark sibling quota cycles dirty on reuse: %w", err)
+				}
+			}
 			return updateQuotaCycleObservedTimes(tx, cycle, observation)
 		}
 		return nil
@@ -246,7 +260,15 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 	}
 	// 专门额度接口可信地确认同周期百分比更高时，较低尾段已不可能真实存在，必须在本事务内纠正数据库事实。
 	if observation.Authoritative && observation.RemainingPercent > tail.RemainingPercent {
-		return correctQuotaPercentTail(tx, cycle, observation)
+		if err := correctQuotaPercentTail(tx, cycle, observation); err != nil {
+			return err
+		}
+		if reusedEarlierCycle {
+			if err := markOverlappingSiblingQuotaCyclesDirty(tx, cycle.Provider, cycle.AuthIndex, quotaKey, cycle.ID, cycle.WindowStartedAt); err != nil {
+				return fmt.Errorf("mark sibling quota cycles dirty on tail correction reuse: %w", err)
+			}
+		}
+		return nil
 	}
 	if observation.LastObservedAt.Equal(tail.LastObservedAt) {
 		if observation.RemainingPercent != tail.RemainingPercent {
@@ -271,6 +293,7 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 		return nil
 	}
 
+	segmentAdded := false
 	if observation.RemainingPercent == tail.RemainingPercent {
 		updates := map[string]any{
 			"last_observed_at":  timeutil.FormatSortableStorageTime(observation.LastObservedAt),
@@ -284,6 +307,17 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 		segment := newQuotaPercentSegment(cycle.ID, observation)
 		if err := tx.Create(&segment).Error; err != nil {
 			return fmt.Errorf("create quota percent segment: %w", err)
+		}
+		segmentAdded = true
+	}
+	if segmentAdded || reusedEarlierCycle {
+		if err := markQuotaCycleBoundaryDirty(tx, cycle.ID); err != nil {
+			return fmt.Errorf("mark quota cycle dirty on segment update: %w", err)
+		}
+	}
+	if reusedEarlierCycle {
+		if err := markOverlappingSiblingQuotaCyclesDirty(tx, cycle.Provider, cycle.AuthIndex, quotaKey, cycle.ID, cycle.WindowStartedAt); err != nil {
+			return fmt.Errorf("mark sibling quota cycles dirty on reuse: %w", err)
 		}
 	}
 	return updateQuotaCycleObservedTimes(tx, cycle, observation)
@@ -366,6 +400,9 @@ func correctQuotaPercentTail(tx *gorm.DB, cycle entities.QuotaCycle, observation
 		"remaining_percent":     observation.RemainingPercent,
 		"removed_segment_count": deleted.RowsAffected,
 	}).Debug("quota history percent tail corrected by authoritative observation")
+	if err := markQuotaCycleBoundaryDirty(tx, cycle.ID); err != nil {
+		return fmt.Errorf("mark quota cycle dirty on tail correction: %w", err)
+	}
 	return updateQuotaCycleObservedTimes(tx, cycle, observation)
 }
 
@@ -403,6 +440,9 @@ func newQuotaCycle(observation repositorydto.CodexMainQuotaObservation, quotaKey
 		ResetAt:         observation.ResetAt,
 		FirstObservedAt: observation.FirstObservedAt,
 		LastObservedAt:  observation.LastObservedAt,
+		BoundaryVersion: 1,
+		DirtyVersion:    1,
+		Dirty:           true,
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}
@@ -422,17 +462,22 @@ func newQuotaPercentSegment(cycleID int64, observation repositorydto.CodexMainQu
 }
 
 func upgradeQuotaCycleBoundary(tx *gorm.DB, cycle *entities.QuotaCycle, observation repositorydto.CodexMainQuotaObservation) error {
-	// 可信来源可替换任意 Header 边界；普通 Header 只允许把 relative 首次升级为 absolute。
-	trustedCalibration := observation.Authoritative &&
+	// 可信来源可替换已有边界（0% 已用主动刷新不平移已有 absolute 边界）；普通 Header 与 0% 刷新仍允许把 relative 首次升级为 absolute。
+	trustedCalibration := observation.Authoritative && !observation.NonHeaderZeroUsage &&
 		(cycle.ResetAtSource != entities.QuotaResetAtSource(observation.ResetAtSource) || !cycle.ResetAt.Equal(observation.ResetAt))
 	directUpgrade := cycle.ResetAtSource == entities.QuotaResetAtSourceRelative && observation.ResetAtSource == string(entities.QuotaResetAtSourceAbsolute)
 	if !trustedCalibration && !directUpgrade {
 		return nil
 	}
+	oldStart := cycle.WindowStartedAt
+	newStart := observation.ResetAt.Add(-time.Duration(observation.WindowSeconds) * time.Second)
 	updates := map[string]any{
 		"reset_at_source":   observation.ResetAtSource,
 		"reset_at":          timeutil.FormatSortableStorageTime(observation.ResetAt),
-		"window_started_at": timeutil.FormatSortableStorageTime(observation.ResetAt.Add(-time.Duration(observation.WindowSeconds) * time.Second)),
+		"window_started_at": timeutil.FormatSortableStorageTime(newStart),
+		"dirty":             true,
+		"boundary_version":  gorm.Expr("boundary_version + 1"),
+		"dirty_version":     gorm.Expr("dirty_version + 1"),
 		"updated_at":        timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
 	}
 	if err := tx.Model(&entities.QuotaCycle{}).Where("id = ?", cycle.ID).Updates(updates).Error; err != nil {
@@ -440,8 +485,49 @@ func upgradeQuotaCycleBoundary(tx *gorm.DB, cycle *entities.QuotaCycle, observat
 	}
 	cycle.ResetAtSource = entities.QuotaResetAtSource(observation.ResetAtSource)
 	cycle.ResetAt = observation.ResetAt
-	cycle.WindowStartedAt = observation.ResetAt.Add(-time.Duration(observation.WindowSeconds) * time.Second)
+	cycle.WindowStartedAt = newStart
+	cycle.Dirty = true
+	cycle.BoundaryVersion++
+	cycle.DirtyVersion++
+	minStart := oldStart
+	if newStart.Before(minStart) {
+		minStart = newStart
+	}
+	if err := markOverlappingSiblingQuotaCyclesDirty(tx, cycle.Provider, cycle.AuthIndex, cycle.QuotaKey, cycle.ID, minStart); err != nil {
+		return fmt.Errorf("mark sibling quota cycles dirty on boundary upgrade: %w", err)
+	}
 	return nil
+}
+
+// markQuotaCycleBoundaryDirty 在当前写事务内把指定周期标脏并递增边界与脏代际版本。
+func markQuotaCycleBoundaryDirty(tx *gorm.DB, cycleID int64) error {
+	if cycleID <= 0 {
+		return nil
+	}
+	return tx.Model(&entities.QuotaCycle{}).
+		Where("id = ?", cycleID).
+		Updates(map[string]any{
+			"dirty":            true,
+			"boundary_version": gorm.Expr("boundary_version + 1"),
+			"dirty_version":    gorm.Expr("dirty_version + 1"),
+			"updated_at":       timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
+		}).Error
+}
+
+// markOverlappingSiblingQuotaCyclesDirty 标记同账号同角色中有效右边界可能受影响的周期。
+func markOverlappingSiblingQuotaCyclesDirty(tx *gorm.DB, provider, authIndex, quotaKey string, excludeCycleID int64, minResetAfter time.Time) error {
+	query := tx.Model(&entities.QuotaCycle{}).
+		Where("provider = ? AND auth_index = ? AND quota_key = ? AND reset_at > ?",
+			provider, authIndex, quotaKey, timeutil.FormatSortableStorageTime(minResetAfter))
+	if excludeCycleID > 0 {
+		query = query.Where("id <> ?", excludeCycleID)
+	}
+	return query.Updates(map[string]any{
+		"dirty":            true,
+		"boundary_version": gorm.Expr("boundary_version + 1"),
+		"dirty_version":    gorm.Expr("dirty_version + 1"),
+		"updated_at":       timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
+	}).Error
 }
 
 func updateQuotaCycleObservedTimes(tx *gorm.DB, cycle entities.QuotaCycle, observation repositorydto.CodexMainQuotaObservation) error {
@@ -458,15 +544,4 @@ func updateQuotaCycleObservedTimes(tx *gorm.DB, cycle entities.QuotaCycle, obser
 		return fmt.Errorf("update quota cycle observed times: %w", err)
 	}
 	return nil
-}
-
-func codexQuotaKey(role string) (string, bool) {
-	switch role {
-	case string(entities.CodexQuotaWindowRolePrimary):
-		return codexPrimaryQuotaKey, true
-	case string(entities.CodexQuotaWindowRoleSecondary):
-		return codexSecondaryQuotaKey, true
-	default:
-		return "", false
-	}
 }

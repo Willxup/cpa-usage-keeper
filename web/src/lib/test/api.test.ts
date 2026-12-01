@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, appPath, isCostsBusy, isUsageRangeBoundsConflict, createUsageEventRequestLogDownloadURL, deleteCredentials, exportUsageEvents, fetchAnalysis, fetchAnalysisLatency, fetchAuthSessions, fetchCodexQuotaHistory, fetchCpaApiKeyOptions, fetchCpaApiKeys, fetchCpaApiKeySettings, fetchKeyActivity, fetchKeyAnalysis, fetchKeyAnalysisLatency, fetchKeyOverview, fetchKeyOverviewRealtime, fetchQuotaAutoRefreshSettings, fetchUsageActivity, fetchUsageOverview, fetchUsageOverviewRealtime, fetchUsageQuotaCache, fetchUsageQuotaInspectionStatus, fetchUsageQuotaResetCredits, fetchUpdateCheck, fetchUsageEventModelFilterOptions, fetchUsageEventRequestLog, fetchUsageEventSourceFilterOptions, fetchUsageEvents, fetchUsageIdentities, fetchUsageIdentitiesPage, fetchUsageQuotaRefreshTask, fetchVersion, loginWithCPAAPIKey, logout, refreshUsageQuotas, resetUsageQuota, revokeAuthSession, setCredentialsDisabled, setCredentialDisabled, setCredentialPriority, startUsageQuotaInspection, updateAuthSessionAlias, updateCpaApiKeyAlias, updateQuotaAutoRefreshSettings } from '../api';
+import { ApiError, appPath, isCostsBusy, isUsageRangeBoundsConflict, createUsageEventRequestLogDownloadURL, deleteCredentials, exportUsageEvents, fetchAnalysis, fetchAnalysisLatency, fetchAuthSessions, fetchCodexQuotaHistory, fetchCpaApiKeyOptions, fetchCpaApiKeys, fetchCpaApiKeySettings, fetchKeyActivity, fetchKeyAnalysis, fetchKeyAnalysisLatency, fetchKeyOverview, fetchKeyOverviewRealtime, fetchQuotaAutoRefreshSettings, fetchUsageActivity, fetchUsageOverview, fetchUsageOverviewRealtime, fetchUsageQuotaCache, fetchUsageQuotaInspectionStatus, fetchUsageQuotaResetCredits, fetchUpdateCheck, fetchUsageEventModelFilterOptions, fetchUsageEventRequestLog, fetchUsageEventSourceFilterOptions, fetchUsageEvents, fetchUsageIdentities, fetchUsageIdentitiesPage, fetchUsageQuotaRefreshTask, fetchVersion, loginWithCPAAPIKey, logout, openUsageEventsLive, refreshUsageQuotas, resetUsageQuota, revokeAuthSession, setCredentialsDisabled, setCredentialDisabled, setCredentialPriority, startUsageQuotaInspection, updateAuthSessionAlias, updateCpaApiKeyAlias, updateQuotaAutoRefreshSettings } from '../api';
 
 const headerValue = (init: RequestInit | undefined, name: string): string | null => new Headers(init?.headers).get(name);
 
@@ -440,6 +440,84 @@ describe('fetchUsageEvents', () => {
     expect(parsed.searchParams.get('source')).toBe('shared-auth');
     expect(parsed.searchParams.get('auth_type')).toBe('2');
     expect(parsed.searchParams.get('cursor_mode')).toBe('true');
+    expect(parsed.searchParams.get('include_live')).toBeNull();
+    expect(parsed.searchParams.get('live_cursor')).toBeNull();
+  });
+
+  it('requests live baseline metadata with include_live=1 and no-store cache without leaking live_cursor', async () => {
+    const fetchMock = mockJSON({
+      events: [],
+      total_count: 12,
+      page: 1,
+      page_size: 50,
+      total_pages: 1,
+      has_more: false,
+      live_cursor: 'v1-cursor-token',
+      range_start: '2026-09-20T00:00:00Z',
+      range_end: '2026-09-21T00:00:00Z',
+      end_exclusive: true,
+      snapshot_at: '2026-09-20T12:00:00Z',
+    });
+    const signal = new AbortController().signal;
+
+    const response = await fetchUsageEvents({ range: 'today' }, signal, {
+      pageSize: 50,
+      cursorMode: true,
+      includeLive: true,
+      liveCursor: 'should-not-leak-to-http',
+      model: 'gpt-5',
+    });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    const parsed = new URL(String(url), 'http://localhost');
+    expect(parsed.pathname).toBe('/api/v1/usage/events');
+    expect(parsed.searchParams.get('cursor_mode')).toBe('true');
+    expect(parsed.searchParams.get('include_live')).toBe('1');
+    expect(parsed.searchParams.get('live_cursor')).toBeNull();
+    expect(parsed.searchParams.get('model')).toBe('gpt-5');
+    expect(init).toMatchObject({ credentials: 'include', signal, cache: 'no-store' });
+    expect(response.live_cursor).toBe('v1-cursor-token');
+    expect(response.range_start).toBe('2026-09-20T00:00:00Z');
+    expect(response.range_end).toBe('2026-09-21T00:00:00Z');
+    expect(response.end_exclusive).toBe(true);
+    expect(response.snapshot_at).toBe('2026-09-20T12:00:00Z');
+  });
+
+  it('opens incremental live SSE with live_cursor while omitting include_live and parsing 429/501 errors', async () => {
+    const streamBody = new ReadableStream<Uint8Array>();
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(streamBody, { headers: { 'Content-Type': 'text/event-stream' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '7' } }))
+      .mockResolvedValueOnce(new Response('ok', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const signal = new AbortController().signal;
+
+    const liveResponse = await openUsageEventsLive({ range: '24h' }, {
+      pageSize: 50,
+      cursorMode: true,
+      includeLive: true,
+      liveCursor: '  v1-live-token  ',
+      model: 'gpt-5',
+    }, signal);
+
+    expect(liveResponse.body).toBe(streamBody);
+    const [liveUrl, liveInit] = fetchMock.mock.calls[0];
+    const parsed = new URL(String(liveUrl), 'http://localhost');
+    expect(parsed.pathname).toBe('/api/v1/usage/events/live');
+    expect(parsed.searchParams.get('live_cursor')).toBe('v1-live-token');
+    expect(parsed.searchParams.get('include_live')).toBeNull();
+    expect(parsed.searchParams.get('model')).toBe('gpt-5');
+    expect(liveInit).toMatchObject({ credentials: 'include', signal, cache: 'no-store' });
+    expect(headerValue(liveInit, 'Accept')).toBe('text/event-stream');
+
+    await expect(openUsageEventsLive({ range: '24h' }, { liveCursor: 'v1-live-token' }, signal)).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 429,
+      retryAfterMs: 7000,
+    });
+    await expect(openUsageEventsLive({ range: '24h' }, {}, signal)).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 501,
+    });
   });
 
   it.each(['csv', 'json'] as const)('exports usage events as %s with filters but without pagination params', async (format) => {
@@ -455,6 +533,8 @@ describe('fetchUsageEvents', () => {
     }, format, {
       page: 3,
       pageSize: 100,
+      includeLive: true,
+      liveCursor: 'should-not-export',
       model: 'claude-sonnet',
       source: 'authidx-source-a',
       result: 'failed',
@@ -477,6 +557,8 @@ describe('fetchUsageEvents', () => {
     expect(parsed.searchParams.get('api_key_id')).toBe('42');
     expect(parsed.searchParams.get('page')).toBeNull();
     expect(parsed.searchParams.get('page_size')).toBeNull();
+    expect(parsed.searchParams.get('include_live')).toBeNull();
+    expect(parsed.searchParams.get('live_cursor')).toBeNull();
     expect(parsed.searchParams.get('auth_index')).toBeNull();
     expect(parsed.searchParams.get('visibleColumnIds')).toBeNull();
     expect(init).toMatchObject({ credentials: 'include' });

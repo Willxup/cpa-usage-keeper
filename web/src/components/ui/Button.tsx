@@ -3,7 +3,7 @@ import styles from './Button.module.scss';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'xs' | 'sm' | 'md';
-export type ButtonAppearance = 'default' | 'action';
+export type ButtonAppearance = 'default' | 'action' | 'ghost';
 export type ButtonElevation = 'flat' | 'raised';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -51,11 +51,12 @@ export const Button = forwardRef<HTMLButtonElement, PropsWithChildren<ButtonProp
   const classes = [
     'btn',
     `btn-${variant}`,
-    appearance === 'action' ? 'btn-action' : '',
+    appearance === 'action' ? 'btn-action' : appearance === 'ghost' ? 'btn-appearance-ghost' : '',
     size === 'sm' ? 'btn-sm' : '',
     fullWidth ? 'btn-full' : '',
     styles.button,
     VARIANT_CLASS_MAP[variant],
+    appearance === 'ghost' ? styles.appearanceGhost : '',
     SIZE_CLASS_MAP[size],
     resolvedElevation === 'raised' ? styles.raised : styles.flat,
     fullWidth ? styles.fullWidth : '',

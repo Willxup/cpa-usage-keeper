@@ -63,46 +63,13 @@
   border: 1px solid color-mix(in srgb, var(--border-color) 86%, transparent);
   border-radius: 20px;
   background: color-mix(in srgb, var(--bg-secondary) 76%, transparent);
-}
-
-.sessionSettingsItem {
-  --settings-item-shadow-hover: 0 3px 6px -1px rgba(0, 0, 0, 0.08), 0 10px 20px -3px rgba(0, 0, 0, 0.12);
-  --settings-item-border-hover: color-mix(in srgb, var(--border-primary) 45%, var(--border-color));
-}
-
-:global([data-theme='dark']) .sessionSettingsItem {
-  --settings-item-shadow-hover: 0 4px 8px -1px rgba(0, 0, 0, 0.35), 0 12px 24px -4px rgba(0, 0, 0, 0.48);
+  @include settings-card-hover-lift;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .sessionSettingsItem {
-    // 浮起位移与过渡沿用 Overview，结合层次阴影与克制边框反馈。
-    transition:
-      transform $transition-fast,
-      box-shadow $transition-fast,
-      border-color $transition-fast;
-
-    &:hover {
-      z-index: 1;
-      transform: translateY(-2px);
-      box-shadow: var(--settings-item-shadow-hover);
-      border-color: var(--settings-item-border-hover);
-    }
-  }
-
   .sessionSettingsList {
     // 为卡片上移与阴影预留紧凑边界空间，避免滚动容器裁切或留白过大。
     padding: 4px 2px 8px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sessionSettingsItem {
-    transition: none;
-
-    &:hover {
-      transform: none;
-    }
   }
 }
 

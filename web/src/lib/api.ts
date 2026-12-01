@@ -240,7 +240,7 @@ export async function getSession(signal?: AbortSignal): Promise<AuthSessionRespo
   if (isCPAMCEmbed() && !session.authenticated) {
     clearEmbedSessionToken()
   }
-  return session
+  return { ...session, ranking_enabled: session.ranking_enabled === true }
 }
 
 export async function startOIDCLogin(returnTo: string): Promise<{ authorization_url: string }> {
@@ -501,6 +501,8 @@ export interface FetchUsageEventsOptions {
   pageSize?: number
   cursorMode?: boolean
   cursor?: string
+  includeLive?: boolean
+  liveCursor?: string
   model?: string
   // Request Events 页面沿用 Source 命名；这里传的是 usage identity，后端会转换为 auth_index 查询。
   source?: string
@@ -534,6 +536,9 @@ function buildUsageEventsParams(request: UsageRangeRequest | undefined, options?
   const cursor = options?.cursor?.trim()
   if (includePagination && cursor) {
     params.set('cursor', cursor)
+  }
+  if (includePagination && options?.includeLive === true) {
+    params.set('include_live', '1')
   }
   const model = options?.model?.trim()
   if (model) {
@@ -582,6 +587,11 @@ export async function fetchUsageEventSourceFilterOptions(signal?: AbortSignal): 
 // 实时流继续使用 apiFetch，以保留 cookie、CPAMC header 与 base path 合同。
 export async function openUsageEventsLive(request: UsageRangeRequest, options: FetchUsageEventsOptions, signal: AbortSignal): Promise<Response> {
   const params = buildUsageEventsParams(request, options)
+  params.delete('include_live')
+  const liveCursor = options.liveCursor?.trim()
+  if (liveCursor) {
+    params.set('live_cursor', liveCursor)
+  }
   const response = await apiFetch(`${apiPath('/usage/events/live')}?${params.toString()}`, { signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } })
   if (response.status === 429) {
     const value = response.headers.get('Retry-After') ?? ''
@@ -601,7 +611,8 @@ export async function openUsageEventsLive(request: UsageRangeRequest, options: F
 export async function fetchUsageEvents(request: UsageRangeRequest | undefined, signal?: AbortSignal, options?: FetchUsageEventsOptions): Promise<UsageEventsResponse> {
   const params = buildUsageEventsParams(request, options)
   const query = params.toString()
-  const response = await apiFetch(`${apiPath('/usage/events')}${query ? `?${query}` : ''}`, { signal })
+  const init: RequestInit = options?.includeLive === true ? { signal, cache: 'no-store' } : { signal }
+  const response = await apiFetch(`${apiPath('/usage/events')}${query ? `?${query}` : ''}`, init)
   if (!response.ok) {
     await parseApiError(response, `Failed to load usage events: ${response.status}`)
   }
@@ -763,7 +774,7 @@ export async function fetchUsageQuotaCache(authIndexes: string[], signal?: Abort
 }
 
 export interface FetchCodexQuotaHistoryOptions {
-  windowRole?: 'primary' | 'secondary'
+  windowRole?: string
 }
 
 export async function fetchCodexQuotaHistory(

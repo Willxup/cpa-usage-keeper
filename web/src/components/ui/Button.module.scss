@@ -114,6 +114,17 @@
     outline-color: var(--danger-color);
     box-shadow: var(--keeper-error-ring);
   }
+
+  &.appearanceGhost {
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--danger-color);
+
+    &:hover:not(:disabled) {
+      background-color: var(--bg-hover);
+      border-color: transparent;
+    }
+  }
 }
 
 .flat {

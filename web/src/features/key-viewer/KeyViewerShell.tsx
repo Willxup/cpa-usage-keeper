@@ -11,23 +11,29 @@ const KEY_VIEWER_PAGE_LABEL_KEYS: Record<KeyViewerPage, string> = {
   overview: 'usage_stats.tab_overview',
   realtime: 'usage_stats.tab_realtime',
   analysis: 'usage_stats.tab_analysis',
+  ranking: 'usage_stats.tab_ranking',
 };
 
-interface KeyViewerShellProps {
-  activePage: KeyViewerPage;
+export interface KeyViewerPageProps {
+  rankingEnabled?: boolean;
   apiKey?: AuthSessionAPIKeySummary;
+  onNavigate: (path: KeyViewerPath) => void;
+  onAuthRequired?: () => void;
+}
+
+interface KeyViewerShellProps extends KeyViewerPageProps {
+  activePage: KeyViewerPage;
   loading?: boolean;
   filters?: ReactNode[];
   onRefresh: () => void;
   refreshing?: boolean;
   refreshDisabled?: boolean;
   children: ReactNode;
-  onNavigate: (path: KeyViewerPath) => void;
-  onAuthRequired?: () => void;
 }
 
 export function KeyViewerShell({
   activePage,
+  rankingEnabled = false,
   apiKey,
   loading = false,
   filters,
@@ -61,7 +67,9 @@ export function KeyViewerShell({
     >
       <DashboardToolbar
         activeId={activePage}
-        items={(Object.keys(KEY_VIEWER_PAGE_PATHS) as KeyViewerPage[]).map((page) => ({ id: page, label: t(KEY_VIEWER_PAGE_LABEL_KEYS[page]), href: appPath(KEY_VIEWER_PAGE_PATHS[page]) }))}
+        items={(Object.keys(KEY_VIEWER_PAGE_PATHS) as KeyViewerPage[])
+          .filter((page) => page !== 'ranking' || rankingEnabled)
+          .map((page) => ({ id: page, label: t(KEY_VIEWER_PAGE_LABEL_KEYS[page]), href: appPath(KEY_VIEWER_PAGE_PATHS[page]) }))}
         onNavigate={(page) => onNavigate(KEY_VIEWER_PAGE_PATHS[page])}
         filters={filters}
         onRefresh={onRefresh}
