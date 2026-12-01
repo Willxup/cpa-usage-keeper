@@ -1224,12 +1224,14 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   .tableRow:hover .rowAvatarFrame,
   .sourceIconLink:hover .sourceIconGithub,
-  .sourceIconLink:focus-visible .sourceIconGithub {
+  .sourceIconLink:focus-visible .sourceIconGithub,
+  .sourceIconLink:active .sourceIconGithub {
     transform: none;
   }
 
   .sourceIconLink:hover .sourceIconBrand,
-  .sourceIconLink:focus-visible .sourceIconBrand {
+  .sourceIconLink:focus-visible .sourceIconBrand,
+  .sourceIconLink:active .sourceIconBrand {
     transform: translateY(-0.5px);
   }
 }
