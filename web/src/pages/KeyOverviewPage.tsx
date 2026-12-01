@@ -413,6 +413,7 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
         loading={overviewDisplayLoading}
         dailyAverageUsage={dailyAverageCardUsage}
         reserveDailyAverage={reserveDailyAverageCard}
+        enterReady={!loading || Boolean(visibleUsage)}
         sparklines={{
           requests: requestsSparkline,
           tokens: tokensSparkline,
@@ -431,11 +432,12 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
         window={activityWindow}
         windowIsCurrent={activityWindowIsCurrent}
         requestIdentity={activityRequestIdentity}
+        enterReady={!loading || Boolean(visibleUsage)}
         onWindowChange={setActivityWindow}
       />
 
       <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQueryKey, apiKey?.id])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-        <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)} keyViewer />
+        <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)} enterReady={!loading || Boolean(visibleUsage)} keyViewer />
       </ChartLifecycleProvider>
       </>}
 

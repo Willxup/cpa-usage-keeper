@@ -673,6 +673,7 @@ export function OverviewRealtimePanel({ realtime, loading, error, window, onWind
           <div className={styles.overviewRealtimeGrid}>
           <RealtimeCard
             title={t('usage_stats.overview_realtime_throughput')}
+            className={styles.realtimeEnterStep1}
             headerContent={(
               <RealtimePairedMetrics
                 metrics={throughputMetrics}

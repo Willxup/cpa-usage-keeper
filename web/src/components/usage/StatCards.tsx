@@ -39,6 +39,7 @@ export interface StatCardsProps {
   loading: boolean;
   dailyAverageUsage: UsageOverviewPayload | null;
   reserveDailyAverage: boolean;
+  enterReady?: boolean;
   sparklines: {
     requests: SparklineBundle | null;
     tokens: SparklineBundle | null;
@@ -119,6 +120,7 @@ export function StatCards({
   loading,
   dailyAverageUsage,
   reserveDailyAverage,
+  enterReady = true,
   sparklines,
 }: StatCardsProps) {
   const { t } = useTranslation();
@@ -305,7 +307,10 @@ export function StatCards({
   );
 
   return (
-    <div className={styles.statsSection}>
+    <div
+      className={`${styles.statsSection} ${enterReady ? styles.overviewEnterStep0 : styles.overviewEnterPending}`}
+      data-section-enter={enterReady ? 'ready' : 'pending'}
+    >
       <div
         className={`${styles.primaryStatsRow} ${dailyAverageExpanded ? styles.primaryStatsRowExpanded : ''}`.trim()}
       >
