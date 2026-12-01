@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type UIEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
 import type { ErrorEvent } from '@/lib/types'
@@ -146,7 +147,7 @@ export function CredentialErrorEventsList({
       {loadingMore ? <div className={styles.loadState} role="status">{t('common.loading')}</div> : null}
       {!autoLoadMore && hasMore ? (
         <div className={styles.loadState}>
-          <button type="button" className={styles.retryButton} onClick={onLoadMore}>{t('common.retry')}</button>
+          <Button type="button" variant="secondary" size="sm" onClick={onLoadMore}>{t('common.retry')}</Button>
         </div>
       ) : null}
     </div>

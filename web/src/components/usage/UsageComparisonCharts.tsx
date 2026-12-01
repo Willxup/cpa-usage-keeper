@@ -10,7 +10,7 @@ import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import { buildUsageChartTooltipStyle, getUsageChartTheme } from '@/utils/usage/chartConfig';
 import { buildComparisonView, formatComparisonBucket, type ComparisonRow } from './usageComparisonData';
 import styles from './UsageComparisonCharts.module.scss';
-import usageStyles from '@/pages/UsagePage.module.scss';
+import usageStyles from './OverviewActivity.module.scss';
 
 const EMPTY: UsageComparisonItem[] = [];
 const EMPTY_BUCKETS: string[] = [];
@@ -58,9 +58,7 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
       actions={(
         <PillSwitcher
           ariaLabel={t('usage_stats.comparison_title')}
-          className={`${usageStyles.recentActivityWindowSwitcher} ${styles.dimensions}`}
-          optionClassName={usageStyles.recentActivityWindowButton}
-          activeOptionClassName={usageStyles.recentActivityWindowButtonActive}
+          className={styles.dimensions}
           value={dimension}
           options={dimensionOptions}
           onChange={setSelected}

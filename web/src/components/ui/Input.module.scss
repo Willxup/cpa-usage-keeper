@@ -1,0 +1,113 @@
+@use '../../styles/variables' as *;
+
+.inputWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--keeper-control-height-md);
+  padding: 0 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--keeper-radius-pill);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--keeper-control-font-size);
+  line-height: 1.2;
+  transition: border-color $transition-fast, background-color $transition-fast, box-shadow $transition-fast;
+
+  &::placeholder {
+    color: var(--text-tertiary);
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-hover);
+  }
+
+  &:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+    background-color: var(--bg-tertiary);
+    color: var(--text-secondary);
+    box-shadow: none;
+  }
+
+  &[aria-invalid='true'] {
+    border-color: var(--danger-color);
+
+    &:hover:not(:disabled) {
+      border-color: var(--danger-color);
+    }
+
+    &:focus {
+      border-color: var(--danger-color);
+      box-shadow: var(--keeper-error-ring);
+    }
+  }
+}
+
+.sizeXs {
+  height: var(--keeper-control-height-xs);
+  padding: 0 10px;
+  font-size: var(--keeper-control-font-size);
+}
+
+.sizeSm {
+  height: var(--keeper-control-height-sm);
+  padding: 0 12px;
+  font-size: var(--keeper-control-font-size);
+}
+
+.sizeMd {
+  height: var(--keeper-control-height-md);
+  padding: 0 14px;
+  font-size: var(--keeper-control-font-size);
+}
+
+.sizeLg {
+  height: var(--keeper-control-height-lg);
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.variantDefault {
+  background-color: var(--bg-primary);
+}
+
+.variantSubtle {
+  background-color: var(--keeper-surface-subtle);
+}
+
+.hasRightElement {
+  padding-right: 38px;
+}
+
+.rightElement {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (pointer: coarse) {
+  .input {
+    height: auto;
+    min-height: var(--keeper-touch-target-min);
+    font-size: 16px;
+  }
+}

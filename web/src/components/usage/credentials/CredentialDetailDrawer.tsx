@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
+import { IconButton } from '@/components/ui/IconButton'
+import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { IconRefreshCw } from '@/components/ui/icons'
@@ -462,7 +465,17 @@ export function CredentialDetailDrawer({
   return (
     <>
       <CredentialDetailOpenContext.Provider value={open}>
-      <Modal open={open} title={title} variant="drawer" width={920} className={styles.drawer} onClose={onClose} closeDisabled={resettingStats}>
+      <Modal
+        open={open}
+        title={title}
+        variant="drawer"
+        width={920}
+        headerClassName={styles.drawerHeader}
+        bodyPadding="flush"
+        bodyClassName={styles.drawerBody}
+        onClose={onClose}
+        closeDisabled={resettingStats}
+      >
         <div className={styles.tabBar} data-credential-detail-tab-bar>
           <div className={styles.tabs} role="tablist" aria-label={t('usage_stats.credentials_detail_tabs')}>
             <button
@@ -530,15 +543,17 @@ export function CredentialDetailDrawer({
           </div>
           {((activeTab === 'requests' && eventsError && events.length === 0 && !eventsLoading)
             || (activeTab === 'errors' && errorEventsError && errorEvents.length === 0 && !errorEventsLoading)) ? (
-            <button
+            <IconButton
               type="button"
-              className={`${credentialStyles.credentialRowRefreshButton} ${styles.retryButton}`}
+              variant="secondary"
+              size="xs"
+              className={styles.retryButton}
               data-credential-detail-retry
-              aria-label={t('common.retry')}
+              ariaLabel={t('common.retry')}
               onClick={() => void (activeTab === 'requests' ? loadFirstPage() : loadFirstErrorPage())}
             >
               <IconRefreshCw size={13} />
-            </button>
+            </IconButton>
           ) : null}
         </div>
 
@@ -549,12 +564,14 @@ export function CredentialDetailDrawer({
             <h3>{t('usage_stats.credentials_detail_cumulative')}</h3>
             {identity.stats_reset_at ? <span>{t('usage_stats.credentials_stats_since', { time: formatCredentialTimestamp(identity.stats_reset_at) ?? identity.stats_reset_at })}</span> : null}
             {onResetStats ? (
-              <Button type="button" variant="secondary" size="sm" appearance="action" className={styles.statsResetButton} disabled={resettingStats} onClick={() => {
+              <Button type="button" variant="secondary" size="sm" elevation="flat" className={styles.statsResetButton} disabled={resettingStats} onClick={() => {
                 setStatsResetError('')
                 setResetTarget({ id: identityId, name: row.displayName })
               }}>
-                <IconRefreshCw size={13} />
-                {t('usage_stats.credentials_stats_reset')}
+                <span className={styles.statsResetButtonContent}>
+                  <IconRefreshCw size={13} />
+                  {t('usage_stats.credentials_stats_reset')}
+                </span>
               </Button>
             ) : null}
           </div>
@@ -590,7 +607,7 @@ export function CredentialDetailDrawer({
           </section>
         ) : activeTab === 'requests' ? (
           <section id={requestsPanelId} role="tabpanel" aria-labelledby={requestsTabId} className={styles.requestsPanel}>
-            {eventsError ? <div className={styles.requestError} role="status">{eventsError}</div> : null}
+            {eventsError ? <InlineNotice variant="danger" role="status" className={styles.requestError}>{eventsError}</InlineNotice> : null}
             {eventsError && events.length === 0 ? null : (
               <CredentialRequestEventsList
                 events={events}
@@ -607,7 +624,7 @@ export function CredentialDetailDrawer({
           </section>
         ) : (
           <section id={errorsPanelId} role="tabpanel" aria-labelledby={errorsTabId} className={styles.errorsPanel}>
-            {errorEventsError ? <div className={styles.requestError} role="status">{errorEventsError}</div> : null}
+            {errorEventsError ? <InlineNotice variant="danger" role="status" className={styles.requestError}>{errorEventsError}</InlineNotice> : null}
             {errorEventsError && errorEvents.length === 0 ? null : (
               <CredentialErrorEventsList
                 events={errorEvents}
@@ -622,20 +639,20 @@ export function CredentialDetailDrawer({
         )}
       </Modal>
       </CredentialDetailOpenContext.Provider>
-      <Modal
+      <ConfirmModal
         open={open && resetTarget?.id === identityId}
         title={t('usage_stats.credentials_stats_reset')}
-        onClose={() => setResetTarget(null)}
-        closeDisabled={resettingStats}
+        description={t('usage_stats.credentials_stats_reset_body', { name: resetTarget?.name ?? '' })}
+        cancelText={t('common.cancel')}
+        confirmText={t('usage_stats.credentials_stats_reset_confirm')}
+        confirmVariant="danger"
+        loading={resettingStats}
         width={440}
-        footer={<>
-          <Button type="button" variant="secondary" appearance="action" disabled={resettingStats} onClick={() => setResetTarget(null)}>{t('common.cancel')}</Button>
-          <Button type="button" variant="danger" appearance="action" loading={resettingStats} onClick={() => void confirmStatsReset()}>{t('usage_stats.credentials_stats_reset_confirm')}</Button>
-        </>}
+        onClose={() => setResetTarget(null)}
+        onConfirm={confirmStatsReset}
       >
-        <p>{t('usage_stats.credentials_stats_reset_body', { name: resetTarget?.name ?? '' })}</p>
-        {statsResetError ? <p className={styles.statsResetError} role="alert">{statsResetError}</p> : null}
-      </Modal>
+        {statsResetError ? <InlineNotice variant="danger" role="alert" className={styles.statsResetError}>{statsResetError}</InlineNotice> : null}
+      </ConfirmModal>
       {open ? (
         <RequestEventLogModal
           loadingEventId={requestLogLoadingEventId}

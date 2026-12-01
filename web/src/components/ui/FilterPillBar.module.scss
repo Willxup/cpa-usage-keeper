@@ -1,0 +1,112 @@
+@use '../../styles/mixins' as *;
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  margin-bottom: 2px;
+  padding: 0 2px 2px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg-primary) 88%, var(--bg-secondary));
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+
+  &:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary-color) 34%, var(--border-color));
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+}
+
+.active {
+  border-color: color-mix(in srgb, var(--primary-color) 62%, var(--border-color));
+  background: color-mix(in srgb, var(--primary-color) 13%, var(--bg-primary));
+  color: var(--text-primary);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--primary-color) 16%, transparent);
+}
+
+:global([data-theme='white']) {
+  .button {
+    background: var(--keeper-surface-subtle);
+  }
+
+  .active {
+    background: var(--bg-primary);
+    border-color: color-mix(in srgb, var(--primary-color) 68%, var(--border-color));
+  }
+}
+
+.iconFrame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  color: var(--text-secondary);
+
+  > svg {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+.label {
+  color: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@include mobile {
+  .bar {
+    gap: 10px;
+    padding: 0 0 2px;
+  }
+
+  .button {
+    padding: 6px 10px;
+  }
+
+  .label {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

@@ -1,16 +1,76 @@
+@use '../../../styles/menu';
 @use '../../../styles/variables' as *;
 
 .trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: auto;
-  height: 32px;
+  height: var(--keeper-control-height-sm);
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--keeper-radius-pill);
+  background-color: var(--bg-primary);
+  box-shadow: none;
+  color: var(--text-primary);
+  font-size: var(--keeper-control-font-size);
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  appearance: none;
+  text-align: left;
+  box-sizing: border-box;
   flex-shrink: 0;
-  border-radius: $radius-full;
+  transition: border-color $transition-fast, background-color $transition-fast, box-shadow $transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-hover);
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  &[aria-expanded='true'] {
+    border-color: var(--primary-color);
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+    background-color: var(--bg-tertiary);
+    color: var(--text-secondary);
+    box-shadow: none;
+  }
+}
+
+.triggerIcon {
+  display: inline-flex;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+
+  [aria-expanded='true'] > & {
+    transform: rotate(180deg);
+  }
 }
 
 .dropdown {
+  @include menu.surface;
+  position: absolute;
   display: flex;
   flex-direction: column;
   max-height: none;
+  overflow: hidden;
+  z-index: var(--keeper-z-modal-popover);
 }
 
 .options {
@@ -20,8 +80,91 @@
 }
 
 .search {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--keeper-control-height-md);
   margin-bottom: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--keeper-radius-pill);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: var(--keeper-control-font-size);
+  font-weight: 500;
+  line-height: 1.2;
+  box-sizing: border-box;
+  cursor: text;
+  text-overflow: ellipsis;
   flex-shrink: 0;
+  transition: border-color $transition-fast, background-color $transition-fast, box-shadow $transition-fast;
+
+  &::placeholder {
+    color: var(--text-tertiary);
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-hover);
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  // iOS 聚焦小于 16px 的输入框会自动放大页面。
+  @media (pointer: coarse) {
+    font-size: 16px;
+  }
+}
+
+.option {
+  @include menu.item;
+  justify-content: space-between;
+}
+
+.optionLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.optionSuffix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--keeper-radius-pill);
+  background: rgba($success-color, 0.12);
+  color: var(--success-color);
+  flex: 0 0 auto;
+}
+
+.optionHighlighted:not(.optionActive):not(:disabled) {
+  background: var(--keeper-menu-hover-bg);
+}
+
+.optionActive {
+  @include menu.selected;
+}
+
+.optionDisabled {
+  &:hover {
+    background: transparent;
+  }
+}
+
+.noResults {
+  padding: 8px 12px;
+  color: var(--text-tertiary);
+  font-size: 12px;
 }
 
 .footer {

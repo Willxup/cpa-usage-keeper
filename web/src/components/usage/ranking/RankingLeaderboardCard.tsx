@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
@@ -236,16 +237,24 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
         boardAriaLabel={t('ranking.board')}
       />
       {unavailable ? (
-        <EmptyState title={t('ranking.not_ready_title')} />
+        <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.not_ready_title')} />
       ) : error ? (
-        <div className={styles.cardErrorBox} role="alert">
-          <span>{t('ranking.load_failed')}</span>
-          <Button variant="secondary" size="sm" appearance="action" onClick={() => void refresh(true)}>{t('common.retry')}</Button>
-        </div>
+        <InlineNotice
+          variant="danger"
+          role="alert"
+          className={styles.cardErrorNotice}
+          action={
+            <Button variant="secondary" size="sm" appearance="action" onClick={() => void refresh(true)}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          {t('ranking.load_failed')}
+        </InlineNotice>
       ) : !snapshot ? (
         <div className={styles.busy}><LoadingSpinner size={24} /></div>
       ) : !snapshot.entries.length ? (
-        <EmptyState title={t('ranking.empty_title')} />
+        <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.empty_title')} />
       ) : (
         <RankingResults key={`${snapshot.board}/${snapshot.period}`} data={snapshot} loading={loading} catalog={catalog} highlightClientId={highlightClientId} />
       )}

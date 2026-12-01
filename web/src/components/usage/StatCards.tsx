@@ -20,7 +20,7 @@ import { sparklineOptions } from '@/utils/usage/chartConfig';
 import type { UsageOverviewPayload, UsagePayload } from './hooks/useUsageData';
 import type { SparklineBundle } from './hooks/useSparklines';
 import { buildDailyAverageMetrics, DailyAverageCard } from './DailyAverageCard';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 interface StatCardData {
   key: string;

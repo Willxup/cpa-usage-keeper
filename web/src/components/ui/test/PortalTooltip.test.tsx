@@ -1,11 +1,19 @@
 // @vitest-environment happy-dom
 
-import React, { act } from 'react';
+import React, { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
-import { PortalTooltip, usePortalTooltip } from '../PortalTooltip';
+import { PortalTooltip, usePortalTooltip, type PortalTooltipContent } from '../PortalTooltip';
 
-function TooltipHarness({ lines, trackAnchor = false }: { lines: string[]; trackAnchor?: boolean }) {
+function TooltipHarness({
+  lines,
+  trackAnchor = false,
+  className,
+}: {
+  lines: PortalTooltipContent;
+  trackAnchor?: boolean;
+  className?: string;
+}) {
   const { tooltip, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismiss } = usePortalTooltip({ trackAnchor });
   return (
     <>
@@ -20,7 +28,7 @@ function TooltipHarness({ lines, trackAnchor = false }: { lines: string[]; track
       >
         anchor
       </button>
-      <PortalTooltip tooltip={tooltip} />
+      <PortalTooltip tooltip={tooltip} className={className} />
     </>
   );
 }
@@ -162,6 +170,33 @@ describe('PortalTooltip positioning', () => {
       expect(disconnect).toHaveBeenCalled();
       getBoundingClientRect.mockRestore();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('supports rich ReactNode content directly from usePortalTooltip and forwards className', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const richContent: ReactNode = (
+      <div data-rich="true">
+        <strong>Expires soon</strong>
+        <em>2026-12-01</em>
+      </div>
+    );
+
+    try {
+      await act(async () => root.render(<TooltipHarness lines={richContent} className="custom-tooltip" />));
+      const anchor = container.querySelector<HTMLButtonElement>('[data-tooltip-anchor="true"]')!;
+      await act(async () => anchor.focus());
+
+      const rendered = document.body.querySelector<HTMLDivElement>('[role="tooltip"]')!;
+      expect(rendered.classList.contains('custom-tooltip')).toBe(true);
+      expect(rendered.querySelector('[data-rich="true"] strong')?.textContent).toBe('Expires soon');
+      expect(rendered.querySelector('[data-rich="true"] em')?.textContent).toBe('2026-12-01');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
     }
   });
 });

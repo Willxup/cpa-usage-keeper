@@ -64,10 +64,6 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   gap: $spacing-sm;
 }
 
-.badge {
-  @include card-count-badge;
-}
-
 // 全部头像统一为正圆。
 .avatar {
   display: inline-block;
@@ -982,23 +978,12 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   padding: $spacing-xl;
 }
 
-.card > :global(.empty-state) {
+.emptyState {
   margin: 8px var(--keeper-card-header-padding-x, 22px) 0;
 }
 
-.cardErrorBox {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.cardErrorNotice {
   margin: 16px var(--keeper-card-header-padding-x, 22px);
-  padding: 10px 14px;
-  border: 1px solid var(--warning-border);
-  border-radius: 14px;
-  background: var(--warning-bg);
-  color: var(--warning-text);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .sourceFooter {
@@ -1071,7 +1056,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @include mobile {
-  .card > :global(.empty-state) {
+  .emptyState {
     margin: 6px 16px 0;
   }
 
@@ -1145,7 +1130,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
     width: 76px;
   }
 
-  .cardErrorBox {
+  .cardErrorNotice {
     margin: 14px 16px;
   }
 

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { UsageActivityBlock, UsageActivityResponse } from '@/lib/types';
 import { formatCompactNumber } from '@/utils/usage';
 import { ActivityHeatmapGrid } from './ActivityHeatmapGrid';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 export function calculateTokenActivityLevels(values: readonly number[]): number[] {
   const positiveValues = values.filter((value) => Number.isFinite(value) && value > 0).sort((left, right) => left - right);

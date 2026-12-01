@@ -7,9 +7,9 @@
   scrollbar-width: none;
   gap: 2px;
   padding: 4px;
-  border-radius: 999px;
+  border-radius: var(--keeper-radius-pill);
   border: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-secondary) 78%, transparent);
+  background: var(--keeper-surface-subtle);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
@@ -19,25 +19,38 @@
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
-  background: var(--bg-secondary);
+  border-radius: var(--keeper-radius-pill);
+  background: var(--keeper-surface-subtle);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
 
+.icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: var(--credential-control-height, 34px);
+  padding: var(--credential-control-inset, 3px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--keeper-radius-pill);
+  background: var(--keeper-surface-subtle);
+}
+
 .option {
   flex-shrink: 0;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
   font-weight: 700;
   line-height: 1;
-  border-radius: 999px;
+  border-radius: var(--keeper-radius-pill);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 
   &:hover:not(:disabled) {
     color: var(--text-primary);
@@ -55,27 +68,77 @@
   }
 }
 
-.toolbar .option {
+:where(.toolbar) .option {
   font-size: 12px;
   min-width: 44px;
-  padding: 8px 11px;
+  padding: 7px 10px;
 }
 
-.compact .option {
+:where(.compact) .option {
   font-size: 11px;
-  padding: 7px 9px;
+  padding: 6px 8px;
 }
 
-.toolbar .active {
+:where(.icon) .option {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: calc(var(--credential-control-height, 34px) - 2 * var(--credential-control-inset, 3px) - 2px);
+  padding: 0;
+  touch-action: manipulation;
+
+  &:hover:not(:disabled):not(.active) {
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+:where(.toolbar) .active {
   background: var(--bg-primary);
   color: var(--text-primary);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
 }
 
-.compact .active {
+:where(.compact) .active {
   background: var(--bg-primary);
   color: var(--text-primary);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+:where(.icon) .active {
+  color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 13%, var(--bg-primary));
+}
+
+// 纯白主题下强化槽底与激活滑块边界，并为未选中项预留同宽透明边防止切换抖动。
+:global([data-theme='white']) {
+  .toolbar,
+  .compact,
+  .icon {
+    background: var(--keeper-surface-subtle);
+  }
+
+  .option {
+    border: 1px solid transparent;
+  }
+
+  :where(.toolbar, .compact, .icon) .active {
+    border: 1px solid var(--border-color);
+  }
+}
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  :where(.icon) .option {
+    width: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

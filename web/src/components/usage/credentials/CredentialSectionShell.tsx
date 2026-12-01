@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
+import { PaginationBar } from '@/components/ui/PaginationBar'
 import styles from './CredentialSections.module.scss'
-import { Select } from '@/components/ui/Select'
 import { CREDENTIAL_PAGE_SIZE_OPTIONS } from './credentialViewModels'
 import type { CredentialViewMode } from './credentialListPreferences'
 
@@ -39,11 +39,6 @@ export function CredentialPriorityBadge({ children }: { children: ReactNode }) {
   return <span className={styles.credentialPriorityBadge}>{children}</span>
 }
 
-const CREDENTIAL_PAGE_SIZE_SELECT_OPTIONS = CREDENTIAL_PAGE_SIZE_OPTIONS.map((option) => ({
-  value: String(option),
-  label: String(option),
-}))
-
 export function CredentialsPagination({
   className,
   controlsClassName,
@@ -77,60 +72,26 @@ export function CredentialsPagination({
   onPageSizeChange: (pageSize: number) => void
   onSortChange?: (sort: string) => void
 }) {
-  if (total === 0) {
-    return null
-  }
-
-  const selectedSortLabel = sortOptions?.find((option) => option.value === sortValue)?.label
-
   return (
-    <div className={`${styles.credentialPagination} ${className ?? ''}`.trim()} onFocusCapture={(event) => {
-      // 局部滚动条的边缘按钮需完整可见；Select 的 portal 焦点不属于此滚动容器。
-      const bar = event.currentTarget
-      if (bar.contains(event.target) && bar.scrollWidth > bar.clientWidth) {
-        event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      }
-    }}>
-      <div className={`${styles.credentialPaginationControls} ${controlsClassName ?? ''}`.trim()}>
-        {sortOptions && sortOptions.length > 0 && sortLabel && onSortChange && (
-          <div className={styles.credentialPageSizeControl}>
-            <span>{sortLabel}</span>
-            <div className={styles.credentialPaginationSortControl}>
-              <span
-                className={styles.credentialPaginationSortSizer}
-                data-credential-pagination-sort-sizer="true"
-                aria-hidden="true"
-              >
-                {sortOptions.map((option) => <span key={option.value}>{option.label}</span>)}
-              </span>
-              <Select
-                value={sortValue ?? ''}
-                options={sortOptions}
-                onChange={onSortChange}
-                className={`${styles.credentialPaginationSelect} ${styles.credentialPaginationSortSelect}`}
-                ariaLabel={selectedSortLabel ? `${sortLabel}: ${selectedSortLabel}` : sortLabel}
-                fullWidth
-                dropdownMinWidth={180}
-              />
-            </div>
-          </div>
-        )}
-        <div className={styles.credentialPageSizeControl}>
-          <span>{rowsPerPageLabel}</span>
-          <Select
-            value={String(pageSize)}
-            options={CREDENTIAL_PAGE_SIZE_SELECT_OPTIONS}
-            onChange={(value) => onPageSizeChange(Number(value))}
-            className={`${styles.credentialPaginationSelect} ${styles.credentialPaginationPageSizeSelect}`}
-            ariaLabel={`${rowsPerPageLabel}: ${pageSize}`}
-            fullWidth={false}
-            dropdownMinWidth={72}
-          />
-        </div>
-        <button type="button" onClick={() => onPageChange(page - 1)} disabled={page <= 1}>{previousLabel}</button>
-        <span className={styles.credentialPaginationPage}>{page} / {totalPages}</span>
-        <button type="button" onClick={() => onPageChange(page + 1)} disabled={page >= totalPages}>{nextLabel}</button>
-      </div>
-    </div>
+    <PaginationBar
+      variant="bar"
+      className={`${styles.credentialPagination} ${className ?? ''}`.trim()}
+      controlsClassName={`${styles.credentialPaginationControls} ${controlsClassName ?? ''}`.trim()}
+      page={page}
+      total={total}
+      totalPages={totalPages}
+      pageSize={pageSize}
+      pageSizeOptions={CREDENTIAL_PAGE_SIZE_OPTIONS}
+      sortValue={sortValue}
+      sortOptions={sortOptions}
+      sortLabel={sortLabel}
+      previousLabel={previousLabel}
+      nextLabel={nextLabel}
+      rowsPerPageLabel={rowsPerPageLabel}
+      onPageChange={onPageChange}
+      onPageSizeChange={onPageSizeChange}
+      onSortChange={onSortChange}
+      sortSizerAttributes={{ 'data-credential-pagination-sort-sizer': 'true' }}
+    />
   )
 }

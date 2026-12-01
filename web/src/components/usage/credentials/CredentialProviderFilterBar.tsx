@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FilterPillBar } from '@/components/ui/FilterPillBar'
 import { IconFilterAll } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import type { UsageIdentityTypeCount } from '@/lib/types'
-import styles from './CredentialSections.module.scss'
 import { buildCredentialProviderFilterOptions, type CredentialProviderFilterKey, type CredentialProviderFilterScope } from './credentialProviderFilters'
 import { credentialBrandOverride } from './credentialBrand'
 
@@ -18,33 +18,28 @@ export function CredentialProviderFilterBar({ scope, typeCounts, value, onChange
   const { t } = useTranslation()
   const visibleOptions = useMemo(() => buildCredentialProviderFilterOptions(scope, typeCounts, value), [scope, typeCounts, value])
 
-  if (visibleOptions.length === 0) {
-    return null
-  }
+  const filterOptions = useMemo(
+    () =>
+      visibleOptions.map((option) => {
+        const brand = scope === 'credentials' ? credentialBrandOverride(option.knownKey ?? option.key) : undefined
+        return {
+          key: option.key,
+          label: t(brand?.filterLabelKey ?? option.labelKey),
+          count: option.count,
+          icon: option.key === 'all'
+            ? <IconFilterAll size={30} />
+            : <ProviderBrandIcon providerType={brand?.iconType ?? option.knownKey ?? option.key} size="100%" />,
+        }
+      }),
+    [scope, t, visibleOptions],
+  )
 
   return (
-    <div className={styles.credentialProviderFilterBar} role="toolbar" aria-label={t('usage_stats.credentials_filter_aria_label')}>
-      {visibleOptions.map((option) => {
-        const selected = value === option.key
-        const brand = scope === 'credentials' ? credentialBrandOverride(option.knownKey ?? option.key) : undefined
-        return (
-          <button
-            key={option.key}
-            type="button"
-            className={`${styles.credentialProviderFilterButton} ${selected ? styles.credentialProviderFilterButtonActive : ''}`.trim()}
-            aria-pressed={selected}
-            onClick={() => onChange(option.key)}
-          >
-            <span className={styles.credentialProviderFilterIconFrame}>
-              {option.key === 'all'
-                ? <IconFilterAll size={30} />
-                : <ProviderBrandIcon providerType={brand?.iconType ?? option.knownKey ?? option.key} size="100%" />}
-            </span>
-            <span className={styles.credentialProviderFilterLabel}>{t(brand?.filterLabelKey ?? option.labelKey)}</span>
-            <span className={styles.credentialProviderFilterCount}>{option.count}</span>
-          </button>
-        )
-      })}
-    </div>
+    <FilterPillBar
+      ariaLabel={t('usage_stats.credentials_filter_aria_label')}
+      options={filterOptions}
+      value={value}
+      onChange={onChange}
+    />
   )
 }

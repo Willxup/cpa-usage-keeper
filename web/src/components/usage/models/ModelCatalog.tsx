@@ -2,12 +2,12 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { useTranslation } from 'react-i18next'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { Button } from '@/components/ui/Button'
+import { FilterPillBar } from '@/components/ui/FilterPillBar'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { IconCopy, IconFilterAll, IconSearch } from '@/components/ui/icons'
 import { copyTextToClipboard } from '@/utils/clipboard'
 import { loadModelProviderFilter, modelProviderFromFilter, persistModelProviderFilter, type ModelProvider } from './modelCatalogUtils'
 import type { ModelCatalogData } from './useModelCatalogData'
-import filterStyles from '../credentials/CredentialSections.module.scss'
 import styles from './ModelCatalog.module.scss'
 
 export interface ModelCatalogHandle { refresh: () => Promise<void> }
@@ -52,21 +52,29 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
     catch { setCopyNotice(t('usage_stats.models_copy_failed')) }
   }
 
+  const filterOptions = useMemo(
+    () =>
+      [{ key: 'all', label: t('usage_stats.models_all'), count: models.length }, ...providers].map((item) => ({
+        key: item.key,
+        label: item.label,
+        count: loaded ? item.count : '—',
+        icon: item.key === 'all'
+          ? <IconFilterAll size={30} />
+          : 'icon' in item && item.icon
+            ? <ProviderBrandIcon providerType={item.icon} size="100%" />
+            : undefined,
+      })),
+    [loaded, models.length, providers, t],
+  )
+
   return <section className={styles.catalog} aria-label={t('usage_stats.models_catalog_title')}>
     <h2 className={styles.title}>{t('usage_stats.models_catalog_title')}</h2>
-    <div className={filterStyles.credentialProviderFilterBar} role="toolbar" aria-label={t('usage_stats.models_filter_label')}>
-      {[{ key: 'all', label: t('usage_stats.models_all'), count: models.length }, ...providers].map((item) => <button
-        key={item.key} type="button" aria-pressed={provider === item.key}
-        className={`${filterStyles.credentialProviderFilterButton} ${provider === item.key ? filterStyles.credentialProviderFilterButtonActive : ''}`}
-        onClick={() => selectProvider(item.key)}>
-        <span className={filterStyles.credentialProviderFilterIconFrame}>
-          {item.key === 'all' ? <IconFilterAll size={30} /> : 'icon' in item && item.icon
-            ? <ProviderBrandIcon providerType={item.icon} size="100%" /> : null}
-        </span>
-        <span className={filterStyles.credentialProviderFilterLabel}>{item.label}</span>
-        <span className={filterStyles.credentialProviderFilterCount}>{loaded ? item.count : '—'}</span>
-      </button>)}
-    </div>
+    <FilterPillBar
+      ariaLabel={t('usage_stats.models_filter_label')}
+      options={filterOptions}
+      value={provider}
+      onChange={selectProvider}
+    />
     <div className={styles.tools}>
       <SearchInput ref={searchInput} value={search} placeholder={t('usage_stats.models_search')}
         onChange={(value) => { setSearch(value); resetScroll() }} />

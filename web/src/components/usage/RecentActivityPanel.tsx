@@ -8,7 +8,7 @@ import {
   parseActivityTime,
 } from './ActivityHeatmapGrid';
 import { OverviewActivityCards } from './OverviewActivityCards';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 const ACTIVITY_WINDOWS: readonly { value: UsageActivityWindow; labelKey: string }[] = [
   { value: 'day', labelKey: 'usage_stats.recent_activity_window_day' },
@@ -68,9 +68,6 @@ export function RecentActivityPanel({
         actions={(
           <PillSwitcher
             ariaLabel={t('usage_stats.recent_activity_window')}
-            className={styles.recentActivityWindowSwitcher}
-            optionClassName={styles.recentActivityWindowButton}
-            activeOptionClassName={styles.recentActivityWindowButtonActive}
             value={window}
             options={windowOptions}
             onChange={(nextWindow) => {

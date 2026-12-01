@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { IconDiamond, IconDollarSign, IconSatellite } from '@/components/ui/icons';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import type { UsageOverviewPayload } from './hooks/useUsageData';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 interface DailyAverageMetrics {
   requests: number;

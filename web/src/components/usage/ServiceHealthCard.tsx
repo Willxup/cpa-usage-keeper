@@ -5,7 +5,7 @@ import {
   ActivityHeatmapGrid,
   parseActivityTime,
 } from './ActivityHeatmapGrid';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 const HEALTH_LEVEL_COLORS = [
   '#ef4444',

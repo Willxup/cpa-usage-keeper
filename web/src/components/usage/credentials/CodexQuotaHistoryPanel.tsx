@@ -9,9 +9,9 @@ import quotaRequestIcon from '@/assets/icons/quota-request.svg'
 import quotaTokenIcon from '@/assets/icons/quota-token.svg'
 import quotaUnusedIcon from '@/assets/icons/quota-unused.svg'
 import { ApiError, deleteCodexQuotaHistoryCycle, fetchCodexQuotaHistory, isCostsBusy, type FetchCodexQuotaHistoryOptions } from '@/lib/api'
-import { Button } from '@/components/ui/Button'
 import { ChartSurface } from '@/components/ui/ChartSurface'
-import { Modal } from '@/components/ui/Modal'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
+import { IconButton } from '@/components/ui/IconButton'
 import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
 import { IconCheck, IconChevronDown, IconTrash2 } from '@/components/ui/icons'
@@ -363,16 +363,16 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
       ) : !error ? (
         <div className={styles.emptyState}>{t('usage_stats.credentials_quota_history_empty')}</div>
       ) : null}
-      <Modal
+      <ConfirmModal
         open={deleteTarget !== null}
         title={t('usage_stats.credentials_quota_history_delete_title')}
-        onClose={closeDelete}
-        closeDisabled={deleting}
+        cancelText={t('common.cancel')}
+        confirmText={t('common.delete')}
+        confirmVariant="danger"
+        loading={deleting}
         width={460}
-        footer={<div className={styles.deleteActions}>
-          <Button variant="secondary" appearance="action" onClick={closeDelete} disabled={deleting}>{t('common.cancel')}</Button>
-          <Button variant="danger" appearance="action" onClick={() => void confirmDelete()} loading={deleting}>{t('common.delete')}</Button>
-        </div>}
+        onClose={closeDelete}
+        onConfirm={confirmDelete}
       >
         {deleteTarget ? <>
           <p>{t('usage_stats.credentials_quota_history_delete_description')}</p>
@@ -385,7 +385,7 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
           })}</p>
         </> : null}
         {deleteError ? <p role="alert">{deleteError}</p> : null}
-      </Modal>
+      </ConfirmModal>
       <PortalTooltip id={tooltipId} tooltip={tooltip} />
       </div>
     </QuotaHistoryTooltipContext.Provider>
@@ -918,15 +918,20 @@ const CycleCard = memo(function CycleCard({
         {selected ? <button type="button" className={styles.returnToChart} onClick={onReturnToChart}>
           {t('usage_stats.credentials_quota_history_return_to_chart')}
         </button> : null}
-        <Button type="button" variant="ghost" size="sm" className={styles.deleteCycle}
-          onClick={() => { tooltipCtx?.dismiss(); onDelete(cycle) }} disabled={deleteDisabled}
-          aria-label={deleteTitle}
+        <IconButton
+          variant="danger"
+          size="sm"
+          className={styles.deleteCycle}
+          onClick={() => { tooltipCtx?.dismiss(); onDelete(cycle) }}
+          disabled={deleteDisabled}
+          ariaLabel={deleteTitle}
           onMouseEnter={(event) => tooltipCtx?.showOnMouseEnter([deleteTitle], event.currentTarget)}
           onMouseLeave={(event) => tooltipCtx?.hideOnMouseLeave(event.currentTarget)}
           onFocus={(event) => tooltipCtx?.showOnFocus([deleteTitle], event.currentTarget)}
-          onBlur={(event) => tooltipCtx?.hideOnBlur(event.currentTarget)}>
+          onBlur={(event) => tooltipCtx?.hideOnBlur(event.currentTarget)}
+        >
           <IconTrash2 size={15} aria-hidden="true" />
-        </Button>
+        </IconButton>
       </div>
       <div id={detailsId} hidden={!expanded} className={styles.transitionSection}>
         {expanded ? <>

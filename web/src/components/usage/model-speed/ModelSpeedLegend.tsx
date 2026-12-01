@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next';
 import type { useAnalysisHighlight } from '../analysis/analysisRanking';
-import panelStyles from '../analysis/AnalysisPanel.module.scss';
 import styles from './ModelSpeedChart.module.scss';
 
 export function ModelSpeedLegend({ items, highlight, onInteract }: {
@@ -13,11 +12,11 @@ export function ModelSpeedLegend({ items, highlight, onInteract }: {
   return <ul className={styles.legend} data-model-speed-legend aria-label={t('usage_stats.model_speed_models')}>
     {items.map((item) => {
       const content = <>
-        <span className={panelStyles.analysisLegendDot} style={{ backgroundColor: item.color }} aria-hidden="true" />
-        <span className={panelStyles.analysisLegendLabel}>{item.model}</span>
+        <span className={styles.legendDot} style={{ backgroundColor: item.color }} aria-hidden="true" />
+        <span className={styles.legendLabel}>{item.model}</span>
         <strong className={styles.legendValue}>{item.mean === null ? t('usage_stats.no_data') : `${item.mean.toFixed(1)} t/s`}</strong>
       </>;
-      const className = `${panelStyles.analysisLegendItem} ${styles.legendItem}`;
+      const className = styles.legendItem;
       if (!highlight) return <li key={item.model} title={item.model} className={className}>{content}</li>;
       const events = highlight.events(item.model);
       return <li key={item.model} title={item.model} className={styles.interactiveLegendItem}>

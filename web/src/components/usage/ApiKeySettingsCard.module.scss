@@ -1,0 +1,206 @@
+@use '../../styles/variables' as *;
+@use '../../styles/mixins' as *;
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+  padding: 16px;
+}
+
+.detailsFixedCard {
+  display: flex;
+  flex-direction: column;
+  height: 520px;
+  overflow: hidden;
+  overflow: clip;
+
+  @include mobile {
+    height: 420px;
+  }
+}
+
+.apiKeySettingsBody[data-scroll-boundary-contained='true'] {
+  overscroll-behavior-y: contain;
+}
+
+.apiKeySettingsCard:global(.card) {
+  height: auto;
+  min-height: auto;
+  overflow: visible;
+}
+
+.apiKeySettingsBody {
+  container: api-key-settings / inline-size;
+  flex: 0 0 auto;
+  max-height: var(--settings-list-scroll-height);
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.apiKeySettingsList {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+// 按卡片区域的可用宽度响应，Settings 窄容器不受外部屏幕宽度影响。
+@container api-key-settings (min-width: 720px) {
+  .apiKeySettingsList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container api-key-settings (min-width: 1100px) {
+  .apiKeySettingsList {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.apiKeySettingsItem {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--border-color) 86%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+  @include settings-card-hover-lift;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .apiKeySettingsList {
+    // 为卡片上移与阴影预留紧凑边界空间，避免滚动容器裁切或留白过大。
+    padding: 4px 2px 8px;
+  }
+}
+
+.apiKeySettingsHeader,
+.apiKeySettingsKeyActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.apiKeySettingsHeader {
+  justify-content: space-between;
+  min-height: 28px;
+}
+
+.apiKeySettingsName {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.apiKeySettingsText {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.apiKeySettingsKey {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.apiKeySettingsKeySpace {
+  height: 3lh;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.apiKeySettingsRevealedKey {
+  display: block;
+  height: 100%;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -2px;
+  }
+}
+
+.apiKeySettingsCopyIconButtonCopied {
+  &,
+  &:hover:not(:disabled) {
+    color: var(--success-color);
+  }
+}
+
+.apiKeySettingsMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.5;
+  height: calc(4lh + 6px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.apiKeySettingsFooter {
+  height: 1lh;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.apiKeySettingsSource {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.apiKeyAliasModalForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.apiKeyAliasModalName {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sessionSettingsSource {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: $radius-full;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sessionSettingsSourceStandard {
+  background: color-mix(in srgb, #3b82f6 12%, var(--bg-primary));
+  color: #3b82f6;
+}
+
+.apiKeySettingsPluginBadge {
+  background: color-mix(in srgb, #7c3aed 12%, var(--bg-primary));
+  color: #7c3aed;
+}

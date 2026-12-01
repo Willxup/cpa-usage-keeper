@@ -14,8 +14,9 @@ import {
   type StoredUsageRangeState,
 } from '@/utils/usage/customRange';
 import { buildUsageRangeQuery } from '@/utils/usage/rangeQuery';
+import { Button } from '@/components/ui/Button';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import { loadKeyViewerTimeRange, persistKeyViewerTimeRange } from '@/features/key-viewer/timeRange';
-import styles from '@/features/key-viewer/KeyViewerShell.module.scss';
 
 const loadTimeRange = (): StoredUsageRangeState => {
   return loadKeyViewerTimeRange();
@@ -177,12 +178,17 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
       onAuthRequired={onAuthRequired}
     >
       {displayAnalysisError && (
-        <div className={`${styles.errorBox} ${styles.errorBoxWithAction}`} role="alert">
-          <span>{displayAnalysisError}</span>
-          <button type="button" className={styles.errorRetryButton} onClick={() => void handleManualRefresh()}>
-            {t('common.retry')}
-          </button>
-        </div>
+        <InlineNotice
+          variant="danger"
+          role="alert"
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={() => void handleManualRefresh()}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          {displayAnalysisError}
+        </InlineNotice>
       )}
       <AnalysisPanel
         analysis={currentAnalysis}

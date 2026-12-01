@@ -7,7 +7,7 @@ import type { RealtimeCacheLevelPoint, RealtimeInsights, RealtimeWindowSummary }
 import { Card, ChartSurface } from '@/components/ui';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import { buildUsageChartTooltipStyle, getUsageChartTheme, toUsageChartGradientFill, USAGE_CHART_REALTIME_COLORS as REALTIME_COLORS } from '@/utils/usage/chartConfig';
-import usageStyles from '@/pages/UsagePage.module.scss';
+import usageStyles from './OverviewRealtime.module.scss';
 import styles from './RealtimeInsights.module.scss';
 
 const OUTCOME_SUCCESS_COLOR = { base: '#10b981', light: '#6ee7b7' };

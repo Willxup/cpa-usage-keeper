@@ -42,28 +42,30 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 // 与周期切换器保持 1:1 统一高度（桌面 40px、移动端 38px）与 12px 字号，完全沿用 MainActionButton 原生主题色彩。
-.profileShell:global(.main-action-button-shell) {
+.profileShell {
   min-height: 40px;
   padding: 4px;
   max-width: min(280px, 100%);
-
-  :global(.btn.btn-action.main-action-button) {
-    min-height: 30px;
-    padding: 5px 14px;
-    font-size: 12px;
-    font-weight: 700;
-  }
 }
 
-.profileShellBound:global(.main-action-button-shell) {
-  :global(.btn.btn-action.main-action-button) {
-    padding: 4px 13px 4px 7px;
-    gap: 7px;
+.profileShell .profileAction {
+  min-height: 30px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 700;
+}
 
-    > span:not(:global(.loading-spinner)) {
-      gap: 7px;
-    }
-  }
+.profileShell .profileActionBound {
+  padding: 4px 13px 4px 7px;
+  gap: 7px;
+}
+
+.profileBoundContent {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .profileTriggerName {
@@ -349,20 +351,6 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   gap: $spacing-sm;
 }
 
-.badge {
-  @include card-count-badge;
-}
-
-.badgeActive {
-  color: var(--success-badge-text);
-  background: var(--success-badge-bg);
-}
-
-.badgeRestricted {
-  color: var(--failure-badge-text);
-  background: var(--failure-badge-bg);
-}
-
 .modalStack {
   display: flex;
   flex-direction: column;
@@ -467,6 +455,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
 .fallbackBody {
   border-top: 1px solid var(--border-color);
+}
+
+.fallbackErrorNotice {
+  margin: 10px 12px;
 }
 
 .choice {
@@ -604,17 +596,6 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
-.joinBanNotice {
-  padding: 10px 12px;
-  border: 1px solid var(--warning-border);
-  border-radius: 12px;
-  background: var(--warning-bg);
-  color: var(--warning-text);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.55;
-}
-
 .profileFooter {
   display: flex;
   align-items: center;
@@ -636,20 +617,6 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   display: grid;
   place-items: center;
   padding: $spacing-xl;
-}
-
-.modalErrorBox {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--warning-border);
-  border-radius: 14px;
-  background: var(--warning-bg);
-  color: var(--warning-text);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 :global([data-theme='white']) {
@@ -731,27 +698,25 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
     max-width: 100%;
   }
 
-  .profileShell:global(.main-action-button-shell) {
+  .profileShell {
     min-height: 38px;
     padding: 3px;
     max-width: 100%;
-
-    :global(.btn.btn-action.main-action-button) {
-      min-height: 30px;
-      padding: 5px 13px;
-      font-size: 12px;
-    }
   }
 
-  .profileShellBound:global(.main-action-button-shell) {
-    :global(.btn.btn-action.main-action-button) {
-      padding: 4px 12px 4px 6px;
-      gap: 6px;
+  .profileShell .profileAction {
+    min-height: 30px;
+    padding: 5px 13px;
+    font-size: 12px;
+  }
 
-      > span:not(:global(.loading-spinner)) {
-        gap: 6px;
-      }
-    }
+  .profileShell .profileActionBound {
+    padding: 4px 12px 4px 6px;
+    gap: 6px;
+  }
+
+  .profileBoundContent {
+    gap: 6px;
   }
 
   .profileTriggerName {
