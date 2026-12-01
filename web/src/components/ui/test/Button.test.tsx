@@ -79,6 +79,9 @@ describe('MainActionButton', () => {
 
     expect(buttonCSS).toMatch(/\.mainActionShell\s*\{[^}]*min-height:\s*var\(--keeper-toolbar-control-height\);/);
     expect(buttonCSS).toMatch(/\.button\.mainAction\s*\{[^}]*min-height:\s*var\(--keeper-control-height-sm\);/);
+    expect(buttonCSS).toMatch(
+      /:global\(\[data-theme=(?:['"])?white(?:['"])?\]\)\s+\.mainActionShell\s*\{[^}]*background:\s*var\(--keeper-surface-subtle\);/,
+    );
   });
 
   it('respects reduced motion for raised actions and main action buttons', () => {

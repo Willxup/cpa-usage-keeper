@@ -652,9 +652,6 @@ export function OverviewRealtimePanel({ realtime, loading, error, window, onWind
         actions={(
           <PillSwitcher
             ariaLabel={t('usage_stats.overview_realtime_window')}
-            className={styles.overviewRealtimeWindowSwitcher}
-            optionClassName={styles.overviewRealtimeWindowButton}
-            activeOptionClassName={styles.overviewRealtimeWindowButtonActive}
             value={window}
             options={windowOptions}
             onChange={onWindowChange}
@@ -710,9 +707,6 @@ export function OverviewRealtimePanel({ realtime, loading, error, window, onWind
               <PillSwitcher
                 variant="compact"
                 ariaLabel={t('usage_stats.overview_realtime_current_usage')}
-                className={styles.overviewRealtimeDimensionTabs}
-                optionClassName={styles.overviewRealtimeDimensionTab}
-                activeOptionClassName={styles.overviewRealtimeDimensionTabActive}
                 value={visibleDimension?.key}
                 options={dimensionOptions}
                 onChange={setActiveDimension}

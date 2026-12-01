@@ -58,9 +58,7 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
       actions={(
         <PillSwitcher
           ariaLabel={t('usage_stats.comparison_title')}
-          className={`${usageStyles.recentActivityWindowSwitcher} ${styles.dimensions}`}
-          optionClassName={usageStyles.recentActivityWindowButton}
-          activeOptionClassName={usageStyles.recentActivityWindowButtonActive}
+          className={styles.dimensions}
           value={dimension}
           options={dimensionOptions}
           onChange={setSelected}

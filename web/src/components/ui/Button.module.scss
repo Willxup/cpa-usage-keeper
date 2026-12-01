@@ -216,6 +216,12 @@
   }
 }
 
+:global([data-theme='white']) {
+  .mainActionShell {
+    background: var(--keeper-surface-subtle);
+  }
+}
+
 :global([data-theme='dark']) {
   .secondary,
   .ghost {

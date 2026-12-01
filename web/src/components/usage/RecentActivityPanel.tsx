@@ -68,9 +68,6 @@ export function RecentActivityPanel({
         actions={(
           <PillSwitcher
             ariaLabel={t('usage_stats.recent_activity_window')}
-            className={styles.recentActivityWindowSwitcher}
-            optionClassName={styles.recentActivityWindowButton}
-            activeOptionClassName={styles.recentActivityWindowButtonActive}
             value={window}
             options={windowOptions}
             onChange={(nextWindow) => {
