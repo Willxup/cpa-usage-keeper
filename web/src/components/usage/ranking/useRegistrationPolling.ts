@@ -1,22 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { ApiError } from '@/lib/api';
 import { completeRegistration } from './rankingApi';
 
 export function useRegistrationPolling(pending: boolean, refresh: (force?: boolean) => Promise<void>, onError: (err: unknown) => void) {
-  const [callback, setCallback] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('ranking_oauth') === '1');
   useEffect(() => {
-    if (!callback) return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete('ranking_oauth');
-    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-  }, [callback]);
-  const enabled = callback || pending;
-  useEffect(() => {
-    if (!enabled) return;
+    if (!pending) return;
     const controller = new AbortController();
     let busy = false, finished = false;
     let timer: ReturnType<typeof setTimeout>;
-    // 回跳页和原页都可确认；每页只保留一个在途请求，重新聚焦时跳过剩余等待时间。
+    // 挂起授权期间保持单个在途确认请求，切回页面时跳过剩余等待时间立即检查。
     const check = async () => {
       if (busy || finished || controller.signal.aborted) return;
       clearTimeout(timer);
@@ -37,9 +29,8 @@ export function useRegistrationPolling(pending: boolean, refresh: (force?: boole
         }
       } finally {
         busy = false;
-        if (!controller.signal.aborted) {
-          if (finished) setCallback(false);
-          else timer = setTimeout(() => void check(), Math.max(1, delay) * 1000);
+        if (!controller.signal.aborted && !finished) {
+          timer = setTimeout(() => void check(), Math.max(1, delay) * 1000);
         }
       }
     };
@@ -52,5 +43,5 @@ export function useRegistrationPolling(pending: boolean, refresh: (force?: boole
       window.removeEventListener('focus', check);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [enabled, refresh, onError]);
+  }, [pending, refresh, onError]);
 }
