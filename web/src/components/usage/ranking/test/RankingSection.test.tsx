@@ -166,18 +166,40 @@ describe('admin ranking', () => {
     expect(githubRepoLink?.querySelector('svg')).not.toBeNull();
 
     await act(async () => rankingSiteLink!.focus());
-    expect(rankingSiteLink?.getAttribute('aria-describedby')).toBeTruthy();
+    const rankingTipId = rankingSiteLink?.getAttribute('aria-describedby');
+    expect(rankingTipId).toBeTruthy();
     expect(githubRepoLink?.getAttribute('aria-describedby')).toBeNull();
-    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('Website · ranking.router-for.ai');
+    expect(document.getElementById(rankingTipId!)?.textContent).toBe('Website · ranking.router-for.ai');
+
+    await act(async () => {
+      rankingSiteLink!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(rankingSiteLink?.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(rankingTipId!)).toBeNull();
 
     await act(async () => githubRepoLink!.focus());
+    const githubTipId = githubRepoLink?.getAttribute('aria-describedby');
     expect(rankingSiteLink?.getAttribute('aria-describedby')).toBeNull();
-    expect(githubRepoLink?.getAttribute('aria-describedby')).toBeTruthy();
-    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('GitHub · router-for-me/cpa-usage-ranking');
+    expect(githubTipId).toBeTruthy();
+    expect(document.getElementById(githubTipId!)?.textContent).toBe('GitHub · router-for-me/cpa-usage-ranking');
     await act(async () => {
       githubRepoLink!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      githubRepoLink!.blur();
     });
+    expect(githubRepoLink?.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(githubTipId!)).toBeNull();
+    await act(async () => githubRepoLink!.blur());
+
+    await act(async () => {
+      rankingSiteLink!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const hoverTipId = rankingSiteLink?.getAttribute('aria-describedby');
+    expect(hoverTipId).toBeTruthy();
+    expect(document.getElementById(hoverTipId!)?.textContent).toBe('Website · ranking.router-for.ai');
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(rankingSiteLink?.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(hoverTipId!)).toBeNull();
 
     const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
     expect(manageTrigger.querySelector('[data-ranking-status-dot="active"]')).not.toBeNull();

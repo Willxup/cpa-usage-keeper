@@ -1,4 +1,4 @@
-import { useCallback, useId, useImperativeHandle, useMemo, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import rankingIconUrl from '@/assets/ranking-icon.svg';
 import { Button } from '@/components/ui/Button';
@@ -202,7 +202,23 @@ function RankingGithubMark({ className }: { className?: string }) {
 export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuthRequired, action }: Props) {
   const { t } = useTranslation();
   const sourceTipId = useId();
-  const sourceTip = usePortalTooltip();
+  const {
+    tooltip: sourceTooltip,
+    showOnMouseEnter,
+    hideOnMouseLeave,
+    showOnFocus,
+    hideOnBlur,
+    dismiss: dismissSourceTip,
+  } = usePortalTooltip({ trackAnchor: true });
+
+  useEffect(() => {
+    if (!sourceTooltip) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismissSourceTip();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [sourceTooltip, dismissSourceTip]);
   const [board, setBoard] = useState<Board>('overall');
   const [period, setPeriod] = useState<Period>('today');
   const load = useCallback((signal: AbortSignal, force: boolean) => fetchLeaderboard(board, period, signal, force), [board, period]);
@@ -286,7 +302,7 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
         <span className={styles.sourcePrefix}>{t('ranking.service_source_prefix')}</span>
         <div className={styles.sourceIconGroup}>
           {sourceLinks.map((item) => {
-            const isTipOpen = sourceTip.tooltip?.lines[0] === item.label;
+            const isTipOpen = sourceTooltip?.lines[0] === item.label;
             return (
               <a
                 key={item.key}
@@ -297,18 +313,18 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
                 rel="noopener noreferrer"
                 aria-label={item.label}
                 aria-describedby={isTipOpen ? sourceTipId : undefined}
-                onMouseEnter={(e) => sourceTip.showOnMouseEnter([item.label], e.currentTarget)}
-                onMouseLeave={(e) => sourceTip.hideOnMouseLeave(e.currentTarget)}
-                onFocus={(e) => sourceTip.showOnFocus([item.label], e.currentTarget)}
-                onBlur={(e) => sourceTip.hideOnBlur(e.currentTarget)}
-                onKeyDown={(e) => { if (e.key === 'Escape') sourceTip.dismiss(); }}
+                onMouseEnter={(e) => showOnMouseEnter([item.label], e.currentTarget)}
+                onMouseLeave={(e) => hideOnMouseLeave(e.currentTarget)}
+                onFocus={(e) => showOnFocus([item.label], e.currentTarget)}
+                onBlur={(e) => hideOnBlur(e.currentTarget)}
+                onClick={() => dismissSourceTip()}
               >
                 {item.icon}
               </a>
             );
           })}
         </div>
-        <PortalTooltip id={sourceTipId} tooltip={sourceTip.tooltip} />
+        <PortalTooltip id={sourceTipId} tooltip={sourceTooltip} />
       </div>
     </Card>
   );
