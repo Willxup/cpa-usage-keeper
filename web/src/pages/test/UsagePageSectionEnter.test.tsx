@@ -1,0 +1,214 @@
+// @vitest-environment happy-dom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
+import credentialStyles from '@/components/usage/credentials/CredentialSections.module.scss';
+import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
+import { buildUsageActivityFixture } from '@/components/usage/test/activityFixtures';
+import i18n from '@/i18n';
+import type { UsageOverviewResponse } from '@/lib/types';
+import { useUsageStatsStore } from '@/stores';
+
+const api = vi.hoisted(() => ({
+  fetchUsageOverview: vi.fn(),
+  fetchUsageActivity: vi.fn(),
+  fetchUsageOverviewComparisons: vi.fn(),
+  fetchUsageIdentitiesPage: vi.fn(),
+}));
+
+vi.mock('react-chartjs-2', () => ({
+  Bar: () => null,
+  Chart: () => null,
+  Doughnut: () => null,
+  Line: () => null,
+  Scatter: () => null,
+}));
+
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/api')>(),
+  ...api,
+  fetchStatus: async () => ({ timezone: 'UTC' }),
+  fetchVersion: async () => ({ version: 'test' }),
+  fetchCpaApiKeyOptions: async () => ({ options: [] }),
+  fetchCpaApiKeySettings: async () => ({ items: [] }),
+  fetchAuthSessions: async () => ({ items: [] }),
+  fetchUsageQuotaCache: async () => ({ results: [] }),
+  fetchUsageQuotaInspectionStatus: async () => ({}),
+  fetchQuotaAutoRefreshSettings: async () => ({}),
+  fetchUsageQuotaResetCredits: async () => ({}),
+}));
+
+import { UsagePage } from '../UsagePage';
+
+const overviewSnapshot = {
+  timezone: 'UTC',
+  usage: {
+    total_requests: 12,
+    success_count: 12,
+    failure_count: 0,
+    total_tokens: 240,
+  },
+  summary: {
+    total_requests: 12,
+    success_count: 12,
+    failure_count: 0,
+    input_tokens: 160,
+    output_tokens: 80,
+    reasoning_tokens: 0,
+    cache_read_tokens: 0,
+    cache_creation_tokens: 0,
+    total_tokens: 240,
+    total_cost_usd: 0.04,
+    cost_available: true,
+  },
+} as unknown as UsageOverviewResponse;
+
+describe('UsagePage section-enter coordination and tab re-entry keys', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const navigate = async (subpath: string) => {
+    const link = container.querySelector<HTMLAnchorElement>(`[data-dashboard-toolbar] a[href^="/cpa/${subpath}"]`);
+    expect(link, `missing toolbar link for ${subpath}`).not.toBeNull();
+    await act(async () => {
+      link!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    });
+  };
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    await i18n.changeLanguage('en');
+    localStorage.clear();
+    useUsageStatsStore.getState().clearUsageStats();
+    window.__APP_BASE_PATH__ = '/cpa';
+    window.history.replaceState(null, '', '/cpa/overview');
+
+    api.fetchUsageOverview.mockReset();
+    api.fetchUsageActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
+    api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({
+      models: [],
+      api_keys: [],
+      credentials: [],
+      ai_providers: [],
+    });
+    api.fetchUsageIdentitiesPage.mockReset().mockResolvedValue({
+      identities: [],
+      total_count: 0,
+      total_pages: 0,
+      type_counts: [
+        { type: 'codex', count: 2 },
+        { type: 'claude', count: 3 },
+      ],
+    });
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    delete window.__APP_BASE_PATH__;
+    window.history.replaceState(null, '', '/');
+    localStorage.clear();
+    useUsageStatsStore.getState().clearUsageStats();
+    vi.restoreAllMocks();
+  });
+
+  it('holds overview sections pending behind the initial loading overlay, then animates on reveal and cached tab re-entry without replaying on refresh', async () => {
+    const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
+    api.fetchUsageOverview.mockReturnValueOnce(initialOverview.promise);
+
+    await act(async () => root.render(<UsagePage />));
+
+    // 首次无缓存加载期间显示毛玻璃遮罩，三个宏区块保持 pending 占位而不提前空播。
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+    const pendingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(pendingSections).toHaveLength(3);
+    expect(pendingSections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
+    for (const node of pendingSections) {
+      expect(node.classList.contains(overviewStyles.overviewEnterPending)).toBe(true);
+    }
+
+    await act(async () => {
+      initialOverview.resolve(overviewSnapshot);
+      await initialOverview.promise;
+    });
+
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const revealedSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(revealedSections).toHaveLength(3);
+    expect(revealedSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(revealedSections[0].classList.contains(overviewStyles.overviewEnterStep0)).toBe(true);
+    expect(revealedSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
+    expect(revealedSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
+
+    // 同视图手动刷新期间已有 usage 缓存，既不重新盖遮罩也不卸载重建宏区块。
+    const manualRefresh = Promise.withResolvers<UsageOverviewResponse>();
+    api.fetchUsageOverview.mockReturnValueOnce(manualRefresh.promise);
+    const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
+    await act(async () => refreshButton.click());
+
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const refreshingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(refreshingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(refreshingSections[0]).toBe(revealedSections[0]);
+    expect(refreshingSections[1]).toBe(revealedSections[1]);
+    expect(refreshingSections[2]).toBe(revealedSections[2]);
+
+    await act(async () => {
+      manualRefresh.resolve(overviewSnapshot);
+      await manualRefresh.promise;
+    });
+
+    // 切去其他 Tab 再切回 overview：宏区块随分支重挂载，且命中缓存首帧即处于 ready 错峰态。
+    await navigate('settings');
+    expect(container.querySelectorAll('[data-section-enter]')).toHaveLength(0);
+
+    const reentryOverview = Promise.withResolvers<UsageOverviewResponse>();
+    api.fetchUsageOverview.mockReturnValueOnce(reentryOverview.promise);
+    await navigate('overview');
+
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const reenteredSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(reenteredSections).toHaveLength(3);
+    expect(reenteredSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(reenteredSections[0]).not.toBe(revealedSections[0]);
+
+    await act(async () => {
+      reentryOverview.resolve(overviewSnapshot);
+      await reentryOverview.promise;
+    });
+  });
+
+  it('remounts CredentialProviderFilterBar across credentials and ai-provider tabs while preserving it on in-tab filter clicks', async () => {
+    window.history.replaceState(null, '', '/cpa/credentials');
+    await act(async () => root.render(<UsagePage />));
+
+    const credentialsToolbar = container.querySelector<HTMLElement>('[role="toolbar"]')!;
+    expect(credentialsToolbar).not.toBeNull();
+    expect(credentialsToolbar.classList.contains(credentialStyles.credentialFilterBarEnter)).toBe(true);
+
+    const claudeFilter = Array.from(credentialsToolbar.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+      button.textContent?.startsWith('Claude'),
+    );
+    expect(claudeFilter).toBeDefined();
+    await act(async () => claudeFilter!.click());
+    expect(container.querySelector('[role="toolbar"]')).toBe(credentialsToolbar);
+
+    await navigate('ai-provider');
+    const aiProviderToolbar = container.querySelector<HTMLElement>('[role="toolbar"]')!;
+    expect(aiProviderToolbar).not.toBeNull();
+    expect(aiProviderToolbar).not.toBe(credentialsToolbar);
+    expect(aiProviderToolbar.classList.contains(credentialStyles.credentialFilterBarEnter)).toBe(true);
+
+    await navigate('credentials');
+    const reenteredCredentialsToolbar = container.querySelector<HTMLElement>('[role="toolbar"]')!;
+    expect(reenteredCredentialsToolbar).not.toBeNull();
+    expect(reenteredCredentialsToolbar).not.toBe(aiProviderToolbar);
+    expect(reenteredCredentialsToolbar.classList.contains(credentialStyles.credentialFilterBarEnter)).toBe(true);
+  });
+});
