@@ -26,18 +26,20 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	ctx := t.Context()
 	store := ranking.NewSettings(db)
 	var status atomic.Int32
-	var lastStartAvatar, lastReturnTo string
+	var lastStartAvatar string
 	status.Store(202)
 	now := time.Now().UTC()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/clients/register/start":
-			var body ranking.StartRequest
+			var body map[string]string
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Errorf("decode start body: %v", err)
 			}
-			lastStartAvatar = body.AvatarID
-			lastReturnTo = body.ReturnTo
+			if _, ok := body["return_to"]; ok {
+				t.Error("start body included return_to")
+			}
+			lastStartAvatar = body["avatar_id"]
 			c, err := store.LoadClient(r.Context())
 			if err != nil || len(c.WriterSecret) != 43 || r.Header.Get("Authorization") != "Bearer "+c.WriterSecret {
 				t.Error("secret not persisted before start")
@@ -51,6 +53,8 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 				io.WriteString(w, `{"error":{"code":"registration_request_expired"}}`)
 			case 403:
 				io.WriteString(w, `{"error":{"code":"github_authorization_denied"}}`)
+			case 409:
+				io.WriteString(w, `{"error":{"code":"github_account_seat_limit"}}`)
 			case 503:
 				io.WriteString(w, `{"error":{"code":"registration_closed"}}`)
 			case 200, 201:
@@ -65,14 +69,9 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	defer srv.Close()
 	var cpaCalls int
 	s := ranking.NewService(db, identityFunc(func(context.Context) (string, error) { cpaCalls++; return "", errors.New("old CPA") }), ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
-	for _, invalid := range []string{"ftp://x/", "/relative", "https://user@example.com", "http://:80/"} {
-		if _, err := s.StartRegistration(ctx, "", invalid); !errors.Is(err, ranking.ErrInvalidRequest) {
-			t.Fatal("invalid return_to accepted", invalid)
-		}
-	}
 	start := func() {
 		t.Helper()
-		out, err := s.StartRegistration(ctx, "1", "http://127.0.0.1:8080/sub/ranking?oauth=1")
+		out, err := s.StartRegistration(ctx, "1")
 		if err != nil || !out.ExpiresAt.Equal(now.Add(10*time.Minute)) {
 			t.Fatal(out, err)
 		}
@@ -97,24 +96,31 @@ func TestRankingRegistrationLifecycle(t *testing.T) {
 	if err != nil || st.Status != "unregistered" || st.PendingAuthorizeURL != "" {
 		t.Fatal(st, err)
 	}
-	if _, err := s.StartRegistration(ctx, "", ""); err != nil {
-		t.Fatal("empty return_to rejected", err)
+	if _, err := s.StartRegistration(ctx, ""); err != nil {
+		t.Fatal("could not restart expired registration", err)
 	}
-	if lastStartAvatar != "" || lastReturnTo != "" {
-		t.Fatalf("expired pending avatar or empty return_to leaked: avatar=%q return_to=%q", lastStartAvatar, lastReturnTo)
+	if lastStartAvatar != "" {
+		t.Fatalf("expired pending avatar leaked: %q", lastStartAvatar)
 	}
 	if err := s.CancelPendingRegistration(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []int32{410, 403, 503} {
+	for _, code := range []int32{410, 403, 409, 503} {
 		start()
 		status.Store(code)
-		if _, err := s.CompleteRegistration(ctx); err == nil {
-			t.Fatal("expected failed registration")
+		var remote *ranking.HTTPError
+		if _, err := s.CompleteRegistration(ctx); !errors.As(err, &remote) || remote.Status != int(code) {
+			t.Fatalf("expected upstream registration error %d: %v", code, err)
 		}
-		v, _ := store.LoadClient(ctx)
-		if v.Status != "unregistered" || v.WriterSecret != c.WriterSecret || v.PendingRequestID != "" {
-			t.Fatal("pending cleanup lost unbound credential")
+		v, err := store.LoadClient(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Status != "unregistered" || v.PendingRequestID != "" || v.PendingAvatarID != "" || v.PendingAuthorizeURL != "" || v.PendingExpiresAt != nil {
+			t.Fatalf("upstream error %d did not clear pending registration", code)
+		}
+		if v.WriterSecret != c.WriterSecret || v.ServerID != c.ServerID {
+			t.Fatalf("upstream error %d changed unbound credentials", code)
 		}
 	}
 	start()
@@ -195,9 +201,8 @@ func TestRankingRegistrationReopenAndDisabledSeat(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL})
-	const returnTo = "https://keeper.example/ranking?ranking_oauth=1"
 	for i, avatar := range []string{"7", ""} {
-		auth, err := s.StartRegistration(ctx, avatar, returnTo)
+		auth, err := s.StartRegistration(ctx, avatar)
 		if err != nil || auth.AuthorizeURL != fmt.Sprintf("https://ranking.example/auth/%d", i+1) {
 			t.Fatal("unexpected authorization URL", auth, err)
 		}
@@ -215,7 +220,7 @@ func TestRankingRegistrationReopenAndDisabledSeat(t *testing.T) {
 		t.Fatal("unbound disabled rejection must reset to unregistered with credential intact", c, err)
 	}
 	unbanned.Store(true)
-	if _, err := s.StartRegistration(ctx, "7", returnTo); err != nil {
+	if _, err := s.StartRegistration(ctx, "7"); err != nil {
 		t.Fatal("could not retry registration after unban", err)
 	}
 	if third := <-credentials; third != first {
@@ -444,8 +449,7 @@ func TestActivationDaySkipsPreJoinYesterdayAndCatchesUpNextDay(t *testing.T) {
 	defer srv.Close()
 
 	s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
-	const returnTo = "https://keeper.example/ranking?ranking_oauth=1"
-	if _, err := s.StartRegistration(ctx, "", returnTo); err != nil {
+	if _, err := s.StartRegistration(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CompleteRegistration(ctx); err != nil {
@@ -485,7 +489,7 @@ func TestActivationDaySkipsPreJoinYesterdayAndCatchesUpNextDay(t *testing.T) {
 	}
 	synced = nil
 	now = rejoinDay
-	if _, err := s.StartRegistration(ctx, "", returnTo); err != nil {
+	if _, err := s.StartRegistration(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CompleteRegistration(ctx); err != nil {

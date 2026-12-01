@@ -8,8 +8,7 @@ import { MainActionButton } from '@/components/ui/MainActionButton';
 import { Modal } from '@/components/ui/Modal';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { IconChevronDown } from '@/components/ui/icons';
-import { isCPAMCEmbed } from '@/embed/cpamcEmbed';
-import { ApiError, appPath } from '@/lib/api';
+import { ApiError } from '@/lib/api';
 import { formatRankingTime } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
 import { cancelRegistration, startRegistration, syncRanking, withdrawRanking, type RankingStatus } from './rankingApi';
@@ -68,7 +67,8 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
     await refresh(force);
   }, [refresh]);
 
-  useRegistrationPolling(pending, reconcile, handleError);
+  // 重开或取消期间中止旧轮询，待新授权就绪后重新轮询。
+  useRegistrationPolling(pending && !busy, reconcile, handleError);
 
   const run = async (name: string, action: () => Promise<unknown>) => {
     setFailed(false);
@@ -207,18 +207,12 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
   }, [step, viewKey, catalog.loading]);
 
   const authorize = async (selectedAvatar?: string) => {
-    let returnTo: string | undefined;
-    if (!isCPAMCEmbed()) {
-      const url = new URL(appPath('/ranking'), window.location.origin);
-      url.searchParams.set('ranking_oauth', '1');
-      returnTo = url.href;
-    }
     // 点击时先打开空窗，等新的一次性授权链接返回后再导航。
     const popup = window.open('about:blank', '_blank');
     if (!popup) throw new Error('Authorization popup blocked');
     popup.opener = null;
     try {
-      const { authorize_url } = await startRegistration(selectedAvatar, returnTo);
+      const { authorize_url } = await startRegistration(selectedAvatar);
       if (!/^https?:\/\//i.test(authorize_url)) throw new Error('Invalid authorization URL');
       popup.location.replace(authorize_url);
     } catch (err) {

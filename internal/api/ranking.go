@@ -14,7 +14,7 @@ import (
 
 type RankingProvider interface {
 	Status(context.Context) (ranking.Status, error)
-	StartRegistration(context.Context, string, string) (ranking.Authorization, error)
+	StartRegistration(context.Context, string) (ranking.Authorization, error)
 	CompleteRegistration(context.Context) (ranking.Completion, error)
 	CancelPendingRegistration(context.Context) error
 	TriggerSync(context.Context) error
@@ -76,13 +76,12 @@ func registerRankingRoutes(group *gin.RouterGroup, h *authHandler, p RankingProv
 	admin.POST("/register/start", func(c *gin.Context) {
 		var body struct {
 			AvatarID string `json:"avatar_id"`
-			ReturnTo string `json:"return_to"`
 		}
 		if c.ShouldBindJSON(&body) != nil {
 			rankingError(c, ranking.ErrInvalidRequest)
 			return
 		}
-		out, err := p.StartRegistration(c.Request.Context(), body.AvatarID, body.ReturnTo)
+		out, err := p.StartRegistration(c.Request.Context(), body.AvatarID)
 		if err != nil {
 			rankingError(c, err)
 			return

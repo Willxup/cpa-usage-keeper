@@ -156,6 +156,13 @@ func TestRankingAPIRegistrationResponses(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/clients/register/start":
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode start body: %v", err)
+			}
+			if _, ok := body["return_to"]; ok {
+				t.Error("start body included return_to")
+			}
 			io.WriteString(w, `{"request_id":"req","authorize_url":"https://ranking.example/auth"}`)
 		case "/v1/clients/withdraw":
 			w.WriteHeader(http.StatusUnauthorized)
@@ -185,7 +192,7 @@ func TestRankingAPIRegistrationResponses(t *testing.T) {
 	}
 	start := func() {
 		t.Helper()
-		res := post("register/start", `{"return_to":"http://localhost:8080/ranking"}`)
+		res := post("register/start", "{}")
 		var out ranking.Authorization
 		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &out) != nil || out.AuthorizeURL == "" || out.ExpiresAt.IsZero() {
 			t.Fatal("bad start response", res.Code)

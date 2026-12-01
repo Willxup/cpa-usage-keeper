@@ -10,12 +10,22 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const fetchMock = vi.fn<typeof fetch>();
 let root: Root, host: HTMLDivElement, state: Participation, completed: boolean;
 const calls = () => fetchMock.mock.calls.map(([input]) => String(input));
+const completeCalls = () => calls().filter((path) => path.endsWith('/register/complete'));
 const click = async (text: string) => {
   const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === text && !b.disabled);
   expect(button, `missing button ${text}`).toBeDefined();
   await act(async () => button!.click());
 };
 const json = (value: unknown, status = 200) => Response.json(value, { status });
+const deferFirstCompletion = () => {
+  const response = Promise.withResolvers<Response>();
+  const respond = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input, init) => {
+    if (String(input).endsWith('/register/complete') && completeCalls().length === 1) return response.promise;
+    return respond(input, init);
+  });
+  return response;
+};
 const mockPopup = () => {
   const popup = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
   vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
@@ -113,6 +123,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   host.remove();
   delete window.__APP_BASE_PATH__;
   vi.restoreAllMocks();
@@ -396,7 +407,7 @@ describe('admin ranking', () => {
     // Join directly without picking a fallback avatar -> omits avatar_id
     await click('Agree & authorize');
     const firstStart = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
-    expect(JSON.parse(String(firstStart[1]?.body))).toEqual({ return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    expect(JSON.parse(String(firstStart[1]?.body))).toEqual({});
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
     expect(document.body.textContent).toContain('Open authorization page');
 
@@ -418,7 +429,7 @@ describe('admin ranking', () => {
     await click('Agree & authorize');
     const registerCalls = fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/register/start'));
     const secondStart = registerCalls[registerCalls.length - 1]!;
-    expect(JSON.parse(String(secondStart[1]?.body))).toEqual({ avatar_id: '3', return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    expect(JSON.parse(String(secondStart[1]?.body))).toEqual({ avatar_id: '3' });
 
     completed = true;
     await act(async () => { window.dispatchEvent(new Event('focus')); });
@@ -449,29 +460,145 @@ describe('admin ranking', () => {
     await click('Open authorization page');
     const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'));
     expect(start?.[1]?.method).toBe('POST');
-    expect(JSON.parse(String(start?.[1]?.body))).toEqual({ return_to: `${window.location.origin}/sub/ranking?ranking_oauth=1` });
+    expect(JSON.parse(String(start?.[1]?.body))).toEqual({});
     expect(popup.opener).toBeNull();
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
   });
 
-  it('consumes the OAuth return flag once without removing embed mode and omits return_to when starting OAuth inside CPAMC embed', async () => {
-    window.history.replaceState(null, '', '/sub/ranking?embed=cpamc&ranking_oauth=1');
-    completed = true;
+  it('ignores an expired completion response arriving while reopening authorization', async () => {
+    vi.useFakeTimers();
+    state = 'pending_oauth';
+    const oldComplete = deferFirstCompletion();
+    const newStart = Promise.withResolvers<Response>();
+    mockPopup();
     await render();
-    expect(window.location.search).toBe('?embed=cpamc');
-    expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
-    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    await click('Pending authorization');
+    expect(completeCalls()).toHaveLength(1);
 
-    await act(async () => root.unmount());
-    root = createRoot(host);
+    fetchMock.mockReturnValueOnce(newStart.promise);
+    await click('Open authorization page');
+    expect(calls()).toContain('/sub/api/v1/ranking/register/start');
+    await act(async () => {
+      state = 'unregistered';
+      oldComplete.resolve(json({ error: { code: 'registration_request_expired' } }, 410));
+    });
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+    expect(completeCalls()).toHaveLength(1);
+
+    await act(async () => {
+      state = 'pending_oauth';
+      newStart.resolve(json({ authorize_url: 'https://example.org/authorize' }));
+    });
+    expect(completeCalls()).toHaveLength(2);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Open authorization page');
+
+    completed = true;
+    await act(async () => vi.advanceTimersByTimeAsync(9000));
+    expect(completeCalls()).toHaveLength(3);
+    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('restarts polling after reopening while an expired completion is still refreshing status', async () => {
+    vi.useFakeTimers();
+    state = 'pending_oauth';
+    const oldComplete = deferFirstCompletion();
+    const oldStatus = Promise.withResolvers<void>();
+    const newStart = Promise.withResolvers<Response>();
+    const respond = fetchMock.getMockImplementation()!;
+    mockPopup();
+    await render();
+    await click('Pending authorization');
+
+    fetchMock.mockImplementationOnce(async (input, init) => {
+      expect(String(input)).toBe('/sub/api/v1/ranking/status');
+      await oldStatus.promise;
+      return respond(input, init);
+    });
+    await act(async () => {
+      state = 'unregistered';
+      oldComplete.resolve(json({ error: { code: 'registration_request_expired' } }, 410));
+    });
+    expect(calls().filter((path) => path.endsWith('/status'))).toHaveLength(2);
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('The ranking action failed. Try again.');
+
+    fetchMock.mockReturnValueOnce(newStart.promise);
+    await click('Open authorization page');
+    expect(calls()).toContain('/sub/api/v1/ranking/register/start');
+    // 旧状态刷新在新注册写入后读到 pending_oauth。
+    state = 'pending_oauth';
+    await act(async () => oldStatus.resolve());
+    expect(completeCalls()).toHaveLength(1);
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+
+    await act(async () => newStart.resolve(json({ authorize_url: 'https://example.org/authorize' })));
+    expect(completeCalls()).toHaveLength(2);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Open authorization page');
+
+    completed = true;
+    await act(async () => vi.advanceTimersByTimeAsync(9000));
+    expect(completeCalls()).toHaveLength(3);
+    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('polls at the requested interval after starting authorization in CPAMC embed and closes the dialog on success', async () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, '', '/sub/ranking?embed=cpamc');
     state = 'unregistered';
     const popup = mockPopup();
     await render();
+    expect(completeCalls()).toHaveLength(0);
     await click('Join Leaderboard');
     await click('Agree & authorize');
-    const start = fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/register/start')).pop()!;
+
+    const start = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/register/start'))!;
     expect(JSON.parse(String(start[1]?.body))).toEqual({});
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
+    expect(completeCalls()).toHaveLength(1);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Open authorization page');
+    expect(calls()).not.toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+
+    completed = true;
+    await act(async () => vi.advanceTimersByTimeAsync(8999));
+    expect(completeCalls()).toHaveLength(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(completeCalls()).toHaveLength(2);
+    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
+    // 等待弹窗退场动画结束。
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('stops polling and shows an error in the join dialog when the GitHub account reaches its seat limit', async () => {
+    vi.useFakeTimers();
+    state = 'unregistered';
+    mockPopup();
+    await render();
+    await click('Join Leaderboard');
+    await click('Agree & authorize');
+    expect(completeCalls()).toHaveLength(1);
+
+    fetchMock.mockImplementationOnce(async () => {
+      state = 'unregistered';
+      return json({ error: { code: 'github_account_seat_limit' } }, 409);
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(9000));
+    expect(completeCalls()).toHaveLength(2);
+    expect(host.textContent).toContain('Join Leaderboard');
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('Agree & authorize');
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toBe('The ranking action failed. Try again.');
+    expect(calls()).not.toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    expect(completeCalls()).toHaveLength(2);
   });
 
   it('stops polling and refreshes status when registration_closed is returned on completion', async () => {
@@ -487,10 +614,10 @@ describe('admin ranking', () => {
       return json(snapshot);
     });
     await render();
-    expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
+    expect(completeCalls()).toHaveLength(1);
     expect(host.textContent).toContain('Join Leaderboard');
     await act(async () => { window.dispatchEvent(new Event('focus')); });
-    expect(calls().filter((path) => path.endsWith('/register/complete'))).toHaveLength(1);
+    expect(completeCalls()).toHaveLength(1);
   });
 
   it('uses shared danger Badge for restricted seats and danger InlineNotice for modal retryable errors', async () => {
