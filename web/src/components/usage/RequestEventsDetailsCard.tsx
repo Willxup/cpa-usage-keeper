@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { IconButton } from '@/components/ui/IconButton';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
@@ -94,14 +95,15 @@ function UserAgentCopyButton({ value }: { value: string }) {
       ? 'usage_stats.request_events_log_copy_failed_section'
       : 'usage_stats.request_events_log_copy_section', { section: t('usage_stats.user_agent') });
   return (
-    <button
-      type="button"
-      className={`${styles.apiKeySettingsCopyIconButton} ${styles.requestEventsMetadataCopyButton} ${copyState === 'copied' ? styles.apiKeySettingsCopyIconButtonCopied : ''} ${copyState === 'failed' ? styles.requestEventsLogSectionCopyButtonFailed : ''}`.trim()}
-      aria-label={label}
+    <IconButton
+      size="xs"
+      variant="ghost"
+      className={`${styles.requestEventsMetadataCopyButton} ${copyState === 'copied' ? styles.requestEventsMetadataCopyButtonCopied : ''} ${copyState === 'failed' ? styles.requestEventsMetadataCopyButtonFailed : ''}`.trim()}
+      ariaLabel={label}
       onClick={() => void handleCopy()}
     >
       {copyState === 'copied' ? <IconCheck width="1em" height="1em" /> : <IconCopy width="1em" height="1em" />}
-    </button>
+    </IconButton>
   );
 }
 

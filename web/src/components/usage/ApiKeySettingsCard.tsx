@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
@@ -172,14 +173,15 @@ function ApiKeyIdentityCard({ item, saving, copied, onCopy, onSaveAlias, renderS
       <div className={styles.apiKeySettingsHeader}>
         <span className={`${styles.sessionSettingsSource} ${plugin ? styles.apiKeySettingsPluginBadge : styles.sessionSettingsSourceStandard}`}>{t(plugin ? 'usage_stats.api_key_settings_plugin' : 'usage_stats.api_key_settings_native')}</span>
         {!plugin && <div className={styles.apiKeySettingsKeyActions}>
-          <button type="button" className={styles.apiKeySettingsCopyIconButton} aria-label={toggleLabel} aria-pressed={revealed}
+          <IconButton size="xs" variant="ghost" ariaLabel={toggleLabel} aria-pressed={revealed}
             onClick={() => setRevealed((current) => !current)}>
             {revealed ? <IconEye size={14} /> : <IconEyeOff size={14} />}
-          </button>
-          <button type="button" className={`${styles.apiKeySettingsCopyIconButton} ${copied ? styles.apiKeySettingsCopyIconButtonCopied : ''}`.trim()}
-            onClick={() => void onCopy(item)} disabled={!item.apiKey} aria-label={copyLabel}>
+          </IconButton>
+          <IconButton size="xs" variant="ghost"
+            className={copied ? styles.apiKeySettingsCopyIconButtonCopied : undefined}
+            onClick={() => void onCopy(item)} disabled={!item.apiKey} ariaLabel={copyLabel}>
             {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-          </button>
+          </IconButton>
         </div>}
       </div>
       <div className={styles.apiKeySettingsName}>
