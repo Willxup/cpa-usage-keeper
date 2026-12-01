@@ -2167,6 +2167,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               <>
                 {credentialsData.error && <div className={styles.errorBox}>{credentialsData.error}</div>}
                 <CredentialProviderFilterBar
+                  key={activeCredentialProviderFilterScope}
                   scope={activeCredentialProviderFilterScope}
                   typeCounts={credentialTypeCountsForProviderFilter}
                   value={activeCredentialProviderFilter}
