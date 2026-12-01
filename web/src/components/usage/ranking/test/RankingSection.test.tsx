@@ -144,12 +144,40 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-ranking-podium-rank="2"]')?.textContent).toContain('NO.2');
     expect(host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')?.style.getPropertyValue('--podium-ratio')).toBe('0.9245');
 
-    const sourceLink = host.querySelector<HTMLAnchorElement>('a[href="https://github.com/router-for-me/cpa-usage-ranking"]');
-    expect(sourceLink).not.toBeNull();
-    expect(sourceLink?.getAttribute('target')).toBe('_blank');
-    expect(sourceLink?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(sourceLink?.textContent).toBe('cpa-usage-ranking');
-    expect(host.querySelector('[data-ranking-source-footer]')?.textContent).toContain('Source');
+    const sourceFooter = host.querySelector<HTMLElement>('[data-ranking-source-footer]')!;
+    expect(sourceFooter).not.toBeNull();
+    expect(sourceFooter.textContent).toBe('Powered By');
+
+    const sourceLinks = Array.from(sourceFooter.querySelectorAll<HTMLAnchorElement>('a'));
+    expect(sourceLinks).toHaveLength(2);
+    const [rankingSiteLink, githubRepoLink] = sourceLinks;
+    expect(rankingSiteLink?.getAttribute('href')).toBe('https://ranking.router-for.ai');
+    expect(rankingSiteLink?.getAttribute('target')).toBe('_blank');
+    expect(rankingSiteLink?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(rankingSiteLink?.getAttribute('aria-label')).toBe('Website · ranking.router-for.ai');
+    expect(rankingSiteLink?.textContent).toBe('');
+    expect(rankingSiteLink?.querySelector('img')).not.toBeNull();
+
+    expect(githubRepoLink?.getAttribute('href')).toBe('https://github.com/router-for-me/cpa-usage-ranking');
+    expect(githubRepoLink?.getAttribute('target')).toBe('_blank');
+    expect(githubRepoLink?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(githubRepoLink?.getAttribute('aria-label')).toBe('GitHub · router-for-me/cpa-usage-ranking');
+    expect(githubRepoLink?.textContent).toBe('');
+    expect(githubRepoLink?.querySelector('svg')).not.toBeNull();
+
+    await act(async () => rankingSiteLink!.focus());
+    expect(rankingSiteLink?.getAttribute('aria-describedby')).toBeTruthy();
+    expect(githubRepoLink?.getAttribute('aria-describedby')).toBeNull();
+    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('Website · ranking.router-for.ai');
+
+    await act(async () => githubRepoLink!.focus());
+    expect(rankingSiteLink?.getAttribute('aria-describedby')).toBeNull();
+    expect(githubRepoLink?.getAttribute('aria-describedby')).toBeTruthy();
+    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('GitHub · router-for-me/cpa-usage-ranking');
+    await act(async () => {
+      githubRepoLink!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      githubRepoLink!.blur();
+    });
 
     const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
     expect(manageTrigger.querySelector('[data-ranking-status-dot="active"]')).not.toBeNull();

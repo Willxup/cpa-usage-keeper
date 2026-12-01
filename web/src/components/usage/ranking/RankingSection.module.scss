@@ -991,37 +991,96 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 18px var(--keeper-card-header-padding-x, 22px) 18px;
+  gap: 6px;
+  padding: 14px var(--keeper-card-header-padding-x, 22px) 16px;
   color: var(--text-tertiary);
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 1;
 }
 
 .sourcePrefix {
+  display: inline-block;
   color: var(--text-tertiary);
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  line-height: 1;
+  user-select: none;
+  // 裁剪字体上下行框与降部留白，并对底重柱状图标做 0.5px 视觉重心微调
+  text-box: trim-both cap alphabetic;
+  transform: translateY(0.5px);
+
+  @supports not (text-box: trim-both cap alphabetic) {
+    transform: translateY(1px);
+  }
 }
 
-.sourceLink {
+// 负右边距抵消末尾图标透明热区留白，使右侧图标视觉边缘与表格末列对齐
+.sourceIconGroup {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--text-secondary);
-  font-weight: 600;
-  text-decoration: none;
-  border-radius: 4px;
-  transition: color $transition-fast;
+  gap: 2px;
+  margin-right: -5px;
+}
 
-  &:hover {
+.sourceIconLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: color $transition-fast, box-shadow $transition-fast;
+
+  &:hover,
+  &:focus-visible {
     color: var(--text-primary);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+
+    .sourceIconBrand {
+      opacity: 1;
+      transform: translateY(-1px) scale(1.25);
+      filter: drop-shadow(0 2px 6px rgba(236, 98, 61, 0.26));
+    }
+
+    .sourceIconGithub {
+      opacity: 1;
+      transform: translateY(-1px) scale(1.25);
+      filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.16));
+    }
+  }
+
+  &:active {
+    .sourceIconBrand,
+    .sourceIconGithub {
+      transform: scale(1.08);
+    }
   }
 
   &:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 2px;
+    outline: none;
+    box-shadow: var(--keeper-focus-ring);
   }
+}
+
+.sourceIconBrand,
+.sourceIconGithub {
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.86;
+  transform-origin: center;
+  transition: transform 0.22s $spring-ease, opacity 0.18s ease, filter 0.22s ease;
+}
+
+.sourceIconBrand {
+  width: 18px;
+  height: 18px;
+  transform: translateY(-0.5px);
+}
+
+.sourceIconGithub {
+  width: 15.5px;
+  height: 15.5px;
 }
 
 @media (max-width: 960px) {
@@ -1135,7 +1194,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sourceFooter {
-    padding: 14px 16px 16px;
+    padding: 12px 16px 14px;
   }
 }
 
@@ -1147,7 +1206,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   .tableRow,
   .table td,
   .rowAvatarFrame,
-  .metricFill {
+  .metricFill,
+  .sourceIconLink,
+  .sourceIconBrand,
+  .sourceIconGithub {
     animation: none;
     transition: none;
   }
@@ -1160,7 +1222,14 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
     animation: none;
   }
 
-  .tableRow:hover .rowAvatarFrame {
+  .tableRow:hover .rowAvatarFrame,
+  .sourceIconLink:hover .sourceIconGithub,
+  .sourceIconLink:focus-visible .sourceIconGithub {
     transform: none;
+  }
+
+  .sourceIconLink:hover .sourceIconBrand,
+  .sourceIconLink:focus-visible .sourceIconBrand {
+    transform: translateY(-0.5px);
   }
 }

@@ -21,7 +21,9 @@ export const rankingEn = {
   interval: 'Interval: UTC {{start}} to {{end}} (exclusive)',
   rank: 'Rank', participant: 'Participant', this_instance: 'My Rank', metric_overall: 'Score', metric_usage: 'Token usage', metric_cache: 'Cache reuse rate', metric_success: 'Reliability score', metric_ttft: 'Mean TTFT', ttft_fastest: 'Fastest',
   total_tokens: 'Tokens', request_count: 'Requests', success_rate: 'Actual success rate', cache_read_rate: 'Cache reuse rate', ttft_mean_ms: 'Mean first-token latency', latency_mean_ms: 'Mean total latency', points: 'pts',
-  service_source_prefix: 'Source',
+  service_source_prefix: 'Powered By',
+  service_site_label: 'Website · ranking.router-for.ai',
+  service_repo_label: 'GitHub · router-for-me/cpa-usage-ranking',
   empty_title: 'No leaderboard entries', not_ready_title: 'Leaderboard cache is being generated. Refresh later.', load_failed: 'Could not load ranking data.', action_failed: 'The ranking action failed. Try again.',
 };
 export const rankingZh: typeof rankingEn = {
@@ -42,7 +44,9 @@ export const rankingZh: typeof rankingEn = {
   help_success: '按实际成功率的 Wilson 置信下限计分，得分越高排名越靠前。', help_ttft: '实测平均首字延迟，越低排名越靠前。', interval: '统计区间：UTC {{start}} ~ {{end}}（不含结束日）',
   rank: '排名', participant: '参与者', this_instance: '我的排名', metric_overall: '总分', metric_usage: 'Token 用量', metric_cache: '缓存复用率', metric_success: '成功率得分', metric_ttft: '平均首字', ttft_fastest: '最快',
   total_tokens: 'Token', request_count: '请求数', success_rate: '实际成功率', cache_read_rate: '缓存复用率', ttft_mean_ms: '平均首字延迟', latency_mean_ms: '平均总延迟', points: '分',
-  service_source_prefix: 'Source',
+  service_source_prefix: 'Powered By',
+  service_site_label: '官网 · ranking.router-for.ai',
+  service_repo_label: 'GitHub · router-for-me/cpa-usage-ranking',
   empty_title: '暂无上榜数据', not_ready_title: '榜单缓存生成中，请稍后刷新', load_failed: '排行榜数据加载失败', action_failed: '参榜操作失败，请重试',
 };
 export const rankingTw: typeof rankingEn = {
@@ -63,6 +67,8 @@ export const rankingTw: typeof rankingEn = {
   help_success: '按實際成功率的 Wilson 信賴下限計分，得分越高排名越靠前。', help_ttft: '實測平均首字延遲，越低排名越靠前。', interval: '統計區間：UTC {{start}} ~ {{end}}（不含結束日）',
   rank: '排名', participant: '參與者', this_instance: '我的排名', metric_overall: '總分', metric_usage: 'Token 用量', metric_cache: '快取複用率', metric_success: '成功率得分', metric_ttft: '平均首字', ttft_fastest: '最快',
   total_tokens: 'Token', request_count: '請求數', success_rate: '實際成功率', cache_read_rate: '快取複用率', ttft_mean_ms: '平均首字延遲', latency_mean_ms: '平均總延遲', points: '分',
-  service_source_prefix: 'Source',
+  service_source_prefix: 'Powered By',
+  service_site_label: '官網 · ranking.router-for.ai',
+  service_repo_label: 'GitHub · router-for-me/cpa-usage-ranking',
   empty_title: '暫無上榜資料', not_ready_title: '榜單快取產生中，請稍後重新整理', load_failed: '排行榜資料載入失敗', action_failed: '參榜操作失敗，請重試',
 };
