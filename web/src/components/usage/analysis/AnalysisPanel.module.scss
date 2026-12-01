@@ -7,6 +7,23 @@
   gap: 18px;
 }
 
+// 按面板既有的行级区块错峰入场，配对双栏整行同动以保护标题高度同步测量。
+.enterStep0 {
+  @include section-enter(0);
+}
+
+.enterStep1 {
+  @include section-enter(1);
+}
+
+.enterStep2 {
+  @include section-enter(2);
+}
+
+.enterStep3 {
+  @include section-enter(3);
+}
+
 .analysisCard {
   padding: var(--keeper-card-padding);
   min-width: 0;
