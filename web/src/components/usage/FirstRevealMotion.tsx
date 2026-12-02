@@ -11,14 +11,20 @@ import {
 
 export interface FirstRevealRegistry {
   completed: ReadonlySet<string>;
-  markCompleted: (scopeKey: string) => void;
+  epoch: number;
+  markCompleted: (scopeKey: string, expectedEpoch?: number) => void;
   reset: () => void;
 }
 
 export function useFirstRevealRegistry(): FirstRevealRegistry {
   const [completed, setCompleted] = useState<ReadonlySet<string>>(() => new Set());
+  const [epoch, setEpoch] = useState(0);
+  const epochRef = useRef(0);
 
-  const markCompleted = useCallback((scopeKey: string) => {
+  const markCompleted = useCallback((scopeKey: string, expectedEpoch?: number) => {
+    if (expectedEpoch !== undefined && expectedEpoch !== epochRef.current) {
+      return;
+    }
     setCompleted((previous) => {
       if (previous.has(scopeKey)) {
         return previous;
@@ -30,12 +36,14 @@ export function useFirstRevealRegistry(): FirstRevealRegistry {
   }, []);
 
   const reset = useCallback(() => {
+    epochRef.current += 1;
+    setEpoch(epochRef.current);
     setCompleted((previous) => (previous.size === 0 ? previous : new Set()));
   }, []);
 
   return useMemo(
-    () => ({ completed, markCompleted, reset }),
-    [completed, markCompleted, reset],
+    () => ({ completed, epoch, markCompleted, reset }),
+    [completed, epoch, markCompleted, reset],
   );
 }
 
@@ -48,6 +56,12 @@ export interface UseFirstRevealGateOptions {
   holdMs?: number;
 }
 
+interface FirstRevealGateSession {
+  signature: string;
+  epoch: number;
+  sealed: boolean;
+}
+
 export function useFirstRevealGate({
   registry,
   scopeKey,
@@ -56,10 +70,48 @@ export function useFirstRevealGate({
   lockSignature = '',
   holdMs = 680,
 }: UseFirstRevealGateOptions): boolean {
-  const { completed, markCompleted } = registry;
+  const { completed, epoch, markCompleted } = registry;
   const isCompleted = completed.has(scopeKey);
-  const startedRef = useRef<{ startedAt: number; signature: string } | null>(null);
+  const [session, setSession] = useState<FirstRevealGateSession | null>(null);
+  const startedRef = useRef<{ startedAt: number; epoch: number } | null>(null);
   const unmountArchiveTimerRef = useRef<number | null>(null);
+
+  const currentSession = session !== null && session.epoch === epoch ? session : null;
+  let nextSession: FirstRevealGateSession | null = currentSession;
+
+  if (isCompleted) {
+    nextSession = null;
+  } else if (currentSession !== null) {
+    if (
+      currentSession.sealed
+      || !enabled
+      || !ready
+      || currentSession.signature !== lockSignature
+    ) {
+      // 首次展示窗口内若视图失活、数据回落加载或查询条件变化，在渲染阶段立即封口，避免首帧闪 0 或重播。
+      nextSession = currentSession.sealed
+        ? currentSession
+        : { ...currentSession, sealed: true };
+    }
+  } else if (enabled && ready) {
+    nextSession = { signature: lockSignature, epoch, sealed: false };
+  }
+
+  if (
+    nextSession !== session
+    && (
+      nextSession === null
+      || session === null
+      || nextSession.epoch !== session.epoch
+      || nextSession.signature !== session.signature
+      || nextSession.sealed !== session.sealed
+    )
+  ) {
+    setSession(nextSession);
+  }
+
+  const sealedEpoch = nextSession?.sealed ? nextSession.epoch : null;
+  const active = !isCompleted && nextSession !== null && !nextSession.sealed && enabled && ready;
 
   useEffect(() => {
     if (unmountArchiveTimerRef.current !== null) {
@@ -67,57 +119,59 @@ export function useFirstRevealGate({
       unmountArchiveTimerRef.current = null;
     }
 
+    if (startedRef.current !== null && startedRef.current.epoch !== epoch) {
+      startedRef.current = null;
+    }
+
     if (isCompleted) {
       startedRef.current = null;
       return undefined;
     }
 
-    if (enabled && ready) {
-      if (startedRef.current === null) {
-        startedRef.current = { startedAt: performance.now(), signature: lockSignature };
-      } else if (startedRef.current.signature !== lockSignature) {
-        // 首次展示窗口内用户主动切换筛选、分页或时间范围时立即收口，避免新查询结果重播首屏动画。
-        startedRef.current = null;
-        const immediateTimer = window.setTimeout(() => {
-          markCompleted(scopeKey);
-        }, 0);
-        return () => window.clearTimeout(immediateTimer);
-      }
-
-      const elapsed = Math.max(0, performance.now() - startedRef.current.startedAt);
-      const remaining = Math.max(0, holdMs - elapsed);
-      const completeTimer = window.setTimeout(() => {
-        startedRef.current = null;
-        markCompleted(scopeKey);
-      }, remaining);
-
-      return () => {
-        window.clearTimeout(completeTimer);
-      };
-    }
-
-    if (!enabled && startedRef.current !== null) {
+    if (sealedEpoch !== null) {
       startedRef.current = null;
-      markCompleted(scopeKey);
+      markCompleted(scopeKey, sealedEpoch);
       return undefined;
     }
 
-    return undefined;
-  }, [enabled, holdMs, isCompleted, lockSignature, markCompleted, ready, scopeKey]);
+    if (!active) {
+      return undefined;
+    }
 
-  // 组件真实卸载（如 KeyViewer 跨路由切换）且已触发过首次展示时，在下一宏任务归档，兼容 StrictMode 同步重挂载。
+    if (startedRef.current === null) {
+      startedRef.current = { startedAt: performance.now(), epoch };
+    }
+
+    const elapsed = Math.max(0, performance.now() - startedRef.current.startedAt);
+    const remaining = Math.max(0, holdMs - elapsed);
+    const startedEpoch = startedRef.current.epoch;
+    const completeTimer = window.setTimeout(() => {
+      if (startedRef.current?.epoch === startedEpoch) {
+        startedRef.current = null;
+      }
+      markCompleted(scopeKey, startedEpoch);
+    }, remaining);
+
+    return () => {
+      window.clearTimeout(completeTimer);
+    };
+  }, [active, epoch, holdMs, isCompleted, markCompleted, scopeKey, sealedEpoch]);
+
+  // 组件真实卸载（如 KeyViewer 跨路由切换）且已触发过首次展示时，在下一宏任务按 epoch 归档，兼容 StrictMode 同步重挂载并阻止跨 reset 误写。
   useEffect(() => {
     return () => {
-      if (startedRef.current !== null) {
+      const started = startedRef.current;
+      if (started !== null) {
+        const startedEpoch = started.epoch;
         unmountArchiveTimerRef.current = window.setTimeout(() => {
           unmountArchiveTimerRef.current = null;
-          markCompleted(scopeKey);
+          markCompleted(scopeKey, startedEpoch);
         }, 0);
       }
     };
   }, [markCompleted, scopeKey]);
 
-  return enabled && ready && !isCompleted;
+  return active;
 }
 
 export function isReducedMotionPreferred(): boolean {
