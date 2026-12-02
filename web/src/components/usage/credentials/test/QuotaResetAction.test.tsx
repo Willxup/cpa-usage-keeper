@@ -232,4 +232,67 @@ describe('QuotaResetAction reset credit details', () => {
     })
     expect(dialogElement()).toBeNull()
   })
+
+  it('moves focus into the portaled dialog on open, restores focus on Escape/Cancel/confirm, and avoids stealing focus on outside clicks', async () => {
+    const onConfirm = vi.fn(async () => undefined)
+    await act(async () => {
+      root.render(
+        <div>
+          <QuotaResetAction
+            authIndex="codex-auth"
+            resetCredits={2}
+            disabled={false}
+            loading={false}
+            fetchResetCredits={async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] })}
+            onConfirm={onConfirm}
+          />
+          <button type="button" data-outside-action>Outside</button>
+        </div>,
+      )
+    })
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+    const outsideButton = container.querySelector<HTMLButtonElement>('[data-outside-action]')!
+
+    // 打开时焦点进入挂在 document.body 的 dialog 容器，且 aria-controls 指向该 dialog。
+    trigger.focus()
+    await openAction(trigger)
+    const openedDialog = dialogElement()!
+    expect(openedDialog).not.toBeNull()
+    expect(trigger.getAttribute('aria-controls')).toBe(openedDialog.id)
+    expect(openedDialog.contains(document.activeElement)).toBe(true)
+
+    // 按 Escape 关闭后焦点归还触发按钮。
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(dialogElement()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+
+    // 点击取消按钮关闭后焦点归还触发按钮。
+    await openAction(trigger)
+    const cancelButton = document.body.querySelector<HTMLButtonElement>('[role="dialog"] button:not([aria-busy])')!
+    cancelButton.focus()
+    await act(async () => cancelButton.click())
+    expect(dialogElement()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+
+    // 点击确认完成后焦点归还触发按钮。
+    await openAction(trigger)
+    const confirm = confirmButton()
+    confirm.focus()
+    await act(async () => confirm.click())
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(dialogElement()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+
+    // 点击外部可聚焦控件关闭时，焦点留在外部控件，不抢回触发按钮。
+    await openAction(trigger)
+    await act(async () => {
+      outsideButton.focus()
+      outsideButton.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    expect(dialogElement()).toBeNull()
+    expect(document.activeElement).toBe(outsideButton)
+  })
 })

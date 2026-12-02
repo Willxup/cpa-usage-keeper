@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
@@ -51,9 +51,36 @@ export function QuotaResetAction({
   const mountedRef = useRef(true)
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
   const tooltipId = useId()
+  const popoverId = useId()
   const actionRef = useRef<HTMLDivElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
+  const restoreFocusRef = useRef(false)
+  const focusedOpenRef = useRef(false)
+
+  const closePopover = useCallback((restoreFocus: boolean) => {
+    restoreFocusRef.current = restoreFocus
+    setOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (!open && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      buttonRef.current?.focus()
+    }
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!open) {
+      focusedOpenRef.current = false
+      return
+    }
+    if (!focusedOpenRef.current && popoverRef.current) {
+      // 弹层挂到 document.body 后主动将焦点移入 dialog，确保键盘 Tab 顺序直接进入内部控件而非跳去下一张卡片。
+      popoverRef.current.focus({ preventScroll: true })
+      focusedOpenRef.current = true
+    }
+  }, [open])
 
   const updatePopoverPosition = useCallback(() => {
     if (typeof window === 'undefined') {
@@ -152,11 +179,13 @@ export function QuotaResetAction({
       if (actionRef.current?.contains(target) || popoverRef.current?.contains(target)) {
         return
       }
-      setOpen(false)
+      // 点击外部控件时让焦点自然落在目标位置，不抢回触发按钮。
+      closePopover(false)
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpen(false)
+        event.preventDefault()
+        closePopover(true)
       }
     }
     document.addEventListener('pointerdown', handlePointerDown)
@@ -165,10 +194,20 @@ export function QuotaResetAction({
       document.removeEventListener('pointerdown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [open])
+  }, [closePopover, open])
+
+  const shouldRestoreFocusAfterConfirm = () => {
+    if (typeof document === 'undefined') return false
+    const active = document.activeElement
+    return !active || active === document.body || Boolean(popoverRef.current?.contains(active))
+  }
 
   const handleConfirm = async () => {
-    if (provider !== 'claude') { await onConfirm(); setOpen(false); return }
+    if (provider !== 'claude') {
+      await onConfirm()
+      if (mountedRef.current) closePopover(shouldRestoreFocusAfterConfirm())
+      return
+    }
     if (submittingRef.current || !selectedClaudeGrantId || !claudeDetails?.organizationId) return
     const actionKey = `${provider}:${authIndex}`
     const isCurrent = () => mountedRef.current && currentActionRef.current === actionKey
@@ -177,7 +216,7 @@ export function QuotaResetAction({
     try {
       const result = await onConfirm(selectedClaudeGrantId, claudeDetails.organizationId)
       if (!isCurrent()) return
-      if (result?.code === 'reset' || result?.code === 'already_used') setOpen(false)
+      if (result?.code === 'reset' || result?.code === 'already_used') closePopover(shouldRestoreFocusAfterConfirm())
       else { setClaudeMessage(result?.code ?? 'unknown'); setClaudeDetails(null) }
     } catch {
       if (isCurrent()) { setClaudeMessage('unknown'); setClaudeDetails(null) }
@@ -188,7 +227,7 @@ export function QuotaResetAction({
 
   const handleToggleOpen = () => {
     if (open) {
-      setOpen(false)
+      closePopover(false)
       return
     }
     updatePopoverPosition()
@@ -221,7 +260,9 @@ export function QuotaResetAction({
 
   const popover = open ? (
     <div
+      id={popoverId}
       ref={popoverRef}
+      tabIndex={-1}
       className={`${styles.credentialQuotaResetPopover} ${provider === 'claude' ? styles.credentialQuotaResetClaudePopover : ''}`.trim()}
       role="dialog"
       aria-label={resetTitle}
@@ -266,7 +307,7 @@ export function QuotaResetAction({
         )}
       </div>
       <div className={styles.credentialQuotaResetActions}>
-        <button type="button" className={styles.credentialQuotaResetCancelButton} onClick={() => setOpen(false)} disabled={busy}>
+        <button type="button" className={styles.credentialQuotaResetCancelButton} onClick={() => closePopover(true)} disabled={busy}>
           {t('common.cancel')}
         </button>
         <button type="button" className={styles.credentialQuotaResetConfirmButton} onClick={() => void handleConfirm()} disabled={confirmDisabled} aria-busy={busy}>
@@ -288,6 +329,7 @@ export function QuotaResetAction({
         aria-describedby={open ? undefined : tooltipId}
         aria-busy={loading}
         aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
         aria-haspopup="dialog"
       >
         {loading ? <LoadingSpinner size={variant === 'card' ? 15 : 13} /> : <IconGaugeReset size={variant === 'card' ? 15 : 13} />}

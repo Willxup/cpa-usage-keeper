@@ -309,8 +309,8 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
         provider: 'Anthropic',
       };
 
-      api.fetchUsageIdentitiesPage.mockImplementation(async (params?: { provider_type?: string }) => ({
-        identities: params?.provider_type === 'claude' ? [claudeIdentity] : [codexIdentity],
+      api.fetchUsageIdentitiesPage.mockImplementation(async (_signal?: AbortSignal, options?: { types?: string[] }) => ({
+        identities: options?.types?.includes('claude') ? [claudeIdentity] : [codexIdentity],
         total_count: 1,
         total_pages: 1,
         type_counts: [
@@ -349,6 +349,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
       )!;
       expect(claudeFilter).toBeDefined();
       await act(async () => claudeFilter.click());
+      expect(container.textContent).toContain('Claude Primary');
       expect(container.querySelector(`.${credentialHealthStyles.credentialHealthGrid}`)).not.toBeNull();
       expect(container.querySelector(`.${credentialHealthStyles.credentialHealthGridEnter}`)).toBeNull();
     } finally {
