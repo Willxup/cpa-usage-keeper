@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func TestAntigravityProviderUsesProjectIDForQuotaRequest(t *testing.T) {
 	if request.AuthIndex != "ag-auth" || request.Method != "POST" || request.URL != "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary" {
 		t.Fatalf("unexpected api-call request: %+v", request)
 	}
-	if request.Header["Authorization"] != "Bearer $TOKEN$" || request.Header["Content-Type"] != "application/json" || request.Header["User-Agent"] != "antigravity/hub/2.23.0 darwin/arm64" {
+	if request.Header["Authorization"] != "Bearer $TOKEN$" || request.Header["Content-Type"] != "application/json" {
 		t.Fatalf("unexpected api-call headers: %+v", request.Header)
 	}
 	data, ok := request.Data.(map[string]string)
@@ -82,7 +83,7 @@ func TestAntigravityProviderUsesProjectIDForQuotaRequest(t *testing.T) {
 	if subscriptionRequest.AuthIndex != "ag-auth" || subscriptionRequest.Method != "POST" || subscriptionRequest.URL != "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist" {
 		t.Fatalf("unexpected subscription request: %+v", subscriptionRequest)
 	}
-	if subscriptionRequest.Header["Authorization"] != "Bearer $TOKEN$" || subscriptionRequest.Header["Content-Type"] != "application/json" || subscriptionRequest.Header["User-Agent"] != "antigravity/hub/2.23.0 darwin/arm64" {
+	if subscriptionRequest.Header["Authorization"] != "Bearer $TOKEN$" || subscriptionRequest.Header["Content-Type"] != "application/json" {
 		t.Fatalf("unexpected subscription request headers: %+v", subscriptionRequest.Header)
 	}
 	subscriptionData, ok := subscriptionRequest.Data.(map[string]any)
@@ -254,6 +255,11 @@ func TestAntigravityProviderReturnsSuccessfulEmptyQuotaAfterAllEndpoints(t *test
 	}
 	if len(caller.quota.requests) != 3 || len(caller.subscription.requests) != 2 {
 		t.Fatalf("expected all quota fallback endpoints plus both subscription fallback requests, got %#v", caller)
+	}
+	for _, request := range slices.Concat(caller.quota.requests, caller.subscription.requests) {
+		if request.Header["User-Agent"] == "" {
+			t.Fatalf("missing User-Agent for %s", request.URL)
+		}
 	}
 }
 

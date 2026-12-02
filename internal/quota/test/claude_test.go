@@ -38,7 +38,10 @@ func TestClaudeProviderCallsUsageAndProfile(t *testing.T) {
 		if request.AuthIndex != "claude-auth" || request.Method != "GET" || request.URL != "https://api.anthropic.com/api/oauth/"+path {
 			t.Fatalf("unexpected %s request: %+v", path, request)
 		}
-		if request.Header["Authorization"] != "Bearer $TOKEN$" || request.Header["Content-Type"] != "application/json" || request.Header["anthropic-beta"] != "oauth-2025-04-20" {
+		if request.Header["Authorization"] != "Bearer $TOKEN$" ||
+			request.Header["Content-Type"] != "application/json" ||
+			request.Header["anthropic-beta"] != "oauth-2025-04-20" ||
+			request.Header["User-Agent"] == "" {
 			t.Fatalf("unexpected %s headers: %+v", path, request.Header)
 		}
 	}
