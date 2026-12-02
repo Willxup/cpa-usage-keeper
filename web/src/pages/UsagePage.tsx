@@ -1839,11 +1839,15 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     ready: !overviewDisplayLoading && Boolean(usage),
     lockSignature: JSON.stringify([usageRangeQuery, requestApiKeyId]),
   });
+  const visibleRealtime = apiKeyFilterReady ? currentRealtime : null;
+  // 持久化 API Key 筛选解析前及首轮/切换后的实时请求启动前，维持 loading 占位，避免先渲染空 5 卡网格。
+  const realtimePending = realtimeLoading
+    || (activeTab === 'realtime' && (!apiKeyFilterReady || (!visibleRealtime && !displayRealtimeError)));
   const realtimeFirstReveal = useFirstRevealGate({
     registry: firstRevealRegistry,
     scopeKey: 'realtime',
     enabled: activeTab === 'realtime',
-    ready: !(realtimeLoading && !currentRealtime) && Boolean(currentRealtime?.insights),
+    ready: !(realtimePending && !visibleRealtime) && Boolean(visibleRealtime?.insights),
     lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
   });
   const [credentialListContentMode, setCredentialListContentModeState] = useState<CredentialListContentMode>(readCredentialListContentMode);
@@ -2164,18 +2168,18 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {activeTab === 'realtime' && (
               <OverviewRealtimePanel
-                realtime={currentRealtime ?? undefined}
+                realtime={visibleRealtime ?? undefined}
                 modelSpeedPreferenceScope={isEmbeddedInCPAMC ? 'admin:embed' : 'admin'}
                 modelSpeedQueryKey={JSON.stringify([realtimeWindow, requestApiKeyId])}
                 chartRefreshSignal={realtimeChartRefresh}
                 firstReveal={realtimeFirstReveal}
-                loading={realtimeLoading}
+                loading={realtimePending}
                 error={displayRealtimeError}
                 window={realtimeWindow}
                 onWindowChange={setRealtimeWindow}
                 isDark={isDark}
                 isMobile={isMobile}
-                timezone={currentRealtime?.timezone ?? status?.timezone}
+                timezone={visibleRealtime?.timezone ?? status?.timezone}
               />
             )}
 
