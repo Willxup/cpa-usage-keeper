@@ -191,4 +191,45 @@ describe('QuotaResetAction reset credit details', () => {
     expect(dialog?.style.bottom).toBe('68px')
     expect(dialog?.style.maxHeight).toBe('360px')
   })
+
+  it('portals the reset popover to document.body, stays open on inside pointerdown, and closes on outside pointerdown', async () => {
+    const onConfirm = vi.fn(async () => undefined)
+    await act(async () => {
+      root.render(
+        <QuotaResetAction
+          authIndex="codex-auth"
+          resetCredits={2}
+          disabled={false}
+          loading={false}
+          fetchResetCredits={async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] })}
+          onConfirm={onConfirm}
+        />,
+      )
+    })
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+    await openAction(trigger)
+
+    const dialog = dialogElement()
+    expect(dialog).not.toBeNull()
+    expect(dialog?.parentElement).toBe(document.body)
+    expect(container.contains(dialog)).toBe(false)
+
+    // 点击挂到 document.body 的浮层内部时不得被 outside-click 提前关闭。
+    const confirm = confirmButton()
+    await act(async () => {
+      confirm.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    expect(dialogElement()).not.toBeNull()
+    await act(async () => confirm.click())
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(dialogElement()).toBeNull()
+
+    // 重新打开后点击外部区域正常关闭。
+    await openAction(trigger)
+    expect(dialogElement()).not.toBeNull()
+    await act(async () => {
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    expect(dialogElement()).toBeNull()
+  })
 })

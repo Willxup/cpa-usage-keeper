@@ -4,18 +4,22 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
+import credentialHealthStyles from '@/components/usage/credentials/CredentialHealthPanel.module.scss';
+import credentialQuotaStyles from '@/components/usage/credentials/quota/CredentialQuota.module.scss';
 import credentialStyles from '@/components/usage/credentials/CredentialSections.module.scss';
 import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
 import { buildUsageActivityFixture } from '@/components/usage/test/activityFixtures';
 import i18n from '@/i18n';
-import type { UsageOverviewResponse } from '@/lib/types';
+import type { CpaApiKeyOptionsResponse, UsageOverviewResponse } from '@/lib/types';
 import { useUsageStatsStore } from '@/stores';
 
 const api = vi.hoisted(() => ({
+  fetchCpaApiKeyOptions: vi.fn(),
   fetchUsageOverview: vi.fn(),
   fetchUsageActivity: vi.fn(),
   fetchUsageOverviewComparisons: vi.fn(),
   fetchUsageIdentitiesPage: vi.fn(),
+  fetchUsageQuotaCache: vi.fn(),
 }));
 
 vi.mock('react-chartjs-2', () => ({
@@ -31,10 +35,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...api,
   fetchStatus: async () => ({ timezone: 'UTC' }),
   fetchVersion: async () => ({ version: 'test' }),
-  fetchCpaApiKeyOptions: async () => ({ options: [] }),
   fetchCpaApiKeySettings: async () => ({ items: [] }),
   fetchAuthSessions: async () => ({ items: [] }),
-  fetchUsageQuotaCache: async () => ({ results: [] }),
   fetchUsageQuotaInspectionStatus: async () => ({}),
   fetchQuotaAutoRefreshSettings: async () => ({}),
   fetchUsageQuotaResetCredits: async () => ({}),
@@ -85,6 +87,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     window.__APP_BASE_PATH__ = '/cpa';
     window.history.replaceState(null, '', '/cpa/overview');
 
+    api.fetchCpaApiKeyOptions.mockReset().mockResolvedValue({ options: [] });
     api.fetchUsageOverview.mockReset();
     api.fetchUsageActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
     api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({
@@ -102,6 +105,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
         { type: 'claude', count: 3 },
       ],
     });
+    api.fetchUsageQuotaCache.mockReset().mockResolvedValue({ items: [] });
 
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -210,5 +214,145 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(reenteredCredentialsToolbar).not.toBeNull();
     expect(reenteredCredentialsToolbar).not.toBe(aiProviderToolbar);
     expect(reenteredCredentialsToolbar.classList.contains(credentialStyles.credentialFilterBarEnter)).toBe(true);
+  });
+
+  it('holds overview sections pending until a persisted selectedApiKeyId resolves and reveals only once', async () => {
+    localStorage.setItem('cli-proxy-usage-api-key-filter-v1', '42');
+    const apiKeyOptionsDeferred = Promise.withResolvers<CpaApiKeyOptionsResponse>();
+    const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
+    api.fetchCpaApiKeyOptions.mockReturnValueOnce(apiKeyOptionsDeferred.promise);
+    api.fetchUsageOverview.mockReturnValueOnce(initialOverview.promise);
+
+    await act(async () => root.render(<UsagePage />));
+
+    // 持久化 API Key 选项尚未解析时，总览保持遮罩与 pending 态，不提前发起空卡片入场。
+    expect(api.fetchUsageOverview).not.toHaveBeenCalled();
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+    const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(sections).toHaveLength(3);
+    expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
+
+    const observedStates: string[] = [];
+    const observer = new MutationObserver(() => {
+      observedStates.push(sections[0].dataset.sectionEnter ?? '');
+    });
+    observer.observe(sections[0], { attributes: true, attributeFilter: ['data-section-enter'] });
+
+    try {
+      await act(async () => {
+        apiKeyOptionsDeferred.resolve({ options: [{ id: '42', label: 'Primary Key' }] });
+        await apiKeyOptionsDeferred.promise;
+      });
+
+      // 选项解析后立即启动带 42 的总览请求，期间遮罩与 pending 态持续保持，不出现中途 ready 闪烁。
+      expect(api.fetchUsageOverview).toHaveBeenCalledTimes(1);
+      expect(api.fetchUsageOverview).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), '42');
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+      expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
+      expect(observedStates).toEqual([]);
+
+      await act(async () => {
+        initialOverview.resolve(overviewSnapshot);
+        await initialOverview.promise;
+      });
+
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+      expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+      expect(observedStates).toEqual(['ready']);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  it('scopes credentials health/quota first reveals to visible list sub-modes and seals on filter change', async () => {
+    vi.useFakeTimers();
+    try {
+      window.history.replaceState(null, '', '/cpa/credentials');
+      localStorage.setItem(
+        'cpa-usage-keeper-credentials-list-preferences-v1',
+        JSON.stringify({ version: 1, viewMode: 'list', sort: 'priority', pageSize: 10, providerFilter: 'all' }),
+      );
+      localStorage.setItem('cpa.credentials.displayMode', 'quota');
+
+      const codexIdentity = {
+        id: 'cred-1',
+        name: 'Codex Primary',
+        displayName: 'Codex Primary',
+        auth_type: 1,
+        auth_type_name: 'oauth',
+        identity: 'auth-codex-1',
+        type: 'codex',
+        provider: 'OpenAI',
+        prefix: '',
+        disabled: false,
+        priority: 1,
+        total_requests: 10,
+        success_count: 10,
+        failure_count: 0,
+        input_tokens: 100,
+        output_tokens: 50,
+        reasoning_tokens: 0,
+        cache_read_tokens: 0,
+        total_tokens: 150,
+        last_aggregated_usage_event_id: '1',
+        is_deleted: false,
+        created_at: '2026-07-01T00:00:00Z',
+        updated_at: '2026-07-16T07:00:00Z',
+      };
+      const claudeIdentity = {
+        ...codexIdentity,
+        id: 'cred-2',
+        name: 'Claude Primary',
+        displayName: 'Claude Primary',
+        identity: 'auth-claude-1',
+        type: 'claude',
+        provider: 'Anthropic',
+      };
+
+      api.fetchUsageIdentitiesPage.mockImplementation(async (params?: { provider_type?: string }) => ({
+        identities: params?.provider_type === 'claude' ? [claudeIdentity] : [codexIdentity],
+        total_count: 1,
+        total_pages: 1,
+        type_counts: [
+          { type: 'codex', count: 1 },
+          { type: 'claude', count: 1 },
+        ],
+      }));
+      api.fetchUsageQuotaCache.mockResolvedValue({
+        items: [{
+          auth_index: 'auth-codex-1',
+          status: 'completed',
+          quota: {
+            id: 'auth-codex-1',
+            quota: [{ key: 'rate_limit.primary_window', label: '5h', usedPercent: 25 }],
+          },
+        }],
+      });
+
+      await act(async () => root.render(<UsagePage />));
+
+      // 列表 quota 子模式下仅播放额度条首次展示，隐藏的 health 闸门不提前消耗。
+      expect(container.querySelector(`.${credentialQuotaStyles.credentialQuotaFillEnter}`)).not.toBeNull();
+      expect(container.querySelector(`.${credentialHealthStyles.credentialHealthGrid}`)).toBeNull();
+
+      await act(async () => vi.advanceTimersByTime(750));
+
+      // 超过 680ms 后首次切到 health 子模式，健康柱仍能获得一次首次展示。
+      const healthToggle = container.querySelector<HTMLButtonElement>('button[aria-label="Health"]')!;
+      expect(healthToggle).not.toBeNull();
+      await act(async () => healthToggle.click());
+      expect(container.querySelector(`.${credentialHealthStyles.credentialHealthGridEnter}`)).not.toBeNull();
+
+      // 首次展示窗口内切换供应商筛选，立即封口且新结果不再重播健康柱入场动画。
+      const claudeFilter = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')).find((button) =>
+        button.textContent?.startsWith('Claude'),
+      )!;
+      expect(claudeFilter).toBeDefined();
+      await act(async () => claudeFilter.click());
+      expect(container.querySelector(`.${credentialHealthStyles.credentialHealthGrid}`)).not.toBeNull();
+      expect(container.querySelector(`.${credentialHealthStyles.credentialHealthGridEnter}`)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

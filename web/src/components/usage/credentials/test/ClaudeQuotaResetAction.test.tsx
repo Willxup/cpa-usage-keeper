@@ -179,4 +179,24 @@ describe('Claude reset grants in the shared Keeper action', () => {
     if (claude) expect(confirm).toHaveBeenCalledExactlyOnceWith('claude', 'spring', status().organizationId)
     else expect(confirm).toHaveBeenCalledExactlyOnceWith('claude')
   })
+  it('keeps the portaled Claude popover open on grant pointerdown before selection and confirmation', async () => {
+    const confirm = vi.fn(async () => ({ authIndex: 'claude', code: 'reset' }))
+    await render(async () => status(), confirm)
+    const popover = dialog()
+    expect(popover?.parentElement).toBe(document.body)
+    expect(container.contains(popover)).toBe(false)
+    const winterRadio = document.body.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]')[1]
+    await act(async () => {
+      winterRadio.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    expect(dialog()).not.toBeNull()
+    await act(async () => winterRadio.click())
+    expect(winterRadio.checked).toBe(true)
+    await act(async () => {
+      button().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    expect(dialog()).not.toBeNull()
+    await act(async () => button().click())
+    expect(confirm).toHaveBeenCalledExactlyOnceWith('winter', '11111111-1111-1111-1111-111111111111')
+  })
 })
