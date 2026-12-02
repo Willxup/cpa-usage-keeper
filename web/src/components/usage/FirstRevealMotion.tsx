@@ -98,10 +98,8 @@ export function useFirstRevealGate({
 
     if (!enabled && startedRef.current !== null) {
       startedRef.current = null;
-      const archiveTimer = window.setTimeout(() => {
-        markCompleted(scopeKey);
-      }, 0);
-      return () => window.clearTimeout(archiveTimer);
+      markCompleted(scopeKey);
+      return undefined;
     }
 
     return undefined;
