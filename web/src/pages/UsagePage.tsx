@@ -1829,6 +1829,13 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     ready: !overviewDisplayLoading && Boolean(usage),
     lockSignature: JSON.stringify([usageRangeQuery, requestApiKeyId]),
   });
+  const realtimeFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'realtime',
+    enabled: activeTab === 'realtime',
+    ready: !(realtimeLoading && !currentRealtime) && Boolean(currentRealtime?.insights),
+    lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
+  });
   const reserveDailyAverageCard = isDailyAverageRange({
     range: timeRange,
     customUnit: customRange?.unit,
@@ -2101,6 +2108,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                 modelSpeedPreferenceScope={isEmbeddedInCPAMC ? 'admin:embed' : 'admin'}
                 modelSpeedQueryKey={JSON.stringify([realtimeWindow, requestApiKeyId])}
                 chartRefreshSignal={realtimeChartRefresh}
+                firstReveal={realtimeFirstReveal}
                 loading={realtimeLoading}
                 error={displayRealtimeError}
                 window={realtimeWindow}

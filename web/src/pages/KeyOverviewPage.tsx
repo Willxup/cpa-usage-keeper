@@ -362,6 +362,13 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
     ready: !overviewDisplayLoading && Boolean(visibleUsage),
     lockSignature: JSON.stringify([usageRangeQueryKey, apiKey?.id ?? null]),
   });
+  const realtimeFirstReveal = useFirstRevealGate({
+    registry: activeFirstRevealRegistry,
+    scopeKey: 'realtime',
+    enabled: page === 'realtime',
+    ready: !(realtimeLoading && !visibleRealtime) && Boolean(visibleRealtime?.insights),
+    lockSignature: JSON.stringify([realtimeWindow, apiKey?.id ?? null]),
+  });
   const currentOverviewUsage = visibleUsage;
   const reserveDailyAverageCard = isDailyAverageRange({
     range: timeRange,
@@ -458,6 +465,7 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
         modelSpeedPreferenceScope={apiKey?.id ? `key-viewer:${apiKey.id}` : null}
         modelSpeedQueryKey={JSON.stringify([realtimeWindow, apiKey?.id ?? null])}
         chartRefreshSignal={realtimeChartRefresh}
+        firstReveal={realtimeFirstReveal}
         loading={realtimeLoading || (realtimeError === 'COSTS_BUSY' && !visibleRealtime)}
         error={displayRealtimeError}
         window={realtimeWindow}
