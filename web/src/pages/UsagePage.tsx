@@ -1821,7 +1821,16 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     costSparkline
   } = useSparklines({ usage: currentOverviewUsage, loading });
 
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading, hasUsage: Boolean(usage) });
+  const [overviewLoadStarted, setOverviewLoadStarted] = useState(false);
+  if (loading && !overviewLoadStarted) {
+    setOverviewLoadStarted(true);
+  }
+  // 持久化 API Key 筛选解析前及首轮总览请求启动前，保持总览处于 pending 遮罩态，避免空卡片提前入场并二次重播。
+  const overviewPending = loading
+    || !apiKeyFilterReady
+    || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
+  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
+  const overviewEnterReady = !overviewDisplayLoading;
   const firstRevealRegistry = useFirstRevealRegistry();
   const overviewFirstReveal = useFirstRevealGate({
     registry: firstRevealRegistry,
@@ -1971,7 +1980,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       page="usage"
       mode={isEmbeddedInCPAMC ? 'embedded' : 'standalone'}
       header={pageHeader}
-      loading={loading && !usage && activeTab === 'overview'}
+      loading={overviewDisplayLoading && activeTab === 'overview'}
       containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
     >
 
@@ -2124,7 +2133,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   loading={overviewDisplayLoading}
                   dailyAverageUsage={dailyAverageCardUsage}
                   reserveDailyAverage={reserveDailyAverageCard}
-                  enterReady={!loading || Boolean(usage)}
+                  enterReady={overviewEnterReady}
                   firstReveal={overviewFirstReveal}
                   sparklines={{
                     requests: requestsSparkline,
@@ -2144,11 +2153,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   window={activityWindow}
                   windowIsCurrent={activityWindowIsCurrent}
                   requestIdentity={activityRequestIdentity}
-                  enterReady={!loading || Boolean(usage)}
+                  enterReady={overviewEnterReady}
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={!loading || Boolean(usage)} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={overviewEnterReady} />
                 </ChartLifecycleProvider>
               </>
             )}
