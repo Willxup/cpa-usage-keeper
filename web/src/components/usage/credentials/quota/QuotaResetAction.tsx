@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/Button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconGaugeReset } from '@/components/ui/icons'
 import { fetchClaudeResetGrants, fetchUsageQuotaResetCredits } from '@/lib/api'
@@ -13,6 +14,51 @@ const RESET_CREDITS_LOOKUP_TIMEOUT_MS = 5_000
 const RESET_CREDITS_POPOVER_VIEWPORT_MARGIN = 12
 const RESET_CREDITS_POPOVER_OFFSET = 8
 const RESET_CREDITS_POPOVER_MAX_HEIGHT = 360
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ')
+
+const isSameRadioGroup = (first: HTMLElement | null, second: HTMLElement): boolean => (
+  first instanceof HTMLInputElement
+  && second instanceof HTMLInputElement
+  && first.type === 'radio'
+  && second.type === 'radio'
+  && Boolean(first.name)
+  && first.name === second.name
+)
+
+// 同名 radio 组在键盘 Tab 顺序中仅占据一个焦点停靠点（已选中的项，若均未选中则取首项）。
+const getTabbableElements = (container: HTMLElement): HTMLElement[] => {
+  const candidates = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) => !element.closest('[inert]') && element.getAttribute('aria-hidden') !== 'true',
+  )
+  const checkedRadioByName = new Map<string, HTMLInputElement>()
+  for (const element of candidates) {
+    if (element instanceof HTMLInputElement && element.type === 'radio' && element.name && element.checked) {
+      checkedRadioByName.set(element.name, element)
+    }
+  }
+  const seenRadioGroups = new Set<string>()
+  return candidates.filter((element) => {
+    if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || !element.name) {
+      return true
+    }
+    const checked = checkedRadioByName.get(element.name)
+    if (checked) {
+      return element === checked
+    }
+    if (seenRadioGroups.has(element.name)) {
+      return false
+    }
+    seenRadioGroups.add(element.name)
+    return true
+  })
+}
 
 export function QuotaResetAction({
   authIndex,
@@ -76,8 +122,9 @@ export function QuotaResetAction({
       return
     }
     if (!focusedOpenRef.current && popoverRef.current) {
-      // 弹层挂到 document.body 后主动将焦点移入 dialog，确保键盘 Tab 顺序直接进入内部控件而非跳去下一张卡片。
-      popoverRef.current.focus({ preventScroll: true })
+      // 弹层挂到 document.body 后主动将焦点移入首个可用控件（全部禁用时回退到 dialog 容器），确保键盘打开即有可见焦点目标。
+      const firstFocusable = getTabbableElements(popoverRef.current)[0]
+      ;(firstFocusable ?? popoverRef.current).focus({ preventScroll: true })
       focusedOpenRef.current = true
     }
   }, [open])
@@ -186,6 +233,33 @@ export function QuotaResetAction({
       if (event.key === 'Escape') {
         event.preventDefault()
         closePopover(true)
+        return
+      }
+      if (event.key !== 'Tab' || !popoverRef.current) {
+        return
+      }
+      const popover = popoverRef.current
+      const tabbables = getTabbableElements(popover)
+      if (tabbables.length === 0) {
+        event.preventDefault()
+        popover.focus({ preventScroll: true })
+        return
+      }
+      const first = tabbables[0]
+      const last = tabbables[tabbables.length - 1]
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const activeInside = Boolean(active && popover.contains(active))
+      // 弹层位于 document.body 末尾，拦截边界 Tab/Shift+Tab 以将键盘焦点循环限制在对话框内部。
+      if (event.shiftKey) {
+        if (!activeInside || active === popover || active === first || isSameRadioGroup(active, first)) {
+          event.preventDefault()
+          last.focus()
+        }
+        return
+      }
+      if (!activeInside || active === popover || active === last || isSameRadioGroup(active, last)) {
+        event.preventDefault()
+        first.focus()
       }
     }
     document.addEventListener('pointerdown', handlePointerDown)
@@ -307,12 +381,12 @@ export function QuotaResetAction({
         )}
       </div>
       <div className={styles.credentialQuotaResetActions}>
-        <button type="button" className={styles.credentialQuotaResetCancelButton} onClick={() => closePopover(true)} disabled={busy}>
+        <Button type="button" variant="secondary" size="sm" appearance="action" onClick={() => closePopover(true)} disabled={busy}>
           {t('common.cancel')}
-        </button>
-        <button type="button" className={styles.credentialQuotaResetConfirmButton} onClick={() => void handleConfirm()} disabled={confirmDisabled} aria-busy={busy}>
-          {busy ? <LoadingSpinner size={12} /> : t('usage_stats.credentials_quota_reset_confirm')}
-        </button>
+        </Button>
+        <Button type="button" variant="primary" size="sm" appearance="action" loading={busy} disabled={confirmDisabled} aria-busy={busy} onClick={() => void handleConfirm()}>
+          {t('usage_stats.credentials_quota_reset_confirm')}
+        </Button>
       </div>
     </div>
   ) : null
