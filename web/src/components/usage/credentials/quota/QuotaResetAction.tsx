@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconGaugeReset } from '@/components/ui/icons'
@@ -51,6 +52,7 @@ export function QuotaResetAction({
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
   const tooltipId = useId()
   const actionRef = useRef<HTMLDivElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
 
   const updatePopoverPosition = useCallback(() => {
@@ -147,7 +149,7 @@ export function QuotaResetAction({
       if (!(target instanceof Node)) {
         return
       }
-      if (actionRef.current?.contains(target)) {
+      if (actionRef.current?.contains(target) || popoverRef.current?.contains(target)) {
         return
       }
       setOpen(false)
@@ -217,6 +219,63 @@ export function QuotaResetAction({
   const busy = loading || submitting
   const resetTitle = t(provider === 'claude' ? 'usage_stats.claude_reset_title' : 'usage_stats.credentials_quota_reset_title')
 
+  const popover = open ? (
+    <div
+      ref={popoverRef}
+      className={`${styles.credentialQuotaResetPopover} ${provider === 'claude' ? styles.credentialQuotaResetClaudePopover : ''}`.trim()}
+      role="dialog"
+      aria-label={resetTitle}
+      style={popoverPosition ?? undefined}
+    >
+      <p className={styles.credentialQuotaResetTitle}>{resetTitle}</p>
+      <p className={styles.credentialQuotaResetMessage}>
+        <span className={styles.credentialQuotaResetCountLine}>
+          <span className={styles.credentialQuotaResetCount}>{displayResetCredits}</span>
+          <span>{t('usage_stats.credentials_quota_reset_message_suffix')}</span>
+        </span>
+        <span>{t('usage_stats.credentials_quota_reset_message_prompt')}</span>
+      </p>
+      <div className={styles.credentialQuotaResetExpiry} aria-live="polite">
+        <p className={styles.credentialQuotaResetExpiryTitle}>{t(provider === 'claude' ? 'usage_stats.claude_reset_grants_title' : 'usage_stats.credentials_quota_reset_expiry_title')}</p>
+        {resetCreditsLoading && (
+          <div className={styles.credentialQuotaResetExpiryStatus}>
+            <LoadingSpinner size={12} />
+            <span>{t(provider === 'claude' ? 'usage_stats.claude_reset_loading' : 'usage_stats.credentials_quota_reset_expiry_loading')}</span>
+          </div>
+        )}
+        {!resetCreditsLoading && resetCreditsDetails && resetCreditsDetails.credits.length > 0 && (
+          <div className={styles.credentialQuotaResetExpiryList}>
+            {resetCreditsDetails.credits.map((credit, index) => (
+              <div key={credit.id || `${credit.expiresAt}-${index}`} className={styles.credentialQuotaResetExpiryRow}>
+                <span>{t('usage_stats.credentials_quota_reset_expiry_item', { index: index + 1 })}</span>
+                <strong>{formatResetCreditExpiry(credit.expiresAt)}</strong>
+              </div>
+            ))}
+          </div>
+        )}
+        {!resetCreditsLoading && provider === 'claude' && (
+          <ClaudeResetDetails details={claudeDetails ? { ...claudeDetails, selectedGrantId: selectedClaudeGrantId } : null} failed={resetCreditsFailed} message={claudeMessage} disabled={busy || !!claudeMessage} groupName={`${tooltipId}-grants`} onSelect={(grantId) => { if (!submittingRef.current && !loading) setSelectedClaudeGrantId(grantId) }} />
+        )}
+        {!resetCreditsLoading && provider !== 'claude' && resetCreditsExplicitlyUnavailable && (
+          <p className={styles.credentialQuotaResetExpiryStatus}>{t('usage_stats.credentials_quota_reset_expiry_empty')}</p>
+        )}
+        {!resetCreditsLoading && provider !== 'claude' && (resetCreditsFailed || resetCreditsDetailsIncomplete) && (
+          <p className={`${styles.credentialQuotaResetExpiryStatus} ${styles.credentialQuotaResetExpiryWarning}`.trim()}>
+            {t('usage_stats.credentials_quota_reset_expiry_failed')}
+          </p>
+        )}
+      </div>
+      <div className={styles.credentialQuotaResetActions}>
+        <button type="button" className={styles.credentialQuotaResetCancelButton} onClick={() => setOpen(false)} disabled={busy}>
+          {t('common.cancel')}
+        </button>
+        <button type="button" className={styles.credentialQuotaResetConfirmButton} onClick={() => void handleConfirm()} disabled={confirmDisabled} aria-busy={busy}>
+          {busy ? <LoadingSpinner size={12} /> : t('usage_stats.credentials_quota_reset_confirm')}
+        </button>
+      </div>
+    </div>
+  ) : null
+
   return (
     <div ref={actionRef} className={styles.credentialQuotaResetAction}>
       <button
@@ -239,61 +298,7 @@ export function QuotaResetAction({
           <span>{t('usage_stats.credentials_quota_reset_tooltip_suffix')}</span>
         </span>
       )}
-      {open && (
-        <div
-          className={`${styles.credentialQuotaResetPopover} ${provider === 'claude' ? styles.credentialQuotaResetClaudePopover : ''}`.trim()}
-          role="dialog"
-          aria-label={resetTitle}
-          style={popoverPosition ?? undefined}
-        >
-          <p className={styles.credentialQuotaResetTitle}>{resetTitle}</p>
-          <p className={styles.credentialQuotaResetMessage}>
-            <span className={styles.credentialQuotaResetCountLine}>
-              <span className={styles.credentialQuotaResetCount}>{displayResetCredits}</span>
-              <span>{t('usage_stats.credentials_quota_reset_message_suffix')}</span>
-            </span>
-            <span>{t('usage_stats.credentials_quota_reset_message_prompt')}</span>
-          </p>
-          <div className={styles.credentialQuotaResetExpiry} aria-live="polite">
-            <p className={styles.credentialQuotaResetExpiryTitle}>{t(provider === 'claude' ? 'usage_stats.claude_reset_grants_title' : 'usage_stats.credentials_quota_reset_expiry_title')}</p>
-            {resetCreditsLoading && (
-              <div className={styles.credentialQuotaResetExpiryStatus}>
-                <LoadingSpinner size={12} />
-                <span>{t(provider === 'claude' ? 'usage_stats.claude_reset_loading' : 'usage_stats.credentials_quota_reset_expiry_loading')}</span>
-              </div>
-            )}
-            {!resetCreditsLoading && resetCreditsDetails && resetCreditsDetails.credits.length > 0 && (
-              <div className={styles.credentialQuotaResetExpiryList}>
-                {resetCreditsDetails.credits.map((credit, index) => (
-                  <div key={credit.id || `${credit.expiresAt}-${index}`} className={styles.credentialQuotaResetExpiryRow}>
-                    <span>{t('usage_stats.credentials_quota_reset_expiry_item', { index: index + 1 })}</span>
-                    <strong>{formatResetCreditExpiry(credit.expiresAt)}</strong>
-                  </div>
-                ))}
-              </div>
-            )}
-            {!resetCreditsLoading && provider === 'claude' && (
-              <ClaudeResetDetails details={claudeDetails ? { ...claudeDetails, selectedGrantId: selectedClaudeGrantId } : null} failed={resetCreditsFailed} message={claudeMessage} disabled={busy || !!claudeMessage} groupName={`${tooltipId}-grants`} onSelect={(grantId) => { if (!submittingRef.current && !loading) setSelectedClaudeGrantId(grantId) }} />
-            )}
-            {!resetCreditsLoading && provider !== 'claude' && resetCreditsExplicitlyUnavailable && (
-              <p className={styles.credentialQuotaResetExpiryStatus}>{t('usage_stats.credentials_quota_reset_expiry_empty')}</p>
-            )}
-            {!resetCreditsLoading && provider !== 'claude' && (resetCreditsFailed || resetCreditsDetailsIncomplete) && (
-              <p className={`${styles.credentialQuotaResetExpiryStatus} ${styles.credentialQuotaResetExpiryWarning}`.trim()}>
-                {t('usage_stats.credentials_quota_reset_expiry_failed')}
-              </p>
-            )}
-          </div>
-          <div className={styles.credentialQuotaResetActions}>
-            <button type="button" className={styles.credentialQuotaResetCancelButton} onClick={() => setOpen(false)} disabled={busy}>
-              {t('common.cancel')}
-            </button>
-            <button type="button" className={styles.credentialQuotaResetConfirmButton} onClick={() => void handleConfirm()} disabled={confirmDisabled} aria-busy={busy}>
-              {busy ? <LoadingSpinner size={12} /> : t('usage_stats.credentials_quota_reset_confirm')}
-            </button>
-          </div>
-        </div>
-      )}
+      {popover ? (typeof document !== 'undefined' ? createPortal(popover, document.body) : popover) : null}
     </div>
   )
 }

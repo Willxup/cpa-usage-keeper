@@ -31,7 +31,8 @@ describe('QuotaResetAction reset credit details', () => {
     vi.restoreAllMocks()
   })
 
-  const confirmButton = () => container.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-busy]')!
+  const dialogElement = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
+  const confirmButton = () => document.body.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-busy]')!
 
   const renderAction = async (
     fetchResetCredits: (authIndex: string, signal?: AbortSignal) => Promise<UsageQuotaResetCreditsResponse>,
@@ -71,7 +72,7 @@ describe('QuotaResetAction reset credit details', () => {
     await openAction(trigger)
     expect(fetchResetCredits).toHaveBeenCalledExactlyOnceWith('codex-auth', expect.any(AbortSignal))
 
-    expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_loading')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_loading')
     expect(confirmButton().disabled).toBe(true)
 
     await act(async () => {
@@ -86,16 +87,16 @@ describe('QuotaResetAction reset credit details', () => {
       await request.promise
     })
 
-    expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_title')
-    expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_item:1')
-    expect(container.textContent).toContain('2026-07-20 08:00:00')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_title')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_item:1')
+    expect(dialogElement()?.textContent).toContain('2026-07-20 08:00:00')
     expect(confirmButton().disabled).toBe(false)
   })
 
   it('keeps confirmation disabled when the live response reports no credits', async () => {
     await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: 0, credits: [] }))
 
-    expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_empty')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_empty')
     expect(confirmButton().disabled).toBe(true)
   })
 
@@ -106,7 +107,7 @@ describe('QuotaResetAction reset credit details', () => {
       credits: [{ id: 'credit-1', status: 'available', expiresAt: '2026-07-20T00:00:00Z' }],
     }))
 
-    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')
+    const dialog = dialogElement()
     expect(dialog?.textContent).toContain('1usage_stats.credentials_quota_reset_message_suffix')
     expect(dialog?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
     expect(confirmButton().disabled).toBe(false)
@@ -115,7 +116,7 @@ describe('QuotaResetAction reset credit details', () => {
   it('falls back to the cached count when both live count and expiry rows are missing', async () => {
     await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: null, credits: [] }))
 
-    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')
+    const dialog = dialogElement()
     expect(dialog?.textContent).toContain('2usage_stats.credentials_quota_reset_message_suffix')
     expect(dialog?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
     expect(dialog?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
@@ -125,8 +126,8 @@ describe('QuotaResetAction reset credit details', () => {
   it('allows confirmation with a warning when the count is positive but no expiry rows are returned', async () => {
     await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] }))
 
-    expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
-    expect(container.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
     expect(confirmButton().disabled).toBe(false)
   })
 
@@ -137,8 +138,8 @@ describe('QuotaResetAction reset credit details', () => {
       credits: [{ id: 'credit-1', status: 'available', expiresAt: '2026-07-20T00:00:00Z' }],
     }))
 
-    expect(container.textContent).toContain('2026-07-20 08:00:00')
-    expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(dialogElement()?.textContent).toContain('2026-07-20 08:00:00')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
     expect(confirmButton().disabled).toBe(false)
   })
 
@@ -150,7 +151,7 @@ describe('QuotaResetAction reset credit details', () => {
       request.reject(new Error('lookup failed'))
     })
 
-    expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
     expect(confirmButton().disabled).toBe(false)
   })
 
@@ -171,7 +172,7 @@ describe('QuotaResetAction reset credit details', () => {
       })
 
       expect(lookupSignal?.aborted).toBe(true)
-      expect(container.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+      expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
       expect(confirmButton().disabled).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -185,7 +186,7 @@ describe('QuotaResetAction reset credit details', () => {
 
     await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] }))
 
-    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')
+    const dialog = dialogElement()
     expect(dialog?.style.top).toBe('')
     expect(dialog?.style.bottom).toBe('68px')
     expect(dialog?.style.maxHeight).toBe('360px')

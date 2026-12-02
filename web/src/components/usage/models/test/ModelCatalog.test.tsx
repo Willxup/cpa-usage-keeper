@@ -45,7 +45,7 @@ describe('model catalog', () => {
     expect(localStorage.getItem('cpa-usage-keeper-credentials-list-preferences-v1')).toBeNull()
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Copy claude-model"]')!.click())
     expect(mocks.copy).toHaveBeenCalledWith('claude-model')
-    expect(container.textContent).toContain('Copied claude-model')
+    expect(document.body.textContent).toContain('Copied claude-model')
     await act(async () => root.unmount())
     root = createRoot(container)
     await act(async () => root.render(<ModelCatalog />))

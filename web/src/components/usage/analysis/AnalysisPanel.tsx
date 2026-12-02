@@ -1,5 +1,6 @@
 import { ChartLifecycleProvider, type ChartRefreshSignal } from '../charts/chartLifecycle';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import '@/lib/chartjs';
 import { Interaction, Tooltip } from 'chart.js';
@@ -1549,6 +1550,21 @@ function Heatmap({ cells, apiKeys, apiKeyLabels, models, loading, isDark }: { ce
     setTooltip({ lines, x: left, y, placement });
   };
   const hideTooltip = () => setTooltip(null);
+  const floatingTooltip = tooltip ? (
+    <div
+      className={styles.heatmapFloatingTooltip}
+      role="tooltip"
+      style={{
+        left: tooltip.x,
+        top: tooltip.y,
+        transform: tooltip.placement === 'above' ? 'translateY(-100%)' : undefined,
+      }}
+    >
+      {tooltip.lines.map((line, index) => (
+        <span key={`${index}-${line}`} className={index === 0 ? styles.heatmapTooltipTitle : ''}>{line}</span>
+      ))}
+    </div>
+  ) : null;
   return (
     <section className={`${styles.analysisCard} ${styles.heatmapCard} ${styles.enterStep3} keeper-card-surface ${isDark ? styles.heatmapCardDark : styles.heatmapCardLight}`}>
       <AnalysisCardHeader
@@ -1687,21 +1703,7 @@ function Heatmap({ cells, apiKeys, apiKeyLabels, models, loading, isDark }: { ce
             <span className={styles.heatmapLegendRamp} aria-hidden="true" />
             <span>{t('usage_stats.analysis_heatmap_high')}</span>
           </div>
-          {tooltip ? (
-            <div
-              className={styles.heatmapFloatingTooltip}
-              role="tooltip"
-              style={{
-                left: tooltip.x,
-                top: tooltip.y,
-                transform: tooltip.placement === 'above' ? 'translateY(-100%)' : undefined,
-              }}
-            >
-              {tooltip.lines.map((line, index) => (
-                <span key={`${index}-${line}`} className={index === 0 ? styles.heatmapTooltipTitle : ''}>{line}</span>
-              ))}
-            </div>
-          ) : null}
+          {floatingTooltip ? (typeof document !== 'undefined' ? createPortal(floatingTooltip, document.body) : floatingTooltip) : null}
         </>
       )}
     </section>
