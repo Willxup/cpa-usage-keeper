@@ -26,7 +26,8 @@ RUN CGO_ENABLED=1 GOOS=linux go build \
 
 FROM alpine:3.24
 WORKDIR /
-RUN apk add --no-cache ca-certificates tzdata su-exec \
+RUN apk upgrade --no-cache \
+	&& apk add --no-cache ca-certificates tzdata su-exec \
 	&& addgroup -S app \
 	&& adduser -S -G app app \
 	&& mkdir -p /data \
