@@ -199,4 +199,39 @@ describe('Claude reset grants in the shared Keeper action', () => {
     await act(async () => button().click())
     expect(confirm).toHaveBeenCalledExactlyOnceWith('winter', '11111111-1111-1111-1111-111111111111')
   })
+  it('uses Keeper Button actions and wraps Tab/Shift+Tab around the selected Claude grant radio', async () => {
+    await render(async () => status())
+    const radios = Array.from(document.body.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]'))
+    const cancel = document.body.querySelector<HTMLButtonElement>('[role="dialog"] button:not([aria-busy])')!
+    const confirm = button()
+    expect(cancel.classList.contains('btn-secondary')).toBe(true)
+    expect(cancel.classList.contains('btn-action')).toBe(true)
+    expect(confirm.classList.contains('btn-primary')).toBe(true)
+    expect(confirm.classList.contains('btn-action')).toBe(true)
+
+    // 默认选中第一个 grant 时，从该单选框 Shift+Tab 环绕到确认按钮，从确认按钮 Tab 环绕回该单选框。
+    radios[0].focus()
+    const backwardFromFirst = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(backwardFromFirst) })
+    expect(backwardFromFirst.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(confirm)
+
+    const forwardFromConfirm = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(forwardFromConfirm) })
+    expect(forwardFromConfirm.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(radios[0])
+
+    // 切换到第二个 grant 后，同名 radio 组的单停靠点切换为 winter，反向/正向环绕均准确收敛。
+    await act(async () => radios[1].click())
+    radios[1].focus()
+    const backwardFromSecond = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(backwardFromSecond) })
+    expect(backwardFromSecond.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(confirm)
+
+    const forwardToSecond = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(forwardToSecond) })
+    expect(forwardToSecond.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(radios[1])
+  })
 })

@@ -8,14 +8,16 @@ import credentialHealthStyles from '@/components/usage/credentials/CredentialHea
 import credentialQuotaStyles from '@/components/usage/credentials/quota/CredentialQuota.module.scss';
 import credentialStyles from '@/components/usage/credentials/CredentialSections.module.scss';
 import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
+import realtimeStyles from '@/components/usage/OverviewRealtime.module.scss';
 import { buildUsageActivityFixture } from '@/components/usage/test/activityFixtures';
 import i18n from '@/i18n';
-import type { CpaApiKeyOptionsResponse, UsageOverviewResponse } from '@/lib/types';
+import type { CpaApiKeyOptionsResponse, OverviewRealtimeBlock, UsageOverviewResponse } from '@/lib/types';
 import { useUsageStatsStore } from '@/stores';
 
 const api = vi.hoisted(() => ({
   fetchCpaApiKeyOptions: vi.fn(),
   fetchUsageOverview: vi.fn(),
+  fetchUsageOverviewRealtime: vi.fn(),
   fetchUsageActivity: vi.fn(),
   fetchUsageOverviewComparisons: vi.fn(),
   fetchUsageIdentitiesPage: vi.fn(),
@@ -89,6 +91,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
     api.fetchCpaApiKeyOptions.mockReset().mockResolvedValue({ options: [] });
     api.fetchUsageOverview.mockReset();
+    api.fetchUsageOverviewRealtime.mockReset();
     api.fetchUsageActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
     api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({
       models: [],
@@ -354,6 +357,104 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
       expect(container.querySelector(`.${credentialHealthStyles.credentialHealthGridEnter}`)).toBeNull();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('holds realtime in loading state until a persisted selectedApiKeyId resolves and across API key switches without flashing empty cards', async () => {
+    window.history.replaceState(null, '', '/cpa/realtime');
+    localStorage.setItem('cli-proxy-usage-api-key-filter-v1', '42');
+    const apiKeyOptionsDeferred = Promise.withResolvers<CpaApiKeyOptionsResponse>();
+    const initialRealtime = Promise.withResolvers<OverviewRealtimeBlock>();
+    const switchedRealtime = Promise.withResolvers<OverviewRealtimeBlock>();
+    const apiKeyOptionsPayload: CpaApiKeyOptionsResponse = {
+      options: [
+        { id: '42', label: 'Primary Key' },
+        { id: '99', label: 'Secondary Key' },
+      ],
+    };
+    api.fetchCpaApiKeyOptions
+      .mockReturnValueOnce(apiKeyOptionsDeferred.promise)
+      .mockResolvedValue(apiKeyOptionsPayload);
+    api.fetchUsageOverviewRealtime
+      .mockReturnValueOnce(initialRealtime.promise)
+      .mockReturnValueOnce(switchedRealtime.promise);
+
+    const buildRealtime = (label: string): OverviewRealtimeBlock => ({
+      window: '15m',
+      timezone: 'UTC',
+      bucket_seconds: 30,
+      window_start: '2026-06-09T11:55:00Z',
+      window_end: '2026-06-09T12:10:00Z',
+      token_velocity: [{ bucket: '2026-06-09T11:55:00Z', tokens_per_minute: 120, tokens: 60, cost: 0.01 }],
+      latency_scatter: { points: [{ ttft_ms: 120, latency_ms: 480 }], total_points: 1, p95_ttft_ms: 120, p95_latency_ms: 480, max_ttft_ms: 120, max_latency_ms: 480 },
+      current_usage: { models: [{ key: label, label, tokens: 60, requests: 1, share: 100, cost: 0.01 }], api_keys: [], credentials: [], ai_providers: [] },
+      request_level: [{ bucket: '2026-06-09T11:55:00Z', requests_per_minute: 2, requests: 1 }],
+      cache_level: [{ bucket: '2026-06-09T11:55:00Z', cache_read_rate: 25, cache_read_tokens: 10, cache_creation_tokens: 0, input_tokens: 40 }],
+    } as OverviewRealtimeBlock);
+
+    let sawGridDuringPending = false;
+    const observer = new MutationObserver(() => {
+      if (container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)) {
+        sawGridDuringPending = true;
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+
+    try {
+      await act(async () => root.render(<UsagePage />));
+
+      // 持久化 API Key 选项尚未返回时，直接呈现 loading 占位而不先渲染空 5 卡网格。
+      expect(api.fetchUsageOverviewRealtime).not.toHaveBeenCalled();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
+      expect(sawGridDuringPending).toBe(false);
+
+      await act(async () => {
+        apiKeyOptionsDeferred.resolve(apiKeyOptionsPayload);
+        await apiKeyOptionsDeferred.promise;
+      });
+
+      // 选项就绪后发起带 42 的实时请求，期间持续保持 loading 占位，不闪出空网格。
+      expect(api.fetchUsageOverviewRealtime).toHaveBeenCalledTimes(1);
+      expect(api.fetchUsageOverviewRealtime).toHaveBeenLastCalledWith(expect.objectContaining({ apiKeyId: '42' }));
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
+      expect(sawGridDuringPending).toBe(false);
+
+      await act(async () => {
+        initialRealtime.resolve(buildRealtime('gpt-5-primary'));
+        await initialRealtime.promise;
+      });
+
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
+      expect(container.textContent).toContain('gpt-5-primary');
+
+      // 切换 API Key 筛选时直接进入 loading 占位，避免在 useEffect 设置 realtimeLoading 前闪出空网格。
+      sawGridDuringPending = false;
+      const apiKeySelectTrigger = container.querySelector<HTMLButtonElement>('[data-dashboard-toolbar] button[aria-haspopup="listbox"]')!;
+      expect(apiKeySelectTrigger).not.toBeNull();
+      await act(async () => apiKeySelectTrigger.click());
+      const secondaryOption = Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]')).find((option) => option.textContent?.includes('Secondary Key'))!;
+      expect(secondaryOption).toBeDefined();
+      await act(async () => secondaryOption.click());
+
+      expect(api.fetchUsageOverviewRealtime).toHaveBeenCalledTimes(2);
+      expect(api.fetchUsageOverviewRealtime).toHaveBeenLastCalledWith(expect.objectContaining({ apiKeyId: '99' }));
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
+      expect(sawGridDuringPending).toBe(false);
+
+      await act(async () => {
+        switchedRealtime.resolve(buildRealtime('gpt-5-secondary'));
+        await switchedRealtime.promise;
+      });
+
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
+      expect(container.textContent).toContain('gpt-5-secondary');
+    } finally {
+      observer.disconnect();
     }
   });
 });

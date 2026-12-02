@@ -295,4 +295,84 @@ describe('QuotaResetAction reset credit details', () => {
     expect(dialogElement()).toBeNull()
     expect(document.activeElement).toBe(outsideButton)
   })
+
+  it('uses Keeper Button actions, focuses the first enabled control on open, and traps Tab/Shift+Tab inside the dialog', async () => {
+    const request = Promise.withResolvers<UsageQuotaResetCreditsResponse>()
+    await act(async () => {
+      root.render(
+        <div>
+          <QuotaResetAction
+            authIndex="codex-auth"
+            resetCredits={2}
+            disabled={false}
+            loading={false}
+            fetchResetCredits={() => request.promise}
+            onConfirm={async () => undefined}
+          />
+          <button type="button" data-back-to-top>Back to top</button>
+        </div>,
+      )
+    })
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+    const backToTop = container.querySelector<HTMLButtonElement>('[data-back-to-top]')!
+    await openAction(trigger)
+
+    const cancelButton = document.body.querySelector<HTMLButtonElement>('[role="dialog"] button:not([aria-busy])')!
+    const confirm = confirmButton()
+    // 操作按钮均使用 Keeper Button 原语语义类，加载中首焦点落在可用的取消按钮上。
+    expect(cancelButton.classList.contains('btn-secondary')).toBe(true)
+    expect(cancelButton.classList.contains('btn-action')).toBe(true)
+    expect(confirm.classList.contains('btn-primary')).toBe(true)
+    expect(confirm.classList.contains('btn-action')).toBe(true)
+    expect(document.activeElement).toBe(cancelButton)
+
+    // 确认按钮尚不可用时，Tab 与 Shift+Tab 均将焦点留在取消按钮内不逃逸到外部控件。
+    const loadingShiftTab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(loadingShiftTab) })
+    expect(loadingShiftTab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(cancelButton)
+    expect(document.activeElement).not.toBe(backToTop)
+
+    await act(async () => {
+      request.resolve({ authIndex: 'codex-auth', availableCount: 2, credits: [] })
+      await request.promise
+    })
+    expect(confirm.disabled).toBe(false)
+
+    // 双向边界循环：首控件 Shift+Tab 回到末控件，末控件 Tab 回到首控件。
+    cancelButton.focus()
+    const wrapBackward = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(wrapBackward) })
+    expect(wrapBackward.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(confirm)
+
+    const wrapForward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(wrapForward) })
+    expect(wrapForward.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(cancelButton)
+
+    // 全部控件因提交中禁用时，焦点回退到 dialog 容器且 Tab/Shift+Tab 不逃逸。
+    await act(async () => {
+      root.render(
+        <div>
+          <QuotaResetAction
+            authIndex="codex-auth"
+            resetCredits={2}
+            disabled={false}
+            loading={true}
+            fetchResetCredits={async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] })}
+            onConfirm={async () => undefined}
+          />
+          <button type="button" data-back-to-top>Back to top</button>
+        </div>,
+      )
+    })
+    const busyDialog = dialogElement()!
+    expect(confirmButton().querySelector('.loading-spinner')).not.toBeNull()
+    const busyTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(busyTab) })
+    expect(busyTab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(busyDialog)
+  })
 })
