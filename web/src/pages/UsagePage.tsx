@@ -1,5 +1,5 @@
 import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from '@/components/usage/charts/chartLifecycle';
-import { useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
+import { CredentialFirstRevealContext, useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { CredentialEditModal } from '@/components/usage/credentials/CredentialEditModal';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
@@ -1836,6 +1836,18 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     ready: !(realtimeLoading && !currentRealtime) && Boolean(currentRealtime?.insights),
     lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
   });
+  const credentialsHealthFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'credentials:health',
+    enabled: activeTab === 'credentials',
+    ready: !credentialsData.loading && credentialsData.credentialRows.length > 0,
+  });
+  const credentialsQuotaFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'credentials:quota',
+    enabled: activeTab === 'credentials',
+    ready: credentialsData.credentialRows.some((row) => !row.quotaLoading && !row.quotaError && row.refreshStatus !== 'queued' && row.refreshStatus !== 'running' && row.displayQuotas.length > 0),
+  });
   const reserveDailyAverageCard = isDailyAverageRange({
     range: timeRange,
     customUnit: customRange?.unit,
@@ -2193,6 +2205,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                 />
                 <div className={styles.credentialsSections}>
                   {credentialSectionVisibility.showCredentials && (
+                    <CredentialFirstRevealContext.Provider value={{ healthFirstReveal: credentialsHealthFirstReveal, quotaFirstReveal: credentialsQuotaFirstReveal }}>
                     <CredentialsSection
                       rows={credentialsData.credentialRows}
                       timeZone={credentialTimeZone}
@@ -2228,6 +2241,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       onStartInspection={credentialsData.startQuotaInspection}
                       onAfterInvalidAccountAction={credentialsData.refresh}
                     />
+                    </CredentialFirstRevealContext.Provider>
                   )}
                   {credentialSectionVisibility.showAiProvider && (
                     <AiProviderCredentialsSection

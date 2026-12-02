@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useCredentialFirstReveal } from '../../FirstRevealMotion'
 import { IconInfo } from '@/components/ui/icons'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
 import quotaCostIcon from '@/assets/icons/quota-cost.svg'
@@ -67,6 +68,7 @@ function AntigravityQuotaGroup({ group, quotaUsageMode, timeZone, compact = fals
 
 function QuotaBar({ quota, quotaUsageMode, timeZone, showGroupMetadata = true, tooltipAlignRight = false, tooltipEnabled = true, fullWidth = false }: { quota: DisplayQuota; quotaUsageMode: QuotaUsageMode; timeZone?: string; showGroupMetadata?: boolean; tooltipAlignRight?: boolean; tooltipEnabled?: boolean; fullWidth?: boolean }) {
   const { t } = useTranslation()
+  const { quotaFirstReveal } = useCredentialFirstReveal()
   // 条宽使用剩余额度百分比，颜色跟随剩余风险状态从绿到黄到红。
   const percent = quota.barPercent ?? 0
   const width = `${Math.max(0, Math.min(100, percent))}%`
@@ -93,7 +95,7 @@ function QuotaBar({ quota, quotaUsageMode, timeZone, showGroupMetadata = true, t
         )}
       </div>
       {!(quota.usageBreakdown?.length && quota.barPercent === null) && <div className={styles.credentialQuotaTrack} data-quota-bar="true">
-        <span className={`${styles.credentialQuotaFill} ${styles[`credentialQuotaFill${capitalize(quota.status)}`]}`.trim()} style={{ width }} />
+        <span className={`${styles.credentialQuotaFill} ${quotaFirstReveal ? styles.credentialQuotaFillEnter : ''} ${styles[`credentialQuotaFill${capitalize(quota.status)}`]}`.trim()} style={{ width }} />
       </div>}
       <div className={styles.credentialQuotaMeta}>
         {showGroupMetadata && quota.scope === 'quota_group' && quota.groupLabel && (

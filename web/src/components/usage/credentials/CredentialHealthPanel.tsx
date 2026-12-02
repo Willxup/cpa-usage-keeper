@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useCredentialFirstReveal } from '../FirstRevealMotion'
 import { useTranslation } from 'react-i18next'
 import type { UsageCredentialHealth } from '@/lib/types'
 import { healthGreenThreshold } from '@/utils/usage/health'
@@ -67,6 +68,7 @@ export function useCredentialHealth(health: UsageCredentialHealth | undefined, t
 
 export function CredentialHealthPanel({ displayName, health, lastUsedAt, statsUpdatedAt, windowCacheReadRate, variant = 'full', showCompactMeta = false, showWindowLabel = true, missingSnapshotAsUnavailable = false }: CredentialHealthPanelProps) {
   const { t } = useTranslation()
+  const { healthFirstReveal } = useCredentialFirstReveal()
   const { buckets, summary } = useCredentialHealth(health, t)
   const score = resolveCredentialHealthScore(health, buckets)
   const lastUsed = formatCredentialHealthDate(lastUsedAt, variant === 'compact' ? '-' : '/')
@@ -84,7 +86,7 @@ export function CredentialHealthPanel({ displayName, health, lastUsedAt, statsUp
           <strong>{scoreLabel}</strong>
         </div>}
         <div
-          className={styles.credentialHealthGrid}
+          className={`${styles.credentialHealthGrid} ${healthFirstReveal ? styles.credentialHealthGridEnter : ''}`.trim()}
           role="list"
           aria-label={t('usage_stats.credentials_health_grid_aria', { name: displayName })}
         >
