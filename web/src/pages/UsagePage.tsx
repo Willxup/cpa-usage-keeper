@@ -1848,6 +1848,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     enabled: activeTab === 'credentials',
     ready: credentialsData.credentialRows.some((row) => !row.quotaLoading && !row.quotaError && row.refreshStatus !== 'queued' && row.refreshStatus !== 'running' && row.displayQuotas.length > 0),
   });
+  const aiProviderHealthFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'ai-provider:health',
+    enabled: activeTab === 'ai-provider',
+    ready: !credentialsData.loading && credentialsData.aiProviderRows.length > 0,
+  });
   const reserveDailyAverageCard = isDailyAverageRange({
     range: timeRange,
     customUnit: customRange?.unit,
@@ -2244,6 +2250,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                     </CredentialFirstRevealContext.Provider>
                   )}
                   {credentialSectionVisibility.showAiProvider && (
+                    <CredentialFirstRevealContext.Provider value={{ healthFirstReveal: aiProviderHealthFirstReveal, quotaFirstReveal: false }}>
                     <AiProviderCredentialsSection
                       rows={credentialsData.aiProviderRows}
                       total={credentialsData.aiProviderTotal}
@@ -2266,6 +2273,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       onActiveOnlyChange={credentialsData.setAiProviderActiveOnly}
                       onSortChange={credentialsData.setAiProviderSort}
                     />
+                    </CredentialFirstRevealContext.Provider>
                   )}
                 </div>
               </>
