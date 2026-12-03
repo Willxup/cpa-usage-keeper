@@ -155,9 +155,11 @@ export function RankingClientBadges({
               onFocus={(e) => tooltip?.showOnFocus(targetKey, [tip], e.currentTarget)}
               onBlur={(e) => tooltip?.hideOnBlur(e.currentTarget)}
               onPointerDown={(e) => {
-                if (e.pointerType !== 'touch') return;
-                e.preventDefault();
-                if (!tooltip) return;
+                if (e.pointerType === 'touch') e.preventDefault();
+              }}
+              // 轻点在抬起时切换提示；从图标起手滑动会被浏览器 pointercancel，不会触发 pointerup。
+              onPointerUp={(e) => {
+                if (e.pointerType !== 'touch' || !tooltip) return;
                 if (isTipOpen) {
                   tooltip.dismiss();
                 } else {

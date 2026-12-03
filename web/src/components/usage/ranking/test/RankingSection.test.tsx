@@ -17,6 +17,18 @@ const click = async (text: string) => {
   await act(async () => button!.click());
 };
 const json = (value: unknown, status = 200) => Response.json(value, { status });
+const touchPointer = (type: 'pointerdown' | 'pointerup' | 'pointercancel') => (
+  new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch' })
+);
+// 按下与抬起组成一次轻点，返回按下事件以便断言默认行为。
+const tapTouch = async (element: Element) => {
+  const down = touchPointer('pointerdown');
+  await act(async () => {
+    element.dispatchEvent(down);
+    element.dispatchEvent(touchPointer('pointerup'));
+  });
+  return down;
+};
 const deferFirstCompletion = () => {
   const response = Promise.withResolvers<Response>();
   const respond = fetchMock.getMockImplementation()!;
@@ -853,13 +865,25 @@ describe('admin ranking', () => {
     expect(podium1Keeper.getAttribute('aria-describedby')).toBeNull();
     expect(document.getElementById(escHoverTipId!)).toBeNull();
 
-    // focus A -> hover B -> mouseleave B 回退到 A，再验证 Escape 与 blur 释放。
+    // 悬停 A 时 Tab 到 B：提示跟随新焦点 B，移开 A 后仍保持 B。
+    await act(async () => {
+      podium1Keeper.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(podium1Keeper.getAttribute('aria-describedby')).toBeTruthy();
     await act(async () => row1Ecpa.focus());
     const focusTipId = row1Ecpa.getAttribute('aria-describedby');
     expect(focusTipId).toBeTruthy();
+    expect(podium1Keeper.getAttribute('aria-describedby')).toBeNull();
     expect(document.getElementById(focusTipId!)?.textContent).toBe('Reported via EasyCLIProxyAPI');
     expect(podium2Omc.getAttribute('aria-describedby')).toBeNull();
 
+    await act(async () => {
+      podium1Keeper.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    });
+    expect(row1Ecpa.getAttribute('aria-describedby')).toBe(focusTipId);
+    expect(document.getElementById(focusTipId!)?.textContent).toBe('Reported via EasyCLIProxyAPI');
+
+    // focus A -> hover B -> mouseleave B 回退到 A，再验证 Escape 与 blur 释放。
     await act(async () => {
       podium2Omc.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     });
@@ -942,39 +966,36 @@ describe('admin ranking', () => {
     await act(async () => bobPodiumOmc.blur());
     expect(bobPodiumOmc.getAttribute('aria-describedby')).toBeNull();
 
-    // 移动端触屏（pointerType === "touch"）点击打开、切换、再次点击关闭以及外部点击关闭。
-    const touchOpenEvent = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
+    // 从图标起手滑动由浏览器接管并 pointercancel，不打开提示。
     await act(async () => {
-      alicePodiumKeeper.dispatchEvent(touchOpenEvent);
+      alicePodiumKeeper.dispatchEvent(touchPointer('pointerdown'));
+      alicePodiumKeeper.dispatchEvent(touchPointer('pointercancel'));
     });
+    expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBeNull();
+    expect(document.body.textContent).not.toContain('Reported via Keeper');
+
+    // 移动端触屏（pointerType === "touch"）轻点打开、切换、再次轻点关闭以及外部点击关闭。
+    const touchOpenEvent = await tapTouch(alicePodiumKeeper);
     expect(touchOpenEvent.defaultPrevented).toBe(true);
     const touchTipId = alicePodiumKeeper.getAttribute('aria-describedby');
     expect(touchTipId).toBeTruthy();
     expect(document.getElementById(touchTipId!)?.textContent).toBe('Reported via Keeper');
 
-    const touchSwitchEvent = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
-    await act(async () => {
-      bobPodiumOmc.dispatchEvent(touchSwitchEvent);
-    });
+    const touchSwitchEvent = await tapTouch(bobPodiumOmc);
     expect(touchSwitchEvent.defaultPrevented).toBe(true);
     expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBeNull();
     expect(bobPodiumOmc.getAttribute('aria-describedby')).toBe(touchTipId);
     expect(document.getElementById(touchTipId!)?.textContent).toBe('Reported via Oh-My-CPA');
 
-    const touchToggleCloseEvent = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
-    await act(async () => {
-      bobPodiumOmc.dispatchEvent(touchToggleCloseEvent);
-    });
+    const touchToggleCloseEvent = await tapTouch(bobPodiumOmc);
     expect(touchToggleCloseEvent.defaultPrevented).toBe(true);
     expect(bobPodiumOmc.getAttribute('aria-describedby')).toBeNull();
     expect(document.getElementById(touchTipId!)).toBeNull();
 
-    await act(async () => {
-      alicePodiumKeeper.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }));
-    });
+    await tapTouch(alicePodiumKeeper);
     expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBe(touchTipId);
     await act(async () => {
-      host.querySelector('th')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }));
+      host.querySelector('th')!.dispatchEvent(touchPointer('pointerdown'));
     });
     expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBeNull();
     expect(document.getElementById(touchTipId!)).toBeNull();

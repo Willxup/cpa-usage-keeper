@@ -157,6 +157,12 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
       hideOnMouseLeave(anchor);
     },
     showOnFocus: (targetKey, lines, anchor) => {
+      // 键盘聚焦是最新操作：释放仍停在其他图标上的悬停目标，使提示与 aria-describedby 跟随新焦点。
+      const staleHoverAnchor = hoverTargetRef.current?.anchor;
+      if (staleHoverAnchor && staleHoverAnchor !== anchor) {
+        hoverTargetRef.current = null;
+        hideOnMouseLeave(staleHoverAnchor);
+      }
       focusTargetRef.current = { key: targetKey, anchor };
       syncActiveTipKey();
       showOnFocus(lines, anchor);
