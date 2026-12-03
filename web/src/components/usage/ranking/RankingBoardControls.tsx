@@ -21,6 +21,7 @@ export interface RankingBoardLensBarProps {
 const boardAccentClasses: Record<Board, string> = {
   overall: styles.lensOverall,
   usage: styles.lensUsage,
+  cost: styles.lensCost,
   cache: styles.lensCache,
   success: styles.lensSuccess,
   ttft: styles.lensTtft,
@@ -41,6 +42,14 @@ function BoardLensIcon({ board }: { board: Board }): JSX.Element {
           <path d="M8 2.2 13.8 5.2 8 8.2 2.2 5.2 8 2.2Z" />
           <path d="M2.2 8.2 8 11.2 13.8 8.2" />
           <path d="M2.2 11.2 8 14.2 13.8 11.2" />
+        </svg>
+      );
+    case 'cost':
+      return (
+        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M8 4.4v7.2" />
+          <path d="M9.7 6.65c0-.75-.76-1.25-1.7-1.25s-1.7.5-1.7 1.25.58 1.06 1.7 1.35 1.7.6 1.7 1.35-.76 1.25-1.7 1.25-1.7-.5-1.7-1.25" />
         </svg>
       );
     case 'cache':

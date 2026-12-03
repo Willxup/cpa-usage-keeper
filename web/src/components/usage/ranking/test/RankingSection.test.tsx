@@ -266,6 +266,33 @@ describe('admin ranking', () => {
     expect(usageRatios[1]).toBeGreaterThan(0);
     expect(usageRatios[1]).toBeLessThan(1);
 
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'cost',
+      entries: [
+        { ...snapshot.entries[0], metric: '1234567.89', details: undefined },
+        { ...snapshot.entries[1], metric: '1234.56', details: undefined },
+      ],
+    }));
+    await click('Total Cost');
+    expect(host.querySelector('[data-board="cost"]')).not.toBeNull();
+    expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Total cost']);
+    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-ranking-podium-telemetry]')).toHaveLength(0);
+    expect(host.querySelector('tbody')?.textContent).toContain('$1.23 M');
+    expect(host.querySelector('tbody')?.textContent).toContain('$1,234.56');
+    const compactCost = host.querySelector<HTMLElement>('tbody [aria-label="$1,234,567.89 USD"]')!;
+    expect(compactCost).not.toBeNull();
+    expect(host.querySelector('tbody [aria-label="$1,234.56 USD"]')).toBeNull();
+    await act(async () => compactCost.focus());
+    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('$1,234,567.89 USD');
+    const costRatios = ratioValues().map(Number);
+    expect(costRatios[0]).toBe(1);
+    expect(costRatios[1]).toBeGreaterThan(0);
+    expect(costRatios[1]).toBeLessThan(1);
+    expect(document.getElementById(descId)?.textContent ?? '').toContain('Ranked by estimated USD spend');
+
     // Fast sub-second TTFT distribution
     fetchMock.mockResolvedValueOnce(json({
       ...snapshot,
@@ -385,11 +412,12 @@ describe('admin ranking', () => {
     expect(boardButtons.map((b) => b.textContent)).toEqual([
       'Overall',
       'Token Usage',
+      'Total Cost',
       'Cache Reuse',
       'Reliability',
       'First-Token Latency',
     ]);
-    expect(boardButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+    expect(boardButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false']);
 
     const periodButtons = Array.from(periodGroup!.querySelectorAll('button'));
     expect(periodButtons.map((b) => b.textContent)).toEqual([

@@ -28,6 +28,8 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 			} else {
 				io.WriteString(w, `{"entries":[]}`)
 			}
+		case "/v1/leaderboards/cost/today":
+			io.WriteString(w, `{"board":"cost","period":"today","entries":[{"metric":"1234.56"}]}`)
 		case "/avatars/catalog.json":
 			catalogs.Add(1)
 			io.WriteString(w, `{"avatars":[{"path":"images/001.webp"}]}`)
@@ -47,6 +49,12 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 	ctx := t.Context()
 	if _, err := s.GetLeaderboard(ctx, "overall", "all", false); !errors.Is(err, ranking.ErrInvalidRequest) {
 		t.Fatal("invalid period accepted")
+	}
+	if _, err := s.GetLeaderboard(ctx, "unknown", "today", false); !errors.Is(err, ranking.ErrInvalidRequest) {
+		t.Fatal("invalid board accepted")
+	}
+	if costRes, err := s.GetLeaderboard(ctx, "cost", "today", false); err != nil || string(costRes.Body) != `{"board":"cost","period":"today","entries":[{"metric":"1234.56"}]}` {
+		t.Fatal("cost board rejected", err)
 	}
 	if _, err := s.GetLeaderboard(ctx, "overall", "month", false); err == nil {
 		t.Fatal("503 lost")

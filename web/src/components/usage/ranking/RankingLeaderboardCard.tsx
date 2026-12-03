@@ -10,7 +10,7 @@ import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { ApiError } from '@/lib/api';
 import { RANKING_SERVICE_REPOSITORY_URL, RANKING_SERVICE_URL } from '@/utils/constants';
-import { formatRankingCount, formatRankingDuration } from './formatRankingMetrics';
+import { formatRankingCount, formatRankingCurrency, formatRankingDuration, parseRankingCents } from './formatRankingMetrics';
 import { boards, fetchLeaderboard, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
 import { RankingAvatar } from './RankingAvatar';
 import { RankingBoardLensBar, RankingHeaderControls } from './RankingBoardControls';
@@ -30,19 +30,26 @@ const detailKeys = ['total_tokens', 'request_count', 'success_rate', 'cache_read
 const percent = (value?: string | null) => value == null ? '—' : `${value} %`;
 
 // 将非延迟类榜单主指标归一化至 [0, 1] 比例条宽度（ttft 独立采用动态刻度三段式时间标尺与圆点游标）：
-// - usage 在 BigInt 整数域完成万分比缩放，并用幂次缓和幂律跨度，杜绝大整数精度丢失。
+// - usage 与 cost 分别在 BigInt 整数 Token / 美分域完成万分比缩放，并用幂次缓和幂律跨度，杜绝大数精度丢失与百元封顶。
+function computeBigIntRatios(parsed: ReadonlyArray<bigint>): number[] {
+  const maxVal = parsed.reduce((acc, v) => (v > acc ? v : acc), 0n);
+  if (maxVal <= 0n) return parsed.map(() => 0);
+  return parsed.map((v) => {
+    if (v <= 0n) return 0;
+    const linear = Number((v * 10000n) / maxVal) / 10000;
+    return Math.min(1, Math.max(0.06, Math.pow(linear, 0.62)));
+  });
+}
+
 function computeMetricRatios(board: Board, entries: ReadonlyArray<Entry>): number[] {
   if (!entries.length || board === 'ttft') return [];
 
   if (board === 'usage') {
-    const parsed = entries.map((e) => (/^\d+$/.test(e.metric) ? BigInt(e.metric) : 0n));
-    const maxTokens = parsed.reduce((acc, v) => (v > acc ? v : acc), 0n);
-    if (maxTokens <= 0n) return entries.map(() => 0);
-    return parsed.map((v) => {
-      if (v <= 0n) return 0;
-      const linear = Number((v * 10000n) / maxTokens) / 10000;
-      return Math.min(1, Math.max(0.06, Math.pow(linear, 0.62)));
-    });
+    return computeBigIntRatios(entries.map((e) => (/^\d+$/.test(e.metric) ? BigInt(e.metric) : 0n)));
+  }
+
+  if (board === 'cost') {
+    return computeBigIntRatios(entries.map((e) => parseRankingCents(e.metric) ?? 0n));
   }
 
   return entries.map((e) => {
@@ -61,9 +68,8 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
     [data.board, data.entries],
   );
 
-  const count = (value?: string) => {
-    const { text, exact } = formatRankingCount(value);
-    if (!exact || exact === text) return text;
+  const renderCompactWithExact = (text: string, exact: string, plainExact = text) => {
+    if (!exact || exact === plainExact) return text;
     return (
       <span
         tabIndex={0}
@@ -79,9 +85,20 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
     );
   };
 
+  const count = (value?: string) => {
+    const { text, exact } = formatRankingCount(value);
+    return renderCompactWithExact(text, exact);
+  };
+
+  const currency = (value?: string) => {
+    const { text, exact } = formatRankingCurrency(value);
+    return renderCompactWithExact(text, exact, `${text} USD`);
+  };
+
   const formatPrimaryText = (value: string) => {
     switch (data.board) {
       case 'usage': return formatRankingCount(value).text;
+      case 'cost': return formatRankingCurrency(value).text;
       case 'cache': return percent(value);
       case 'ttft': return formatRankingDuration(value);
       default: return `${value} ${t('ranking.points')}`;
@@ -90,6 +107,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
 
   const renderPrimaryMetric = (value: string) => {
     if (data.board === 'usage') return count(value);
+    if (data.board === 'cost') return currency(value);
     return formatPrimaryText(value);
   };
 
