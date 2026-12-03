@@ -1,4 +1,5 @@
 import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from '@/components/usage/charts/chartLifecycle';
+import { CredentialFirstRevealContext, useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { CredentialEditModal } from '@/components/usage/credentials/CredentialEditModal';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
@@ -25,6 +26,7 @@ import { RankingSection, type RankingHandle } from '@/components/usage/ranking/R
 import { ModelCatalog, type ModelCatalogHandle } from '@/components/usage/models/ModelCatalog';
 import { useModelCatalogData } from '@/components/usage/models/useModelCatalogData';
 import { buildCredentialProviderSearch } from '@/components/usage/credentials/credentialProviderFilters';
+import { persistCredentialListContentMode, readCredentialListContentMode, type CredentialListContentMode } from '@/components/usage/credentials/credentialListPreferences';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { useThemeStore } from '@/stores';
@@ -1819,7 +1821,85 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     costSparkline
   } = useSparklines({ usage: currentOverviewUsage, loading });
 
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading, hasUsage: Boolean(usage) });
+  const [overviewLoadStarted, setOverviewLoadStarted] = useState(false);
+  if (loading && !overviewLoadStarted) {
+    setOverviewLoadStarted(true);
+  }
+  // 持久化 API Key 筛选解析前及首轮总览请求启动前，保持总览处于 pending 遮罩态，避免空卡片提前入场并二次重播。
+  const overviewPending = loading
+    || !apiKeyFilterReady
+    || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
+  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
+  const overviewEnterReady = !overviewDisplayLoading;
+  const firstRevealRegistry = useFirstRevealRegistry();
+  const overviewFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'overview',
+    enabled: activeTab === 'overview',
+    ready: !overviewDisplayLoading && Boolean(usage),
+    lockSignature: JSON.stringify([usageRangeQuery, requestApiKeyId]),
+  });
+  const visibleRealtime = apiKeyFilterReady ? currentRealtime : null;
+  // 持久化 API Key 筛选解析前及首轮/切换后的实时请求启动前，维持 loading 占位，避免先渲染空 5 卡网格。
+  const realtimePending = realtimeLoading
+    || (activeTab === 'realtime' && (!apiKeyFilterReady || (!visibleRealtime && !displayRealtimeError)));
+  const realtimeFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'realtime',
+    enabled: activeTab === 'realtime',
+    ready: !(realtimePending && !visibleRealtime) && Boolean(visibleRealtime?.insights),
+    lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
+  });
+  const [credentialListContentMode, setCredentialListContentModeState] = useState<CredentialListContentMode>(readCredentialListContentMode);
+  const handleCredentialListContentModeChange = useCallback((mode: CredentialListContentMode) => {
+    setCredentialListContentModeState(mode);
+    persistCredentialListContentMode(mode);
+  }, []);
+  const credentialsRevealLockSignature = JSON.stringify([
+    credentialsData.credentialProviderFilter,
+    credentialsData.credentialPage,
+    credentialsData.credentialPageSize,
+    credentialsData.credentialSort,
+    credentialsData.credentialActiveOnly,
+    credentialsData.credentialViewMode,
+    credentialListContentMode,
+  ]);
+  const credentialsHealthFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'credentials:health',
+    enabled: activeTab === 'credentials' && (credentialsData.credentialViewMode === 'cards' || credentialListContentMode === 'health'),
+    ready: !credentialsData.loading && credentialsData.credentialRows.length > 0,
+    lockSignature: credentialsRevealLockSignature,
+  });
+  const credentialsQuotaFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'credentials:quota',
+    enabled: activeTab === 'credentials' && (credentialsData.credentialViewMode === 'cards' || credentialListContentMode === 'quota'),
+    ready: credentialsData.credentialRows.some((row) => !row.quotaLoading && !row.quotaError && row.refreshStatus !== 'queued' && row.refreshStatus !== 'running' && row.displayQuotas.length > 0),
+    lockSignature: credentialsRevealLockSignature,
+  });
+  const aiProviderHealthFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'ai-provider:health',
+    enabled: activeTab === 'ai-provider',
+    ready: !credentialsData.loading && credentialsData.aiProviderRows.length > 0,
+    lockSignature: JSON.stringify([
+      credentialsData.aiProviderProviderFilter,
+      credentialsData.aiProviderPage,
+      credentialsData.aiProviderPageSize,
+      credentialsData.aiProviderSort,
+      credentialsData.aiProviderActiveOnly,
+      credentialsData.aiProviderViewMode,
+    ]),
+  });
+  const credentialsFirstRevealValue = useMemo(
+    () => ({ healthFirstReveal: credentialsHealthFirstReveal, quotaFirstReveal: credentialsQuotaFirstReveal }),
+    [credentialsHealthFirstReveal, credentialsQuotaFirstReveal],
+  );
+  const aiProviderFirstRevealValue = useMemo(
+    () => ({ healthFirstReveal: aiProviderHealthFirstReveal, quotaFirstReveal: false }),
+    [aiProviderHealthFirstReveal],
+  );
   const reserveDailyAverageCard = isDailyAverageRange({
     range: timeRange,
     customUnit: customRange?.unit,
@@ -1904,7 +1984,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       page="usage"
       mode={isEmbeddedInCPAMC ? 'embedded' : 'standalone'}
       header={pageHeader}
-      loading={loading && !usage && activeTab === 'overview'}
+      loading={overviewDisplayLoading && activeTab === 'overview'}
       containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
     >
 
@@ -2057,6 +2137,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   loading={overviewDisplayLoading}
                   dailyAverageUsage={dailyAverageCardUsage}
                   reserveDailyAverage={reserveDailyAverageCard}
+                  enterReady={overviewEnterReady}
+                  firstReveal={overviewFirstReveal}
                   sparklines={{
                     requests: requestsSparkline,
                     tokens: tokensSparkline,
@@ -2075,27 +2157,29 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   window={activityWindow}
                   windowIsCurrent={activityWindowIsCurrent}
                   requestIdentity={activityRequestIdentity}
+                  enterReady={overviewEnterReady}
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={overviewEnterReady} />
                 </ChartLifecycleProvider>
               </>
             )}
 
             {activeTab === 'realtime' && (
               <OverviewRealtimePanel
-                realtime={currentRealtime ?? undefined}
+                realtime={visibleRealtime ?? undefined}
                 modelSpeedPreferenceScope={isEmbeddedInCPAMC ? 'admin:embed' : 'admin'}
                 modelSpeedQueryKey={JSON.stringify([realtimeWindow, requestApiKeyId])}
                 chartRefreshSignal={realtimeChartRefresh}
-                loading={realtimeLoading}
+                firstReveal={realtimeFirstReveal}
+                loading={realtimePending}
                 error={displayRealtimeError}
                 window={realtimeWindow}
                 onWindowChange={setRealtimeWindow}
                 isDark={isDark}
                 isMobile={isMobile}
-                timezone={currentRealtime?.timezone ?? status?.timezone}
+                timezone={visibleRealtime?.timezone ?? status?.timezone}
               />
             )}
 
@@ -2165,6 +2249,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               <>
                 {credentialsData.error && <div className={styles.errorBox}>{credentialsData.error}</div>}
                 <CredentialProviderFilterBar
+                  key={activeCredentialProviderFilterScope}
                   scope={activeCredentialProviderFilterScope}
                   typeCounts={credentialTypeCountsForProviderFilter}
                   value={activeCredentialProviderFilter}
@@ -2172,6 +2257,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                 />
                 <div className={styles.credentialsSections}>
                   {credentialSectionVisibility.showCredentials && (
+                    <CredentialFirstRevealContext.Provider value={credentialsFirstRevealValue}>
                     <CredentialsSection
                       rows={credentialsData.credentialRows}
                       timeZone={credentialTimeZone}
@@ -2182,6 +2268,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       activeOnly={credentialsData.credentialActiveOnly}
                       viewMode={credentialsData.credentialViewMode}
                       onViewModeChange={credentialsData.setCredentialViewMode}
+                      listContentMode={credentialListContentMode}
+                      onListContentModeChange={handleCredentialListContentModeChange}
                       sort={credentialsData.credentialSort}
                       loading={credentialsData.loading}
                       quotaRefreshing={credentialsData.quotaRefreshing}
@@ -2207,8 +2295,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       onStartInspection={credentialsData.startQuotaInspection}
                       onAfterInvalidAccountAction={credentialsData.refresh}
                     />
+                    </CredentialFirstRevealContext.Provider>
                   )}
                   {credentialSectionVisibility.showAiProvider && (
+                    <CredentialFirstRevealContext.Provider value={aiProviderFirstRevealValue}>
                     <AiProviderCredentialsSection
                       rows={credentialsData.aiProviderRows}
                       total={credentialsData.aiProviderTotal}
@@ -2231,6 +2321,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       onActiveOnlyChange={credentialsData.setAiProviderActiveOnly}
                       onSortChange={credentialsData.setAiProviderSort}
                     />
+                    </CredentialFirstRevealContext.Provider>
                   )}
                 </div>
               </>

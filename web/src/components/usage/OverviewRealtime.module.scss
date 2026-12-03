@@ -63,6 +63,7 @@
 }
 
 .overviewRealtimeLoading {
+  @include section-enter(0, 0px, 220ms);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -74,6 +75,10 @@
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 700;
+}
+
+.realtimeEnterStep1 {
+  @include section-enter(1);
 }
 
 .overviewRealtimeCard {
@@ -91,6 +96,7 @@
 }
 
 .overviewRealtimeResponseUsageRow {
+  @include section-enter(3);
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconDiamond, IconDollarSign, IconSatellite } from '@/components/ui/icons';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
+import { CountUpText } from './FirstRevealMotion';
 import type { UsageOverviewPayload } from './hooks/useUsageData';
 import styles from './OverviewActivity.module.scss';
 
@@ -16,12 +17,13 @@ interface DailyAverageMetrics {
 interface DailyAverageCardProps {
   usage: UsageOverviewPayload | null;
   loading: boolean;
+  firstReveal?: boolean;
 }
 
 interface DailyAverageMetricItem {
   key: string;
   label: string;
-  value: string;
+  value: ReactNode;
   icon: ReactNode;
   accent: string;
   hint?: string;
@@ -65,28 +67,34 @@ export function buildDailyAverageMetrics(usage: UsageOverviewPayload | null): Da
   };
 }
 
-export function DailyAverageCard({ usage, loading }: DailyAverageCardProps) {
+export function DailyAverageCard({ usage, loading, firstReveal = false }: DailyAverageCardProps) {
   const { t } = useTranslation();
   const metrics = useMemo(() => buildDailyAverageMetrics(usage), [usage]);
   const metricItems: DailyAverageMetricItem[] = [
     {
       key: 'requests',
       label: t('usage_stats.avg_requests'),
-      value: loading || !metrics ? '-' : formatAverageCount(metrics.requests),
+      value: loading || !metrics ? '-' : (
+        <CountUpText active={firstReveal} value={metrics.requests} format={formatAverageCount} />
+      ),
       icon: <IconSatellite size={14} />,
       accent: '#3b82f6',
     },
     {
       key: 'tokens',
       label: t('usage_stats.avg_tokens'),
-      value: loading || !metrics ? '-' : formatCompactNumber(metrics.tokens),
+      value: loading || !metrics ? '-' : (
+        <CountUpText active={firstReveal} integer value={metrics.tokens} format={formatCompactNumber} />
+      ),
       icon: <IconDiamond size={14} />,
       accent: '#8b5cf6',
     },
     {
       key: 'cost',
       label: t('usage_stats.avg_cost'),
-      value: loading || !metrics ? '-' : formatUsd(metrics.cost),
+      value: loading || !metrics ? '-' : (
+        <CountUpText active={firstReveal} value={metrics.cost} format={formatUsd} />
+      ),
       icon: <IconDollarSign size={14} />,
       accent: '#f59e0b',
       hint: metrics && !metrics.costAvailable ? t('usage_stats.cost_need_price') : undefined,

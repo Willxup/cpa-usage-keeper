@@ -66,6 +66,7 @@ interface OverviewRealtimePanelProps {
   modelSpeedPreferenceScope?: string | null;
   modelSpeedQueryKey?: string;
   chartRefreshSignal?: ChartRefreshSignal;
+  firstReveal?: boolean;
 }
 
 const REALTIME_WINDOWS: OverviewRealtimeWindow[] = ['15m', '30m', '60m'];
@@ -563,7 +564,7 @@ function RealtimeChartFrame({ loading, emptyLabel, children }: { loading: boolea
   );
 }
 
-export function OverviewRealtimePanel({ realtime, loading, error, window, onWindowChange, isDark, isMobile, timezone, visibleDimensions = DEFAULT_VISIBLE_DIMENSIONS, modelSpeedPreferenceScope = 'admin', modelSpeedQueryKey = window, chartRefreshSignal }: OverviewRealtimePanelProps) {
+export function OverviewRealtimePanel({ realtime, loading, error, window, onWindowChange, isDark, isMobile, timezone, visibleDimensions = DEFAULT_VISIBLE_DIMENSIONS, modelSpeedPreferenceScope = 'admin', modelSpeedQueryKey = window, chartRefreshSignal, firstReveal = false }: OverviewRealtimePanelProps) {
   const { t } = useTranslation();
   const data = realtime ?? emptyRealtime(window);
   const initialLoading = loading && !realtime;
@@ -669,10 +670,11 @@ export function OverviewRealtimePanel({ realtime, loading, error, window, onWind
       ) : (
         <>
           {showInlineError && <div className={styles.errorBox}>{error}</div>}
-          {data.insights && <RealtimeWindowCards summary={data.insights.summary} window={data.window} />}
+          {data.insights && <RealtimeWindowCards summary={data.insights.summary} window={data.window} firstReveal={firstReveal} />}
           <div className={styles.overviewRealtimeGrid}>
           <RealtimeCard
             title={t('usage_stats.overview_realtime_throughput')}
+            className={styles.realtimeEnterStep1}
             headerContent={(
               <RealtimePairedMetrics
                 metrics={throughputMetrics}

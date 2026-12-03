@@ -558,7 +558,7 @@ export function CredentialDetailDrawer({
         </div>
 
         {activeTab === 'overview' ? (
-          <section id={overviewPanelId} role="tabpanel" aria-labelledby={overviewTabId} className={styles.overviewPanel}>
+          <section key={activeTab} id={overviewPanelId} role="tabpanel" aria-labelledby={overviewTabId} className={`${styles.overviewPanel} ${styles.tabPanelEnter}`}>
           <section className={styles.overviewSection} data-credential-overview-section="cumulative">
           <div className={styles.summaryToolbar}>
             <h3>{t('usage_stats.credentials_detail_cumulative')}</h3>
@@ -602,11 +602,11 @@ export function CredentialDetailDrawer({
           <DrawerModelUsage identityId={identityId} onAuthRequired={onAuthRequired} />
           </section>
         ) : activeTab === 'quota-history' && hasQuotaHistory ? (
-          <section id={quotaHistoryPanelId} role="tabpanel" aria-labelledby={quotaHistoryTabId} className={styles.quotaHistoryPanel}>
+          <section key={activeTab} id={quotaHistoryPanelId} role="tabpanel" aria-labelledby={quotaHistoryTabId} className={`${styles.quotaHistoryPanel} ${styles.tabPanelEnter}`}>
             <CodexQuotaHistoryPanel key={`${sourceFilter}:${quotaHistoryProvider}`} authIndex={sourceFilter} onAuthRequired={onAuthRequired} />
           </section>
         ) : activeTab === 'requests' ? (
-          <section id={requestsPanelId} role="tabpanel" aria-labelledby={requestsTabId} className={styles.requestsPanel}>
+          <section key={activeTab} id={requestsPanelId} role="tabpanel" aria-labelledby={requestsTabId} className={`${styles.requestsPanel} ${styles.tabPanelEnter}`}>
             {eventsError ? <InlineNotice variant="danger" role="status" className={styles.requestError}>{eventsError}</InlineNotice> : null}
             {eventsError && events.length === 0 ? null : (
               <CredentialRequestEventsList
@@ -623,7 +623,7 @@ export function CredentialDetailDrawer({
             )}
           </section>
         ) : (
-          <section id={errorsPanelId} role="tabpanel" aria-labelledby={errorsTabId} className={styles.errorsPanel}>
+          <section key={activeTab} id={errorsPanelId} role="tabpanel" aria-labelledby={errorsTabId} className={`${styles.errorsPanel} ${styles.tabPanelEnter}`}>
             {errorEventsError ? <InlineNotice variant="danger" role="status" className={styles.requestError}>{errorEventsError}</InlineNotice> : null}
             {errorEventsError && errorEvents.length === 0 ? null : (
               <CredentialErrorEventsList

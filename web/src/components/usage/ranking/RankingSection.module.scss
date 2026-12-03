@@ -1,7 +1,7 @@
 @use '@/styles/variables' as *;
 @use '@/styles/mixins' as *;
 
-$spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+$spring-ease: $ease-spring;
 
 .section {
   display: grid;

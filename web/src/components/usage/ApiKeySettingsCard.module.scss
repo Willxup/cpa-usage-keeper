@@ -25,6 +25,7 @@
 }
 
 .apiKeySettingsCard:global(.card) {
+  @include section-enter(1);
   height: auto;
   min-height: auto;
   overflow: visible;

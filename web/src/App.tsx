@@ -9,6 +9,7 @@ import { isKeyViewerPath, type KeyViewerPath } from './features/key-viewer';
 import { KeyRankingPage } from './pages/KeyRankingPage';
 import { KeyAnalysisPage } from './pages/KeyAnalysisPage';
 import { KeyOverviewPage } from './pages/KeyOverviewPage';
+import { useFirstRevealRegistry } from './components/usage/FirstRevealMotion';
 import { LoginBackdrop, LoginPage } from './pages/LoginPage';
 import { UsagePage } from './pages/UsagePage';
 import { cpamcEmbedSearch, isCPAMCEmbed } from './embed/cpamcEmbed';
@@ -66,16 +67,19 @@ function App() {
   const [submitting, setSubmitting] = useState(false);
   const [oidcLoginEnabled, setOIDCLoginEnabled] = useState(false);
   const clearUsageStats = useUsageStatsStore((state) => state.clearUsageStats);
+  const keyViewerFirstRevealRegistry = useFirstRevealRegistry();
+  const resetKeyViewerFirstReveal = keyViewerFirstRevealRegistry.reset;
   const isEmbeddedInCPAMC = isCPAMCEmbed();
 
   const clearSession = useCallback(() => {
     clearEmbedSessionToken();
     clearUsageStats();
+    resetKeyViewerFirstReveal();
     setAuthState('unauthenticated');
     setAuthRole(null);
     setRankingEnabled(false);
     setSessionAPIKey(undefined);
-  }, [clearUsageStats]);
+  }, [clearUsageStats, resetKeyViewerFirstReveal]);
 
   const applySession = useCallback((session: Awaited<ReturnType<typeof getSession>>) => {
     setOIDCLoginEnabled(Boolean(session.oidc_login_enabled));
@@ -211,7 +215,7 @@ function App() {
     const viewerProps = { rankingEnabled, apiKey: sessionAPIKey, onNavigate: handleKeyViewerNavigate, onAuthRequired: clearSession };
     page = rankingEnabled && keyViewerPath === '/key-ranking' ? <KeyRankingPage {...viewerProps} />
       : keyViewerPath === '/key-analysis' ? <KeyAnalysisPage {...viewerProps} />
-      : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} {...viewerProps} />;
+      : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} firstRevealRegistry={keyViewerFirstRevealRegistry} {...viewerProps} />;
   } else {
     page = <UsagePage rankingEnabled={rankingEnabled} onAuthRequired={clearSession} />;
   }
