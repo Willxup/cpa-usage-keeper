@@ -73,22 +73,26 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   object-fit: cover;
 }
 
-// 本实例胶囊与实时绿光呼吸点
+// 本实例无框胶囊与实时绿光呼吸点
 .instanceBadge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 21px;
+  height: 20px;
   padding: 0 8px 0 7px;
+  border: 0;
   border-radius: $radius-full;
-  border: 1px solid rgba(16, 185, 129, 0.32);
-  background: rgba(16, 185, 129, 0.1);
+  background: rgba(16, 185, 129, 0.12);
   color: var(--success-badge-text);
   font-size: 10.5px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+:global([data-theme='dark']) .instanceBadge {
+  background: rgba(16, 185, 129, 0.18);
 }
 
 .liveDot {
