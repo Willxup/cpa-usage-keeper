@@ -32,7 +32,7 @@ const mockPopup = () => {
   return popup;
 };
 const snapshot = {
-  board: 'overall',
+  board: 'usage',
   period: 'today',
   start: '2026-11-24',
   end: '2026-11-25',
@@ -44,30 +44,14 @@ const snapshot = {
       display_name: 'Alice',
       avatar_id: '9',
       avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4',
-      metric: '92.45',
-      details: {
-        total_tokens: '9007199254740993',
-        request_count: '1280',
-        success_rate: '99.22',
-        cache_read_rate: null,
-        ttft_mean_ms: '0.50',
-        latency_mean_ms: '1850.00',
-      },
+      metric: '9007199254740993',
     },
     {
       rank: 2,
       client_id: '43',
       display_name: 'Bob',
       avatar_id: '3',
-      metric: '88.10',
-      details: {
-        total_tokens: '2500000',
-        request_count: '420',
-        success_rate: '98.50',
-        cache_read_rate: '75.00',
-        ttft_mean_ms: '210.00',
-        latency_mean_ms: '1200.00',
-      },
+      metric: '2500000',
     },
   ],
 };
@@ -111,8 +95,8 @@ beforeEach(() => {
       case 'withdraw':
         state = 'unregistered';
         return new Response(null, { status: 204 });
-      case 'leaderboards/overall/today':
-      case 'leaderboards/overall/today?refresh=1':
+      case 'leaderboards/usage/today':
+      case 'leaderboards/usage/today?refresh=1':
         return json(snapshot);
       default:
         throw new Error(`Unexpected request ${path}`);
@@ -131,18 +115,20 @@ afterEach(async () => {
 });
 
 describe('admin ranking', () => {
-  it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, fallback avatars and local seat', async () => {
+  it('renders spotlight podium gauges, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, fallback avatars and local seat', async () => {
     const ref = await render(undefined, 'Asia/Shanghai');
     expect(host.querySelectorAll('.card')).toHaveLength(1);
-    expect(host.querySelector('[data-board="overall"]')).not.toBeNull();
+    expect(host.querySelector('[data-board="usage"]')).not.toBeNull();
+    expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Token usage']);
     expect(host.querySelectorAll('[data-ranking-podium-rank]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-ranking-podium-telemetry]')).toHaveLength(0);
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
     expect(host.querySelector('tbody tr:first-child')?.textContent).toContain('My Rank');
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('NO.1');
     expect(host.querySelector('[data-ranking-podium-rank="2"]')?.textContent).toContain('NO.2');
-    expect(host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')?.style.getPropertyValue('--podium-ratio')).toBe('0.9245');
+    expect(host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')?.style.getPropertyValue('--podium-ratio')).toBe('1.0000');
 
     const sourceFooter = host.querySelector<HTMLElement>('[data-ranking-source-footer]')!;
     expect(sourceFooter).not.toBeNull();
@@ -215,16 +201,14 @@ describe('admin ranking', () => {
     expect(helpDescription).toContain('Interval: UTC 2026-11-24 to 2026-11-25 (exclusive)');
     expect(helpDescription).not.toContain('Cache updated');
 
-    const telemetryStrips = host.querySelectorAll('[data-ranking-podium-telemetry]');
-    expect(telemetryStrips).toHaveLength(2);
-    expect(telemetryStrips[0]?.textContent).toContain('9007199.25 B');
-    expect(telemetryStrips[0]?.textContent).toContain('99.22%');
-    expect(telemetryStrips[0]?.textContent).toContain('<1 ms');
-
     const ratioValues = () => Array.from(host.querySelectorAll<HTMLElement>('tbody td'))
       .map((td) => td.style.getPropertyValue('--metric-ratio'))
       .filter(Boolean);
-    expect(ratioValues()).toEqual(['0.9245', '0.8810']);
+    const usageRatios = ratioValues().map(Number);
+    expect(usageRatios).toHaveLength(2);
+    expect(usageRatios[0]).toBe(1);
+    expect(usageRatios[1]).toBeGreaterThan(0);
+    expect(usageRatios[1]).toBeLessThan(1);
 
     const firstRowImg = host.querySelector<HTMLImageElement>('tbody tr:first-child img')!;
     const secondRowImg = host.querySelector<HTMLImageElement>('tbody tr:nth-child(2) img')!;
@@ -234,52 +218,31 @@ describe('admin ranking', () => {
     await act(async () => { firstRowImg.dispatchEvent(new Event('error')); });
     expect(host.querySelector<HTMLImageElement>('tbody tr:first-child img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
 
-    expect(host.querySelector('tbody tr:first-child td:nth-child(4)')?.textContent).toBe('9007199.25 B');
+    expect(host.querySelector('tbody tr:first-child td:nth-child(3)')?.textContent).toBe('9007199.25 B');
+    expect(host.querySelector('tbody tr:nth-child(2) td:nth-child(3)')?.textContent).toBe('2.50 M');
     expect(host.querySelector('tbody td:nth-child(n+3) [tabindex]')).toBeNull();
     expect(host.querySelector('[data-ranking-podium-rank] > :not(header) [tabindex]')).toBeNull();
-    expect(host.querySelector('[data-ranking-podium-telemetry] [tabindex]')).toBeNull();
 
     await act(async () => ref.current!.refresh(true));
-    expect(calls().slice(-2)).toEqual(expect.arrayContaining(['/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/overall/today?refresh=1']));
+    expect(calls().slice(-2)).toEqual(expect.arrayContaining(['/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/usage/today?refresh=1']));
 
     const pending = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(pending.promise);
-    await click('Token Usage');
-    expect(host.querySelectorAll('th')).toHaveLength(9);
-    expect(host.querySelector('tbody')?.textContent).toContain('92.45 pts');
-    await act(async () => pending.resolve(json({
-      ...snapshot,
-      board: 'usage',
-      entries: [
-        { ...snapshot.entries[0], metric: '1520394102', details: undefined },
-        { ...snapshot.entries[1], metric: '380098525', details: undefined },
-      ],
-    })));
-    expect(host.querySelector('[data-board="usage"]')).not.toBeNull();
+    await click('Total Cost');
     expect(host.querySelectorAll('th')).toHaveLength(3);
-    expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
-    expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
-    expect(host.querySelectorAll('[data-ranking-podium-telemetry]')).toHaveLength(0);
-    expect(host.querySelector('tbody')?.textContent).toContain('1.52 B');
-    const usageRatios = ratioValues().map(Number);
-    expect(usageRatios[0]).toBe(1);
-    expect(usageRatios[1]).toBeGreaterThan(0);
-    expect(usageRatios[1]).toBeLessThan(1);
-
-    fetchMock.mockResolvedValueOnce(json({
+    expect(host.querySelector('tbody')?.textContent).toContain('9007199.25 B');
+    await act(async () => pending.resolve(json({
       ...snapshot,
       board: 'cost',
       entries: [
-        { ...snapshot.entries[0], metric: '1234567.89', details: undefined },
-        { ...snapshot.entries[1], metric: '1234.56', details: undefined },
+        { ...snapshot.entries[0], metric: '1234567.89' },
+        { ...snapshot.entries[1], metric: '1234.56' },
       ],
-    }));
-    await click('Total Cost');
+    })));
     expect(host.querySelector('[data-board="cost"]')).not.toBeNull();
     expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Total cost']);
     expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
-    expect(host.querySelectorAll('[data-ranking-podium-telemetry]')).toHaveLength(0);
     expect(host.querySelector('tbody')?.textContent).toContain('$1.23 M');
     expect(host.querySelector('tbody')?.textContent).toContain('$1,234.56');
     expect(host.querySelector('tbody td:nth-child(3) [tabindex]')).toBeNull();
@@ -289,13 +252,43 @@ describe('admin ranking', () => {
     expect(costRatios[1]).toBeLessThan(1);
     expect(document.getElementById(descId)?.textContent ?? '').toContain('Ranked by estimated USD spend');
 
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'cache',
+      entries: [
+        { ...snapshot.entries[0], metric: '82.40' },
+        { ...snapshot.entries[1], metric: '45.00' },
+      ],
+    }));
+    await click('Cache Reuse');
+    expect(host.querySelector('[data-board="cache"]')).not.toBeNull();
+    expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Cache reuse rate']);
+    expect(host.querySelector('tbody')?.textContent).toContain('82.40 %');
+    expect(host.querySelector('tbody')?.textContent).toContain('45.00 %');
+    expect(ratioValues()).toEqual(['0.8240', '0.4500']);
+
+    fetchMock.mockResolvedValueOnce(json({
+      ...snapshot,
+      board: 'success',
+      entries: [
+        { ...snapshot.entries[0], metric: '99.10' },
+        { ...snapshot.entries[1], metric: '88.50' },
+      ],
+    }));
+    await click('Reliability');
+    expect(host.querySelector('[data-board="success"]')).not.toBeNull();
+    expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Reliability score']);
+    expect(host.querySelector('tbody')?.textContent).toContain('99.10 pts');
+    expect(host.querySelector('tbody')?.textContent).toContain('88.50 pts');
+    expect(ratioValues()).toEqual(['0.9910', '0.8850']);
+
     // Fast sub-second TTFT distribution
     fetchMock.mockResolvedValueOnce(json({
       ...snapshot,
       board: 'ttft',
       entries: [
-        { ...snapshot.entries[0], metric: '200.00', details: undefined },
-        { ...snapshot.entries[1], metric: '400.00', details: undefined },
+        { ...snapshot.entries[0], metric: '200.00' },
+        { ...snapshot.entries[1], metric: '400.00' },
       ],
     }));
     await click('First-Token Latency');
@@ -327,8 +320,8 @@ describe('admin ranking', () => {
       board: 'ttft',
       period: 'week',
       entries: [
-        { ...snapshot.entries[0], rank: 1, metric: '1500.00', details: undefined },
-        { ...snapshot.entries[1], rank: 2, metric: '3200.00', details: undefined },
+        { ...snapshot.entries[0], rank: 1, metric: '1500.00' },
+        { ...snapshot.entries[1], rank: 2, metric: '3200.00' },
         { rank: 3, client_id: '44', display_name: 'Carol', avatar_id: '3', metric: '5800.00' },
       ],
     }));
@@ -406,14 +399,13 @@ describe('admin ranking', () => {
 
     const boardButtons = Array.from(boardGroup!.querySelectorAll('button'));
     expect(boardButtons.map((b) => b.textContent)).toEqual([
-      'Overall',
       'Token Usage',
       'Total Cost',
       'Cache Reuse',
       'Reliability',
       'First-Token Latency',
     ]);
-    expect(boardButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false']);
+    expect(boardButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false']);
 
     const periodButtons = Array.from(periodGroup!.querySelectorAll('button'));
     expect(periodButtons.map((b) => b.textContent)).toEqual([
@@ -569,7 +561,7 @@ describe('admin ranking', () => {
     completed = true;
     await act(async () => vi.advanceTimersByTimeAsync(9000));
     expect(completeCalls()).toHaveLength(3);
-    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/usage/today?refresh=1');
     await act(async () => vi.advanceTimersByTimeAsync(500));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -613,7 +605,7 @@ describe('admin ranking', () => {
     completed = true;
     await act(async () => vi.advanceTimersByTimeAsync(9000));
     expect(completeCalls()).toHaveLength(3);
-    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/usage/today?refresh=1');
     await act(async () => vi.advanceTimersByTimeAsync(500));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -633,14 +625,14 @@ describe('admin ranking', () => {
     expect(popup.location.replace).toHaveBeenCalledWith('https://example.org/authorize');
     expect(completeCalls()).toHaveLength(1);
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Open authorization page');
-    expect(calls()).not.toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    expect(calls()).not.toContain('/sub/api/v1/ranking/leaderboards/usage/today?refresh=1');
 
     completed = true;
     await act(async () => vi.advanceTimersByTimeAsync(8999));
     expect(completeCalls()).toHaveLength(1);
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(completeCalls()).toHaveLength(2);
-    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    expect(calls()).toContain('/sub/api/v1/ranking/leaderboards/usage/today?refresh=1');
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).toContain('My Rank');
     // 等待弹窗退场动画结束。
     await act(async () => vi.advanceTimersByTimeAsync(500));
@@ -666,7 +658,7 @@ describe('admin ranking', () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('Agree & authorize');
     expect(dialog?.querySelector('[role="alert"]')?.textContent).toBe('The ranking action failed. Try again.');
-    expect(calls()).not.toContain('/sub/api/v1/ranking/leaderboards/overall/today?refresh=1');
+    expect(calls()).not.toContain('/sub/api/v1/ranking/leaderboards/usage/today?refresh=1');
 
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
@@ -747,32 +739,16 @@ describe('admin ranking', () => {
         client_id: '44',
         display_name: 'Carol',
         avatar_id: '3',
-        metric: '81.50',
+        metric: '1200000',
         reporting_clients: ['unrecognized-client'],
-        details: {
-          total_tokens: '1200000',
-          request_count: '310',
-          success_rate: '97.10',
-          cache_read_rate: '62.00',
-          ttft_mean_ms: '340.00',
-          latency_mean_ms: '1400.00',
-        },
       },
       {
         rank: 4,
         client_id: '45',
         display_name: 'Dave',
         avatar_id: '3',
-        metric: '76.00',
+        metric: '900000',
         reporting_clients: ['easy-cliproxyapi', 'oh-my-cpa'],
-        details: {
-          total_tokens: '900000',
-          request_count: '200',
-          success_rate: '96.50',
-          cache_read_rate: '50.00',
-          ttft_mean_ms: '410.00',
-          latency_mean_ms: '1500.00',
-        },
       },
     ];
 
@@ -780,7 +756,7 @@ describe('admin ranking', () => {
     const respond = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((input, init) => {
       const path = String(input).split('/api/v1/ranking/')[1];
-      if (path === 'leaderboards/overall/today' || path === 'leaderboards/overall/today?refresh=1') {
+      if (path === 'leaderboards/usage/today' || path === 'leaderboards/usage/today?refresh=1') {
         return Promise.resolve(json({ ...snapshot, entries: boardEntries }));
       }
       return respond(input, init);
@@ -788,11 +764,11 @@ describe('admin ranking', () => {
 
     const ref = await render();
 
-    // 领奖台 1：本机参榜 + 客户端图标共存（客户端在前、My Rank 在后），且无副标题 Score。
+    // 领奖台 1：本机参榜 + 客户端图标共存（客户端在前、My Rank 在后），且无副标题 Token usage。
     const podium1 = host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')!;
     const podium1Meta = podium1.querySelector<HTMLElement>('[data-ranking-podium-meta]')!;
     expect(podium1Meta).not.toBeNull();
-    expect(podium1.querySelector('header')?.textContent).not.toContain('Score');
+    expect(podium1.querySelector('header')?.textContent).not.toContain('Token usage');
     expect(
       Array.from(podium1Meta.querySelectorAll('[data-ranking-client]'), (el) => el.getAttribute('data-ranking-client')),
     ).toEqual(['keeper', 'easy-cliproxyapi']);
@@ -803,7 +779,7 @@ describe('admin ranking', () => {
     const podium2 = host.querySelector<HTMLElement>('[data-ranking-podium-rank="2"]')!;
     const podium2Meta = podium2.querySelector<HTMLElement>('[data-ranking-podium-meta]')!;
     expect(podium2Meta).not.toBeNull();
-    expect(podium2.querySelector('header')?.textContent).not.toContain('Score');
+    expect(podium2.querySelector('header')?.textContent).not.toContain('Token usage');
     expect(podium2Meta.textContent).not.toContain('My Rank');
     expect(
       Array.from(podium2Meta.querySelectorAll('[data-ranking-client]'), (el) => el.getAttribute('data-ranking-client')),
@@ -813,7 +789,7 @@ describe('admin ranking', () => {
     const podium3 = host.querySelector<HTMLElement>('[data-ranking-podium-rank="3"]')!;
     expect(podium3.querySelector('[data-ranking-podium-meta]')).toBeNull();
     expect(podium3.querySelector('[data-ranking-clients]')).toBeNull();
-    expect(podium3.querySelector('header')?.textContent).not.toContain('Score');
+    expect(podium3.querySelector('header')?.textContent).not.toContain('Token usage');
 
     // 表格行：头像在首位（保证 tbody tr img 回退测试不受 ECPA 图标影响），客户端图标位于昵称右侧、My Rank 左侧。
     const row1 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(1)')!;
@@ -839,9 +815,8 @@ describe('admin ranking', () => {
       Array.from(row4.querySelectorAll('[data-ranking-client]'), (el) => el.getAttribute('data-ranking-client')),
     ).toEqual(['easy-cliproxyapi', 'oh-my-cpa']);
 
-    // 领奖台主指标区、遥测区与表格数值列均不含多余 tabindex。
+    // 领奖台主指标区与表格数值列均不含多余 tabindex。
     expect(host.querySelector('[data-ranking-podium-rank] > :not(header) [tabindex]')).toBeNull();
-    expect(host.querySelector('[data-ranking-podium-telemetry] [tabindex]')).toBeNull();
     expect(host.querySelector('tbody td:nth-child(n+3) [tabindex]')).toBeNull();
 
     // 悬停提示与 aria-describedby 精确绑定：相同客户端图标（podium1/podium2/row1）仅当前激活项绑定，并验证 mouseleave 释放。
@@ -915,8 +890,8 @@ describe('admin ranking', () => {
     expect(document.getElementById(reorderTipId!)?.textContent).toBe('Reported via Keeper');
 
     boardEntries = [
-      { ...clientEntries[1]!, rank: 1, metric: '95.00' },
-      { ...clientEntries[0]!, rank: 2, metric: '92.45' },
+      { ...clientEntries[1]!, rank: 1, metric: '9900000000000000' },
+      { ...clientEntries[0]!, rank: 2, metric: '9007199254740993' },
       clientEntries[2]!,
       clientEntries[3]!,
     ];
@@ -1004,9 +979,8 @@ describe('admin ranking', () => {
     expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBeNull();
     expect(document.getElementById(touchTipId!)).toBeNull();
 
-    // 切换其余全部 5 个榜单 Tab，确认所有领奖台卡片均不再显示副标题且客户端图标持续生效。
+    // 切换其余全部 4 个榜单 Tab，确认所有领奖台卡片均不再显示副标题且客户端图标持续生效。
     const otherBoards = [
-      { button: 'Token Usage', board: 'usage', hint: 'Token usage', metric: '1520394102' },
       { button: 'Total Cost', board: 'cost', hint: 'Total cost', metric: '1234567.89' },
       { button: 'Cache Reuse', board: 'cache', hint: 'Cache reuse rate', metric: '82.40' },
       { button: 'Reliability', board: 'success', hint: 'Reliability score', metric: '99.10' },
@@ -1020,7 +994,6 @@ describe('admin ranking', () => {
         entries: clientEntries.map((entry, idx) => ({
           ...entry,
           metric: item.board === 'ttft' ? String(200 + idx * 100) : item.metric,
-          details: undefined,
         })),
       }));
       await click(item.button);

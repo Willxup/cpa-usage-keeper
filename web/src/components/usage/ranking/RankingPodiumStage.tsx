@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatRankingCount, formatRankingDuration } from './formatRankingMetrics';
+import { formatRankingDuration } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
 import { RankingClientBadges, resolveRankingClients, type RankingTooltipController } from './RankingClientBadges';
 import type { Board, Entry } from './rankingApi';
@@ -287,7 +287,6 @@ export function RankingPodiumStage({
           const avatarSize = isCenterSlot ? 54 : 48;
           // 居中主位率先入场，左右次位按阶梯延迟升起；动画采用 backwards 以释放完成后的 hover transform。
           const stageOrder = slot - 1;
-          const details = board === 'overall' ? entry.details : undefined;
           const currentMs = board === 'ttft' ? Number(entry.metric) : Number.NaN;
           const isFastestTtft = board === 'ttft' && (
             actualRank === 1
@@ -385,34 +384,6 @@ export function RankingPodiumStage({
                   </div>
                 )}
               </div>
-
-              {details && (
-                <div className={styles.telemetryStrip} data-ranking-podium-telemetry="">
-                  <div className={styles.telemetryPill} title={t('ranking.total_tokens')}>
-                    <span className={styles.telemetryHead}>
-                      <span className={`${styles.telemetryDot} ${styles.dotViolet}`} aria-hidden="true" />
-                      <span className={styles.telemetryLabel}>{t('ranking.total_tokens')}</span>
-                    </span>
-                    <strong className={styles.telemetryVal}>{formatRankingCount(details.total_tokens)}</strong>
-                  </div>
-                  <div className={styles.telemetryPill} title={t('ranking.success_rate')}>
-                    <span className={styles.telemetryHead}>
-                      <span className={`${styles.telemetryDot} ${styles.dotEmerald}`} aria-hidden="true" />
-                      <span className={styles.telemetryLabel}>{t('ranking.success_rate')}</span>
-                    </span>
-                    <strong className={styles.telemetryVal}>
-                      {details.success_rate == null ? '—' : `${details.success_rate}%`}
-                    </strong>
-                  </div>
-                  <div className={styles.telemetryPill} title={t('ranking.metric_ttft')}>
-                    <span className={styles.telemetryHead}>
-                      <span className={`${styles.telemetryDot} ${styles.dotCyan}`} aria-hidden="true" />
-                      <span className={styles.telemetryLabel}>{t('ranking.metric_ttft')}</span>
-                    </span>
-                    <strong className={styles.telemetryVal}>{formatRankingDuration(details.ttft_mean_ms)}</strong>
-                  </div>
-                </div>
-              )}
             </article>
           );
         })}

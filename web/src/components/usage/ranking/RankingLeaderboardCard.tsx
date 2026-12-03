@@ -27,8 +27,6 @@ interface Props {
   onAuthRequired?: () => void;
   action?: ReactNode;
 }
-const detailKeys = ['total_tokens', 'request_count', 'success_rate', 'cache_read_rate', 'ttft_mean_ms', 'latency_mean_ms'] as const;
-const percent = (value?: string | null) => value == null ? '—' : `${value} %`;
 
 // 将非延迟类榜单主指标归一化至 [0, 1] 比例条宽度（ttft 独立采用动态刻度三段式时间标尺与圆点游标）：
 // - usage 与 cost 分别在 BigInt 整数 Token / 美分域完成万分比缩放，并用幂次缓和幂律跨度，杜绝大数精度丢失与百元封顶。
@@ -183,9 +181,9 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
     switch (data.board) {
       case 'usage': return formatRankingCount(value);
       case 'cost': return formatRankingCurrency(value);
-      case 'cache': return percent(value);
+      case 'cache': return `${value} %`;
+      case 'success': return `${value} ${t('ranking.points')}`;
       case 'ttft': return formatRankingDuration(value);
-      default: return `${value} ${t('ranking.points')}`;
     }
   };
 
@@ -215,13 +213,11 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
               <th scope="col">{t('ranking.rank')}</th>
               <th scope="col">{t('ranking.participant')}</th>
               <th scope="col">{t(`ranking.metric_${data.board}`)}</th>
-              {data.board === 'overall' && detailKeys.map((key) => <th key={key} scope="col">{t(`ranking.${key}`)}</th>)}
             </tr>
           </thead>
           <tbody>
             {data.entries.map((entry, idx) => {
               const local = entry.client_id === highlightClientId;
-              const d = entry.details;
               const ratio = ratios[idx] ?? 0;
               const rowToneClass = entry.rank === 1
                 ? styles.rowTop1
@@ -272,16 +268,6 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                       )}
                     </div>
                   </td>
-                  {data.board === 'overall' && (
-                    <>
-                      <td>{formatRankingCount(d?.total_tokens)}</td>
-                      <td>{formatRankingCount(d?.request_count)}</td>
-                      <td>{percent(d?.success_rate)}</td>
-                      <td>{percent(d?.cache_read_rate)}</td>
-                      <td>{formatRankingDuration(d?.ttft_mean_ms)}</td>
-                      <td>{formatRankingDuration(d?.latency_mean_ms)}</td>
-                    </>
-                  )}
                 </tr>
               );
             })}
@@ -323,7 +309,7 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isSourceTipOpen, dismissSourceTip]);
-  const [board, setBoard] = useState<Board>('overall');
+  const [board, setBoard] = useState<Board>('usage');
   const [period, setPeriod] = useState<Period>('today');
   const load = useCallback((signal: AbortSignal, force: boolean) => fetchLeaderboard(board, period, signal, force), [board, period]);
   const { data, loading, error, refresh } = useRankingResource(load, onAuthRequired);

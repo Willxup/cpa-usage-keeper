@@ -48,7 +48,7 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 			io.WriteString(w, board)
 		case "/v1/leaderboards/cost/today":
 			io.WriteString(w, `{"board":"cost","period":"today","entries":[{"client_id":"55","metric":"89.10"}]}`)
-		case "/v1/leaderboards/overall/week":
+		case "/v1/leaderboards/cache/week":
 			w.WriteHeader(503)
 			io.WriteString(w, `{"error":{"code":"leaderboard_unavailable"}}`)
 		case "/avatars/catalog.json":
@@ -121,9 +121,12 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 			t.Fatal("conditional get", res.Code)
 		}
 	}
-	res := serveAPIGet(router, root+"/leaderboards/overall/week", viewer)
+	res := serveAPIGet(router, root+"/leaderboards/cache/week", viewer)
 	if res.Code != 503 || !strings.Contains(res.Body.String(), `"code":"leaderboard_unavailable"`) {
 		t.Fatal(res.Code, res.Body.String())
+	}
+	if invalidRes := serveAPIGet(router, root+"/leaderboards/overall/today", viewer); invalidRes.Code != 400 || !strings.Contains(invalidRes.Body.String(), `"code":"invalid_request"`) {
+		t.Fatal("removed overall board accepted", invalidRes.Code, invalidRes.Body.String())
 	}
 	if serveAPIGet(router, root+"/status", viewer).Code != 403 {
 		t.Fatal("viewer read management status")
