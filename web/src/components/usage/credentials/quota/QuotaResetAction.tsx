@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
@@ -14,6 +14,7 @@ const RESET_CREDITS_LOOKUP_TIMEOUT_MS = 5_000
 const RESET_CREDITS_POPOVER_VIEWPORT_MARGIN = 12
 const RESET_CREDITS_POPOVER_OFFSET = 8
 const RESET_CREDITS_POPOVER_MAX_HEIGHT = 360
+const RESET_CREDITS_POPOVER_MAX_WIDTH = 336
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -103,6 +104,8 @@ export function QuotaResetAction({
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const restoreFocusRef = useRef(false)
   const focusedOpenRef = useRef(false)
+  const triggerPointerDownRef = useRef(false)
+  const openFocusModeRef = useRef<'keyboard' | 'pointer'>('keyboard')
 
   const closePopover = useCallback((restoreFocus: boolean) => {
     restoreFocusRef.current = restoreFocus
@@ -122,9 +125,11 @@ export function QuotaResetAction({
       return
     }
     if (!focusedOpenRef.current && popoverRef.current) {
-      // 弹层挂到 document.body 后主动将焦点移入首个可用控件（全部禁用时回退到 dialog 容器），确保键盘打开即有可见焦点目标。
-      const firstFocusable = getTabbableElements(popoverRef.current)[0]
-      ;(firstFocusable ?? popoverRef.current).focus({ preventScroll: true })
+      // 指针点击打开时聚焦无描边的 dialog 容器避免按钮出现多余 focus-visible 焦点圈；键盘打开则直接进入首个可用控件。
+      const focusTarget = openFocusModeRef.current === 'pointer'
+        ? popoverRef.current
+        : (getTabbableElements(popoverRef.current)[0] ?? popoverRef.current)
+      focusTarget.focus({ preventScroll: true })
       focusedOpenRef.current = true
     }
   }, [open])
@@ -138,17 +143,20 @@ export function QuotaResetAction({
       return
     }
     const rect = button.getBoundingClientRect()
+    const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight
     const spaceBelow = Math.max(0, viewportHeight - rect.bottom - RESET_CREDITS_POPOVER_VIEWPORT_MARGIN - RESET_CREDITS_POPOVER_OFFSET)
     const spaceAbove = Math.max(0, rect.top - RESET_CREDITS_POPOVER_VIEWPORT_MARGIN - RESET_CREDITS_POPOVER_OFFSET)
     const maxHeight = provider === 'claude' ? 400 : RESET_CREDITS_POPOVER_MAX_HEIGHT
     const openBelow = spaceBelow >= maxHeight || spaceBelow >= spaceAbove
     const availableHeight = openBelow ? spaceBelow : spaceAbove
+    const popupWidth = Math.max(0, Math.min(RESET_CREDITS_POPOVER_MAX_WIDTH, viewportWidth - RESET_CREDITS_POPOVER_VIEWPORT_MARGIN * 2))
+    const maxRight = Math.max(RESET_CREDITS_POPOVER_VIEWPORT_MARGIN, viewportWidth - popupWidth - RESET_CREDITS_POPOVER_VIEWPORT_MARGIN)
     const sharedPosition = {
-      right: Math.max(RESET_CREDITS_POPOVER_VIEWPORT_MARGIN, Math.round(window.innerWidth - rect.right)),
+      right: Math.min(maxRight, Math.max(RESET_CREDITS_POPOVER_VIEWPORT_MARGIN, Math.round(viewportWidth - rect.right))),
       maxHeight: Math.max(0, Math.min(maxHeight, availableHeight)),
     }
-    // popover 使用 fixed 并选择空间更充足的一侧，避免被卡片或视口底部裁切。
+    // popover 使用 fixed 并限制在视口安全边距内，同时选择空间更充足的一侧避免被卡片或视口边缘裁切。
     setPopoverPosition(openBelow
       ? { ...sharedPosition, top: Math.round(rect.bottom + RESET_CREDITS_POPOVER_OFFSET) }
       : { ...sharedPosition, bottom: Math.round(viewportHeight - rect.top + RESET_CREDITS_POPOVER_OFFSET) })
@@ -299,11 +307,14 @@ export function QuotaResetAction({
     }
   }
 
-  const handleToggleOpen = () => {
+  const handleToggleOpen = (event: MouseEvent<HTMLButtonElement>) => {
+    const openedByPointer = triggerPointerDownRef.current || event.detail > 0
+    triggerPointerDownRef.current = false
     if (open) {
       closePopover(false)
       return
     }
+    openFocusModeRef.current = openedByPointer ? 'pointer' : 'keyboard'
     updatePopoverPosition()
     setResetCreditsDetails(null)
     setResetCreditsFailed(false)
@@ -397,6 +408,8 @@ export function QuotaResetAction({
         ref={buttonRef}
         type="button"
         className={`${shared.credentialRowResetButton} ${variant === 'card' ? shared.credentialCardActionButton : ''} ${loading ? shared.credentialRowRefreshButtonLoading : ''}`.trim()}
+        onPointerDown={() => { triggerPointerDownRef.current = true }}
+        onKeyDown={() => { triggerPointerDownRef.current = false }}
         onClick={handleToggleOpen}
         disabled={disabled}
         aria-label={t('usage_stats.credentials_quota_reset_button', { count: String(resetCredits) })}

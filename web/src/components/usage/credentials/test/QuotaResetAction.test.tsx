@@ -192,6 +192,52 @@ describe('QuotaResetAction reset credit details', () => {
     expect(dialog?.style.maxHeight).toBe('360px')
   })
 
+  it('clamps horizontal positioning so the 336px popover stays within narrow mobile viewports', async () => {
+    const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390)
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(640)
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(301, 200, 30, 30))
+
+    const trigger = await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] }))
+
+    // 390px 视口下弹出宽 336px，right 上限应钳制在 42px（确保 left = 12px 不越界裁切）。
+    expect(dialogElement()?.style.right).toBe('42px')
+
+    // 更窄的 320px 视口下弹出宽缩至 296px，right 钳制在 12px（左右各保留 12px 安全边距）。
+    widthSpy.mockReturnValue(320)
+    rectSpy.mockReturnValue(new DOMRect(250, 200, 30, 30))
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(dialogElement()?.style.right).toBe('12px')
+    expect(trigger).not.toBeNull()
+  })
+
+  it('focuses the dialog container on pointer open while keeping Tab/Shift+Tab entry into Cancel and Confirm', async () => {
+    const trigger = await renderAction(async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] }))
+
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    })
+
+    const dialog = dialogElement()!
+    const cancelButton = document.body.querySelector<HTMLButtonElement>('[role="dialog"] button:not([aria-busy])')!
+    const confirm = confirmButton()
+    expect(document.activeElement).toBe(dialog)
+
+    // 指针打开后按 Tab 直接进入取消按钮；从 dialog 容器按 Shift+Tab 则进入确认按钮。
+    const tabFromDialog = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(tabFromDialog) })
+    expect(tabFromDialog.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(cancelButton)
+
+    dialog.focus()
+    const shiftTabFromDialog = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(shiftTabFromDialog) })
+    expect(shiftTabFromDialog.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(confirm)
+  })
+
   it('portals the reset popover to document.body, stays open on inside pointerdown, and closes on outside pointerdown', async () => {
     const onConfirm = vi.fn(async () => undefined)
     await act(async () => {
