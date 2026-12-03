@@ -61,54 +61,20 @@ function computeMetricRatios(board: Board, entries: ReadonlyArray<Entry>): numbe
 
 function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Props, 'catalog' | 'highlightClientId'> & { data: Leaderboard; loading: boolean }) {
   const { t } = useTranslation();
-  const tip = usePortalTooltip();
   const ratios = useMemo(() => computeMetricRatios(data.board, data.entries), [data.board, data.entries]);
   const ttftScale = useMemo(
     () => (data.board === 'ttft' ? buildTtftScale(data.entries) : undefined),
     [data.board, data.entries],
   );
 
-  const renderCompactWithExact = (text: string, exact: string, plainExact = text) => {
-    if (!exact || exact === plainExact) return text;
-    return (
-      <span
-        tabIndex={0}
-        aria-label={exact}
-        onMouseEnter={(e) => tip.showOnMouseEnter([exact], e.currentTarget)}
-        onMouseLeave={(e) => tip.hideOnMouseLeave(e.currentTarget)}
-        onFocus={(e) => tip.showOnFocus([exact], e.currentTarget)}
-        onBlur={(e) => tip.hideOnBlur(e.currentTarget)}
-        onKeyDown={(e) => { if (e.key === 'Escape') tip.dismiss(); }}
-      >
-        {text}
-      </span>
-    );
-  };
-
-  const count = (value?: string) => {
-    const { text, exact } = formatRankingCount(value);
-    return renderCompactWithExact(text, exact);
-  };
-
-  const currency = (value?: string) => {
-    const { text, exact } = formatRankingCurrency(value);
-    return renderCompactWithExact(text, exact, `${text} USD`);
-  };
-
   const formatPrimaryText = (value: string) => {
     switch (data.board) {
-      case 'usage': return formatRankingCount(value).text;
-      case 'cost': return formatRankingCurrency(value).text;
+      case 'usage': return formatRankingCount(value);
+      case 'cost': return formatRankingCurrency(value);
       case 'cache': return percent(value);
       case 'ttft': return formatRankingDuration(value);
       default: return `${value} ${t('ranking.points')}`;
     }
-  };
-
-  const renderPrimaryMetric = (value: string) => {
-    if (data.board === 'usage') return count(value);
-    if (data.board === 'cost') return currency(value);
-    return formatPrimaryText(value);
   };
 
   const renderRankBadge = (rank: number) => {
@@ -127,7 +93,6 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
         catalog={catalog}
         highlightClientId={highlightClientId}
         formatPrimaryText={formatPrimaryText}
-        renderPrimaryMetric={renderPrimaryMetric}
       />
 
       <div className={styles.tableWrapper}>
@@ -178,7 +143,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                     style={data.board === 'ttft' ? undefined : ({ '--metric-ratio': ratio.toFixed(4) } as CSSProperties)}
                   >
                     <div className={styles.metricMeterWrap}>
-                      <span className={styles.metricValue}>{renderPrimaryMetric(entry.metric)}</span>
+                      <span className={styles.metricValue}>{formatPrimaryText(entry.metric)}</span>
                       {data.board === 'ttft' ? (
                         <RankingTtftRuler metric={entry.metric} scale={ttftScale} compact />
                       ) : (
@@ -190,8 +155,8 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                   </td>
                   {data.board === 'overall' && (
                     <>
-                      <td>{count(d?.total_tokens)}</td>
-                      <td>{count(d?.request_count)}</td>
+                      <td>{formatRankingCount(d?.total_tokens)}</td>
+                      <td>{formatRankingCount(d?.request_count)}</td>
                       <td>{percent(d?.success_rate)}</td>
                       <td>{percent(d?.cache_read_rate)}</td>
                       <td>{formatRankingDuration(d?.ttft_mean_ms)}</td>
@@ -204,7 +169,6 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
           </tbody>
         </table>
       </div>
-      <PortalTooltip tooltip={tip.tooltip} />
     </div>
   );
 }
@@ -229,14 +193,16 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
     dismiss: dismissSourceTip,
   } = usePortalTooltip({ trackAnchor: true });
 
+  const isSourceTipOpen = sourceTooltip !== null;
+
   useEffect(() => {
-    if (!sourceTooltip) return;
+    if (!isSourceTipOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') dismissSourceTip();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [sourceTooltip, dismissSourceTip]);
+  }, [isSourceTipOpen, dismissSourceTip]);
   const [board, setBoard] = useState<Board>('overall');
   const [period, setPeriod] = useState<Period>('today');
   const load = useCallback((signal: AbortSignal, force: boolean) => fetchLeaderboard(board, period, signal, force), [board, period]);

@@ -131,7 +131,7 @@ afterEach(async () => {
 });
 
 describe('admin ranking', () => {
-  it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, exact counts, fallback avatars and local seat', async () => {
+  it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, compact counts without numeric tooltips, fallback avatars and local seat', async () => {
     const ref = await render(undefined, 'Asia/Shanghai');
     expect(host.querySelectorAll('.card')).toHaveLength(1);
     expect(host.querySelector('[data-board="overall"]')).not.toBeNull();
@@ -234,10 +234,8 @@ describe('admin ranking', () => {
     await act(async () => { firstRowImg.dispatchEvent(new Event('error')); });
     expect(host.querySelector<HTMLImageElement>('tbody tr:first-child img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
 
-    const count = host.querySelector<HTMLElement>('tbody [aria-label="9,007,199,254,740,993"]')!;
-    expect(host.querySelector('tbody [aria-label="420"]')).toBeNull();
-    await act(async () => count.focus());
-    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('9,007,199,254,740,993');
+    expect(host.querySelector('tbody tr:first-child td:nth-child(4)')?.textContent).toBe('9007199.25 B');
+    expect(host.querySelector('tbody td:nth-child(n+3) [tabindex]')).toBeNull();
 
     await act(async () => ref.current!.refresh(true));
     expect(calls().slice(-2)).toEqual(expect.arrayContaining(['/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/overall/today?refresh=1']));
@@ -282,11 +280,7 @@ describe('admin ranking', () => {
     expect(host.querySelectorAll('[data-ranking-podium-telemetry]')).toHaveLength(0);
     expect(host.querySelector('tbody')?.textContent).toContain('$1.23 M');
     expect(host.querySelector('tbody')?.textContent).toContain('$1,234.56');
-    const compactCost = host.querySelector<HTMLElement>('tbody [aria-label="$1,234,567.89 USD"]')!;
-    expect(compactCost).not.toBeNull();
-    expect(host.querySelector('tbody [aria-label="$1,234.56 USD"]')).toBeNull();
-    await act(async () => compactCost.focus());
-    expect(Array.from(document.querySelectorAll('[role="tooltip"]'), (tip) => tip.textContent)).toContain('$1,234,567.89 USD');
+    expect(host.querySelector('tbody td:nth-child(3) [tabindex]')).toBeNull();
     const costRatios = ratioValues().map(Number);
     expect(costRatios[0]).toBe(1);
     expect(costRatios[1]).toBeGreaterThan(0);

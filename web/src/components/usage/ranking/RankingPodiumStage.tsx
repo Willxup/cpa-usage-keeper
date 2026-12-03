@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatRankingCount, formatRankingDuration } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
@@ -195,7 +195,6 @@ export interface RankingPodiumStageProps {
   catalog: CatalogResource;
   highlightClientId?: string;
   formatPrimaryText: (value: string) => string;
-  renderPrimaryMetric: (value: string) => ReactNode;
 }
 
 function PodiumEmblem({ rank }: { rank: number }) {
@@ -245,7 +244,6 @@ export function RankingPodiumStage({
   catalog,
   highlightClientId,
   formatPrimaryText,
-  renderPrimaryMetric,
 }: RankingPodiumStageProps) {
   const { t } = useTranslation();
   const podium = entries.slice(0, 3);
@@ -346,7 +344,7 @@ export function RankingPodiumStage({
               <div className={styles.podiumHeroZone}>
                 <div className={styles.podiumHeroRow}>
                   <span className={`${styles.podiumValue} ${sizeClass}`.trim()}>
-                    {renderPrimaryMetric(entry.metric)}
+                    {rawText}
                   </span>
                   {board === 'ttft' && (
                     isFastestTtft ? (
@@ -385,7 +383,7 @@ export function RankingPodiumStage({
                       <span className={`${styles.telemetryDot} ${styles.dotViolet}`} aria-hidden="true" />
                       <span className={styles.telemetryLabel}>{t('ranking.total_tokens')}</span>
                     </span>
-                    <strong className={styles.telemetryVal}>{formatRankingCount(details.total_tokens).text}</strong>
+                    <strong className={styles.telemetryVal}>{formatRankingCount(details.total_tokens)}</strong>
                   </div>
                   <div className={styles.telemetryPill} title={t('ranking.success_rate')}>
                     <span className={styles.telemetryHead}>
