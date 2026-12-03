@@ -316,19 +316,90 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 .podiumMetaRow {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
 }
 
-.podiumMetricHint {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+// 上报客户端纯图标组（无底座、无边框、无背景）
+.clientBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.identityClients {
+  margin-left: -2px;
+}
+
+.clientMarkItem {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.clientMark {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2.5px;
+  flex-shrink: 0;
+
+  @media (pointer: coarse) {
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+    }
+  }
+
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.clientMarkSvg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.clientMarkRaster {
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+}
+
+.clientMarkOmcInk {
+  fill: #1e1e20;
+}
+
+.clientMarkOmcAccent {
+  fill: #1c6ba3;
+}
+
+:global([data-theme='dark']) .clientMarkOmcInk {
+  fill: #e3e3e4;
+}
+
+:global([data-theme='dark']) .clientMarkOmcAccent {
+  fill: #00a2fb;
 }
 
 .podiumCrest {
@@ -1184,6 +1255,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
     th:last-child {
       padding-right: 14px;
     }
+  }
+
+  .identity {
+    gap: 8px;
   }
 
   .metricMeterWrap,

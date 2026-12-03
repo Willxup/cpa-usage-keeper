@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import rankingIconUrl from '@/assets/ranking-icon.svg';
 import { Button } from '@/components/ui/Button';
@@ -14,6 +14,7 @@ import { formatRankingCount, formatRankingCurrency, formatRankingDuration, parse
 import { boards, fetchLeaderboard, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
 import { RankingAvatar } from './RankingAvatar';
 import { RankingBoardLensBar, RankingHeaderControls } from './RankingBoardControls';
+import { RankingClientBadges, type RankingTooltipController } from './RankingClientBadges';
 import { buildTtftScale, RankingPodiumStage, RankingTtftRuler } from './RankingPodiumStage';
 import { useRankingResource, type CatalogResource } from './useRankingResource';
 import styles from './RankingSection.module.scss';
@@ -61,6 +62,117 @@ function computeMetricRatios(board: Board, entries: ReadonlyArray<Entry>): numbe
 
 function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Props, 'catalog' | 'highlightClientId'> & { data: Leaderboard; loading: boolean }) {
   const { t } = useTranslation();
+  const tooltipId = useId();
+  const {
+    tooltip,
+    showOnMouseEnter,
+    hideOnMouseLeave,
+    showOnFocus,
+    hideOnBlur,
+    dismiss,
+  } = usePortalTooltip({ trackAnchor: true });
+  // 使用 ref 跟踪 hover 与 focus 锚点并在激活态变化时同步键，与 usePortalTooltip 按元素引用判等保持一致。
+  const hoverTargetRef = useRef<{ key: string; anchor: HTMLElement } | null>(null);
+  const focusTargetRef = useRef<{ key: string; anchor: HTMLElement } | null>(null);
+  const [activeTipKey, setActiveTipKey] = useState<string | null>(null);
+  const isTooltipOpen = tooltip !== null;
+
+  const syncActiveTipKey = useCallback(() => {
+    if (hoverTargetRef.current && !hoverTargetRef.current.anchor.isConnected) {
+      hoverTargetRef.current = null;
+    }
+    if (focusTargetRef.current && !focusTargetRef.current.anchor.isConnected) {
+      focusTargetRef.current = null;
+    }
+    const activeTarget = hoverTargetRef.current ?? focusTargetRef.current;
+    setActiveTipKey(activeTarget?.key ?? null);
+  }, []);
+
+  const dismissTip = useCallback(() => {
+    hoverTargetRef.current = null;
+    focusTargetRef.current = null;
+    setActiveTipKey(null);
+    dismiss();
+  }, [dismiss]);
+
+  // 提示自动关闭或刷新导致锚点卸载时立即清空已脱离文档的 HTMLElement 引用，避免残留或阻塞后续聚焦。
+  useEffect(() => {
+    if (!isTooltipOpen) {
+      hoverTargetRef.current = null;
+      focusTargetRef.current = null;
+      return;
+    }
+    const hoverDetached = hoverTargetRef.current && !hoverTargetRef.current.anchor.isConnected;
+    const focusDetached = focusTargetRef.current && !focusTargetRef.current.anchor.isConnected;
+    if (!hoverDetached && !focusDetached) return;
+    if (hoverDetached) {
+      hoverTargetRef.current = null;
+      focusTargetRef.current = null;
+      dismiss();
+      return;
+    }
+    const detachedFocusAnchor = focusTargetRef.current!.anchor;
+    focusTargetRef.current = null;
+    if (!hoverTargetRef.current) {
+      dismiss();
+    } else {
+      hideOnBlur(detachedFocusAnchor);
+    }
+  }, [isTooltipOpen, data, dismiss, hideOnBlur]);
+
+  useEffect(() => {
+    if (!isTooltipOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismissTip();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const activeAnchor = hoverTargetRef.current?.anchor ?? focusTargetRef.current?.anchor ?? null;
+      const target = event.target;
+      if (activeAnchor && activeAnchor.isConnected && target instanceof Node && activeAnchor.contains(target)) {
+        return;
+      }
+      dismissTip();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [isTooltipOpen, dismissTip]);
+
+  const effectiveActiveKey = isTooltipOpen ? activeTipKey : null;
+
+  const tooltipController = useMemo<RankingTooltipController>(() => ({
+    tooltipId,
+    activeKey: effectiveActiveKey,
+    showOnMouseEnter: (targetKey, lines, anchor) => {
+      hoverTargetRef.current = { key: targetKey, anchor };
+      syncActiveTipKey();
+      showOnMouseEnter(lines, anchor);
+    },
+    hideOnMouseLeave: (anchor) => {
+      if (hoverTargetRef.current?.anchor === anchor) {
+        hoverTargetRef.current = null;
+      }
+      syncActiveTipKey();
+      hideOnMouseLeave(anchor);
+    },
+    showOnFocus: (targetKey, lines, anchor) => {
+      focusTargetRef.current = { key: targetKey, anchor };
+      syncActiveTipKey();
+      showOnFocus(lines, anchor);
+    },
+    hideOnBlur: (anchor) => {
+      if (focusTargetRef.current?.anchor === anchor) {
+        focusTargetRef.current = null;
+      }
+      syncActiveTipKey();
+      hideOnBlur(anchor);
+    },
+    dismiss: dismissTip,
+  }), [tooltipId, effectiveActiveKey, syncActiveTipKey, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismissTip]);
+
   const ratios = useMemo(() => computeMetricRatios(data.board, data.entries), [data.board, data.entries]);
   const ttftScale = useMemo(
     () => (data.board === 'ttft' ? buildTtftScale(data.entries) : undefined),
@@ -92,6 +204,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
         ttftScale={ttftScale}
         catalog={catalog}
         highlightClientId={highlightClientId}
+        tooltip={tooltipController}
         formatPrimaryText={formatPrimaryText}
       />
 
@@ -130,6 +243,12 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                         <RankingAvatar url={entry.avatar_url} path={catalog.pathFor(entry.avatar_id)} defaultPath={catalog.defaultPath} size={28} />
                       </span>
                       <span className={styles.participantName}>{entry.display_name}</span>
+                      <RankingClientBadges
+                        clients={entry.reporting_clients}
+                        tooltip={tooltipController}
+                        scopeKey={`row:${entry.client_id}`}
+                        className={styles.identityClients}
+                      />
                       {local && (
                         <span className={styles.instanceBadge}>
                           <span className={styles.liveDot} aria-hidden="true" />
@@ -169,6 +288,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
           </tbody>
         </table>
       </div>
+      <PortalTooltip id={tooltipId} tooltip={tooltip} />
     </div>
   );
 }

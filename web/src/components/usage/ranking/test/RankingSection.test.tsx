@@ -131,7 +131,7 @@ afterEach(async () => {
 });
 
 describe('admin ranking', () => {
-  it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, compact counts without numeric tooltips, fallback avatars and local seat', async () => {
+  it('renders spotlight podium gauges & telemetry, proportion bars, dynamic TTFT latency rulers, interval help without cache timestamp, fallback avatars and local seat', async () => {
     const ref = await render(undefined, 'Asia/Shanghai');
     expect(host.querySelectorAll('.card')).toHaveLength(1);
     expect(host.querySelector('[data-board="overall"]')).not.toBeNull();
@@ -236,6 +236,8 @@ describe('admin ranking', () => {
 
     expect(host.querySelector('tbody tr:first-child td:nth-child(4)')?.textContent).toBe('9007199.25 B');
     expect(host.querySelector('tbody td:nth-child(n+3) [tabindex]')).toBeNull();
+    expect(host.querySelector('[data-ranking-podium-rank] > :not(header) [tabindex]')).toBeNull();
+    expect(host.querySelector('[data-ranking-podium-telemetry] [tabindex]')).toBeNull();
 
     await act(async () => ref.current!.refresh(true));
     expect(calls().slice(-2)).toEqual(expect.arrayContaining(['/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/overall/today?refresh=1']));
@@ -722,5 +724,315 @@ describe('admin ranking', () => {
     expect(catalogAlert?.textContent).toContain('Could not load ranking data.');
     await click('Retry');
     expect(document.querySelector('[aria-label="Avatar 3"]')).not.toBeNull();
+  });
+
+  it('renders client marks in podium meta rows and table rows without podium metric subtitles across boards, preserving avatar fallback and scoped tooltips', async () => {
+    const clientEntries = [
+      {
+        ...snapshot.entries[0],
+        rank: 1,
+        client_id: '42',
+        display_name: 'Alice',
+        reporting_clients: ['cpa-usage-keeper', 'ecpa', 'keeper', 'unknown-agent'],
+      },
+      {
+        ...snapshot.entries[1],
+        rank: 2,
+        client_id: '43',
+        display_name: 'Bob',
+        reporting_clients: ['oh-my-cpa', 'keeper'],
+      },
+      {
+        rank: 3,
+        client_id: '44',
+        display_name: 'Carol',
+        avatar_id: '3',
+        metric: '81.50',
+        reporting_clients: ['unrecognized-client'],
+        details: {
+          total_tokens: '1200000',
+          request_count: '310',
+          success_rate: '97.10',
+          cache_read_rate: '62.00',
+          ttft_mean_ms: '340.00',
+          latency_mean_ms: '1400.00',
+        },
+      },
+      {
+        rank: 4,
+        client_id: '45',
+        display_name: 'Dave',
+        avatar_id: '3',
+        metric: '76.00',
+        reporting_clients: ['easy-cliproxyapi', 'oh-my-cpa'],
+        details: {
+          total_tokens: '900000',
+          request_count: '200',
+          success_rate: '96.50',
+          cache_read_rate: '50.00',
+          ttft_mean_ms: '410.00',
+          latency_mean_ms: '1500.00',
+        },
+      },
+    ];
+
+    let boardEntries = clientEntries;
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const path = String(input).split('/api/v1/ranking/')[1];
+      if (path === 'leaderboards/overall/today' || path === 'leaderboards/overall/today?refresh=1') {
+        return Promise.resolve(json({ ...snapshot, entries: boardEntries }));
+      }
+      return respond(input, init);
+    });
+
+    const ref = await render();
+
+    // 领奖台 1：本机参榜 + 客户端图标共存（客户端在前、My Rank 在后），且无副标题 Score。
+    const podium1 = host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"]')!;
+    const podium1Meta = podium1.querySelector<HTMLElement>('[data-ranking-podium-meta]')!;
+    expect(podium1Meta).not.toBeNull();
+    expect(podium1.querySelector('header')?.textContent).not.toContain('Score');
+    expect(
+      Array.from(podium1Meta.querySelectorAll('[data-ranking-client]'), (el) => el.getAttribute('data-ranking-client')),
+    ).toEqual(['keeper', 'easy-cliproxyapi']);
+    expect(podium1Meta.firstElementChild?.hasAttribute('data-ranking-clients')).toBe(true);
+    expect(podium1Meta.lastElementChild?.textContent).toContain('My Rank');
+
+    // 领奖台 2：仅客户端图标、无 My Rank、无副标题。
+    const podium2 = host.querySelector<HTMLElement>('[data-ranking-podium-rank="2"]')!;
+    const podium2Meta = podium2.querySelector<HTMLElement>('[data-ranking-podium-meta]')!;
+    expect(podium2Meta).not.toBeNull();
+    expect(podium2.querySelector('header')?.textContent).not.toContain('Score');
+    expect(podium2Meta.textContent).not.toContain('My Rank');
+    expect(
+      Array.from(podium2Meta.querySelectorAll('[data-ranking-client]'), (el) => el.getAttribute('data-ranking-client')),
+    ).toEqual(['oh-my-cpa', 'keeper']);
+
+    // 领奖台 3：仅有未知客户端且非本机，不渲染空的 .podiumMetaRow 容器。
+    const podium3 = host.querySelector<HTMLElement>('[data-ranking-podium-rank="3"]')!;
+    expect(podium3.querySelector('[data-ranking-podium-meta]')).toBeNull();
+    expect(podium3.querySelector('[data-ranking-clients]')).toBeNull();
+    expect(podium3.querySelector('header')?.textContent).not.toContain('Score');
+
+    // 表格行：头像在首位（保证 tbody tr img 回退测试不受 ECPA 图标影响），客户端图标位于昵称右侧、My Rank 左侧。
+    const row1 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(1)')!;
+    const row1Avatar = row1.querySelector<HTMLImageElement>('img')!;
+    expect(row1Avatar.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/42?v=4');
+    await act(async () => { row1Avatar.dispatchEvent(new Event('error')); });
+    expect(row1.querySelector<HTMLImageElement>('img')?.getAttribute('src')).toBe('/sub/api/v1/ranking/avatars/images/default.webp');
+
+    const row1IdentityChildren = Array.from(row1.querySelectorAll('td:nth-child(2) > div > *'));
+    expect(row1IdentityChildren).toHaveLength(4);
+    expect(row1IdentityChildren[1]?.textContent).toBe('Alice');
+    expect(row1IdentityChildren[2]?.hasAttribute('data-ranking-clients')).toBe(true);
+    expect(row1IdentityChildren[3]?.textContent).toContain('My Rank');
+    expect(
+      Array.from(row1.querySelectorAll('[data-ranking-client]'), (el) => el.getAttribute('data-ranking-client')),
+    ).toEqual(['keeper', 'easy-cliproxyapi']);
+
+    const row3 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(3)')!;
+    expect(row3.querySelector('[data-ranking-clients]')).toBeNull();
+
+    const row4 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(4)')!;
+    expect(
+      Array.from(row4.querySelectorAll('[data-ranking-client]'), (el) => el.getAttribute('data-ranking-client')),
+    ).toEqual(['easy-cliproxyapi', 'oh-my-cpa']);
+
+    // 领奖台主指标区、遥测区与表格数值列均不含多余 tabindex。
+    expect(host.querySelector('[data-ranking-podium-rank] > :not(header) [tabindex]')).toBeNull();
+    expect(host.querySelector('[data-ranking-podium-telemetry] [tabindex]')).toBeNull();
+    expect(host.querySelector('tbody td:nth-child(n+3) [tabindex]')).toBeNull();
+
+    // 悬停提示与 aria-describedby 精确绑定：相同客户端图标（podium1/podium2/row1）仅当前激活项绑定，并验证 mouseleave 释放。
+    const podium1Keeper = podium1.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;
+    const podium2Keeper = podium2.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;
+    const row1Keeper = row1.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;
+    const row1Ecpa = row1.querySelector<HTMLElement>('[data-ranking-client="easy-cliproxyapi"]')!;
+    const podium2Omc = podium2.querySelector<HTMLElement>('[data-ranking-client="oh-my-cpa"]')!;
+
+    await act(async () => {
+      podium1Keeper.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const hoverTipId = podium1Keeper.getAttribute('aria-describedby');
+    expect(hoverTipId).toBeTruthy();
+    expect(document.getElementById(hoverTipId!)?.textContent).toBe('Reported via Keeper');
+    expect(podium2Keeper.getAttribute('aria-describedby')).toBeNull();
+    expect(row1Keeper.getAttribute('aria-describedby')).toBeNull();
+
+    await act(async () => {
+      podium1Keeper.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    });
+    expect(podium1Keeper.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(hoverTipId!)).toBeNull();
+
+    // 悬停后按 Escape 关闭提示。
+    await act(async () => {
+      podium1Keeper.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const escHoverTipId = podium1Keeper.getAttribute('aria-describedby');
+    expect(escHoverTipId).toBeTruthy();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(podium1Keeper.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(escHoverTipId!)).toBeNull();
+
+    // focus A -> hover B -> mouseleave B 回退到 A，再验证 Escape 与 blur 释放。
+    await act(async () => row1Ecpa.focus());
+    const focusTipId = row1Ecpa.getAttribute('aria-describedby');
+    expect(focusTipId).toBeTruthy();
+    expect(document.getElementById(focusTipId!)?.textContent).toBe('Reported via EasyCLIProxyAPI');
+    expect(podium2Omc.getAttribute('aria-describedby')).toBeNull();
+
+    await act(async () => {
+      podium2Omc.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(podium2Omc.getAttribute('aria-describedby')).toBe(focusTipId);
+    expect(row1Ecpa.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(focusTipId!)?.textContent).toBe('Reported via Oh-My-CPA');
+
+    await act(async () => {
+      podium2Omc.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    });
+    expect(podium2Omc.getAttribute('aria-describedby')).toBeNull();
+    expect(row1Ecpa.getAttribute('aria-describedby')).toBe(focusTipId);
+    expect(document.getElementById(focusTipId!)?.textContent).toBe('Reported via EasyCLIProxyAPI');
+
+    await act(async () => {
+      row1Ecpa.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(row1Ecpa.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(focusTipId!)).toBeNull();
+    await act(async () => row1Ecpa.blur());
+
+    // 同榜刷新导致悬停行名次对调：aria-describedby 保持在原参与者图标上，mouseleave 后正常释放且不阻塞后续键盘 focus。
+    await act(async () => {
+      row1Keeper.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const reorderTipId = row1Keeper.getAttribute('aria-describedby');
+    expect(reorderTipId).toBeTruthy();
+    expect(document.getElementById(reorderTipId!)?.textContent).toBe('Reported via Keeper');
+
+    boardEntries = [
+      { ...clientEntries[1]!, rank: 1, metric: '95.00' },
+      { ...clientEntries[0]!, rank: 2, metric: '92.45' },
+      clientEntries[2]!,
+      clientEntries[3]!,
+    ];
+    await act(async () => ref.current!.refresh(true));
+
+    const swappedRow1 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(1)')!;
+    const swappedRow2 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(2)')!;
+    expect(swappedRow1.textContent).toContain('Bob');
+    expect(swappedRow2.textContent).toContain('Alice');
+    const aliceKeeperAfterSwap = swappedRow2.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;
+    const bobKeeperAfterSwap = swappedRow1.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;
+    const bobOmcAfterSwap = swappedRow1.querySelector<HTMLElement>('[data-ranking-client="oh-my-cpa"]')!;
+    expect(aliceKeeperAfterSwap).toBe(row1Keeper);
+    expect(aliceKeeperAfterSwap.getAttribute('aria-describedby')).toBe(reorderTipId);
+    expect(bobKeeperAfterSwap.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(reorderTipId!)?.textContent).toBe('Reported via Keeper');
+
+    await act(async () => {
+      aliceKeeperAfterSwap.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    });
+    expect(aliceKeeperAfterSwap.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(reorderTipId!)).toBeNull();
+
+    await act(async () => bobOmcAfterSwap.focus());
+    const afterSwapFocusTipId = bobOmcAfterSwap.getAttribute('aria-describedby');
+    expect(afterSwapFocusTipId).toBeTruthy();
+    expect(document.getElementById(afterSwapFocusTipId!)?.textContent).toBe('Reported via Oh-My-CPA');
+    await act(async () => bobOmcAfterSwap.blur());
+    expect(bobOmcAfterSwap.getAttribute('aria-describedby')).toBeNull();
+
+    // 同榜刷新卸载已悬停行：脱离文档的锚点自动关闭并清理引用，不阻塞后续键盘聚焦。
+    const row4Ecpa = host.querySelector<HTMLElement>('tbody tr:nth-child(4) [data-ranking-client="easy-cliproxyapi"]')!;
+    await act(async () => {
+      row4Ecpa.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const removedRowTipId = row4Ecpa.getAttribute('aria-describedby');
+    expect(removedRowTipId).toBeTruthy();
+
+    boardEntries = clientEntries.slice(0, 3);
+    await act(async () => ref.current!.refresh(true));
+    expect(row4Ecpa.isConnected).toBe(false);
+    expect(document.getElementById(removedRowTipId!)).toBeNull();
+
+    const alicePodiumKeeper = host.querySelector<HTMLElement>('[data-ranking-podium-rank="1"] [data-ranking-client="keeper"]')!;
+    const bobPodiumOmc = host.querySelector<HTMLElement>('[data-ranking-podium-rank="2"] [data-ranking-client="oh-my-cpa"]')!;
+    await act(async () => bobPodiumOmc.focus());
+    expect(bobPodiumOmc.getAttribute('aria-describedby')).toBeTruthy();
+    await act(async () => bobPodiumOmc.blur());
+    expect(bobPodiumOmc.getAttribute('aria-describedby')).toBeNull();
+
+    // 移动端触屏（pointerType === "touch"）点击打开、切换、再次点击关闭以及外部点击关闭。
+    const touchOpenEvent = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
+    await act(async () => {
+      alicePodiumKeeper.dispatchEvent(touchOpenEvent);
+    });
+    expect(touchOpenEvent.defaultPrevented).toBe(true);
+    const touchTipId = alicePodiumKeeper.getAttribute('aria-describedby');
+    expect(touchTipId).toBeTruthy();
+    expect(document.getElementById(touchTipId!)?.textContent).toBe('Reported via Keeper');
+
+    const touchSwitchEvent = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
+    await act(async () => {
+      bobPodiumOmc.dispatchEvent(touchSwitchEvent);
+    });
+    expect(touchSwitchEvent.defaultPrevented).toBe(true);
+    expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBeNull();
+    expect(bobPodiumOmc.getAttribute('aria-describedby')).toBe(touchTipId);
+    expect(document.getElementById(touchTipId!)?.textContent).toBe('Reported via Oh-My-CPA');
+
+    const touchToggleCloseEvent = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
+    await act(async () => {
+      bobPodiumOmc.dispatchEvent(touchToggleCloseEvent);
+    });
+    expect(touchToggleCloseEvent.defaultPrevented).toBe(true);
+    expect(bobPodiumOmc.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(touchTipId!)).toBeNull();
+
+    await act(async () => {
+      alicePodiumKeeper.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }));
+    });
+    expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBe(touchTipId);
+    await act(async () => {
+      host.querySelector('th')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }));
+    });
+    expect(alicePodiumKeeper.getAttribute('aria-describedby')).toBeNull();
+    expect(document.getElementById(touchTipId!)).toBeNull();
+
+    // 切换其余全部 5 个榜单 Tab，确认所有领奖台卡片均不再显示副标题且客户端图标持续生效。
+    const otherBoards = [
+      { button: 'Token Usage', board: 'usage', hint: 'Token usage', metric: '1520394102' },
+      { button: 'Total Cost', board: 'cost', hint: 'Total cost', metric: '1234567.89' },
+      { button: 'Cache Reuse', board: 'cache', hint: 'Cache reuse rate', metric: '82.40' },
+      { button: 'Reliability', board: 'success', hint: 'Reliability score', metric: '99.10' },
+      { button: 'First-Token Latency', board: 'ttft', hint: 'Mean TTFT', metric: '210.00' },
+    ] as const;
+
+    for (const item of otherBoards) {
+      fetchMock.mockResolvedValueOnce(json({
+        ...snapshot,
+        board: item.board,
+        entries: clientEntries.map((entry, idx) => ({
+          ...entry,
+          metric: item.board === 'ttft' ? String(200 + idx * 100) : item.metric,
+          details: undefined,
+        })),
+      }));
+      await click(item.button);
+      expect(host.querySelector(`[data-board="${item.board}"]`)).not.toBeNull();
+      const cards = Array.from(host.querySelectorAll<HTMLElement>('[data-ranking-podium-rank]'));
+      expect(cards).toHaveLength(3);
+      for (const card of cards) {
+        expect(card.textContent).not.toContain(item.hint);
+      }
+      expect(cards[0]!.querySelectorAll('[data-ranking-client]')).toHaveLength(2);
+      expect(cards[1]!.querySelectorAll('[data-ranking-client]')).toHaveLength(2);
+      expect(cards[2]!.querySelector('[data-ranking-podium-meta]')).toBeNull();
+    }
   });
 });

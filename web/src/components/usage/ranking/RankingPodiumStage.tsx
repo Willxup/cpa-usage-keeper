@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatRankingCount, formatRankingDuration } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
+import { RankingClientBadges, resolveRankingClients, type RankingTooltipController } from './RankingClientBadges';
 import type { Board, Entry } from './rankingApi';
 import type { CatalogResource } from './useRankingResource';
 import styles from './RankingSection.module.scss';
@@ -194,6 +195,7 @@ export interface RankingPodiumStageProps {
   ttftScale?: TtftScale;
   catalog: CatalogResource;
   highlightClientId?: string;
+  tooltip?: RankingTooltipController;
   formatPrimaryText: (value: string) => string;
 }
 
@@ -243,6 +245,7 @@ export function RankingPodiumStage({
   ttftScale,
   catalog,
   highlightClientId,
+  tooltip,
   formatPrimaryText,
 }: RankingPodiumStageProps) {
   const { t } = useTranslation();
@@ -262,6 +265,8 @@ export function RankingPodiumStage({
           const medalRank = Math.min(actualRank, 3);
           const isCenterSlot = slot === 1;
           const local = entry.client_id === highlightClientId;
+          const resolvedClients = resolveRankingClients(entry.reporting_clients);
+          const showMetaRow = resolvedClients.length > 0 || local;
           const ratio = ratios[idx] ?? 0;
           const rawText = formatPrimaryText(entry.metric);
           const sizeClass = rawText.length >= 12
@@ -317,16 +322,21 @@ export function RankingPodiumStage({
                     <strong className={styles.podiumName} title={entry.display_name}>
                       {entry.display_name}
                     </strong>
-                    <div className={styles.podiumMetaRow}>
-                      {local ? (
-                        <span className={styles.instanceBadge}>
-                          <span className={styles.liveDot} aria-hidden="true" />
-                          {t('ranking.this_instance')}
-                        </span>
-                      ) : (
-                        <span className={styles.podiumMetricHint}>{t(`ranking.metric_${board}`)}</span>
-                      )}
-                    </div>
+                    {showMetaRow && (
+                      <div className={styles.podiumMetaRow} data-ranking-podium-meta="">
+                        <RankingClientBadges
+                          resolvedClients={resolvedClients}
+                          tooltip={tooltip}
+                          scopeKey={`podium:${entry.client_id}`}
+                        />
+                        {local && (
+                          <span className={styles.instanceBadge}>
+                            <span className={styles.liveDot} aria-hidden="true" />
+                            {t('ranking.this_instance')}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
