@@ -46,6 +46,8 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 		case "/v1/leaderboards/usage/week":
 			boardCalls.Add(1)
 			io.WriteString(w, board)
+		case "/v1/leaderboards/cost/today":
+			io.WriteString(w, `{"board":"cost","period":"today","entries":[{"client_id":"55","metric":"89.10"}]}`)
 		case "/v1/leaderboards/overall/week":
 			w.WriteHeader(503)
 			io.WriteString(w, `{"error":{"code":"leaderboard_unavailable"}}`)
@@ -92,6 +94,9 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 		res = serveAPIGet(router, root+"/leaderboards/usage/week", cookies...)
 		if res.Code != 200 || res.Body.String() != board {
 			t.Fatal("nonpublic board data", res.Code, res.Body.String())
+		}
+		if costRes := serveAPIGet(router, root+"/leaderboards/cost/today", cookies...); costRes.Code != 200 || !strings.Contains(costRes.Body.String(), `"board":"cost"`) {
+			t.Fatal("cost board proxy failed", costRes.Code, costRes.Body.String())
 		}
 		res = serveAPIGet(router, root+"/avatars/catalog", cookies...)
 		if res.Code != 200 || res.Header().Get("ETag") != `"catalog"` {

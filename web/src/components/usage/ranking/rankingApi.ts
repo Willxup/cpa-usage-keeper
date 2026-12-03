@@ -1,6 +1,6 @@
 import { ApiError, apiFetch, apiPath } from '@/lib/api';
 
-export const boards = ['overall', 'usage', 'cache', 'success', 'ttft'] as const;
+export const boards = ['overall', 'usage', 'cost', 'cache', 'success', 'ttft'] as const;
 export const periods = ['today', 'yesterday', 'week', 'month'] as const;
 export type Board = typeof boards[number];
 export type Period = typeof periods[number];

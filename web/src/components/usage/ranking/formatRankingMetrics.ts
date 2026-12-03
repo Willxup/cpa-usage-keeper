@@ -1,4 +1,35 @@
 const units = ['', 'K', 'M', 'B'];
+const currencyUnits = [
+  { base: 100000000n, suffix: 'M' },
+  { base: 100000000000n, suffix: 'B' },
+] as const;
+
+export function parseRankingCents(value: string | null | undefined): bigint | null {
+  if (value == null || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const [wholeRaw, fraction = ''] = value.split('.');
+  return BigInt(wholeRaw) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2));
+}
+
+export function formatRankingCurrency(value: string | null | undefined) {
+  const cents = parseRankingCents(value);
+  if (cents === null || value == null) return { text: '—', exact: '' };
+  const [wholeRaw, fraction] = value.split('.');
+  const whole = cents / 100n;
+  const exactWhole = BigInt(wholeRaw).toLocaleString('en-US');
+  const exactFraction = fraction !== undefined ? fraction : String(cents % 100n).padStart(2, '0');
+  const exact = `$${exactWhole}.${exactFraction} USD`;
+  if (whole < 1000000n) {
+    return { text: `$${whole.toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`, exact };
+  }
+  // 百万美元及以上在整数美分域四舍五入缩放，避免大数转 Number 丢失低位。
+  let index = cents >= currencyUnits[1].base ? 1 : 0;
+  let scaled = (cents * 100n + currencyUnits[index].base / 2n) / currencyUnits[index].base;
+  if (scaled >= 100000n && index < currencyUnits.length - 1) {
+    index++;
+    scaled = (cents * 100n + currencyUnits[index].base / 2n) / currencyUnits[index].base;
+  }
+  return { text: `$${scaled / 100n}.${String(scaled % 100n).padStart(2, '0')} ${currencyUnits[index].suffix}`, exact };
+}
 
 export function formatRankingCount(value: string | null | undefined) {
   if (value == null || !/^\d+$/.test(value)) return { text: '—', exact: '' };

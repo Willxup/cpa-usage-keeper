@@ -210,6 +210,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --lens-accent: #8b5cf6;
 }
 
+.lensCost {
+  --lens-accent: #f43f5e;
+}
+
 .lensCache {
   --lens-accent: #0ea5e9;
 }
@@ -656,6 +660,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   .lensUsage {
     --lens-accent: #a78bfa;
+  }
+
+  .lensCost {
+    --lens-accent: #fb7185;
   }
 
   .lensCache {
