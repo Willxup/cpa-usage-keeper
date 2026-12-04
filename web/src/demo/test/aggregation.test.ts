@@ -16,7 +16,7 @@ const makeData = () => new DemoData(() => now, undefined,
 afterEach(() => vi.restoreAllMocks())
 
 describe('demo aggregation', () => {
-  it.each(['today', '7d', '30d', '365d', 'custom&unit=day&start=2026-11-12&end=2026-11-13'])('preserves query, bucket and dimension totals for %s', range => {
+  it.each(['today', 'yesterday', '7d', '30d', '365d', 'custom&unit=day&start=2026-11-12&end=2026-11-13'])('preserves query, bucket and dimension totals for %s', range => {
     const data = makeData(), params = new URLSearchParams('range=' + range)
     const rows = data.query(params), response = data.comparisons(params), overview = data.overview(params)
     const keys = response.buckets.map(Date.parse)
@@ -38,10 +38,44 @@ describe('demo aggregation', () => {
         expect(item.token_series).toEqual(keys.map((start, i) => members.filter(e => e.time >= start && e.time < (keys[i + 1] ?? start + width)).reduce((n, e) => n + e.tokens.total_tokens, 0)))
       }
     }
-    expect(overview.series.tokens).toEqual(keys.map((_, index) => response.models.reduce((n, model) => n + model.token_series[index], 0)))
+    expect(overview.series?.tokens).toEqual(keys.map((_, index) => response.models.reduce((n, model) => n + (model.token_series?.[index] ?? 0), 0)))
     expect(overview.usage.total_tokens).toBe(rows.reduce((n, e) => n + e.tokens.total_tokens, 0))
   })
 
+  it('truncates in-progress today boundaries for RPM/TPM and buckets, and computes daily_average_* over >1440m ranges', () => {
+    const data = makeData()
+    const today = data.overview(new URLSearchParams('range=today'))
+    expect(today.series?.buckets).toEqual([
+      '2026-11-13T00:00:00.000Z', '2026-11-13T01:00:00.000Z', '2026-11-13T02:00:00.000Z',
+      '2026-11-13T03:00:00.000Z', '2026-11-13T04:00:00.000Z',
+    ])
+    // 00:00Z 至 04:00Z 共 240 分钟，不应被全天 1440 分钟拉低。
+    expect(today.summary?.rpm).toBeCloseTo(today.usage.total_requests / 240, 10)
+    expect(today.summary?.tpm).toBeCloseTo(today.usage.total_tokens / 240, 10)
+    expect(today.summary?.daily_average_requests).toBeUndefined()
+    expect(today.summary?.daily_average_range_days).toBeUndefined()
+
+    const yesterday = data.overview(new URLSearchParams('range=yesterday'))
+    expect(yesterday.series?.buckets).toHaveLength(24)
+    expect(yesterday.summary?.daily_average_requests).toBeUndefined()
+
+    const week = data.overview(new URLSearchParams('range=7d'))
+    expect(week.summary?.daily_average_range_days).toBe(7)
+    expect(week.summary?.daily_average_requests).toBeCloseTo(week.usage.total_requests / 7, 10)
+    expect(week.summary?.daily_average_tokens).toBeCloseTo(week.usage.total_tokens / 7, 10)
+    expect(week.summary?.daily_average_cost).toBeCloseTo((week.summary?.total_cost ?? 0) / 7, 10)
+
+    const customMultiDay = data.overview(new URLSearchParams('range=custom&unit=day&start=2026-11-12&end=2026-11-13'))
+    // 2026-11-12T00:00Z -> 2026-11-13T04:00Z = 28 小时 = 1680 分钟 (> 1440)
+    expect(customMultiDay.summary?.daily_average_range_days).toBeCloseTo(1680 / 1440, 10)
+  })
+
+  it('counts only the first hour bucket at exact UTC midnight', () => {
+    const midnight = Date.parse('2026-11-13T00:00:00Z')
+    const overview = new DemoData(() => midnight, undefined, [sample(0, 1)]).overview(new URLSearchParams('range=today'))
+    expect(overview.series?.buckets).toEqual([new Date(midnight).toISOString()])
+    expect(overview.summary?.rpm).toBe(1)
+  })
   it('does not repeat calendar conversions for every event in every chart bucket', () => {
     const rows = Array.from({ length: 200 }, (_, i) => sample(i * 36000, i))
     const data = new DemoData(() => now, undefined, rows)

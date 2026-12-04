@@ -46,6 +46,7 @@ describe('in-memory demo transport', () => {
       const otherKey = keyId === 'key-1' ? 'key-2' : 'key-1'
       const viewer = await (await d.request(api + `/key-overview?range=7d&api_key_id=${otherKey}`)).json()
       expect(viewer.usage).toEqual(admin.usage)
+      expect(viewer.summary.daily_average_range_days).toBe(7)
       const comparisons = await (await d.request(api + `/key-overview/comparisons?range=7d&api_key_id=${otherKey}`)).json()
       expect(comparisons.api_keys.map((item: { key: string }) => item.key)).toEqual([keyId])
       expect(comparisons.api_keys[0].total_tokens).toBe(adminComparisons.api_keys[0].total_tokens)
@@ -71,8 +72,16 @@ describe('in-memory demo transport', () => {
     const today = await get('/usage/overview?range=today'), yesterday = await get('/usage/overview?range=yesterday'), week = await get('/usage/overview?range=7d')
     expect(today.timezone).toBe('UTC')
     expect(today.usage.total_requests).toBeGreaterThan(0)
+    // today 仅生成到当前所在 UTC 小时（00:00..12:00 共 13 桶），不生成未来空白 0 桶；yesterday 保留完整 24 桶。
+    expect(today.series.buckets).toHaveLength(13)
+    expect(today.series.buckets.at(-1)).toBe('2026-11-13T12:00:00.000Z')
+    expect(today.summary.daily_average_range_days).toBeUndefined()
+    expect(yesterday.series.buckets).toHaveLength(24)
+    expect(week.summary.daily_average_range_days).toBe(7)
+    expect(week.summary.daily_average_tokens).toBeCloseTo(week.usage.total_tokens / 7, 8)
     expect(yesterday.usage.total_requests).toBeGreaterThan(0)
     expect(week.usage.total_requests).toBeGreaterThan(today.usage.total_requests)
+
     const custom = await get(`/usage/overview?range=custom&unit=day&start=${date(now)}&end=${date(now)}`)
     expect(custom.usage).toEqual(today.usage)
     const empty = await get('/usage/overview?range=custom&unit=day&start=2000-01-01&end=2000-01-02')

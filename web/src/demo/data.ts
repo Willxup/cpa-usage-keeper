@@ -195,10 +195,14 @@ export class DemoData {
     const appended = filtered.filter(e => Number(e.id) > lastId).slice().reverse()
     return { bounds, newestId, appended, totalCount: filtered.length }
   }
-  private buckets(params: URLSearchParams, rows: DemoEvent[]) {
-    const { start, end } = this.bounds(params), daily = end - start > 2 * day
+  private buckets(params: URLSearchParams, rows: DemoEvent[], now: number, bounds = this.bounds(params)) {
+    const { start, end, exclusive } = bounds, daily = end - start > 2 * day
+    // 包含当前未结束时段时截断到当前时刻，不生成未来空白 0 桶；已结束区间保留完整桶序列。
+    const effectiveEnd = start <= now ? Math.min(end, now) : end
+    const lastInstant = effectiveEnd < end || !exclusive ? effectiveEnd : Math.max(start, effectiveEnd - 1)
+    const lastBucket = daily ? localDay(lastInstant) : Math.floor(lastInstant / hour) * hour
     const keys: number[] = []
-    for (let t = daily ? localDay(start) : Math.floor(start / hour) * hour; t < end && keys.length < 400; t = daily ? nextDay(t) : t + hour) keys.push(t)
+    for (let t = daily ? localDay(start) : Math.floor(start / hour) * hour; t <= lastBucket && keys.length < 400; t = daily ? nextDay(t) : t + hour) keys.push(t)
     const groups = new Map(keys.map(k => [k, [] as DemoEvent[]]))
     const indexByEvent = new Map<DemoEvent, number>()
     const last = keys.at(-1)
@@ -219,12 +223,24 @@ export class DemoData {
     return { keys, groups, daily, indexByEvent }
   }
   overview(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageOverviewResponse {
-    const rows = this.query(params, viewerKey), t = totals(rows), b = this.buckets(params, rows)
+    const now = this.clock()
+    const all = this.all()
+    const bounds = this.bounds(params)
+    const rows = this.filterEvents(all, bounds, params, viewerKey)
+    const t = totals(rows), b = this.buckets(params, rows, now, bounds)
     const series = b.keys.map(k => totals(b.groups.get(k)!))
-    const minutes = Math.max(1, (this.bounds(params).end - this.bounds(params).start) / 60000)
+    const effectiveEnd = bounds.start <= now ? Math.min(bounds.end, now) : bounds.end
+    const minutes = Math.max(1, Math.ceil((effectiveEnd - bounds.start) / 60000))
+    const days = minutes > 1440 ? minutes / 1440 : null
     return { timezone: DEMO_TIMEZONE, usage: { total_requests: t.requests, success_count: t.requests - t.failures, failure_count: t.failures, total_tokens: t.total_tokens },
       summary: { rpm: t.requests / minutes, tpm: t.total_tokens / minutes, total_cost: t.cost_usd, cost_available: t.cost_available,
-        input_tokens: t.input_tokens, cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, reasoning_tokens: t.reasoning_tokens },
+        input_tokens: t.input_tokens, cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, reasoning_tokens: t.reasoning_tokens,
+        ...(days !== null ? {
+          daily_average_requests: t.requests / days,
+          daily_average_tokens: t.total_tokens / days,
+          daily_average_cost: t.cost_usd / days,
+          daily_average_range_days: days,
+        } : {}) },
       series: { buckets: b.keys.map(iso), requests: series.map(x => x.requests), tokens: series.map(x => x.total_tokens),
         rpm: series.map(x => x.requests / (b.daily ? 1440 : 60)), tpm: series.map(x => x.total_tokens / (b.daily ? 1440 : 60)),
         cost: series.map(x => x.cost_usd), cache_read_rate: series.map(x => x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null) } }
@@ -235,8 +251,12 @@ export class DemoData {
     return [...groups].map(([id, group]) => ({ id, group, ...totals(group) })).sort((a, b) => b.total_tokens - a.total_tokens)
   }
   comparisons(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageOverviewComparisons {
+    const now = this.clock()
+    const all = this.all()
+    const bounds = this.bounds(params)
     const { keyOnly } = this.resolveViewerKey(params, viewerKey)
-    const rows = this.query(params, viewerKey), b = this.buckets(params, rows)
+    const rows = this.filterEvents(all, bounds, params, viewerKey)
+    const b = this.buckets(params, rows, now, bounds)
     const build = (rs: DemoEvent[], key: (e: DemoEvent) => string): UsageComparisonItem[] => this.groups(rs, key).map(g => {
       const { id, group, cost_usd, cost_available, ...metrics } = g
       const tokenSeries = Array<number>(b.keys.length).fill(0)
@@ -253,8 +273,11 @@ export class DemoData {
       ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), e => e.identityId) }
   }
   analysis(params: URLSearchParams, viewerKey: DemoViewerKey = false): AnalysisResponse {
+    const now = this.clock()
+    const all = this.all()
+    const bounds = this.bounds(params)
     const { keyOnly } = this.resolveViewerKey(params, viewerKey)
-    const rows = this.query(params, viewerKey), t = totals(rows), b = this.buckets(params, rows), bounds = this.bounds(params)
+    const rows = this.filterEvents(all, bounds, params, viewerKey), t = totals(rows), b = this.buckets(params, rows, now, bounds)
     const composition = (rs: DemoEvent[], key: (e: DemoEvent) => string) => this.groups(rs, key).map(({ id, group: _group, ...metrics }) => ({ key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, percent: t.total_tokens ? metrics.total_tokens / t.total_tokens * 100 : 0 }))
     const models = this.groups(rows, e => e.model), keys = this.groups(rows, e => e.keyId)
     const cells = keys.flatMap(k => this.groups(k.group, e => e.model).map(({ id, group: _group, ...metrics }) => ({ api_key: k.id, model: id, ...metrics, intensity: t.total_tokens ? metrics.total_tokens / t.total_tokens : 0 })))
