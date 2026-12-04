@@ -29,7 +29,7 @@ export const demoIdentities: readonly DemoIdentity[] = [
   { id: 'xai-api', type: 'xai', provider: 'xai', authType: 2, models: ['grok-4.7'], usedPercent: 0, resetMinutes: 180 },
   { id: 'qwen-api', type: 'openai', provider: 'openai', authType: 2, models: ['qwen4-max-preview'], usedPercent: 0, resetMinutes: 180 },
   { id: 'kimi-api', type: 'openai', provider: 'openai', authType: 2, models: ['kimi-k3.1-pro'], usedPercent: 0, resetMinutes: 180 },
-  { id: 'openai-paused', type: 'openai', provider: 'openai', authType: 2, models: ['gpt-6.1-sol'], disabled: true, usedPercent: 0, resetMinutes: 180 },
+  { id: 'claude-paused', type: 'claude', provider: 'claude', authType: 2, models: ['claude-sonnet-5-5'], disabled: true, usedPercent: 0, resetMinutes: 180 },
   { id: 'xai-paused', type: 'xai', provider: 'xai', authType: 2, models: ['grok-4.7'], disabled: true, usedPercent: 0, resetMinutes: 180 },
 ]
 

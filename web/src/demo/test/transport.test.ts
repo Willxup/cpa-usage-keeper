@@ -229,6 +229,20 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('only toggles AI providers with native status support', async () => {
+    const now = Date.parse('2026-11-13T12:34:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const get = async (path: string) => (await d.request(api + path)).json()
+
+    // 3. AI Provider 能力校验：openai-api 返回 409，claude-paused 支持启停
+    expect((await d.request(api + '/ai-providers/openai-api/status', payload('PATCH', { disabled: true }))).status).toBe(409)
+    expect((await d.request(api + '/ai-providers/claude-paused/status', payload('PATCH', { disabled: false }))).status).toBe(200)
+    expect(await get('/usage/identities/claude-paused')).toMatchObject({ disabled: false })
+    await d.request(api + '/ai-providers/claude-paused/status', payload('PATCH', { disabled: true }))
+    d.close()
+  })
+
   it('persists edits and simulated tasks only until refresh, and returns local downloads', async () => {
     let now = Date.parse('2026-11-13T12:00:00Z')
     const d = createDemoTransport(() => now)

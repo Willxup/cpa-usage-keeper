@@ -13,7 +13,7 @@ describe('demo endpoint contracts', () => {
     await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
     const ids = await (await req('/usage/identities')).json()
     const id = ids.identities.find((i: { auth_type: number }) => i.auth_type === 1).id
-    const provider = ids.identities.find((i: { auth_type: number }) => i.auth_type === 2).id
+    const provider = ids.identities.find((i: { auth_type: number; type: string }) => i.auth_type === 2 && i.type !== 'openai').id
     const health = ids.identities.find((i: { id: string }) => i.id === id).credential_health
     expect(health.buckets).toHaveLength(30)
     expect(health.buckets.reduce((n: number, b: { success: number; failure: number }) => n + b.success + b.failure, 0)).toBe(health.total_success + health.total_failure)

@@ -6,6 +6,8 @@ import type { AuthRole, ModelPricingConfig, PricingBasePrices, PricingRecalculat
 
 export const DEMO_PASSWORD = 'keeper-demo'
 export const DEMO_API_KEY = 'demo-key-1'
+const AI_PROVIDER_STATUS_SUPPORTED_TYPES = new Set(['codex', 'xai', 'gemini', 'gemini-interactions', 'claude', 'vertex'])
+const AI_PROVIDER_PRIORITY_SUPPORTED_TYPES = new Set([...AI_PROVIDER_STATUS_SUPPORTED_TYPES, 'meta', 'openai'])
 type IdentityState = { alias: string | null; priority: number; disabled: boolean; deleted: boolean; resetAt: number }
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 const error = (message: string, status: number) => json({ error: message }, status)
@@ -34,6 +36,11 @@ export function createDemoTransport(clock: () => number = Date.now) {
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoLast = clock()
   const streams = new Set<() => void>(), quotaValues = new Map(demoIdentities.map(item => [item.id, item.usedPercent])), deletedCycles = new Set<string>()
   const keyItem = (id: string) => ({ sourceType: 'native' as const, accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
+  const activeIdentity = (id: string) => {
+    const state = identities.get(id), definition = demoIdentityById.get(id)
+    if (!state || !definition) return null
+    return { state, definition }
+  }
   const identity = (id: string): UsageIdentity | null => {
     const state = identities.get(id), definition = demoIdentityById.get(id), all = data.all().filter(e => e.identityId === id)
     if (!state || !definition) return null
@@ -276,10 +283,26 @@ export function createDemoTransport(clock: () => number = Date.now) {
       if (path === '/auth/sessions/demo-session' && method === 'DELETE') { logout(); return json({}) }
       if (path === '/credentials/status' && method === 'PATCH') { const names = Array.isArray(body.names) ? body.names.map(String) : []; for (const name of names) { const state = identities.get(name.replace(/\.json$/, '')); if (state) state.disabled = Boolean(body.disabled) } return json({ names, affected: names.filter(n => identities.has(n.replace(/\.json$/, ''))).length }) }
       if (path === '/credentials' && method === 'DELETE') { const names = Array.isArray(body.names) ? body.names.map(String) : []; for (const name of names) { const id = name.replace(/\.json$/, ''), state = identities.get(id); if (state) { state.deleted = true; data.markIdentityDeleted(id) } } return json({ names, affected: names.filter(n => identities.has(n.replace(/\.json$/, ''))).length }) }
-      const credentialMatch = /^\/(?:credentials|ai-providers)\/([^/]+)\/(status|priority)$/.exec(path)
-      if (credentialMatch && method === 'PATCH') { const id = decodeURIComponent(credentialMatch[1]), state = identities.get(id); if (!state) return error('Identity not found', 404)
-        if (credentialMatch[2] === 'status') { state.disabled = Boolean(body.disabled); return json({ auth_index: id, disabled: state.disabled }) }
-        state.priority = Number(body.priority) || 0; return json({ auth_index: id, priority: state.priority }) }
+      const credentialMatch = /^\/(credentials|ai-providers)\/([^/]+)\/(status|priority)$/.exec(path)
+      if (credentialMatch && method === 'PATCH') {
+        const targetKind = credentialMatch[1], id = decodeURIComponent(credentialMatch[2]), found = activeIdentity(id)
+        const expectedAuthType = targetKind === 'credentials' ? 1 : 2
+        if (!found || found.definition.authType !== expectedAuthType) return error('Identity not found', 404)
+        if (credentialMatch[3] === 'status') {
+          if (targetKind === 'ai-providers' && !AI_PROVIDER_STATUS_SUPPORTED_TYPES.has(found.definition.type.toLowerCase())) {
+            return error('credential status is not supported', 409)
+          }
+          if (typeof body.disabled !== 'boolean') return error('disabled is required', 400)
+          found.state.disabled = body.disabled
+          return json({ auth_index: id, disabled: found.state.disabled })
+        }
+        if (targetKind === 'ai-providers' && !AI_PROVIDER_PRIORITY_SUPPORTED_TYPES.has(found.definition.type.toLowerCase())) {
+          return error('credential priority is not supported', 409)
+        }
+        if (typeof body.priority !== 'number' || !Number.isSafeInteger(body.priority)) return error('priority must be a safe integer', 400)
+        found.state.priority = body.priority
+        return json({ auth_index: id, priority: found.state.priority })
+      }
       if (path === '/quota/cache' && method === 'POST') { const ids = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []; return json({ items: ids.filter(id => identities.has(id)).map(id => ({ auth_index: id, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })) }) }
       if (path === '/quota/refresh' && method === 'POST') { const ids = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String).filter(id => identities.has(id)) : []; for (const id of ids) quotaValues.set(id, ((quotaValues.get(id) ?? 25) + 3) % 90); return json({ tasks: ids.map(authIndex => ({ authIndex })), rejected: [], accepted: ids.length, skipped: 0, limit: 100 }) }
       if (path === '/quota/inspection' && method === 'POST') { inspectionComplete = true; return json(inspection()) }

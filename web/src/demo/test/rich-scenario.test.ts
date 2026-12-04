@@ -18,6 +18,9 @@ describe('rich demo scenarios', () => {
     const now = Date.parse('2026-11-13T12:00:00Z'), { demo, get } = await open(now)
     const identities = (await get('/usage/identities')).identities
     expect(identities).toHaveLength(demoIdentities.length)
+    expect(identities.some((item: { id: string }) => item.id === 'openai-paused')).toBe(false)
+    expect(identities.find((item: { id: string }) => item.id === 'claude-paused')).toMatchObject({ type: 'claude', provider: 'claude', auth_type: 2, disabled: true })
+
     for (const definition of demoIdentities) {
       const identity = identities.find((item: { id: string }) => item.id === definition.id)
       expect(identity).toMatchObject({ type: definition.type, provider: definition.provider, auth_type: definition.authType, disabled: !!definition.disabled })
