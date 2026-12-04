@@ -17,13 +17,13 @@ export function defaultPrice(model: string, index: number): ModelPricingConfig {
       : { input: (10 + index) / 10, output: (40 + index) / 10, cache_read: 0.1, cache_write: 1.25 },
     model_multiplier: 1, conditional_multipliers: [],
     branches: isDeepSeek ? [
-      { id: 'off-peak-morning', name: 'OFF-PEAK', days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '09:00', end: '12:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
-      { id: 'off-peak-afternoon', name: 'OFF-PEAK', days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '14:00', end: '18:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
+      { id: 'off-peak-morning', name: 'OFF-PEAK', days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '01:00', end: '04:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
+      { id: 'off-peak-afternoon', name: 'OFF-PEAK', days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '06:00', end: '10:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
     ] : [],
   }
 }
 
-// 采用同一事件的已脱敏维度、输入量和 Demo 响应时区匹配规则。
+// 采用同一事件的已脱敏维度、输入量和 Demo 响应时区（UTC）匹配规则。
 function matches(branch: PricingPriceBranch, event: PriceableEvent): boolean {
   const value = event.tokens.input_tokens, context = branch.context
   if (context.type === 'gt' && value <= context.threshold) return false

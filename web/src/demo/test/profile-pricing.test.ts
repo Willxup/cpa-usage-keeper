@@ -89,7 +89,7 @@ describe('demo joint profile and pricing', () => {
     demo.close()
   })
 
-  it('returns international Kimi, Antigravity credentials and the exact DeepSeek model across APIs', async () => {
+  it('returns international Kimi, Antigravity credentials, UTC timezone and the exact DeepSeek model across APIs', async () => {
     const { demo, get } = await open(() => nowAtNoon)
     const identities = (await get('/usage/identities')).identities
     const kimi = identities.find((item: { id: string }) => item.id === 'kimi-code')
@@ -102,29 +102,29 @@ describe('demo joint profile and pricing', () => {
     expect(events.every((event: { model: string; response_model: string }) => event.model !== 'deepseek-flash' && event.response_model !== 'deepseek-flash')).toBe(true)
     expect((await get('/models')).data.map((item: { id: string }) => item.id)).toContain(DEEPSEEK_FLASH)
     expect((await get('/pricing/model-options')).models).toContain(DEEPSEEK_FLASH)
-    for (const path of ['/status', '/usage/overview?range=today', '/usage/activity?window=week', '/usage/analysis?range=7d', '/pricing/recalculations/options']) {
-      expect((await get(path)).timezone, path).toBe('Asia/Shanghai')
+    for (const path of ['/status', '/usage/overview?range=today', '/usage/overview/comparisons?range=today', '/usage/overview/realtime?window=15m', '/usage/activity?window=week', '/usage/analysis?range=7d', '/pricing/recalculations/options']) {
+      expect((await get(path)).timezone, path).toBe('UTC')
     }
     demo.close()
   })
 
-  it('matches both Shanghai weekday windows at inclusive starts and exclusive ends regardless of host timezone', async () => {
+  it('matches both UTC weekday windows at inclusive starts and exclusive ends regardless of host timezone', async () => {
     const { demo, get } = await open(() => nowAtNoon)
     const config: ModelPricingConfig = (await get('/pricing/models')).models.find((item: ModelPricingConfig) => item.model === DEEPSEEK_FLASH)
     expect(config.base_prices).toEqual({ input: 0.3, output: 1.2, cache_read: 0.006, cache_write: 0 })
     expect(config.branches.map(b => ({ days: b.days, context: b.context, period: b.period, prices: b.prices }))).toEqual([
-      { days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '09:00', end: '12:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
-      { days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '14:00', end: '18:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
+      { days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '01:00', end: '04:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
+      { days: 'weekday', context: { type: 'all' }, period: { type: 'window', start: '06:00', end: '10:00' }, prices: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 } },
     ])
     const event = { ...demo.data.all()[0], model: DEEPSEEK_FLASH, tokens: { input_tokens: 1000000, output_tokens: 100000, reasoning_tokens: 0, cache_read_tokens: 900000, cache_creation_tokens: 0, total_tokens: 1100000 } }
     const cases: Array<[string, number]> = [
-      ['2026-11-08T16:00:00Z', 0.1554], // 周一上海 00:00
+      ['2026-11-09T00:00:00Z', 0.1554], // 周一 UTC 00:00
       ['2026-11-09T00:59:59Z', 0.1554], ['2026-11-09T01:00:00Z', 0.0777],
       ['2026-11-09T03:59:59Z', 0.0777], ['2026-11-09T04:00:00Z', 0.1554],
       ['2026-11-09T05:59:59Z', 0.1554], ['2026-11-09T06:00:00Z', 0.0777],
       ['2026-11-09T09:59:59Z', 0.0777], ['2026-11-09T10:00:00Z', 0.1554],
-      ['2026-11-13T15:59:59Z', 0.1554], ['2026-11-13T16:00:00Z', 0.1554],
-      ['2026-11-14T01:00:00Z', 0.1554], ['2026-11-15T06:00:00Z', 0.1554],
+      ['2026-11-13T15:59:59Z', 0.1554], ['2026-11-14T01:00:00Z', 0.1554],
+      ['2026-11-15T06:00:00Z', 0.1554],
     ]
     for (const [time, expected] of cases) expect(priceEvent({ ...event, time: Date.parse(time) }, config), time).toBeCloseTo(expected, 10)
     demo.close()
@@ -140,7 +140,7 @@ describe('demo joint profile and pricing', () => {
       expect(event.cost_usd).toBe(priceEvent(event, configs.get(event.model)!))
     }
     const deepseekRows = original.filter(event => event.model === DEEPSEEK_FLASH)
-    const baseRow = deepseekRows.find(event => event.time >= Date.parse('2026-11-12T16:00:00Z') && event.time < Date.parse('2026-11-13T01:00:00Z'))!
+    const baseRow = deepseekRows.find(event => event.time >= Date.parse('2026-11-13T00:00:00Z') && event.time < Date.parse('2026-11-13T01:00:00Z'))!
     const offPeakRow = deepseekRows.find(event => event.time >= Date.parse('2026-11-13T01:00:00Z') && event.time < Date.parse('2026-11-13T04:00:00Z'))!
     expect(baseRow).toBeTruthy(); expect(offPeakRow).toBeTruthy()
     // 独立的四段费用公式核对真实历史事件，不依赖 priceEvent 自身作为唯一断言。

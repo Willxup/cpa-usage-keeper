@@ -89,12 +89,12 @@ describe('demo endpoint contracts', () => {
 
   it('calculates price branches and matching multipliers from the same event', () => {
     const d = createDemoTransport(), original = d.data.all()[0]
-    const time = Date.parse('2026-11-10T02:00:00Z') // 上海周二 10:00
+    const time = Date.parse('2026-11-10T02:00:00Z') // 周二 UTC 02:00
     const event = { ...original, time, keyId: 'key-1', tokens: { ...original.tokens, input_tokens: 1000, output_tokens: 200, cache_read_tokens: 100, cache_creation_tokens: 50 } }
     const config: ModelPricingConfig = { model: event.model, pricing_style: 'openai', model_multiplier: 2,
       base_prices: { input: 1, output: 1, cache_read: 1, cache_write: 1 },
       conditional_multipliers: [{ key: 'api_group_key', value: 'key-1', multiplier: 3 }],
-      branches: [{ id: 'branch', name: 'work', days: 'weekday', context: { type: 'gt', threshold: 999 }, period: { type: 'window', start: '09:00', end: '11:00' }, prices: { input: 2, output: 3, cache_read: 0.5, cache_write: 4 } }] }
+      branches: [{ id: 'branch', name: 'work', days: 'weekday', context: { type: 'gt', threshold: 999 }, period: { type: 'window', start: '01:00', end: '04:00' }, prices: { input: 2, output: 3, cache_read: 0.5, cache_write: 4 } }] }
     expect(priceEvent(event, config)).toBeCloseTo((850 * 2 + 200 * 3 + 100 * 0.5 + 50 * 4) * 6 / 1000000, 10)
     d.close()
   })

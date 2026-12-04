@@ -14,7 +14,7 @@ const open = async (now: number) => {
 
 describe('rich demo scenarios', () => {
   it('keeps enabled identities, compatible models, metadata and disabled catalog entries consistent', async () => {
-    const now = new Date(2026, 10, 13, 12).getTime(), { demo, get } = await open(now)
+    const now = Date.parse('2026-11-13T12:00:00Z'), { demo, get } = await open(now)
     const identities = (await get('/usage/identities')).identities
     expect(identities).toHaveLength(demoIdentities.length)
     for (const definition of demoIdentities) {
@@ -50,8 +50,8 @@ describe('rich demo scenarios', () => {
   it.each([
     [2026, 2, 8, 0, 0], [2026, 2, 8, 0, 1], [2026, 2, 8, 12, 0],
     [2026, 10, 1, 1, 30], [2026, 10, 13, 23, 59],
-  ])('derives both daily totals from events without future rows at local %i-%i-%i %i:%i', async (year, month, day, hour, minute) => {
-    const now = new Date(year, month, day, hour, minute).getTime(), { demo, get } = await open(now)
+  ])('derives both daily totals from events without future rows at UTC %i-%i-%i %i:%i', async (year, month, day, hour, minute) => {
+    const now = Date.UTC(year, month, day, hour, minute), { demo, get } = await open(now)
     expect(demo.data.all().every(event => event.time <= now)).toBe(true)
     for (const range of ['today', 'yesterday']) {
       const overview = await get('/usage/overview?range=' + range)
@@ -65,11 +65,11 @@ describe('rich demo scenarios', () => {
     demo.close()
   })
 
-  it('returns canonical 364-block activity with aligned boundaries and block totals', async () => {
-    const now = new Date(2026, 2, 8, 12, 34, 17).getTime(), { demo, get } = await open(now)
+  it('returns canonical 364-block activity with aligned UTC boundaries and block totals', async () => {
+    const now = Date.UTC(2026, 2, 8, 12, 34, 17), { demo, get } = await open(now)
     for (const [window, grain] of [['day', 'short'], ['week', 'medium'], ['month', 'long'], ['year', 'daily'], ['today', 'short'], ['yesterday', 'short']]) {
       const activity = await get('/usage/activity?window=' + window), blocks = activity.blocks
-      expect(activity).toMatchObject({ rows: 7, columns: 52, grain })
+      expect(activity).toMatchObject({ rows: 7, columns: 52, grain, timezone: 'UTC' })
       expect(blocks).toHaveLength(364)
       expect(activity.window_start).toBe(blocks[0].start_time)
       expect(activity.window_end).toBe(blocks.at(-1).end_time)
@@ -84,7 +84,7 @@ describe('rich demo scenarios', () => {
     }
     const yesterday = await get('/usage/activity?window=yesterday')
     expect(yesterday.total_tokens).toBe((await get('/usage/overview?range=yesterday')).usage.total_tokens)
-    expect(activityBuckets('day', Date.parse('2026-03-08T16:00:00Z'))[0].start).toBe(Date.parse('2026-03-07T16:00:00Z'))
+    expect(activityBuckets('day', Date.parse('2026-03-08T00:00:00Z'))[0].start).toBe(Date.parse('2026-03-07T00:00:00Z'))
     demo.close()
   })
 

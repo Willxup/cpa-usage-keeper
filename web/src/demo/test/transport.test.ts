@@ -46,12 +46,12 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
-  it('uses one data pool for calendar, rolling and custom ranges, combinations, pagination and aggregates', async () => {
-    const now = Date.parse('2026-11-13T12:00:00Z'), d = createDemoTransport(() => now)
+  it('uses one data pool for calendar, rolling and custom ranges, combinations, pagination and aggregates in UTC', async () => {
+    const now = Date.parse('2026-11-13T12:34:00Z'), d = createDemoTransport(() => now)
     await login(d)
     const get = async (path: string) => (await d.request(api + path)).json()
     const today = await get('/usage/overview?range=today'), yesterday = await get('/usage/overview?range=yesterday'), week = await get('/usage/overview?range=7d')
-    expect(today.timezone).toBe('Asia/Shanghai')
+    expect(today.timezone).toBe('UTC')
     expect(today.usage.total_requests).toBeGreaterThan(0)
     expect(yesterday.usage.total_requests).toBeGreaterThan(0)
     expect(week.usage.total_requests).toBeGreaterThan(today.usage.total_requests)
@@ -77,15 +77,15 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
-  it('uses Shanghai calendar boundaries independently of browser DST and rejects invalid dates', async () => {
+  it('uses UTC calendar boundaries independently of browser DST and rejects invalid dates', async () => {
     const now = Date.parse('2026-03-08T04:00:00Z'), d = createDemoTransport(() => now)
     await login(d)
     const response = await d.request(api + '/usage/overview?range=custom&unit=day&start=2026-03-08&end=2026-03-08')
     const body = await response.json()
-    expect(body.timezone).toBe('Asia/Shanghai')
+    expect(body.timezone).toBe('UTC')
     const bounds = d.data.bounds(new URLSearchParams('range=custom&unit=day&start=2026-03-08&end=2026-03-08'))
-    expect(bounds.start).toBe(Date.parse('2026-03-07T16:00:00Z'))
-    expect(bounds.end).toBe(Date.parse('2026-03-08T16:00:00Z'))
+    expect(bounds.start).toBe(Date.parse('2026-03-08T00:00:00Z'))
+    expect(bounds.end).toBe(Date.parse('2026-03-09T00:00:00Z'))
     expect((await d.request(api + '/usage/overview?range=custom&unit=day&start=2026-02-30&end=2026-03-01')).status).toBe(400)
     d.close()
   })

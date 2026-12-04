@@ -22,7 +22,7 @@ DeepSeek、Qwen 和 Kimi 的 API Key 场景使用 Keeper 已支持的 OpenAI-com
 python3 scripts/demo/extract_latency_profile.py /path/to/read-only-snapshot.db web/src/demo/latency-profile.json
 ```
 
-Demo 的自然日、Activity、响应 timezone 及价格分支均使用 `Asia/Shanghai`，与访问者浏览器时区无关；不会改变正式 Keeper 时区。`deepseek-v4.1-flash` 基础价格 input/output/cache_read/cache_write 分别为 0.3/1.2/0.006/0，每百万 Token；周一至周五上海时间 09:00–12:00 和 14:00–18:00 使用 0.15/0.6/0.003/0，起点包含、终点不包含。它们是用户库中的演示配置，不是供应商报价。事件创建时按当时配置计价；配置编辑不会追溯修改旧事件，显式重算才更新历史。同步示例和生成价格在数据边界规范小数。
+Demo 的自然日、Activity、响应 timezone、UTC ISO `Z` 时间戳及价格分支均统一使用 `UTC`，与访问者浏览器时区无关；不会改变正式 Keeper 时区。`deepseek-v4.1-flash` 基础价格 input/output/cache_read/cache_write 分别为 0.3/1.2/0.006/0，每百万 Token；周一至周五 UTC `01:00–04:00` 和 `06:00–10:00` 使用 0.15/0.6/0.003/0，起点包含、终点不包含。它们是用户库中的演示配置，不是供应商报价。事件创建时按当时配置计价；配置编辑不会追溯修改旧事件，显式重算才更新历史。同步示例和生成价格在数据边界规范小数。
 
 ## Activity 根因与契约
 

@@ -20,6 +20,8 @@ describe('demo aggregation', () => {
     const data = makeData(), params = new URLSearchParams('range=' + range)
     const rows = data.query(params), response = data.comparisons(params), overview = data.overview(params)
     const keys = response.buckets.map(Date.parse)
+    expect(overview.timezone).toBe('UTC')
+    expect(response.timezone).toBe('UTC')
     const dimensions = [
       [response.models, rows, (e: typeof rows[number]) => e.model],
       [response.api_keys, rows, (e: typeof rows[number]) => e.keyId],
@@ -31,7 +33,7 @@ describe('demo aggregation', () => {
         const members = events.filter(e => identify(e) === item.key)
         expect(item.requests).toBe(members.length)
         expect(item.total_tokens).toBe(members.reduce((n, e) => n + e.tokens.total_tokens, 0))
-        // 上海无 DST；独立按 API 返回的桶边界核对，不调用聚合实现。
+        // UTC 无 DST；独立按 API 返回的桶边界核对，不调用聚合实现。
         const width = response.granularity === 'daily' ? 86400000 : 3600000
         expect(item.token_series).toEqual(keys.map((start, i) => members.filter(e => e.time >= start && e.time < (keys[i + 1] ?? start + width)).reduce((n, e) => n + e.tokens.total_tokens, 0)))
       }
