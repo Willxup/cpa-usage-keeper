@@ -1,0 +1,63 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DemoData } from '../data'
+import type { Sample } from '../scenario'
+
+const now = Date.parse('2026-11-13T04:00:00Z')
+const sample = (age: number, index: number): Sample => ({
+  age_seconds: age, model: index % 2 ? 'gpt-6-astra' : 'claude-sonnet-5-5',
+  identity: index % 2 ? 'codex-pro20' : 'claude-max20', key: `key-${index % 3}`,
+  auth_type: index % 2 ? 1 : 2, failed: index % 5 === 0,
+  ttft_ms: 500, latency_ms: 1500, input_tokens: 1000 + index, output_tokens: 100,
+  reasoning_tokens: 20, cache_read_tokens: 900, cache_creation_tokens: 10, total_tokens: 1100 + index,
+})
+const makeData = () => new DemoData(() => now, undefined,
+  [0, 1, 14400, 14401, 43200, 43201, 86400, 172800, 604800, 2592000, 31536000]
+    .map(sample))
+afterEach(() => vi.restoreAllMocks())
+
+describe('demo aggregation', () => {
+  it.each(['today', '7d', '30d', '365d', 'custom&unit=day&start=2026-11-12&end=2026-11-13'])('preserves query, bucket and dimension totals for %s', range => {
+    const data = makeData(), params = new URLSearchParams('range=' + range)
+    const rows = data.query(params), response = data.comparisons(params), overview = data.overview(params)
+    const keys = response.buckets.map(Date.parse)
+    const dimensions = [
+      [response.models, rows, (e: typeof rows[number]) => e.model],
+      [response.api_keys, rows, (e: typeof rows[number]) => e.keyId],
+      [response.credentials, rows.filter(e => e.authType === 1), (e: typeof rows[number]) => e.identityId],
+      [response.ai_providers, rows.filter(e => e.authType === 2), (e: typeof rows[number]) => e.identityId],
+    ] as const
+    for (const [items, events, identify] of dimensions) {
+      for (const item of items) {
+        const members = events.filter(e => identify(e) === item.key)
+        expect(item.requests).toBe(members.length)
+        expect(item.total_tokens).toBe(members.reduce((n, e) => n + e.tokens.total_tokens, 0))
+        // 上海无 DST；独立按 API 返回的桶边界核对，不调用聚合实现。
+        const width = response.granularity === 'daily' ? 86400000 : 3600000
+        expect(item.token_series).toEqual(keys.map((start, i) => members.filter(e => e.time >= start && e.time < (keys[i + 1] ?? start + width)).reduce((n, e) => n + e.tokens.total_tokens, 0)))
+      }
+    }
+    expect(overview.series.tokens).toEqual(keys.map((_, index) => response.models.reduce((n, model) => n + model.token_series[index], 0)))
+    expect(overview.usage.total_tokens).toBe(rows.reduce((n, e) => n + e.tokens.total_tokens, 0))
+  })
+
+  it('does not repeat calendar conversions for every event in every chart bucket', () => {
+    const rows = Array.from({ length: 200 }, (_, i) => sample(i * 36000, i))
+    const data = new DemoData(() => now, undefined, rows)
+    const calendar = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts')
+    data.comparisons(new URLSearchParams('range=90d'))
+    // 宽松的操作预算保护主线程：允许日期边界转换，不允许事件×日期×维度重算。
+    expect(calendar.mock.calls.length).toBeLessThan(2000)
+  })
+
+  it('reads current aliases, filters and mutations without a stale result cache', () => {
+    const data = makeData(), params = new URLSearchParams('range=30d&api_key_id=key-1')
+    const before = data.comparisons(params)
+    data.setKeyAlias('key-1', 'Renamed key')
+    const after = data.comparisons(params)
+    expect(after.api_keys).toHaveLength(1)
+    expect(after.api_keys[0].label).toBe('Renamed key')
+    expect(after.api_keys[0].token_series).toEqual(before.api_keys[0].token_series)
+    expect(data.comparisons(params, true).api_keys).toEqual([])
+    expect(data.comparisons(new URLSearchParams('range=30d&model=absent')).models).toEqual([])
+  })
+})

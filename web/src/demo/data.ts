@@ -146,8 +146,23 @@ export class DemoData {
     const keys: number[] = []
     for (let t = daily ? localDay(start) : Math.floor(start / hour) * hour; t < end && keys.length < 400; t = daily ? nextDay(t) : t + hour) keys.push(t)
     const groups = new Map(keys.map(k => [k, [] as DemoEvent[]]))
-    for (const e of rows) { const k = daily ? localDay(e.time) : Math.floor(e.time / hour) * hour; groups.get(k)?.push(e) }
-    return { keys, groups, daily }
+    const indexByEvent = new Map<DemoEvent, number>()
+    const last = keys.at(-1)
+    const limit = last === undefined ? -Infinity : daily ? nextDay(last) : last + hour
+    // 只为桶边界做时区转换；每条记录定位一次，所有比较维度共用这个索引。
+    for (const event of rows) {
+      if (!keys.length || event.time < keys[0] || event.time >= limit) continue
+      let low = 0, high = keys.length
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        if (keys[mid] <= event.time) low = mid + 1
+        else high = mid
+      }
+      const index = low - 1
+      groups.get(keys[index])!.push(event)
+      indexByEvent.set(event, index)
+    }
+    return { keys, groups, daily, indexByEvent }
   }
   overview(params: URLSearchParams, keyOnly = false): UsageOverviewResponse {
     const rows = this.query(params, keyOnly), t = totals(rows), b = this.buckets(params, rows)
@@ -169,8 +184,14 @@ export class DemoData {
     const rows = this.query(params, keyOnly), b = this.buckets(params, rows)
     const build = (rs: DemoEvent[], key: (e: DemoEvent) => string): UsageComparisonItem[] => this.groups(rs, key).map(g => {
       const { id, group, cost_usd, cost_available, ...metrics } = g
+      const tokenSeries = Array<number>(b.keys.length).fill(0)
+      // 每个维度只遍历其记录一次，不再按每个日期反复扫描整个分组。
+      for (const event of group) {
+        const index = b.indexByEvent.get(event)
+        if (index !== undefined) tokenSeries[index] += event.tokens.total_tokens
+      }
       return { key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, cost: cost_available ? cost_usd : null,
-        token_series: b.keys.map(k => sum(group.filter(e => (b.daily ? localDay(e.time) : Math.floor(e.time / hour) * hour) === k), e => e.tokens.total_tokens)) }
+        token_series: tokenSeries }
     })
     return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, e => e.model),
       api_keys: keyOnly ? [] : build(rows, e => e.keyId), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), e => e.identityId),
