@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createDemoTransport, DEMO_API_KEY, DEMO_PASSWORD } from '../transport'
+import { zonedParts } from '../timezone'
+
+const api = '/repo/api/v1'
+const payload = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) })
+const date = (ms: number) => { const d = zonedParts(ms); return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}` }
+const login = async (d: ReturnType<typeof createDemoTransport>) => expect((await d.request(api + '/auth/login', payload('POST', { password: DEMO_PASSWORD }))).status).toBe(200)
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
+
+describe('in-memory demo transport', () => {
+  it('reports the exact deployed version without enabling update checks', async () => {
+    vi.stubEnv('VITE_DEMO_VERSION', 'v2.9.3')
+    const d = createDemoTransport()
+    await login(d)
+    expect(await (await d.request(api + '/version')).json()).toEqual({ version: 'v2.9.3', updateCheckEnabled: false })
+    expect(await (await d.request(api + '/update/check')).json()).toMatchObject({ currentVersion: 'v2.9.3', latestVersion: 'v2.9.3', updateAvailable: false })
+    d.close()
+  })
+
+  it('authenticates in memory, isolates API-key views, closes sessions and rejects unknown endpoints', async () => {
+    const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
+    expect(await (await d.request(api + '/auth/session')).json()).toMatchObject({ authenticated: false })
+    expect((await d.request(api + '/usage/overview?range=today')).status).toBe(401)
+    expect((await d.request(api + '/auth/login', payload('POST', { password: 'wrong' }))).status).toBe(401)
+    await login(d)
+    expect((await d.request(api + '/missing')).status).toBe(501)
+    const admin = await (await d.request(api + '/usage/overview?range=7d&api_key_id=key-1')).json()
+    const adminAnalysis = await (await d.request(api + '/usage/analysis?range=7d&api_key_id=key-1')).json()
+    const adminActivity = await (await d.request(api + '/usage/activity?window=week&api_key_id=key-1')).json()
+    await d.request(api + '/auth/logout', { method: 'POST' })
+    expect((await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: 'wrong' }))).status).toBe(401)
+    await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: DEMO_API_KEY }))
+    const viewer = await (await d.request(api + '/key-overview?range=7d&api_key_id=key-2')).json()
+    expect(viewer.usage).toEqual(admin.usage)
+    const viewerAnalysis = await (await d.request(api + '/key-analysis?range=7d&api_key_id=key-2')).json()
+    const viewerActivity = await (await d.request(api + '/key-activity?window=week&api_key_id=key-2')).json()
+    expect(viewerAnalysis.token_usage).toEqual(adminAnalysis.token_usage)
+    expect(viewerActivity.total_tokens).toBe(adminActivity.total_tokens)
+    expect((await d.request(api + '/key-overview/comparisons?range=7d')).status).toBe(200)
+    expect((await d.request(api + '/key-overview/realtime?window=60m')).status).toBe(200)
+    expect((await d.request(api + '/key-analysis/latency?range=7d')).status).toBe(200)
+    expect((await d.request(api + '/usage/events?range=7d')).status).toBe(403)
+    expect((await (await createDemoTransport().request(api + '/auth/session')).json()).authenticated).toBe(false)
+    d.close()
+  })
+
+  it('uses one data pool for calendar, rolling and custom ranges, combinations, pagination and aggregates', async () => {
+    const now = Date.parse('2026-11-13T12:00:00Z'), d = createDemoTransport(() => now)
+    await login(d)
+    const get = async (path: string) => (await d.request(api + path)).json()
+    const today = await get('/usage/overview?range=today'), yesterday = await get('/usage/overview?range=yesterday'), week = await get('/usage/overview?range=7d')
+    expect(today.timezone).toBe('Asia/Shanghai')
+    expect(today.usage.total_requests).toBeGreaterThan(0)
+    expect(yesterday.usage.total_requests).toBeGreaterThan(0)
+    expect(week.usage.total_requests).toBeGreaterThan(today.usage.total_requests)
+    const custom = await get(`/usage/overview?range=custom&unit=day&start=${date(now)}&end=${date(now)}`)
+    expect(custom.usage).toEqual(today.usage)
+    const empty = await get('/usage/overview?range=custom&unit=day&start=2000-01-01&end=2000-01-02')
+    expect(empty.usage.total_requests).toBe(0)
+    const exported = await get('/usage/events/export?range=7d&format=json')
+    const events: Array<{ model: string; auth_index: string; cpa_api_key_id: string; result: string; total_tokens: number }> = exported.events
+    expect(exported.total_count).toBe(week.usage.total_requests)
+    expect(events.reduce((n, e) => n + e.total_tokens, 0)).toBe(week.usage.total_tokens)
+    const analysis = await get('/usage/analysis?range=7d')
+    expect(analysis.token_usage.reduce((n: number, e: { requests: number }) => n + e.requests, 0)).toBe(events.length)
+    const one = events[0]
+    const query = new URLSearchParams({ range: '7d', model: one.model, source: one.auth_index, api_key_id: one.cpa_api_key_id, result: one.result, page_size: '1' })
+    const first = await get('/usage/events?' + query)
+    expect(first.total_count).toBe(events.filter(e => e.model === one.model && e.auth_index === one.auth_index && e.cpa_api_key_id === one.cpa_api_key_id && e.result === one.result).length)
+    expect(first.events).toHaveLength(1)
+    query.set('page', '2')
+    const second = await get('/usage/events?' + query)
+    if (first.total_count > 1) expect(second.events[0].id).not.toBe(first.events[0].id)
+    expect(first.events[0].timestamp >= (second.events[0]?.timestamp ?? '')).toBe(true)
+    d.close()
+  })
+
+  it('uses Shanghai calendar boundaries independently of browser DST and rejects invalid dates', async () => {
+    const now = Date.parse('2026-03-08T04:00:00Z'), d = createDemoTransport(() => now)
+    await login(d)
+    const response = await d.request(api + '/usage/overview?range=custom&unit=day&start=2026-03-08&end=2026-03-08')
+    const body = await response.json()
+    expect(body.timezone).toBe('Asia/Shanghai')
+    const bounds = d.data.bounds(new URLSearchParams('range=custom&unit=day&start=2026-03-08&end=2026-03-08'))
+    expect(bounds.start).toBe(Date.parse('2026-03-07T16:00:00Z'))
+    expect(bounds.end).toBe(Date.parse('2026-03-08T16:00:00Z'))
+    expect((await d.request(api + '/usage/overview?range=custom&unit=day&start=2026-02-30&end=2026-03-01')).status).toBe(400)
+    d.close()
+  })
+
+  it('replays a shared bounded timeline across realtime windows and cleans up aborted SSE', async () => {
+    vi.useFakeTimers()
+    let now = Date.parse('2026-11-13T12:00:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const overview = async (window: string) => (await d.request(api + `/usage/overview/realtime?window=${window}`)).json()
+    const r15 = await overview('15m'), r30 = await overview('30m'), r60 = await overview('60m')
+    expect([r15.bucket_seconds, r30.bucket_seconds, r60.bucket_seconds]).toEqual([30, 60, 120])
+    expect(r60.insights.summary.requests).toBeGreaterThanOrEqual(r30.insights.summary.requests)
+    expect(r30.insights.summary.requests).toBeGreaterThanOrEqual(r15.insights.summary.requests)
+    const controller = new AbortController()
+    const response = await d.request(api + '/usage/events/live?range=today&page_size=10', { signal: controller.signal })
+    expect(response.headers.get('content-type')).toContain('text/event-stream')
+    const reader = response.body!.getReader(), decoder = new TextDecoder()
+    expect(decoder.decode((await reader.read()).value)).toContain('event: snapshot')
+    now += 10000
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(decoder.decode((await reader.read()).value)).toContain('event: append')
+    const before = d.data.all().at(-1)!.id
+    await overview('60m'); await overview('15m')
+    expect(d.data.all().at(-1)!.id).toBe(before)
+    controller.abort()
+    expect((await reader.read()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+    const logoutStream = await d.request(api + '/usage/events/live?range=today', {})
+    const logoutReader = logoutStream.body!.getReader()
+    await logoutReader.read()
+    await d.request(api + '/auth/logout', { method: 'POST' })
+    expect((await logoutReader.read()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+    const oldestSampleId = d.data.all()[0].id
+    now += 8 * 1000 * 50000
+    expect(d.data.all().length).toBeLessThanOrEqual(20000)
+    expect(d.data.all().some(e => e.id === oldestSampleId)).toBe(true)
+    expect(new Set(d.data.all().map(e => e.id)).size).toBe(d.data.all().length)
+    d.close()
+  })
+
+  it('persists edits and simulated tasks only until refresh, and returns local downloads', async () => {
+    let now = Date.parse('2026-11-13T12:00:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const get = async (path: string) => (await d.request(api + path)).json()
+    const identities = await get('/usage/identities/page?auth_type=1&page=1&page_size=10')
+    const id = identities.identities[0].id
+    await d.request(api + `/usage/identities/${id}`, payload('PATCH', { alias: 'Example alias' }))
+    await d.request(api + `/credentials/${id}/priority`, payload('PATCH', { priority: 7 }))
+    await d.request(api + `/credentials/${id}/status`, payload('PATCH', { disabled: true }))
+    expect(await get(`/usage/identities/${id}`)).toMatchObject({ alias: 'Example alias', priority: 7, disabled: true })
+    await d.request(api + '/usage/api-keys/key-1', payload('PATCH', { keyAlias: 'Example key' }))
+    expect((await get('/usage/api-keys/settings')).items.find((k: { id: string }) => k.id === 'key-1').keyAlias).toBe('Example key')
+    const before = (await get('/quota/history/' + id)).cycles.length
+    await d.request(api + `/quota/history/${id}/cycles/2`, { method: 'DELETE' })
+    expect((await get('/quota/history/' + id)).cycles.length).toBe(before - 1)
+    await d.request(api + '/quota/refresh', payload('POST', { auth_indexes: [id] }))
+    expect(await get('/quota/refresh/' + id)).toMatchObject({ status: 'completed' })
+    const prices = await get('/pricing/models'), model = prices.models[0]
+    model.base_prices.input += 10
+    await d.request(api + '/pricing/models', payload('PUT', model))
+    expect((await get('/pricing/models')).models[0].base_prices.input).toBe(model.base_prices.input)
+    const events = await get('/usage/events?range=today&page_size=1'), eventId = events.events[0].id
+    expect((await d.request(api + `/usage/events/${eventId}/request-log`)).status).toBe(501)
+    const download = await get(`/usage/events/export?range=today&format=json`)
+    expect(JSON.stringify(download)).not.toContain('raw_message')
+    now += 1000
+    const reset = await d.request(api + `/usage/identities/${id}/stats/reset`, { method: 'POST' })
+    expect((await reset.json()).total_requests).toBe(0)
+    const fresh = createDemoTransport(() => now)
+    await login(fresh)
+    expect(await (await fresh.request(api + `/usage/identities/${id}`)).json()).toMatchObject({ alias: null, priority: 0, disabled: false })
+    d.close(); fresh.close()
+  })
+})
