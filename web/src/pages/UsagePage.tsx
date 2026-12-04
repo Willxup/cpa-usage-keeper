@@ -1873,6 +1873,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
           </div>
         </header> : <DashboardHeader
           backToCPA={cpaManagementURL || undefined}
+          backToCPADisabled={import.meta.env.MODE === 'demo'}
           onLogout={handleRequestLogout}
           loggingOut={loggingOut}
           onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
