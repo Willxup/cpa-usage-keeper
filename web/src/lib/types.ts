@@ -945,6 +945,7 @@ export interface CpaApiKeysResponse {
 
 export interface CpaApiKeySettingsResponse {
   items: CpaApiKeySettingsItem[]
+  hideApiKeyPlaintext: boolean
 }
 
 export interface CpaApiKeyOptionsResponse {

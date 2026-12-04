@@ -44,10 +44,6 @@ type CopyContext = {
   document?: CopyDocument;
 };
 
-export function getApiKeySettingsVisibleKey(item: CpaApiKeySettingsItem, revealed: boolean) {
-  return item.sourceType !== 'plugin' && revealed && item.apiKey ? item.apiKey : item.displayKey;
-}
-
 export async function copyApiKeyToClipboard(apiKey: string | undefined, context: CopyContext = {}) {
   if (!apiKey) {
     return;
@@ -95,6 +91,7 @@ export async function copyApiKeyToClipboard(apiKey: string | undefined, context:
 
 export interface ApiKeySettingsCardProps {
   apiKeys: CpaApiKeySettingsItem[];
+  hideApiKeyPlaintext?: boolean;
   loading?: boolean;
   savingId?: string | null;
   onSaveAlias: (id: string, keyAlias: string) => void | Promise<void>;
@@ -151,11 +148,12 @@ function ApiKeyAliasModal({ item, displayName, onSaveAlias, onClose }: {
   );
 }
 
-function ApiKeyIdentityCard({ item, saving, copied, onCopy, onSaveAlias, renderSourceText }: {
+function ApiKeyIdentityCard({ item, hideApiKeyPlaintext, saving, copied, onCopy, onSaveAlias, renderSourceText }: {
   item: CpaApiKeySettingsItem;
+  hideApiKeyPlaintext: boolean;
   saving: boolean;
   copied: boolean;
-  onCopy: (item: CpaApiKeySettingsItem) => Promise<void>;
+  onCopy: (id: string, apiKey: string) => Promise<void>;
   onSaveAlias: ApiKeySettingsCardProps['onSaveAlias'];
   renderSourceText: (value: string) => ReactNode;
 }) {
@@ -165,21 +163,22 @@ function ApiKeyIdentityCard({ item, saving, copied, onCopy, onSaveAlias, renderS
   const plugin = item.sourceType === 'plugin';
   const identityName = plugin ? t('usage_stats.api_key_settings_plugin_identity', { id: item.id }) : item.displayKey;
   const name = item.keyAlias || identityName;
-  const visibleKey = getApiKeySettingsVisibleKey(item, revealed);
+  const plaintextKey = plugin || hideApiKeyPlaintext ? undefined : item.apiKey;
+  const revealedKey = revealed ? plaintextKey : undefined;
   const copyLabel = t(copied ? 'usage_stats.api_key_settings_copied' : 'usage_stats.api_key_settings_copy');
-  const toggleLabel = t(revealed ? 'usage_stats.api_key_settings_hide_key' : 'usage_stats.api_key_settings_show_key');
+  const toggleLabel = t(revealedKey ? 'usage_stats.api_key_settings_hide_key' : 'usage_stats.api_key_settings_show_key');
   return (
     <div className={styles.apiKeySettingsItem}>
       <div className={styles.apiKeySettingsHeader}>
         <span className={`${styles.sessionSettingsSource} ${plugin ? styles.apiKeySettingsPluginBadge : styles.sessionSettingsSourceStandard}`}>{t(plugin ? 'usage_stats.api_key_settings_plugin' : 'usage_stats.api_key_settings_native')}</span>
-        {!plugin && <div className={styles.apiKeySettingsKeyActions}>
-          <IconButton size="xs" variant="ghost" ariaLabel={toggleLabel} aria-pressed={revealed}
+        {plaintextKey && <div className={styles.apiKeySettingsKeyActions}>
+          <IconButton size="xs" variant="ghost" ariaLabel={toggleLabel} aria-pressed={Boolean(revealedKey)}
             onClick={() => setRevealed((current) => !current)}>
-            {revealed ? <IconEye size={14} /> : <IconEyeOff size={14} />}
+            {revealedKey ? <IconEye size={14} /> : <IconEyeOff size={14} />}
           </IconButton>
           <IconButton size="xs" variant="ghost"
             className={copied ? styles.apiKeySettingsCopyIconButtonCopied : undefined}
-            onClick={() => void onCopy(item)} disabled={!item.apiKey} ariaLabel={copyLabel}>
+            onClick={() => void onCopy(item.id, plaintextKey)} ariaLabel={copyLabel}>
             {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
           </IconButton>
         </div>}
@@ -191,9 +190,9 @@ function ApiKeyIdentityCard({ item, saving, copied, onCopy, onSaveAlias, renderS
       </div>
       <div className={styles.apiKeySettingsMeta}>
         <div className={styles.apiKeySettingsKeySpace}>
-          {plugin ? <span className={styles.apiKeySettingsText} tabIndex={0}>{identityName}</span> : revealed
-            ? <span className={styles.apiKeySettingsRevealedKey} tabIndex={0}>{visibleKey}</span>
-            : <span className={`${styles.apiKeySettingsText} ${styles.apiKeySettingsKey}`} tabIndex={0}>{visibleKey}</span>}
+          {plugin ? <span className={styles.apiKeySettingsText} tabIndex={0}>{identityName}</span> : revealedKey
+            ? <span className={styles.apiKeySettingsRevealedKey} tabIndex={0}>{revealedKey}</span>
+            : <span className={`${styles.apiKeySettingsText} ${styles.apiKeySettingsKey}`} tabIndex={0}>{item.displayKey}</span>}
         </div>
         <div className={styles.apiKeySettingsFooter}>
           {plugin ? <div className={styles.apiKeySettingsSource}>
@@ -207,7 +206,7 @@ function ApiKeyIdentityCard({ item, saving, copied, onCopy, onSaveAlias, renderS
   );
 }
 
-export function ApiKeySettingsCard({ apiKeys, loading = false, savingId = null, onSaveAlias, onNotice }: ApiKeySettingsCardProps) {
+export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loading = false, savingId = null, onSaveAlias, onNotice }: ApiKeySettingsCardProps) {
   const { t } = useTranslation();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -218,11 +217,10 @@ export function ApiKeySettingsCard({ apiKeys, loading = false, savingId = null, 
   useEffect(() => () => {
     if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
   }, []);
-  const handleCopyApiKey = useCallback(async (item: CpaApiKeySettingsItem) => {
-    if (item.sourceType === 'plugin') return;
+  const handleCopyApiKey = useCallback(async (id: string, apiKey: string) => {
     try {
-      await copyApiKeyToClipboard(item.apiKey);
-      setCopiedId(item.id);
+      await copyApiKeyToClipboard(apiKey);
+      setCopiedId(id);
       onNotice?.('success', t('usage_stats.api_key_settings_copy_success'));
       if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
       copyResetTimerRef.current = setTimeout(() => setCopiedId(null), 1600);
@@ -251,8 +249,8 @@ export function ApiKeySettingsCard({ apiKeys, loading = false, savingId = null, 
           <div className={styles.hint}>{t('usage_stats.api_key_settings_empty')}</div>
         ) : (
           <div className={styles.apiKeySettingsList}>
-            {apiKeys.map((item) => <ApiKeyIdentityCard key={item.id} item={item} saving={savingId === item.id}
-              copied={copiedId === item.id} onCopy={handleCopyApiKey} onSaveAlias={onSaveAlias} renderSourceText={renderSourceText} />)}
+            {apiKeys.map((item) => <ApiKeyIdentityCard key={item.id} item={item} hideApiKeyPlaintext={hideApiKeyPlaintext}
+              saving={savingId === item.id} copied={copiedId === item.id} onCopy={handleCopyApiKey} onSaveAlias={onSaveAlias} renderSourceText={renderSourceText} />)}
           </div>
         )}
       </div>
