@@ -1,7 +1,8 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatRankingCount, formatRankingDuration } from './formatRankingMetrics';
+import { formatRankingDuration } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
+import { RankingClientBadges, resolveRankingClients, type RankingTooltipController } from './RankingClientBadges';
 import type { Board, Entry } from './rankingApi';
 import type { CatalogResource } from './useRankingResource';
 import styles from './RankingSection.module.scss';
@@ -194,8 +195,8 @@ export interface RankingPodiumStageProps {
   ttftScale?: TtftScale;
   catalog: CatalogResource;
   highlightClientId?: string;
+  tooltip?: RankingTooltipController;
   formatPrimaryText: (value: string) => string;
-  renderPrimaryMetric: (value: string) => ReactNode;
 }
 
 function PodiumEmblem({ rank }: { rank: number }) {
@@ -244,8 +245,8 @@ export function RankingPodiumStage({
   ttftScale,
   catalog,
   highlightClientId,
+  tooltip,
   formatPrimaryText,
-  renderPrimaryMetric,
 }: RankingPodiumStageProps) {
   const { t } = useTranslation();
   const podium = entries.slice(0, 3);
@@ -264,6 +265,8 @@ export function RankingPodiumStage({
           const medalRank = Math.min(actualRank, 3);
           const isCenterSlot = slot === 1;
           const local = entry.client_id === highlightClientId;
+          const resolvedClients = resolveRankingClients(entry.reporting_clients);
+          const showMetaRow = resolvedClients.length > 0 || local;
           const ratio = ratios[idx] ?? 0;
           const rawText = formatPrimaryText(entry.metric);
           const sizeClass = rawText.length >= 12
@@ -284,7 +287,6 @@ export function RankingPodiumStage({
           const avatarSize = isCenterSlot ? 54 : 48;
           // 居中主位率先入场，左右次位按阶梯延迟升起；动画采用 backwards 以释放完成后的 hover transform。
           const stageOrder = slot - 1;
-          const details = board === 'overall' ? entry.details : undefined;
           const currentMs = board === 'ttft' ? Number(entry.metric) : Number.NaN;
           const isFastestTtft = board === 'ttft' && (
             actualRank === 1
@@ -319,16 +321,21 @@ export function RankingPodiumStage({
                     <strong className={styles.podiumName} title={entry.display_name}>
                       {entry.display_name}
                     </strong>
-                    <div className={styles.podiumMetaRow}>
-                      {local ? (
-                        <span className={styles.instanceBadge}>
-                          <span className={styles.liveDot} aria-hidden="true" />
-                          {t('ranking.this_instance')}
-                        </span>
-                      ) : (
-                        <span className={styles.podiumMetricHint}>{t(`ranking.metric_${board}`)}</span>
-                      )}
-                    </div>
+                    {showMetaRow && (
+                      <div className={styles.podiumMetaRow} data-ranking-podium-meta="">
+                        <RankingClientBadges
+                          resolvedClients={resolvedClients}
+                          tooltip={tooltip}
+                          scopeKey={`podium:${entry.client_id}`}
+                        />
+                        {local && (
+                          <span className={styles.instanceBadge}>
+                            <span className={styles.liveDot} aria-hidden="true" />
+                            {t('ranking.this_instance')}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -346,7 +353,7 @@ export function RankingPodiumStage({
               <div className={styles.podiumHeroZone}>
                 <div className={styles.podiumHeroRow}>
                   <span className={`${styles.podiumValue} ${sizeClass}`.trim()}>
-                    {renderPrimaryMetric(entry.metric)}
+                    {rawText}
                   </span>
                   {board === 'ttft' && (
                     isFastestTtft ? (
@@ -377,34 +384,6 @@ export function RankingPodiumStage({
                   </div>
                 )}
               </div>
-
-              {details && (
-                <div className={styles.telemetryStrip} data-ranking-podium-telemetry="">
-                  <div className={styles.telemetryPill} title={t('ranking.total_tokens')}>
-                    <span className={styles.telemetryHead}>
-                      <span className={`${styles.telemetryDot} ${styles.dotViolet}`} aria-hidden="true" />
-                      <span className={styles.telemetryLabel}>{t('ranking.total_tokens')}</span>
-                    </span>
-                    <strong className={styles.telemetryVal}>{formatRankingCount(details.total_tokens).text}</strong>
-                  </div>
-                  <div className={styles.telemetryPill} title={t('ranking.success_rate')}>
-                    <span className={styles.telemetryHead}>
-                      <span className={`${styles.telemetryDot} ${styles.dotEmerald}`} aria-hidden="true" />
-                      <span className={styles.telemetryLabel}>{t('ranking.success_rate')}</span>
-                    </span>
-                    <strong className={styles.telemetryVal}>
-                      {details.success_rate == null ? '—' : `${details.success_rate}%`}
-                    </strong>
-                  </div>
-                  <div className={styles.telemetryPill} title={t('ranking.metric_ttft')}>
-                    <span className={styles.telemetryHead}>
-                      <span className={`${styles.telemetryDot} ${styles.dotCyan}`} aria-hidden="true" />
-                      <span className={styles.telemetryLabel}>{t('ranking.metric_ttft')}</span>
-                    </span>
-                    <strong className={styles.telemetryVal}>{formatRankingDuration(details.ttft_mean_ms)}</strong>
-                  </div>
-                </div>
-              )}
             </article>
           );
         })}

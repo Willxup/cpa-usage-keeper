@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import rankingIconUrl from '@/assets/ranking-icon.svg';
 import { Button } from '@/components/ui/Button';
@@ -14,6 +14,7 @@ import { formatRankingCount, formatRankingCurrency, formatRankingDuration, parse
 import { boards, fetchLeaderboard, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
 import { RankingAvatar } from './RankingAvatar';
 import { RankingBoardLensBar, RankingHeaderControls } from './RankingBoardControls';
+import { RankingClientBadges, type RankingTooltipController } from './RankingClientBadges';
 import { buildTtftScale, RankingPodiumStage, RankingTtftRuler } from './RankingPodiumStage';
 import { useRankingResource, type CatalogResource } from './useRankingResource';
 import styles from './RankingSection.module.scss';
@@ -26,8 +27,6 @@ interface Props {
   onAuthRequired?: () => void;
   action?: ReactNode;
 }
-const detailKeys = ['total_tokens', 'request_count', 'success_rate', 'cache_read_rate', 'ttft_mean_ms', 'latency_mean_ms'] as const;
-const percent = (value?: string | null) => value == null ? '—' : `${value} %`;
 
 // 将非延迟类榜单主指标归一化至 [0, 1] 比例条宽度（ttft 独立采用动态刻度三段式时间标尺与圆点游标）：
 // - usage 与 cost 分别在 BigInt 整数 Token / 美分域完成万分比缩放，并用幂次缓和幂律跨度，杜绝大数精度丢失与百元封顶。
@@ -61,54 +60,137 @@ function computeMetricRatios(board: Board, entries: ReadonlyArray<Entry>): numbe
 
 function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Props, 'catalog' | 'highlightClientId'> & { data: Leaderboard; loading: boolean }) {
   const { t } = useTranslation();
-  const tip = usePortalTooltip();
+  const tooltipId = useId();
+  const {
+    tooltip,
+    showOnMouseEnter,
+    hideOnMouseLeave,
+    showOnFocus,
+    hideOnBlur,
+    dismiss,
+  } = usePortalTooltip({ trackAnchor: true });
+  // 使用 ref 跟踪 hover 与 focus 锚点并在激活态变化时同步键，与 usePortalTooltip 按元素引用判等保持一致。
+  const hoverTargetRef = useRef<{ key: string; anchor: HTMLElement } | null>(null);
+  const focusTargetRef = useRef<{ key: string; anchor: HTMLElement } | null>(null);
+  const [activeTipKey, setActiveTipKey] = useState<string | null>(null);
+  const isTooltipOpen = tooltip !== null;
+
+  const syncActiveTipKey = useCallback(() => {
+    if (hoverTargetRef.current && !hoverTargetRef.current.anchor.isConnected) {
+      hoverTargetRef.current = null;
+    }
+    if (focusTargetRef.current && !focusTargetRef.current.anchor.isConnected) {
+      focusTargetRef.current = null;
+    }
+    const activeTarget = hoverTargetRef.current ?? focusTargetRef.current;
+    setActiveTipKey(activeTarget?.key ?? null);
+  }, []);
+
+  const dismissTip = useCallback(() => {
+    hoverTargetRef.current = null;
+    focusTargetRef.current = null;
+    setActiveTipKey(null);
+    dismiss();
+  }, [dismiss]);
+
+  // 提示自动关闭或刷新导致锚点卸载时立即清空已脱离文档的 HTMLElement 引用，避免残留或阻塞后续聚焦。
+  useEffect(() => {
+    if (!isTooltipOpen) {
+      hoverTargetRef.current = null;
+      focusTargetRef.current = null;
+      return;
+    }
+    const hoverDetached = hoverTargetRef.current && !hoverTargetRef.current.anchor.isConnected;
+    const focusDetached = focusTargetRef.current && !focusTargetRef.current.anchor.isConnected;
+    if (!hoverDetached && !focusDetached) return;
+    if (hoverDetached) {
+      hoverTargetRef.current = null;
+      focusTargetRef.current = null;
+      dismiss();
+      return;
+    }
+    const detachedFocusAnchor = focusTargetRef.current!.anchor;
+    focusTargetRef.current = null;
+    if (!hoverTargetRef.current) {
+      dismiss();
+    } else {
+      hideOnBlur(detachedFocusAnchor);
+    }
+  }, [isTooltipOpen, data, dismiss, hideOnBlur]);
+
+  useEffect(() => {
+    if (!isTooltipOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismissTip();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const activeAnchor = hoverTargetRef.current?.anchor ?? focusTargetRef.current?.anchor ?? null;
+      const target = event.target;
+      if (activeAnchor && activeAnchor.isConnected && target instanceof Node && activeAnchor.contains(target)) {
+        return;
+      }
+      dismissTip();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [isTooltipOpen, dismissTip]);
+
+  const effectiveActiveKey = isTooltipOpen ? activeTipKey : null;
+
+  const tooltipController = useMemo<RankingTooltipController>(() => ({
+    tooltipId,
+    activeKey: effectiveActiveKey,
+    showOnMouseEnter: (targetKey, lines, anchor) => {
+      hoverTargetRef.current = { key: targetKey, anchor };
+      syncActiveTipKey();
+      showOnMouseEnter(lines, anchor);
+    },
+    hideOnMouseLeave: (anchor) => {
+      if (hoverTargetRef.current?.anchor === anchor) {
+        hoverTargetRef.current = null;
+      }
+      syncActiveTipKey();
+      hideOnMouseLeave(anchor);
+    },
+    showOnFocus: (targetKey, lines, anchor) => {
+      // 键盘聚焦是最新操作：释放仍停在其他图标上的悬停目标，使提示与 aria-describedby 跟随新焦点。
+      const staleHoverAnchor = hoverTargetRef.current?.anchor;
+      if (staleHoverAnchor && staleHoverAnchor !== anchor) {
+        hoverTargetRef.current = null;
+        hideOnMouseLeave(staleHoverAnchor);
+      }
+      focusTargetRef.current = { key: targetKey, anchor };
+      syncActiveTipKey();
+      showOnFocus(lines, anchor);
+    },
+    hideOnBlur: (anchor) => {
+      if (focusTargetRef.current?.anchor === anchor) {
+        focusTargetRef.current = null;
+      }
+      syncActiveTipKey();
+      hideOnBlur(anchor);
+    },
+    dismiss: dismissTip,
+  }), [tooltipId, effectiveActiveKey, syncActiveTipKey, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismissTip]);
+
   const ratios = useMemo(() => computeMetricRatios(data.board, data.entries), [data.board, data.entries]);
   const ttftScale = useMemo(
     () => (data.board === 'ttft' ? buildTtftScale(data.entries) : undefined),
     [data.board, data.entries],
   );
 
-  const renderCompactWithExact = (text: string, exact: string, plainExact = text) => {
-    if (!exact || exact === plainExact) return text;
-    return (
-      <span
-        tabIndex={0}
-        aria-label={exact}
-        onMouseEnter={(e) => tip.showOnMouseEnter([exact], e.currentTarget)}
-        onMouseLeave={(e) => tip.hideOnMouseLeave(e.currentTarget)}
-        onFocus={(e) => tip.showOnFocus([exact], e.currentTarget)}
-        onBlur={(e) => tip.hideOnBlur(e.currentTarget)}
-        onKeyDown={(e) => { if (e.key === 'Escape') tip.dismiss(); }}
-      >
-        {text}
-      </span>
-    );
-  };
-
-  const count = (value?: string) => {
-    const { text, exact } = formatRankingCount(value);
-    return renderCompactWithExact(text, exact);
-  };
-
-  const currency = (value?: string) => {
-    const { text, exact } = formatRankingCurrency(value);
-    return renderCompactWithExact(text, exact, `${text} USD`);
-  };
-
   const formatPrimaryText = (value: string) => {
     switch (data.board) {
-      case 'usage': return formatRankingCount(value).text;
-      case 'cost': return formatRankingCurrency(value).text;
-      case 'cache': return percent(value);
+      case 'usage': return formatRankingCount(value);
+      case 'cost': return formatRankingCurrency(value);
+      case 'cache': return `${value} %`;
+      case 'success': return `${value} ${t('ranking.points')}`;
       case 'ttft': return formatRankingDuration(value);
-      default: return `${value} ${t('ranking.points')}`;
     }
-  };
-
-  const renderPrimaryMetric = (value: string) => {
-    if (data.board === 'usage') return count(value);
-    if (data.board === 'cost') return currency(value);
-    return formatPrimaryText(value);
   };
 
   const renderRankBadge = (rank: number) => {
@@ -126,8 +208,8 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
         ttftScale={ttftScale}
         catalog={catalog}
         highlightClientId={highlightClientId}
+        tooltip={tooltipController}
         formatPrimaryText={formatPrimaryText}
-        renderPrimaryMetric={renderPrimaryMetric}
       />
 
       <div className={styles.tableWrapper}>
@@ -137,13 +219,11 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
               <th scope="col">{t('ranking.rank')}</th>
               <th scope="col">{t('ranking.participant')}</th>
               <th scope="col">{t(`ranking.metric_${data.board}`)}</th>
-              {data.board === 'overall' && detailKeys.map((key) => <th key={key} scope="col">{t(`ranking.${key}`)}</th>)}
             </tr>
           </thead>
           <tbody>
             {data.entries.map((entry, idx) => {
               const local = entry.client_id === highlightClientId;
-              const d = entry.details;
               const ratio = ratios[idx] ?? 0;
               const rowToneClass = entry.rank === 1
                 ? styles.rowTop1
@@ -165,6 +245,12 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                         <RankingAvatar url={entry.avatar_url} path={catalog.pathFor(entry.avatar_id)} defaultPath={catalog.defaultPath} size={28} />
                       </span>
                       <span className={styles.participantName}>{entry.display_name}</span>
+                      <RankingClientBadges
+                        clients={entry.reporting_clients}
+                        tooltip={tooltipController}
+                        scopeKey={`row:${entry.client_id}`}
+                        className={styles.identityClients}
+                      />
                       {local && (
                         <span className={styles.instanceBadge}>
                           <span className={styles.liveDot} aria-hidden="true" />
@@ -178,7 +264,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                     style={data.board === 'ttft' ? undefined : ({ '--metric-ratio': ratio.toFixed(4) } as CSSProperties)}
                   >
                     <div className={styles.metricMeterWrap}>
-                      <span className={styles.metricValue}>{renderPrimaryMetric(entry.metric)}</span>
+                      <span className={styles.metricValue}>{formatPrimaryText(entry.metric)}</span>
                       {data.board === 'ttft' ? (
                         <RankingTtftRuler metric={entry.metric} scale={ttftScale} compact />
                       ) : (
@@ -188,23 +274,13 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                       )}
                     </div>
                   </td>
-                  {data.board === 'overall' && (
-                    <>
-                      <td>{count(d?.total_tokens)}</td>
-                      <td>{count(d?.request_count)}</td>
-                      <td>{percent(d?.success_rate)}</td>
-                      <td>{percent(d?.cache_read_rate)}</td>
-                      <td>{formatRankingDuration(d?.ttft_mean_ms)}</td>
-                      <td>{formatRankingDuration(d?.latency_mean_ms)}</td>
-                    </>
-                  )}
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <PortalTooltip tooltip={tip.tooltip} />
+      <PortalTooltip id={tooltipId} tooltip={tooltip} />
     </div>
   );
 }
@@ -229,15 +305,17 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
     dismiss: dismissSourceTip,
   } = usePortalTooltip({ trackAnchor: true });
 
+  const isSourceTipOpen = sourceTooltip !== null;
+
   useEffect(() => {
-    if (!sourceTooltip) return;
+    if (!isSourceTipOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') dismissSourceTip();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [sourceTooltip, dismissSourceTip]);
-  const [board, setBoard] = useState<Board>('overall');
+  }, [isSourceTipOpen, dismissSourceTip]);
+  const [board, setBoard] = useState<Board>('usage');
   const [period, setPeriod] = useState<Period>('today');
   const load = useCallback((signal: AbortSignal, force: boolean) => fetchLeaderboard(board, period, signal, force), [board, period]);
   const { data, loading, error, refresh } = useRankingResource(load, onAuthRequired);

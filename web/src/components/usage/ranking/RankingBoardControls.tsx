@@ -19,7 +19,6 @@ export interface RankingBoardLensBarProps {
 }
 
 const boardAccentClasses: Record<Board, string> = {
-  overall: styles.lensOverall,
   usage: styles.lensUsage,
   cost: styles.lensCost,
   cache: styles.lensCache,
@@ -29,13 +28,6 @@ const boardAccentClasses: Record<Board, string> = {
 
 function BoardLensIcon({ board }: { board: Board }): JSX.Element {
   switch (board) {
-    case 'overall':
-      return (
-        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M2.6 12.6h10.8" />
-          <path d="M3.2 10.1 2.2 4.8l3.5 2.4L8 3.2l2.3 4 3.5-2.4-1 5.3H3.2Z" />
-        </svg>
-      );
     case 'usage':
       return (
         <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">

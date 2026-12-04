@@ -202,10 +202,6 @@ $spring-ease: $ease-spring;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-.lensOverall {
-  --lens-accent: #6366f1;
-}
-
 .lensUsage {
   --lens-accent: #8b5cf6;
 }
@@ -652,10 +648,6 @@ $spring-ease: $ease-spring;
     border: 0;
     background: var(--floating-surface);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
-  }
-
-  .lensOverall {
-    --lens-accent: #818cf8;
   }
 
   .lensUsage {

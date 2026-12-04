@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { formatRankingCount, formatRankingCurrency, formatRankingDuration, formatRankingTime } from '../formatRankingMetrics';
+import { formatRankingCount, formatRankingCurrency, formatRankingDuration, formatRankingTime, parseRankingCents } from '../formatRankingMetrics';
 
 describe('ranking metrics', () => {
   it.each([['999', '999'], ['1000', '1.00 K'], ['999994', '999.99 K'], ['999995', '1.00 M'], ['999995000', '1.00 B'], ['9007199254740993', '9007199.25 B'], [null, '—']])('formats %s as %s', (input, expected) => {
-    expect(formatRankingCount(input).text).toBe(expected);
-  });
-  it('keeps low bits in the exact count even beyond safe integers', () => {
-    expect(formatRankingCount('9007199254740993').exact).toBe('9,007,199,254,740,993');
+    expect(formatRankingCount(input)).toBe(expected);
   });
   it.each([
     ['0.00', '$0.00'],
@@ -23,12 +20,10 @@ describe('ranking metrics', () => {
     [null, '—'],
     ['N/A', '—'],
   ])('formats currency %s as %s', (input, expected) => {
-    expect(formatRankingCurrency(input).text).toBe(expected);
+    expect(formatRankingCurrency(input)).toBe(expected);
   });
-  it('keeps exact USD digits beyond safe integers', () => {
-    expect(formatRankingCurrency('1234.56').exact).toBe('$1,234.56 USD');
-    expect(formatRankingCurrency('9007199254740993.45').exact).toBe('$9,007,199,254,740,993.45 USD');
-    expect(formatRankingCurrency(null).exact).toBe('');
+  it('preserves low-bit integer precision in parseRankingCents beyond safe integers', () => {
+    expect(parseRankingCents('9007199254740993.01')).toBe(900719925474099301n);
   });
   it.each([[null, '—'], ['0.00', '0 ms'], ['0.25', '<1 ms'], ['320.50', '321 ms'], ['1850', '1.85 s'], ['65000', '1 m 05 s'], ['3660000', '1 h 01 m'], ['90000000', '1 d 01 h']])('formats duration %s', (input, expected) => {
     expect(formatRankingDuration(input)).toBe(expected);
