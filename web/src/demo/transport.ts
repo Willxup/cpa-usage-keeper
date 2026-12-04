@@ -30,7 +30,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
   const keyAliases = new Map<string, string>((discoveredKeyIds.length ? discoveredKeyIds : ['key-1', 'key-2', 'key-3']).map(id => [id, '']))
   const apiKeySecret = (id: string) => id === 'key-1' ? DEMO_API_KEY : `demo-${id}`
   const inspectionKinds = new Map(demoIdentities.filter(item => item.authType === 1 && !item.disabled).slice(0, 2).map((item, i) => [item.id, i ? 'payment_required_402' : 'unauthorized_401']))
-  let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', revision = 1, task: PricingRecalculationTask | null = null, inspectionComplete = false
+  let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', revision = 1, taskSeq = 0, task: PricingRecalculationTask | null = null, inspectionComplete = false
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoLast = clock()
   const streams = new Set<() => void>(), quotaValues = new Map(demoIdentities.map(item => [item.id, item.usedPercent])), deletedCycles = new Set<string>()
   const keyItem = (id: string) => ({ sourceType: 'native' as const, accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
@@ -306,16 +306,27 @@ export function createDemoTransport(clock: () => number = Date.now) {
       if (path === '/pricing/model-options' && method === 'GET') return json({ models: distinct(original.map(e => e.model)).sort() })
       if (path === '/pricing/models' && method === 'PUT') { const config = body as unknown as ModelPricingConfig; if (!config.model || !validPrices(config.base_prices) || !Array.isArray(config.branches) || !Array.isArray(config.conditional_multipliers)) return error('Invalid pricing model', 400); prices.set(config.model, config); return json({ model: config.model, config_revision: ++revision }) }
       if (path === '/pricing/models' && method === 'DELETE') { const model = p.get('model') || ''; if (!prices.delete(model)) return error('Model not found', 404); return json({ config_revision: ++revision }) }
-      if (path === '/pricing/recalculations/options' && method === 'GET') return json({ timezone: DEMO_TIMEZONE, earliest_start: iso(clock() - 30 * 86400000), latest_start: iso(Math.floor(clock() / 3600000) * 3600000), step_seconds: 3600, max_days: 30, config_revision: revision })
+      if (path === '/pricing/recalculations/options' && method === 'GET') {
+        const latest = Math.floor((clock() - 1) / 3600000) * 3600000
+        const earliest = latest - 30 * 86400000
+        return json({ timezone: DEMO_TIMEZONE, earliest_start: iso(earliest), latest_start: iso(latest), step_seconds: 3600, max_days: 30, config_revision: revision })
+      }
       if (path === '/pricing/recalculations/current' && method === 'GET') return json(task)
       if (path === '/pricing/recalculations' && method === 'POST') {
-        if (Number(body.config_revision) !== revision) return error('Pricing configuration changed', 409)
+        if (Number(body.config_revision) !== revision) {
+          return json({
+            error: 'Pricing configuration changed',
+            code: 'pricing_changed',
+            message: 'Pricing configuration changed',
+            fields: [{ path: 'config_revision', code: 'invalid' }],
+          }, 409)
+        }
         const start = Date.parse(String(body.start_at)); if (!Number.isFinite(start)) return error('Invalid start', 400)
         const rows = data.all().filter(e => e.time >= start)
         for (const row of rows) { const config = prices.get(row.model); if (!config) { row.cost_available = !row.tokens.input_tokens && !row.tokens.output_tokens && !row.tokens.cache_read_tokens && !row.tokens.cache_creation_tokens; row.cost_usd = 0; continue }
           row.cost_usd = priceEvent(row, config)
           row.cost_available = true }
-        task = { task_id: 'demo-recalculation', status: 'completed', stage: 'finalizing', start_at: iso(start), end_at: iso(clock()), config_revision: revision, processed_count: rows.length, total_count: rows.length, updated_at: iso(clock()), error: null }
+        task = { task_id: `demo-recalculation-${++taskSeq}`, status: 'completed', stage: 'finalizing', start_at: iso(start), end_at: iso(clock()), config_revision: revision, processed_count: rows.length, total_count: rows.length, updated_at: iso(clock()), error: null }
         return json({ started: true, task })
       }
       if (path === '/pricing/sync/fetch' && method === 'GET') {
@@ -337,7 +348,8 @@ export function createDemoTransport(clock: () => number = Date.now) {
           const base = entry.base_prices!
           prices.set(model, { model, model_multiplier: old?.model_multiplier ?? 1, conditional_multipliers: old?.conditional_multipliers ?? [],
             branches: old?.branches ?? (model === DEEPSEEK_FLASH ? defaultPrice(model, models.indexOf(model)).branches : []),
-            base_prices: { input: decimal(base.input), output: decimal(base.output), cache_read: decimal(base.cache_read), cache_write: decimal(base.cache_write) }, pricing_style: entry.pricing_style! })
+            base_prices: { input: decimal(base.input), output: decimal(base.output), cache_read: decimal(base.cache_read), cache_write: decimal(base.cache_write) },
+            pricing_style: old?.pricing_style ?? entry.pricing_style! })
         }
         return json({ models: [...prices.values()], config_revision: ++revision })
       }

@@ -194,6 +194,41 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('aligns recalculation options, detects stale revisions and preserves pricing styles', async () => {
+    const now = Date.parse('2026-11-13T12:34:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const get = async (path: string) => (await d.request(api + path)).json()
+
+    // 1. 重算选项小时分钟恒为 :00，latest_start < clock()，连续重算生成唯一 task_id，过期修订返回 409 pricing_changed
+    const recalcOpts = await get('/pricing/recalculations/options')
+    expect(recalcOpts.timezone).toBe('UTC')
+    expect(recalcOpts.latest_start).toBe('2026-11-13T12:00:00.000Z')
+    expect(Date.parse(recalcOpts.latest_start)).toBeLessThan(now)
+    expect(new Date(recalcOpts.earliest_start).getUTCMinutes()).toBe(0)
+    expect(new Date(recalcOpts.latest_start).getUTCMinutes()).toBe(0)
+
+    const staleResp = await d.request(api + '/pricing/recalculations', payload('POST', { start_at: recalcOpts.latest_start, config_revision: recalcOpts.config_revision + 99 }))
+    expect(staleResp.status).toBe(409)
+    expect(await staleResp.json()).toMatchObject({ code: 'pricing_changed', fields: [{ path: 'config_revision', code: 'invalid' }] })
+
+    const run1 = await (await d.request(api + '/pricing/recalculations', payload('POST', { start_at: recalcOpts.latest_start, config_revision: recalcOpts.config_revision }))).json()
+    const run2 = await (await d.request(api + '/pricing/recalculations', payload('POST', { start_at: recalcOpts.latest_start, config_revision: recalcOpts.config_revision }))).json()
+    expect(run1.task.task_id).not.toBe(run2.task.task_id)
+
+    // 2. sync/apply 更新已有模型时保留旧 pricing_style
+    const pricingBefore = await get('/pricing/models')
+    const claudeModel = pricingBefore.models.find((m: { model: string }) => m.model === 'claude-sonnet-5-5')
+    expect(claudeModel.pricing_style).toBe('claude')
+    await d.request(api + '/pricing/sync/apply', payload('POST', {
+      source: 'models-dev',
+      items: [{ model: claudeModel.model, base_prices: claudeModel.base_prices, pricing_style: 'openai' }],
+    }))
+    const claudeAfter = (await get('/pricing/models')).models.find((m: { model: string }) => m.model === 'claude-sonnet-5-5')
+    expect(claudeAfter.pricing_style).toBe('claude')
+    d.close()
+  })
+
   it('persists edits and simulated tasks only until refresh, and returns local downloads', async () => {
     let now = Date.parse('2026-11-13T12:00:00Z')
     const d = createDemoTransport(() => now)
