@@ -108,9 +108,9 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
-  it('replays a shared bounded timeline across realtime windows and cleans up aborted SSE', async () => {
+  it('replays a shared bounded timeline, chunks SSE append frames, resets on replay limit/UTC midnight, and cleans up aborted SSE', async () => {
     vi.useFakeTimers()
-    let now = Date.parse('2026-11-13T12:00:00Z')
+    let now = Date.parse('2026-11-13T23:59:50Z')
     const d = createDemoTransport(() => now)
     await login(d)
     const overview = async (window: string) => (await d.request(api + `/usage/overview/realtime?window=${window}`)).json()
@@ -118,20 +118,59 @@ describe('in-memory demo transport', () => {
     expect([r15.bucket_seconds, r30.bucket_seconds, r60.bucket_seconds]).toEqual([30, 60, 120])
     expect(r60.insights.summary.requests).toBeGreaterThanOrEqual(r30.insights.summary.requests)
     expect(r30.insights.summary.requests).toBeGreaterThanOrEqual(r15.insights.summary.requests)
+
+    // 验证单轮超过 50 条（<= 250）拆成多帧 append 且每帧远低于 1MB
     const controller = new AbortController()
     const response = await d.request(api + '/usage/events/live?range=today&page_size=10', { signal: controller.signal })
     expect(response.headers.get('content-type')).toContain('text/event-stream')
     const reader = response.body!.getReader(), decoder = new TextDecoder()
     expect(decoder.decode((await reader.read()).value)).toContain('event: snapshot')
-    now += 10000
+    // 前进 8 秒先推进到 23:59:58Z（同日产生 1 条 append）
+    now += 8000
     await vi.advanceTimersByTimeAsync(5000)
     expect(decoder.decode((await reader.read()).value)).toContain('event: append')
+    // 跨过 UTC 午夜到 2026-11-14T00:00:05Z -> 触发 event: reset (range_changed) 并关闭流
+    now += 7000
+    await vi.advanceTimersByTimeAsync(5000)
+    const midnightChunk = decoder.decode((await reader.read()).value)
+    expect(midnightChunk).toContain('event: reset')
+    expect(midnightChunk).toContain('range_changed')
+    expect((await reader.read()).done).toBe(true)
+    controller.abort()
+    expect(vi.getTimerCount()).toBe(0)
+
+    // 验证 >50 条分批 append（120 * 8s = 960s -> 120 条新增，拆成 50 + 50 + 20 三帧）
+    const chunkedController = new AbortController()
+    const chunkedStream = await d.request(api + '/usage/events/live?range=today&page_size=10', { signal: chunkedController.signal })
+    const chunkedReader = chunkedStream.body!.getReader()
+    await chunkedReader.read()
+    now += 120 * 8000
+    await vi.advanceTimersByTimeAsync(5000)
+    const frames: string[] = []
+    for (let i = 0; i < 3; i++) frames.push(decoder.decode((await chunkedReader.read()).value))
+    expect(frames.every(f => f.startsWith('event: append\n') && f.length < 1024 * 1024)).toBe(true)
+    const frameCounts = frames.map(f => JSON.parse(f.split('data: ')[1].trim()).events.length)
+    expect(frameCounts).toEqual([50, 50, 20])
+    chunkedController.abort()
+    expect((await chunkedReader.read()).done).toBe(true)
+
+    // 验证单轮超过 250 条 -> 直接发送 event: reset (replay_limit) 并关闭流
+    const limitController = new AbortController()
+    const limitStream = await d.request(api + '/usage/events/live?range=today&page_size=10', { signal: limitController.signal })
+    const limitReader = limitStream.body!.getReader()
+    await limitReader.read()
+    now += 300 * 8000
+    await vi.advanceTimersByTimeAsync(5000)
+    const limitChunk = decoder.decode((await limitReader.read()).value)
+    expect(limitChunk).toContain('event: reset')
+    expect(limitChunk).toContain('replay_limit')
+    expect((await limitReader.read()).done).toBe(true)
+    limitController.abort()
+
     const before = d.data.all().at(-1)!.id
     await overview('60m'); await overview('15m')
     expect(d.data.all().at(-1)!.id).toBe(before)
-    controller.abort()
-    expect((await reader.read()).done).toBe(true)
-    expect(vi.getTimerCount()).toBe(0)
+
     const logoutStream = await d.request(api + '/usage/events/live?range=today', {})
     const logoutReader = logoutStream.body!.getReader()
     await logoutReader.read()

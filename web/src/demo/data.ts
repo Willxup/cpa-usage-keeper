@@ -3,7 +3,7 @@ import { demoIdentityById } from './catalog'
 import { generateSamples, type Sample } from './scenario'
 import { decimal, priceEvent } from './pricing'
 import { DEMO_TIMEZONE, dayStart, parseDay } from './timezone'
-import type { AnalysisLatencyDiagnostics, AnalysisResponse, ModelPricingConfig, OverviewRealtimeBlock, UsageActivityResponse, UsageComparisonItem, UsageEvent, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types'
+import type { AnalysisLatencyDiagnostics, AnalysisResponse, ModelPricingConfig, OverviewRealtimeBlock, UsageActivityResponse, UsageComparisonItem, UsageEvent, UsageEventsResponse, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types'
 export interface DemoEvent extends UsageEvent { id: string; keyId: string; identityId: string; authType: number; time: number }
 export interface Bounds { start: number; end: number; exclusive: boolean }
 export type DemoViewerKey = boolean | string
@@ -141,17 +141,25 @@ export class DemoData {
     const key = keyOnly ? (typeof viewerKey === 'string' ? viewerKey : 'key-1') : params.get('api_key_id')
     return { keyOnly, key }
   }
-  query(params: URLSearchParams, viewerKey: DemoViewerKey = false): DemoEvent[] {
-    const bounds = !params.has('range') && params.has('source') && params.has('auth_type')
-      ? { start: 0, end: this.clock(), exclusive: false } : this.bounds(params)
+  private filterEvents(events: DemoEvent[], bounds: Bounds, params: URLSearchParams, viewerKey: DemoViewerKey = false): DemoEvent[] {
     const { key } = this.resolveViewerKey(params, viewerKey)
     const model = params.get('model'), source = params.get('source'), authType = params.get('auth_type'), result = params.get('result')
-    return this.all().filter(e => e.time >= bounds.start && (bounds.exclusive ? e.time < bounds.end : e.time <= bounds.end)
+    return events.filter(e => e.time >= bounds.start && (bounds.exclusive ? e.time < bounds.end : e.time <= bounds.end)
       && (!key || e.keyId === key) && (!model || e.model === model) && (!source || e.identityId === source)
       && (!authType || String(e.authType) === authType) && (!result || (result === 'success' && !e.failed) || (result === 'failed' && e.failed)))
   }
-  page(params: URLSearchParams, viewerKey: DemoViewerKey = false) {
-    const rows = this.query(params, viewerKey).slice().reverse(), size = Math.min(200, Math.max(1, Number(params.get('page_size')) || 50)), page = Math.max(1, Number(params.get('page')) || 1)
+  private queryBounds(params: URLSearchParams, now: number): Bounds {
+    return !params.has('range') && params.has('source') && params.has('auth_type')
+      ? { start: 0, end: now, exclusive: false }
+      : this.bounds(params)
+  }
+  query(params: URLSearchParams, viewerKey: DemoViewerKey = false): DemoEvent[] {
+    const now = this.clock()
+    const all = this.all()
+    return this.filterEvents(all, this.queryBounds(params, now), params, viewerKey)
+  }
+  private pageFromFiltered(params: URLSearchParams, filtered: DemoEvent[]): UsageEventsResponse {
+    const rows = filtered.slice().reverse(), size = Math.min(200, Math.max(1, Number(params.get('page_size')) || 50)), page = Math.max(1, Number(params.get('page')) || 1)
     const cursor = params.get('cursor')
     let start = (page - 1) * size
     if (cursor) {
@@ -165,6 +173,27 @@ export class DemoData {
     const events = rows.slice(start, start + size), has_more = start + size < rows.length, last = events.at(-1)
     const next_cursor = has_more && last ? btoa(`${last.timestamp}|${last.id}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : undefined
     return { events, total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), has_more, next_cursor }
+  }
+  page(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageEventsResponse {
+    return this.pageFromFiltered(params, this.query(params, viewerKey))
+  }
+  liveSnapshot(params: URLSearchParams) {
+    const now = this.clock()
+    const all = this.all()
+    const bounds = this.queryBounds(params, now)
+    const filtered = this.filterEvents(all, bounds, params, false)
+    const page = this.pageFromFiltered(params, filtered)
+    const lastId = Number(all.at(-1)?.id ?? '0')
+    return { page, lastId, bounds }
+  }
+  liveCatchup(params: URLSearchParams, lastId: number) {
+    const now = this.clock()
+    const all = this.all()
+    const bounds = this.queryBounds(params, now)
+    const filtered = this.filterEvents(all, bounds, params, false)
+    const newestId = Number(all.at(-1)?.id ?? lastId)
+    const appended = filtered.filter(e => Number(e.id) > lastId).slice().reverse()
+    return { bounds, newestId, appended, totalCount: filtered.length }
   }
   private buckets(params: URLSearchParams, rows: DemoEvent[]) {
     const { start, end } = this.bounds(params), daily = end - start > 2 * day

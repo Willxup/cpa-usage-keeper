@@ -133,22 +133,39 @@ export function createDemoTransport(clock: () => number = Date.now) {
   }
   const closeStreams = () => { for (const close of [...streams]) close() }
   const live = (params: URLSearchParams, signal?: AbortSignal | null): Response => {
+    const { page: initial, lastId, bounds: initialBounds } = data.liveSnapshot(params)
+    const subscribedRange = params.get('range') || '8h'
+    const subscribedStart = initialBounds.start
     const encoder = new TextEncoder()
     let timer: ReturnType<typeof setInterval> | undefined, controller: ReadableStreamDefaultController<Uint8Array> | undefined, closed = false
     const cleanup = () => { if (closed) return; closed = true; if (timer) clearInterval(timer); signal?.removeEventListener('abort', cleanup); streams.delete(cleanup); try { controller?.close() } catch { /* 流已由消费方关闭。 */ } }
     const stream = new ReadableStream<Uint8Array>({
       start(c) {
         controller = c
-        const bounds = () => { const b = data.bounds(params); return { range_start: iso(b.start), range_end: iso(b.end), end_exclusive: b.exclusive } }
+        const formatBounds = (bounds: typeof initialBounds) => ({ range_start: iso(bounds.start), range_end: iso(bounds.end), end_exclusive: bounds.exclusive })
         const send = (event: string, payload: unknown) => { if (!closed) c.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)) }
-        const initial = data.page(params), known = data.all().at(-1)?.id ?? '0'
-        let last = Number(known)
-        send('snapshot', { ...initial, ...bounds(), snapshot_at: iso(clock()) })
+        let last = lastId
+        send('snapshot', { ...initial, ...formatBounds(initialBounds), snapshot_at: iso(clock()) })
         timer = setInterval(() => {
-          const all = data.all(), newest = Number(all.at(-1)?.id ?? last)
-          const appended = data.query(params).filter(e => Number(e.id) > last).slice().reverse()
-          last = newest
-          send(appended.length ? 'append' : 'heartbeat', { ...bounds(), ...(appended.length ? { events: appended } : { total_count: data.query(params).length }) })
+          const catchup = data.liveCatchup(params, last)
+          if ((subscribedRange === 'today' || subscribedRange === 'yesterday') && catchup.bounds.start !== subscribedStart) {
+            send('reset', { code: 'range_changed', reason: 'range_changed' })
+            cleanup()
+            return
+          }
+          if (catchup.appended.length > 250) {
+            send('reset', { code: 'replay_limit', reason: 'replay_limit' })
+            cleanup()
+            return
+          }
+          last = catchup.newestId
+          if (catchup.appended.length) {
+            for (let offset = 0; offset < catchup.appended.length; offset += 50) {
+              send('append', { ...formatBounds(catchup.bounds), events: catchup.appended.slice(offset, offset + 50) })
+            }
+          } else {
+            send('heartbeat', { ...formatBounds(catchup.bounds), total_count: catchup.totalCount })
+          }
         }, 5000)
         streams.add(cleanup)
         signal?.addEventListener('abort', cleanup, { once: true })
