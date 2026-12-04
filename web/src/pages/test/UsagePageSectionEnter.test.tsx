@@ -37,7 +37,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...api,
   fetchStatus: async () => ({ timezone: 'UTC' }),
   fetchVersion: async () => ({ version: 'test' }),
-  fetchCpaApiKeySettings: async () => ({ items: [] }),
+  fetchCpaApiKeySettings: async () => ({ items: [], hideApiKeyPlaintext: false }),
   fetchAuthSessions: async () => ({ items: [] }),
   fetchUsageQuotaInspectionStatus: async () => ({}),
   fetchQuotaAutoRefreshSettings: async () => ({}),

@@ -296,6 +296,7 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 				ErrorEvents:            errorEventService,
 				Quota:                  quotaService,
 				CPAAPIKeys:             cpaAPIKeyService,
+				HideAPIKeyPlaintext:    cfg.HideAPIKeyPlaintext,
 				Credentials:            credentialsManagementService,
 				// 凭证与 AI 供应商共用一个 service，路由层按类型分发。
 				CredentialStatus:   credentialStatusService,
