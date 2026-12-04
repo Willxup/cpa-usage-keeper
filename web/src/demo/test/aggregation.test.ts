@@ -7,7 +7,7 @@ const sample = (age: number, index: number): Sample => ({
   age_seconds: age, model: index % 2 ? 'gpt-6-astra' : 'claude-sonnet-5-5',
   identity: index % 2 ? 'codex-pro20' : 'claude-max20', key: `key-${index % 3}`,
   auth_type: index % 2 ? 1 : 2, failed: index % 5 === 0,
-  ttft_ms: 500, latency_ms: 1500, input_tokens: 1000 + index, output_tokens: 100,
+  ttft_ms: 500 + (index % 7) * 50, latency_ms: 1500 + (index % 11) * 100, input_tokens: 1000 + index, output_tokens: 100,
   reasoning_tokens: 20, cache_read_tokens: 900, cache_creation_tokens: 10, total_tokens: 1100 + index,
 })
 const makeData = () => new DemoData(() => now, undefined,
@@ -61,5 +61,20 @@ describe('demo aggregation', () => {
     expect(after.api_keys[0].token_series).toEqual(before.api_keys[0].token_series)
     expect(data.comparisons(params, true).api_keys).toEqual([])
     expect(data.comparisons(new URLSearchParams('range=30d&model=absent')).models).toEqual([])
+  })
+
+  it('samples latency scatter evenly across the entire range without stack overflow on large inputs', () => {
+    const largeSamples = Array.from({ length: 2000 }, (_, i) => sample(i * 10000, i))
+    const data = new DemoData(() => now, undefined, largeSamples)
+    const rows = data.query(new URLSearchParams('range=365d'))
+    const diagnostics = data.latency(rows)
+    expect(diagnostics.total_points).toBe(2000)
+    expect(diagnostics.sampled).toBe(true)
+    expect(diagnostics.points).toHaveLength(500)
+    // 均匀步长抽样覆盖首尾全周期，而不是只取最后 500 条。
+    expect(diagnostics.points[0]).toEqual({ ttft_ms: rows[0].ttft_ms, latency_ms: rows[0].latency_ms })
+    expect(diagnostics.points.at(-1)).toEqual({ ttft_ms: rows.at(-1)!.ttft_ms, latency_ms: rows.at(-1)!.latency_ms })
+    expect(diagnostics.max_ttft_ms).toBe(800)
+    expect(diagnostics.max_latency_ms).toBe(2500)
   })
 })

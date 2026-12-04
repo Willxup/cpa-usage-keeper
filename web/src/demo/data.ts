@@ -215,11 +215,41 @@ export class DemoData {
         cost_per_request_usd: m.cost_usd / m.requests, output_tokens_per_request: m.output_tokens / m.requests, cache_read_rate: m.input_tokens ? m.cache_read_tokens / m.input_tokens : 0 })) }
   }
   latency(rows: DemoEvent[]): AnalysisLatencyDiagnostics {
-    const points = rows.filter(e => (e.ttft_ms ?? 0) > 0 && e.latency_ms > 0).map(e => ({ ttft_ms: e.ttft_ms!, latency_ms: e.latency_ms }))
-    const percentile = (values: number[]) => values.length ? values.sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1] : 0
-    return { supported: true, points: points.slice(-500), density: [], total_points: points.length, sampled: points.length > 500,
-      p95_ttft_ms: percentile(points.map(p => p.ttft_ms)), p95_latency_ms: percentile(points.map(p => p.latency_ms)),
-      max_ttft_ms: Math.max(0, ...points.map(p => p.ttft_ms)), max_latency_ms: Math.max(0, ...points.map(p => p.latency_ms)) }
+    const points: Array<{ ttft_ms: number; latency_ms: number }> = []
+    const ttftValues: number[] = []
+    const latencyValues: number[] = []
+    let maxTtft = 0
+    let maxLatency = 0
+    for (const e of rows) {
+      const ttft = e.ttft_ms ?? 0
+      if (ttft > 0 && e.latency_ms > 0) {
+        points.push({ ttft_ms: ttft, latency_ms: e.latency_ms })
+        ttftValues.push(ttft)
+        latencyValues.push(e.latency_ms)
+        if (ttft > maxTtft) maxTtft = ttft
+        if (e.latency_ms > maxLatency) maxLatency = e.latency_ms
+      }
+    }
+    const percentile = (values: number[]) => {
+      if (!values.length) return 0
+      values.sort((a, b) => a - b)
+      return values[Math.ceil(values.length * 0.95) - 1]
+    }
+    const sampled = points.length > 500
+    const sampledPoints = sampled
+      ? Array.from({ length: 500 }, (_, i) => points[Math.floor(i * (points.length - 1) / 499)])
+      : points
+    return {
+      supported: true,
+      points: sampledPoints,
+      density: [],
+      total_points: points.length,
+      sampled,
+      p95_ttft_ms: percentile(ttftValues),
+      p95_latency_ms: percentile(latencyValues),
+      max_ttft_ms: maxTtft,
+      max_latency_ms: maxLatency,
+    }
   }
   realtime(params: URLSearchParams, keyOnly = false): OverviewRealtimeBlock {
     const window = params.get('window') === '60m' ? '60m' : params.get('window') === '30m' ? '30m' : '15m'
