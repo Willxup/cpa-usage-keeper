@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { activityBuckets } from '../activity'
 import { demoIdentities } from '../catalog'
 import { createDemoTransport, DEMO_PASSWORD } from '../transport'
+import type { UsageEvent } from '@/lib/types'
 
 const base = '/api/v1'
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
@@ -33,16 +34,53 @@ describe('rich demo scenarios', () => {
     expect(identities.find((item: { id: string }) => item.id === 'codex-pro20').subscription.plan).toBe('pro-20x')
     expect(identities.find((item: { id: string }) => item.id === 'claude-max20').subscription.plan).toBe('max-20x')
     expect(identities.find((item: { id: string }) => item.id === 'antigravity-ultra').subscription.plan).toBe('ultra')
-    const event = (await get('/usage/events?range=today&page_size=1')).events[0]
-    for (const field of ['reasoning_effort', 'service_tier', 'effective_service_tier', 'response_service_tier', 'executor_type', 'endpoint', 'response_model', 'client_ip', 'x_forwarded_for', 'user_agent']) expect(event[field], field).toBeTruthy()
-    expect(event.client_ip).toMatch(/^192\.0\.2\./)
-    expect(event.x_forwarded_for).toMatch(/^198\.51\.100\.\d+, 203\.0\.113\.\d+$/)
-    const qwen = demo.data.all().find(row => row.model === 'qwen4-max-preview')!
+
+    // 校验按厂商/模型精准生成的元数据（Speed Mode、Endpoint、Reasoning Effort）。
+    const allEvents = demo.data.query(new URLSearchParams('range=today'))
+    const openaiEvent = allEvents.find(row => row.model.startsWith('gpt-') && !row.failed)!
+    for (const field of ['reasoning_effort', 'service_tier', 'effective_service_tier', 'response_service_tier', 'executor_type', 'endpoint', 'response_model', 'client_ip', 'x_forwarded_for', 'user_agent'] as const) {
+      expect(openaiEvent[field], field).toBeTruthy()
+    }
+    expect(openaiEvent.client_ip).toMatch(/^192\.0\.2\./)
+    expect(openaiEvent.x_forwarded_for).toMatch(/^198\.51\.100\.\d+, 203\.0\.113\.\d+$/)
+
+    const nonOpenAI = allEvents.filter(row => !row.model.startsWith('gpt-'))
+    expect(nonOpenAI.length).toBeGreaterThan(0)
+    for (const row of nonOpenAI) {
+      expect(row.service_tier).toBe('')
+      expect(row.effective_service_tier).toBe('')
+      expect(row.response_service_tier).toBe('')
+    }
+
+    const geminiEvents = allEvents.filter(row => row.model.startsWith('gemini-'))
+    expect(geminiEvents.length).toBeGreaterThan(0)
+    for (const row of geminiEvents) {
+      expect(row.stream).toBe(true)
+      expect(row.endpoint).toBe(`POST /v1beta/models/${row.model}:streamGenerateContent`)
+      expect(['low', 'medium', 'high']).toContain(row.reasoning_effort)
+    }
+
+    const fable = allEvents.find(row => row.model === 'claude-fable-5-2')!
+    expect(['low', 'medium', 'high', 'xhigh', 'max']).toContain(fable.reasoning_effort)
+    const sonnet = allEvents.find(row => row.model === 'claude-sonnet-5-5')!
+    expect(['low', 'medium', 'high']).toContain(sonnet.reasoning_effort)
+    const grok = allEvents.find(row => row.model === 'grok-4.7')!
+    expect(['low', 'medium', 'high', 'xhigh']).toContain(grok.reasoning_effort)
+    const qwen = allEvents.find(row => row.model === 'qwen4-max-preview')!
     expect(qwen.response_model).toBe('qwen4-max-preview')
     expect(['low', 'medium', 'xhigh']).toContain(qwen.reasoning_effort)
-    expect(demo.data.all().some(row => row.model === 'gpt-6.1-sol' && row.effective_service_tier === 'ultrafast')).toBe(true)
-    const exported = (await get('/usage/events/export?range=today&format=json')).events.find((row: { id: string }) => row.id === event.id)
-    for (const field of ['client_ip', 'x_forwarded_for', 'user_agent', 'reasoning_effort', 'service_tier', 'executor_type', 'response_model']) expect(exported[field]).toBe(event[field])
+    const kimi = allEvents.find(row => row.model === 'kimi-k3.1-pro')!
+    expect(['low', 'high', 'max']).toContain(kimi.reasoning_effort)
+
+    expect(allEvents.some(row => row.model === 'gpt-6.1-sol' && row.effective_service_tier === 'ultrafast')).toBe(true)
+
+    const todayPage = (await get('/usage/events?range=today&page_size=20')).events as UsageEvent[]
+    const exportedRows = (await get('/usage/events/export?range=today&format=json')).events as Array<Record<string, unknown>>
+    const sampleEvent = todayPage[0]
+    const exported = exportedRows.find(row => row.id === sampleEvent.id)!
+    for (const field of ['client_ip', 'x_forwarded_for', 'user_agent', 'reasoning_effort', 'service_tier', 'executor_type', 'response_model', 'endpoint'] as const) {
+      expect(exported[field]).toBe(sampleEvent[field])
+    }
     expect((await get('/status')).cpa_request_log_access_enabled).toBe(false)
     demo.close()
   })

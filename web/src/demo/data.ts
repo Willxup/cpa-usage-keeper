@@ -48,16 +48,35 @@ export class DemoData {
   private event(s: Sample, time: number, id: number): DemoEvent {
     const type = demoIdentityById.get(s.identity)?.type
     const executor = type === 'codex' ? 'CodexExecutor' : type === 'claude' ? 'ClaudeExecutor' : type === 'antigravity' ? 'AntigravityExecutor' : type === 'gemini' ? 'GeminiExecutor' : type === 'kimi-ai' ? 'KimiExecutor' : type === 'xai' ? 'XAIExecutor' : 'OpenAICompatExecutor'
-    const efforts = s.model.startsWith('kimi-') ? ['low', 'high', 'max'] : s.model === 'qwen4-max-preview' ? ['low', 'medium', 'xhigh'] : s.model.startsWith('gpt-') || type === 'xai' ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high']
-    const tier = s.model === 'gpt-6.1-sol' && id % 11 === 0 ? 'ultrafast' : id % 5 === 0 ? 'priority' : id % 7 === 0 ? 'flex' : 'default'
+    const efforts = s.model === 'gpt-6-astra' || s.model === 'gpt-6.1-sol' || s.model === 'claude-fable-5-2'
+      ? ['low', 'medium', 'high', 'xhigh', 'max']
+      : s.model === 'grok-4.7'
+        ? ['low', 'medium', 'high', 'xhigh']
+        : s.model === 'qwen4-max-preview'
+          ? ['low', 'medium', 'xhigh']
+          : s.model === 'kimi-k3.1-pro'
+            ? ['low', 'high', 'max']
+            : ['low', 'medium', 'high']
+    const isOpenAIModel = s.model.startsWith('gpt-')
+    const tier = isOpenAIModel
+      ? (s.model === 'gpt-6.1-sol' && id % 11 === 0 ? 'ultrafast' : id % 5 === 0 ? 'priority' : id % 7 === 0 ? 'flex' : 'default')
+      : ''
+    const serviceTier = isOpenAIModel ? (id % 3 === 0 ? 'auto' : tier) : ''
+    const endpoint = type === 'claude'
+      ? 'POST /v1/messages'
+      : type === 'gemini' || type === 'antigravity'
+        ? `POST /v1beta/models/${s.model}:streamGenerateContent`
+        : type === 'kimi-ai' || ['deepseek-api', 'qwen-api', 'kimi-api'].includes(s.identity)
+          ? 'POST /v1/chat/completions'
+          : 'POST /v1/responses'
     const event: DemoEvent = {
       id: String(id), request_id: `demo-request-${id}`, timestamp: iso(time), time, keyId: s.key, identityId: s.identity,
       authType: s.auth_type, api_key: this.keyLabels.get(s.key) || s.key, model: s.model, source: this.identityLabels.get(s.identity) || s.identity, source_raw: s.identity,
       source_type: s.auth_type === 2 ? 'ai-provider' : 'credential', auth_index: s.identity, isDelete: this.deletedIdentities.has(s.identity), failed: s.failed,
       status_code: s.failed ? 429 : 200, stream: true, latency_ms: s.latency_ms, ttft_ms: s.ttft_ms,
-      reasoning_effort: efforts[id % efforts.length], service_tier: id % 3 === 0 ? 'auto' : tier,
+      reasoning_effort: efforts[id % efforts.length], service_tier: serviceTier,
       effective_service_tier: tier, response_service_tier: tier, executor_type: executor,
-      endpoint: type === 'claude' ? 'POST /v1/messages' : type === 'gemini' || type === 'antigravity' ? `POST /v1beta/models/${s.model}:generateContent` : type === 'kimi-ai' || ['deepseek-api', 'qwen-api', 'kimi-api'].includes(s.identity) ? 'POST /v1/chat/completions' : 'POST /v1/responses',
+      endpoint,
       response_model: s.model, pricing_style: s.model.startsWith('claude') ? 'claude' : 'openai',
       client_ip: `192.0.2.${1 + id % 250}`,
       x_forwarded_for: `198.51.100.${1 + id % 250}, 203.0.113.${1 + (id * 7) % 250}`,
