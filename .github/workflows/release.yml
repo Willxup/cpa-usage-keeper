@@ -32,3 +32,20 @@ jobs:
     uses: ./.github/workflows/binary-release.yml
     secrets:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+  demo-policy:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-policy.yml
+
+  # Release 已发布后才部署；Demo 失败不会撤销已发布的 Release。
+  demo:
+    needs: [binaries, demo-policy]
+    if: ${{ needs.demo-policy.outputs.latest == 'true' && !startsWith(github.ref_name, 'v1.') && !startsWith(github.ref_name, 'v0.') }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/demo.yml
+    with:
+      tag: ${{ github.ref_name }}
