@@ -6,6 +6,7 @@ import { DEMO_TIMEZONE, dayStart, parseDay } from './timezone'
 import type { AnalysisLatencyDiagnostics, AnalysisResponse, ModelPricingConfig, OverviewRealtimeBlock, UsageActivityResponse, UsageComparisonItem, UsageEvent, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types'
 export interface DemoEvent extends UsageEvent { id: string; keyId: string; identityId: string; authType: number; time: number }
 export interface Bounds { start: number; end: number; exclusive: boolean }
+export type DemoViewerKey = boolean | string
 const second = 1000
 const hour = 3600 * second
 const day = 24 * hour
@@ -135,17 +136,22 @@ export class DemoData {
     if (!m || +m[1] < 1 || +m[1] > (m[2] === 'h' ? 24 : 365)) throw new Error('invalid range')
     return { start: now - +m[1] * (m[2] === 'h' ? hour : day), end: now, exclusive: false }
   }
-  query(params: URLSearchParams, keyOnly = false): DemoEvent[] {
+  private resolveViewerKey(params: URLSearchParams, viewerKey: DemoViewerKey = false) {
+    const keyOnly = Boolean(viewerKey)
+    const key = keyOnly ? (typeof viewerKey === 'string' ? viewerKey : 'key-1') : params.get('api_key_id')
+    return { keyOnly, key }
+  }
+  query(params: URLSearchParams, viewerKey: DemoViewerKey = false): DemoEvent[] {
     const bounds = !params.has('range') && params.has('source') && params.has('auth_type')
       ? { start: 0, end: this.clock(), exclusive: false } : this.bounds(params)
-    const key = keyOnly ? 'key-1' : params.get('api_key_id')
+    const { key } = this.resolveViewerKey(params, viewerKey)
     const model = params.get('model'), source = params.get('source'), authType = params.get('auth_type'), result = params.get('result')
     return this.all().filter(e => e.time >= bounds.start && (bounds.exclusive ? e.time < bounds.end : e.time <= bounds.end)
       && (!key || e.keyId === key) && (!model || e.model === model) && (!source || e.identityId === source)
       && (!authType || String(e.authType) === authType) && (!result || (result === 'success' && !e.failed) || (result === 'failed' && e.failed)))
   }
-  page(params: URLSearchParams, keyOnly = false) {
-    const rows = this.query(params, keyOnly).slice().reverse(), size = Math.min(200, Math.max(1, Number(params.get('page_size')) || 50)), page = Math.max(1, Number(params.get('page')) || 1)
+  page(params: URLSearchParams, viewerKey: DemoViewerKey = false) {
+    const rows = this.query(params, viewerKey).slice().reverse(), size = Math.min(200, Math.max(1, Number(params.get('page_size')) || 50)), page = Math.max(1, Number(params.get('page')) || 1)
     const cursor = params.get('cursor')
     let start = (page - 1) * size
     if (cursor) {
@@ -183,8 +189,8 @@ export class DemoData {
     }
     return { keys, groups, daily, indexByEvent }
   }
-  overview(params: URLSearchParams, keyOnly = false): UsageOverviewResponse {
-    const rows = this.query(params, keyOnly), t = totals(rows), b = this.buckets(params, rows)
+  overview(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageOverviewResponse {
+    const rows = this.query(params, viewerKey), t = totals(rows), b = this.buckets(params, rows)
     const series = b.keys.map(k => totals(b.groups.get(k)!))
     const minutes = Math.max(1, (this.bounds(params).end - this.bounds(params).start) / 60000)
     return { timezone: DEMO_TIMEZONE, usage: { total_requests: t.requests, success_count: t.requests - t.failures, failure_count: t.failures, total_tokens: t.total_tokens },
@@ -199,8 +205,9 @@ export class DemoData {
     for (const row of rows) { const k = key(row); const group = groups.get(k) ?? []; group.push(row); groups.set(k, group) }
     return [...groups].map(([id, group]) => ({ id, group, ...totals(group) })).sort((a, b) => b.total_tokens - a.total_tokens)
   }
-  comparisons(params: URLSearchParams, keyOnly = false): UsageOverviewComparisons {
-    const rows = this.query(params, keyOnly), b = this.buckets(params, rows)
+  comparisons(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageOverviewComparisons {
+    const { keyOnly } = this.resolveViewerKey(params, viewerKey)
+    const rows = this.query(params, viewerKey), b = this.buckets(params, rows)
     const build = (rs: DemoEvent[], key: (e: DemoEvent) => string): UsageComparisonItem[] => this.groups(rs, key).map(g => {
       const { id, group, cost_usd, cost_available, ...metrics } = g
       const tokenSeries = Array<number>(b.keys.length).fill(0)
@@ -213,11 +220,12 @@ export class DemoData {
         token_series: tokenSeries }
     })
     return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, e => e.model),
-      api_keys: keyOnly ? [] : build(rows, e => e.keyId), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), e => e.identityId),
+      api_keys: build(rows, e => e.keyId), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), e => e.identityId),
       ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), e => e.identityId) }
   }
-  analysis(params: URLSearchParams, keyOnly = false): AnalysisResponse {
-    const rows = this.query(params, keyOnly), t = totals(rows), b = this.buckets(params, rows), bounds = this.bounds(params)
+  analysis(params: URLSearchParams, viewerKey: DemoViewerKey = false): AnalysisResponse {
+    const { keyOnly } = this.resolveViewerKey(params, viewerKey)
+    const rows = this.query(params, viewerKey), t = totals(rows), b = this.buckets(params, rows), bounds = this.bounds(params)
     const composition = (rs: DemoEvent[], key: (e: DemoEvent) => string) => this.groups(rs, key).map(({ id, group: _group, ...metrics }) => ({ key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, percent: t.total_tokens ? metrics.total_tokens / t.total_tokens * 100 : 0 }))
     const models = this.groups(rows, e => e.model), keys = this.groups(rows, e => e.keyId)
     const cells = keys.flatMap(k => this.groups(k.group, e => e.model).map(({ id, group: _group, ...metrics }) => ({ api_key: k.id, model: id, ...metrics, intensity: t.total_tokens ? metrics.total_tokens / t.total_tokens : 0 })))
@@ -270,10 +278,10 @@ export class DemoData {
       max_latency_ms: maxLatency,
     }
   }
-  realtime(params: URLSearchParams, keyOnly = false): OverviewRealtimeBlock {
+  realtime(params: URLSearchParams, viewerKey: DemoViewerKey = false): OverviewRealtimeBlock {
     const window = params.get('window') === '60m' ? '60m' : params.get('window') === '30m' ? '30m' : '15m'
     const seconds = window === '60m' ? 120 : window === '30m' ? 60 : 30, end = this.clock(), start = end - parseInt(window) * 60000
-    const key = keyOnly ? 'key-1' : params.get('api_key_id')
+    const { keyOnly, key } = this.resolveViewerKey(params, viewerKey)
     const rows = this.all().filter(e => e.time >= start && e.time <= end && (!key || e.keyId === key))
     const buckets = Array.from({ length: 30 }, (_, i) => { const time = start + i * seconds * second; return { time, rows: rows.filter(e => e.time >= time && (i === 29 ? e.time <= end : e.time < time + seconds * second)) } })
     const t = totals(rows), top = (rs: DemoEvent[], keyFn: (e: DemoEvent) => string) => this.groups(rs, keyFn).map(g => ({ key: g.id, label: this.keyLabels.get(g.id) || this.identityLabels.get(g.id) || g.id, tokens: g.total_tokens, requests: g.requests, cost: g.cost_available ? g.cost_usd : null, share: t.total_tokens ? g.total_tokens / t.total_tokens * 100 : 0 }))
@@ -290,7 +298,7 @@ export class DemoData {
         speed_sample_count: g.group.filter(e => (e.speed_tps ?? 0) > 0).length, first_half: speed(g.group.filter(e => e.time < (start + end) / 2)), second_half: speed(g.group.filter(e => e.time >= (start + end) / 2)) })) },
       latency_scatter: latency, current_usage: { models: top(rows, e => e.model), api_keys: keyOnly ? [] : top(rows, e => e.keyId), credentials: keyOnly ? [] : top(rows.filter(e => e.authType === 1), e => e.identityId), ai_providers: keyOnly ? [] : top(rows.filter(e => e.authType === 2), e => e.identityId) } }
   }
-  activity(params: URLSearchParams, keyOnly = false): UsageActivityResponse {
+  activity(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageActivityResponse {
     const requested = params.get('window'), range = params.get('range')
     if (!requested) this.bounds(params) // 与其他查询共用参数校验。
     else if (!['day', 'week', 'month', 'year', 'today', 'yesterday'].includes(requested)) throw new Error('invalid range')
@@ -298,7 +306,7 @@ export class DemoData {
     const calendar = requested === 'today' || requested === 'yesterday' ? requested : range === 'today' || range === 'yesterday' ? range : null
     const reference = calendar === 'today' ? nextDay(localDay(now)) : calendar === 'yesterday' ? localDay(now) : now
     const spans = activityBuckets(window, reference), groups = spans.map(() => [] as DemoEvent[])
-    const key = keyOnly ? 'key-1' : params.get('api_key_id')
+    const { key } = this.resolveViewerKey(params, viewerKey)
     const rows = this.all().filter(e => e.time >= spans[0].start && e.time < spans[spans.length - 1].end && e.time <= now && (!key || e.keyId === key))
     for (const row of rows) {
       let low = 0, high = spans.length

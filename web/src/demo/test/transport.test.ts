@@ -19,29 +19,47 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
-  it('authenticates in memory, isolates API-key views, closes sessions and rejects unknown endpoints', async () => {
+  it('authenticates in memory, binds multi-key API viewers cleanly, closes sessions and rejects unknown endpoints', async () => {
     const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
     expect(await (await d.request(api + '/auth/session')).json()).toMatchObject({ authenticated: false })
     expect((await d.request(api + '/usage/overview?range=today')).status).toBe(401)
     expect((await d.request(api + '/auth/login', payload('POST', { password: 'wrong' }))).status).toBe(401)
     await login(d)
     expect((await d.request(api + '/missing')).status).toBe(501)
-    const admin = await (await d.request(api + '/usage/overview?range=7d&api_key_id=key-1')).json()
-    const adminAnalysis = await (await d.request(api + '/usage/analysis?range=7d&api_key_id=key-1')).json()
-    const adminActivity = await (await d.request(api + '/usage/activity?window=week&api_key_id=key-1')).json()
-    await d.request(api + '/auth/logout', { method: 'POST' })
-    expect((await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: 'wrong' }))).status).toBe(401)
-    await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: DEMO_API_KEY }))
-    const viewer = await (await d.request(api + '/key-overview?range=7d&api_key_id=key-2')).json()
-    expect(viewer.usage).toEqual(admin.usage)
-    const viewerAnalysis = await (await d.request(api + '/key-analysis?range=7d&api_key_id=key-2')).json()
-    const viewerActivity = await (await d.request(api + '/key-activity?window=week&api_key_id=key-2')).json()
-    expect(viewerAnalysis.token_usage).toEqual(adminAnalysis.token_usage)
-    expect(viewerActivity.total_tokens).toBe(adminActivity.total_tokens)
-    expect((await d.request(api + '/key-overview/comparisons?range=7d')).status).toBe(200)
-    expect((await d.request(api + '/key-overview/realtime?window=60m')).status).toBe(200)
-    expect((await d.request(api + '/key-analysis/latency?range=7d')).status).toBe(200)
-    expect((await d.request(api + '/usage/events?range=7d')).status).toBe(403)
+
+    for (const [secret, keyId] of [[DEMO_API_KEY, 'key-1'], ['demo-key-2', 'key-2'], ['demo-key-3', 'key-3']] as const) {
+      await login(d)
+      const admin = await (await d.request(api + `/usage/overview?range=7d&api_key_id=${keyId}`)).json()
+      const adminComparisons = await (await d.request(api + `/usage/overview/comparisons?range=7d&api_key_id=${keyId}`)).json()
+      const adminAnalysis = await (await d.request(api + `/usage/analysis?range=7d&api_key_id=${keyId}`)).json()
+      const adminActivity = await (await d.request(api + `/usage/activity?window=week&api_key_id=${keyId}`)).json()
+      await d.request(api + '/auth/logout', { method: 'POST' })
+
+      expect((await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: 'wrong' }))).status).toBe(401)
+      expect((await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: secret }))).status).toBe(200)
+      expect(await (await d.request(api + '/auth/session')).json()).toMatchObject({
+        authenticated: true,
+        role: 'api_key_viewer',
+        api_key: { id: keyId },
+      })
+
+      const otherKey = keyId === 'key-1' ? 'key-2' : 'key-1'
+      const viewer = await (await d.request(api + `/key-overview?range=7d&api_key_id=${otherKey}`)).json()
+      expect(viewer.usage).toEqual(admin.usage)
+      const comparisons = await (await d.request(api + `/key-overview/comparisons?range=7d&api_key_id=${otherKey}`)).json()
+      expect(comparisons.api_keys.map((item: { key: string }) => item.key)).toEqual([keyId])
+      expect(comparisons.api_keys[0].total_tokens).toBe(adminComparisons.api_keys[0].total_tokens)
+      expect(comparisons.credentials).toEqual([])
+      expect(comparisons.ai_providers).toEqual([])
+      const viewerAnalysis = await (await d.request(api + `/key-analysis?range=7d&api_key_id=${otherKey}`)).json()
+      const viewerActivity = await (await d.request(api + `/key-activity?window=week&api_key_id=${otherKey}`)).json()
+      expect(viewerAnalysis.token_usage).toEqual(adminAnalysis.token_usage)
+      expect(viewerActivity.total_tokens).toBe(adminActivity.total_tokens)
+      expect((await d.request(api + '/key-overview/realtime?window=60m')).status).toBe(200)
+      expect((await d.request(api + '/key-analysis/latency?range=7d')).status).toBe(200)
+      expect((await d.request(api + '/usage/events?range=7d')).status).toBe(403)
+      await d.request(api + '/auth/logout', { method: 'POST' })
+    }
     expect((await (await createDemoTransport().request(api + '/auth/session')).json()).authenticated).toBe(false)
     d.close()
   })

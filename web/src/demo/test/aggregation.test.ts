@@ -5,7 +5,7 @@ import type { Sample } from '../scenario'
 const now = Date.parse('2026-11-13T04:00:00Z')
 const sample = (age: number, index: number): Sample => ({
   age_seconds: age, model: index % 2 ? 'gpt-6-astra' : 'claude-sonnet-5-5',
-  identity: index % 2 ? 'codex-pro20' : 'claude-max20', key: `key-${index % 3}`,
+  identity: index % 2 ? 'codex-pro20' : 'claude-max20', key: `key-${1 + (index % 3)}`,
   auth_type: index % 2 ? 1 : 2, failed: index % 5 === 0,
   ttft_ms: 500 + (index % 7) * 50, latency_ms: 1500 + (index % 11) * 100, input_tokens: 1000 + index, output_tokens: 100,
   reasoning_tokens: 20, cache_read_tokens: 900, cache_creation_tokens: 10, total_tokens: 1100 + index,
@@ -51,15 +51,27 @@ describe('demo aggregation', () => {
     expect(calendar.mock.calls.length).toBeLessThan(2000)
   })
 
-  it('reads current aliases, filters and mutations without a stale result cache', () => {
+  it('reads current aliases, filters and key-viewer api_keys isolation without a stale result cache', () => {
     const data = makeData(), params = new URLSearchParams('range=30d&api_key_id=key-1')
     const before = data.comparisons(params)
     data.setKeyAlias('key-1', 'Renamed key')
     const after = data.comparisons(params)
     expect(after.api_keys).toHaveLength(1)
-    expect(after.api_keys[0].label).toBe('Renamed key')
-    expect(after.api_keys[0].token_series).toEqual(before.api_keys[0].token_series)
-    expect(data.comparisons(params, true).api_keys).toEqual([])
+    expect(after.api_keys?.[0].label).toBe('Renamed key')
+    expect(after.api_keys?.[0].token_series).toEqual(before.api_keys?.[0].token_series)
+
+    // Key Viewer 模式保留当前登录 Key 自身序列，仅隐藏 credentials/ai_providers 且不泄漏其他 Key。
+    const viewer1 = data.comparisons(new URLSearchParams('range=30d&api_key_id=key-2'), 'key-1')
+    expect(viewer1.api_keys?.map(item => item.key)).toEqual(['key-1'])
+    expect(viewer1.api_keys?.[0].label).toBe('Renamed key')
+    expect(viewer1.credentials).toEqual([])
+    expect(viewer1.ai_providers).toEqual([])
+
+    const viewer2 = data.comparisons(new URLSearchParams('range=30d'), 'key-2')
+    expect(viewer2.api_keys?.map(item => item.key)).toEqual(['key-2'])
+    expect(viewer2.credentials).toEqual([])
+    expect(viewer2.ai_providers).toEqual([])
+
     expect(data.comparisons(new URLSearchParams('range=30d&model=absent')).models).toEqual([])
   })
 

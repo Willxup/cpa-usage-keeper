@@ -26,9 +26,11 @@ export function createDemoTransport(clock: () => number = Date.now) {
   const sessionStart = clock()
   const original = data.all()
   const identities = new Map<string, IdentityState>(demoIdentities.map(item => [item.id, { alias: null, priority: 0, disabled: !!item.disabled, deleted: false, resetAt: 0 }]))
-  const keyAliases = new Map<string, string>(distinct(original.map(e => e.keyId)).map(id => [id, '']))
+  const discoveredKeyIds = distinct(original.map(e => e.keyId)).sort()
+  const keyAliases = new Map<string, string>((discoveredKeyIds.length ? discoveredKeyIds : ['key-1', 'key-2', 'key-3']).map(id => [id, '']))
+  const apiKeySecret = (id: string) => id === 'key-1' ? DEMO_API_KEY : `demo-${id}`
   const inspectionKinds = new Map(demoIdentities.filter(item => item.authType === 1 && !item.disabled).slice(0, 2).map((item, i) => [item.id, i ? 'payment_required_402' : 'unauthorized_401']))
-  let role: AuthRole | null = null, sessionAlias = '', revision = 1, task: PricingRecalculationTask | null = null, inspectionComplete = false
+  let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', revision = 1, task: PricingRecalculationTask | null = null, inspectionComplete = false
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoLast = clock()
   const streams = new Set<() => void>(), quotaValues = new Map(demoIdentities.map(item => [item.id, item.usedPercent])), deletedCycles = new Set<string>()
   const keyItem = (id: string) => ({ sourceType: 'native' as const, accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
@@ -156,7 +158,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
     })
     return new Response(stream, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' } })
   }
-  const logout = () => { role = null; closeStreams() }
+  const logout = () => { role = null; viewerKeyId = null; closeStreams() }
   const request = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const signal = init.signal ?? (input instanceof Request ? input.signal : undefined)
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
@@ -167,9 +169,23 @@ export function createDemoTransport(clock: () => number = Date.now) {
     let body: Record<string, unknown> = {}
     if (typeof init.body === 'string') { try { body = JSON.parse(init.body) as Record<string, unknown> } catch { return error('Invalid JSON', 400) } }
     if (path === '/startup/status' && method === 'GET') return json({ phase: 'ready', message: '', progress: null })
-    if (path === '/auth/session' && method === 'GET') return json(role ? { authenticated: true, role, oidc_login_enabled: false, ...(role === 'api_key_viewer' ? { api_key: { id: 'key-1', display_key: 'demo-…-1', alias: keyAliases.get('key-1') } } : {}) } : { authenticated: false, oidc_login_enabled: false })
-    if (path === '/auth/login' && method === 'POST') { if (body.password !== DEMO_PASSWORD) return error('Invalid password', 401); role = 'admin'; return json({}) }
-    if (path === '/auth/api-key-login' && method === 'POST') { if (body.apiKey !== DEMO_API_KEY) return error('Invalid API key', 401); role = 'api_key_viewer'; return json({}) }
+    if (path === '/auth/session' && method === 'GET') {
+      if (!role) return json({ authenticated: false, oidc_login_enabled: false })
+      const boundKey = role === 'api_key_viewer' && viewerKeyId ? keyItem(viewerKeyId) : null
+      return json({
+        authenticated: true,
+        role,
+        oidc_login_enabled: false,
+        ...(boundKey ? { api_key: { id: boundKey.id, display_key: boundKey.displayKey, alias: boundKey.keyAlias } } : {}),
+      })
+    }
+    if (path === '/auth/login' && method === 'POST') { if (body.password !== DEMO_PASSWORD) return error('Invalid password', 401); role = 'admin'; viewerKeyId = null; return json({}) }
+    if (path === '/auth/api-key-login' && method === 'POST') {
+      const provided = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
+      const matchedId = [...keyAliases.keys()].find(id => apiKeySecret(id) === provided)
+      if (!matchedId) return error('Invalid API key', 401)
+      role = 'api_key_viewer'; viewerKeyId = matchedId; return json({})
+    }
     if (path === '/auth/logout' && method === 'POST') { logout(); return json({}) }
     if (!role) return error('Authentication required', 401)
     advanceQuotaRefresh()
@@ -178,13 +194,14 @@ export function createDemoTransport(clock: () => number = Date.now) {
     const keyOnly = role === 'api_key_viewer'
     if (keyOnly && !path.startsWith('/key-')) return error('Forbidden', 403)
     if (!keyOnly && path.startsWith('/key-')) return error('Forbidden', 403)
+    const viewerScope = keyOnly ? (viewerKeyId ?? 'key-1') : false
     try {
-      if (method === 'GET' && (path === '/usage/overview' || path === '/key-overview')) return json(data.overview(p, keyOnly))
-      if (method === 'GET' && (path === '/usage/overview/comparisons' || path === '/key-overview/comparisons')) return json(data.comparisons(p, keyOnly))
-      if (method === 'GET' && (path === '/usage/overview/realtime' || path === '/key-overview/realtime')) return json(data.realtime(p, keyOnly))
-      if (method === 'GET' && (path === '/usage/activity' || path === '/key-activity')) return json(data.activity(p, keyOnly))
-      if (method === 'GET' && (path === '/usage/analysis' || path === '/key-analysis')) return json(data.analysis(p, keyOnly))
-      if (method === 'GET' && (path === '/usage/analysis/latency' || path === '/key-analysis/latency')) return json(data.latency(data.query(p, keyOnly)))
+      if (method === 'GET' && (path === '/usage/overview' || path === '/key-overview')) return json(data.overview(p, viewerScope))
+      if (method === 'GET' && (path === '/usage/overview/comparisons' || path === '/key-overview/comparisons')) return json(data.comparisons(p, viewerScope))
+      if (method === 'GET' && (path === '/usage/overview/realtime' || path === '/key-overview/realtime')) return json(data.realtime(p, viewerScope))
+      if (method === 'GET' && (path === '/usage/activity' || path === '/key-activity')) return json(data.activity(p, viewerScope))
+      if (method === 'GET' && (path === '/usage/analysis' || path === '/key-analysis')) return json(data.analysis(p, viewerScope))
+      if (method === 'GET' && (path === '/usage/analysis/latency' || path === '/key-analysis/latency')) return json(data.latency(data.query(p, viewerScope)))
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
       if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() })
@@ -233,7 +250,8 @@ export function createDemoTransport(clock: () => number = Date.now) {
         const rows = p.get('scope') === 'realtime' ? data.all().filter(e => e.time >= clock() - (parseInt(p.get('window') || '15') || 15) * 60000) : data.query(p)
         const ids = new Set(rows.map(e => e.keyId)); return json({ options: [...keyAliases.keys()].filter(id => ids.has(id)).map(id => ({ id, label: keyItem(id).label })) })
       }
-      if (method === 'GET' && (path === '/usage/api-keys' || path === '/usage/api-keys/settings')) return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), ...(path.endsWith('/settings') ? { apiKey: id === 'key-1' ? DEMO_API_KEY : `demo-${id}` } : {}) })) })
+      if (method === 'GET' && path === '/usage/api-keys') return json({ items: [...keyAliases.keys()].map(id => keyItem(id)) })
+      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })) })
       const keyMatch = /^\/usage\/api-keys\/([^/]+)$/.exec(path)
       if (keyMatch && method === 'PATCH') { const id = decodeURIComponent(keyMatch[1]); if (!keyAliases.has(id)) return error('Key not found', 404); const alias = String(body.keyAlias || ''); keyAliases.set(id, alias); data.setKeyAlias(id, alias); return json(keyItem(id)) }
       if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(clock()), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] })
