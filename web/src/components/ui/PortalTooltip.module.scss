@@ -1,6 +1,6 @@
 .tooltip {
   position: fixed;
-  z-index: 2100;
+  z-index: var(--keeper-z-tooltip, 2100);
   display: grid;
   gap: 3px;
   width: max-content;

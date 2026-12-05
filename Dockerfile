@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-ARG NODE_IMAGE=node:24.22.1-alpine
-ARG GO_IMAGE=golang:1.26.10-alpine
+ARG NODE_IMAGE=node:24-alpine3.24
+ARG GO_IMAGE=golang:1.26-alpine3.24
 
 FROM ${NODE_IMAGE} AS web-builder
 WORKDIR /app/web
@@ -26,7 +26,8 @@ RUN CGO_ENABLED=1 GOOS=linux go build \
 
 FROM alpine:3.24
 WORKDIR /
-RUN apk add --no-cache ca-certificates tzdata su-exec \
+RUN apk upgrade --no-cache \
+	&& apk add --no-cache ca-certificates tzdata su-exec \
 	&& addgroup -S app \
 	&& adduser -S -G app app \
 	&& mkdir -p /data \

@@ -5,7 +5,6 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useAnchorPosition } from '@/hooks/useAnchorPosition';
 import { MenuScrollArea } from '@/components/ui/MenuScrollArea';
 import { IconCheck, IconChevronDown } from '@/components/ui/icons';
-import selectStyles from '@/components/ui/Select.module.scss';
 import { MODEL_SPEED_SELECTION_LIMIT, sortModelSpeedCandidates, type ModelSpeedCandidate } from './modelSpeedSelection';
 import styles from './ModelSpeedPicker.module.scss';
 
@@ -103,17 +102,17 @@ export function ModelSpeedPicker({ candidates, selected, onChange, onReset, disa
   };
 
   return <>
-    <button ref={triggerRef} type="button" className={`${selectStyles.trigger} ${styles.trigger}`} disabled={disabled}
+    <button ref={triggerRef} type="button" className={styles.trigger} disabled={disabled}
       aria-label={label} aria-haspopup="listbox" aria-expanded={isOpen} aria-controls={isOpen ? `${id}-list` : undefined}
       onClick={() => { if (isOpen) close(); else { setQuery(''); setHighlight(0); setOpen(true); } }}
       onKeyDown={(event) => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setQuery(''); setHighlight(0); setOpen(true); } else if (event.key === 'Escape') close(); }}>
       <span>{label} · {selected.length}/{MODEL_SPEED_SELECTION_LIMIT}</span>
-      <span className={selectStyles.triggerIcon} aria-hidden="true"><IconChevronDown size={14} /></span>
+      <span className={styles.triggerIcon} aria-hidden="true"><IconChevronDown size={14} /></span>
     </button>
     {isOpen && position && createPortal(
-      <div ref={dropdownRef} className={`${selectStyles.dropdown} ${styles.dropdown}`} style={position} data-model-speed-picker
+      <div ref={dropdownRef} className={styles.dropdown} style={position} data-model-speed-picker
         onKeyDown={handleKeyDown} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== triggerRef.current) close(); }}>
-        <input ref={searchRef} className={`${selectStyles.trigger} ${selectStyles.searchInput} ${styles.search}`} type="search"
+        <input ref={searchRef} className={styles.search} type="search"
           aria-label={t('usage_stats.model_speed_search')} role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls={`${id}-list`}
           aria-activedescendant={visible.length > 0 ? `${id}-option-${Math.min(highlight, visible.length - 1)}` : undefined}
           placeholder={t('usage_stats.model_speed_search')} value={query} autoComplete="off" autoCapitalize="none" spellCheck={false}
@@ -125,15 +124,15 @@ export function ModelSpeedPicker({ candidates, selected, onChange, onReset, disa
               const unavailable = !active && limitReached;
               return <button key={item.model} id={`${id}-option-${index}`} type="button" role="option" tabIndex={-1}
                 aria-selected={active} aria-disabled={unavailable || undefined} disabled={unavailable} title={item.model}
-                className={`${selectStyles.option} ${active ? selectStyles.optionActive : ''} ${index === highlight ? selectStyles.optionHighlighted : ''} ${unavailable ? selectStyles.optionDisabled : ''}`}
+                className={`${styles.option} ${active ? styles.optionActive : ''} ${index === highlight ? styles.optionHighlighted : ''} ${unavailable ? styles.optionDisabled : ''}`}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => toggle(index)}>
-                <span className={selectStyles.optionLabel}>{item.model}</span>
-                {active && <span className={selectStyles.optionSuffix} aria-hidden="true"><IconCheck size={12} /></span>}
+                <span className={styles.optionLabel}>{item.model}</span>
+                {active && <span className={styles.optionSuffix} aria-hidden="true"><IconCheck size={12} /></span>}
               </button>;
             })}
         </MenuScrollArea>
         </div>
-        {visible.length === 0 && <div className={selectStyles.noResults} role="status">{t('usage_stats.model_speed_no_results')}</div>}
+        {visible.length === 0 && <div className={styles.noResults} role="status">{t('usage_stats.model_speed_no_results')}</div>}
         <div className={styles.footer}>
           <span role="status">{t('usage_stats.model_speed_limit', { count: MODEL_SPEED_SELECTION_LIMIT })}</span>
           <button type="button" data-model-speed-reset className={styles.reset} onClick={onReset}>{t('usage_stats.model_speed_reset')}</button>

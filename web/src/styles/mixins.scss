@@ -2,6 +2,7 @@
  * SCSS 混入
  */
 
+@use 'sass:math';
 @use './variables.scss' as *;
 
 // 响应式断点
@@ -79,4 +80,51 @@
   font-size: 11px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+}
+
+// 复用设置项卡片的轻量上浮、层次阴影与克制边框反馈。
+@mixin settings-card-hover-lift {
+  --settings-item-shadow-hover: 0 3px 6px -1px rgba(0, 0, 0, 0.08), 0 10px 20px -3px rgba(0, 0, 0, 0.12);
+  --settings-item-border-hover: color-mix(in srgb, var(--border-primary) 45%, var(--border-color));
+
+  :global([data-theme='dark']) & {
+    --settings-item-shadow-hover: 0 4px 8px -1px rgba(0, 0, 0, 0.35), 0 12px 24px -4px rgba(0, 0, 0, 0.48);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    transition:
+      transform $transition-fast,
+      box-shadow $transition-fast,
+      border-color $transition-fast;
+
+    &:hover {
+      z-index: 1;
+      transform: translateY(-2px);
+      box-shadow: var(--settings-item-shadow-hover);
+      border-color: var(--settings-item-border-hover);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
+// 页面宏区块统一入场动效：通过 global() 引用全局关键帧避免 CSS Modules 局部哈希化，
+// 动画结束立即释放 transform: none，保护内联 fixed 浮层与卡片 hover 交互。
+@mixin section-enter($step: 0, $distance: $enter-distance, $duration: $enter-duration) {
+  --keeper-enter-y: #{$distance};
+  animation: global(keeper-section-rise) #{$duration} #{$ease-spring} backwards;
+
+  @if $step > 0 {
+    animation-delay: #{math.min($step, 3) * $enter-stagger};
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none !important;
+  }
 }

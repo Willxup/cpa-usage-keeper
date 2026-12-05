@@ -1,4 +1,5 @@
 import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from '@/components/usage/charts/chartLifecycle';
+import { CredentialFirstRevealContext, useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { CredentialEditModal } from '@/components/usage/credentials/CredentialEditModal';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
@@ -8,21 +9,24 @@ import { ApiError, appPath, createUsageEventRequestLogDownloadURL, exportUsageEv
 import { useScopedAPIKeyOptions } from '@/components/usage/hooks/useScopedAPIKeyOptions';
 import { useRequestEventsFeed } from '@/components/usage/useRequestEventsFeed';
 import { useModelPricingData } from '@/components/usage/hooks/useModelPricingData';
-import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionItem, CpaApiKeyOption, CpaApiKeySettingsItem, OverviewRealtimeWindow, StatusResponse, UsageCustomRange, UsageEvent, UsageEventRequestLogResponse, UsageSourceFilterOption, UsageTimeRange, VersionResponse } from '@/lib/types';
+import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionItem, CpaApiKeyOption, CpaApiKeySettingsResponse, OverviewRealtimeWindow, StatusResponse, UsageCustomRange, UsageEvent, UsageEventRequestLogResponse, UsageSourceFilterOption, UsageTimeRange, VersionResponse } from '@/lib/types';
 import { getUsageTabPath, handleUsageTabKeyActivation, resolveInitialUsageTab, shouldHandleUsageNavigation, USAGE_TAB_OPTIONS, type UsageTab } from '@/lib/usageNavigation';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { MainActionButton } from '@/components/ui/MainActionButton';
-import { Modal } from '@/components/ui/Modal';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconRefreshCw } from '@/components/ui/icons';
 import { updateCredentialDetailStats } from '@/components/usage/credentials/credentialViewModels';
 import { CREDENTIAL_PAGES_REFRESH_INTERVAL_MS } from '@/components/usage/credentials/useCredentialPages';
 import { PricingSettings, type PricingSettingsHandle } from '@/components/usage/pricing/PricingSettings';
+import { RankingSection, type RankingHandle } from '@/components/usage/ranking/RankingSection';
 import { ModelCatalog, type ModelCatalogHandle } from '@/components/usage/models/ModelCatalog';
 import { useModelCatalogData } from '@/components/usage/models/useModelCatalogData';
 import { buildCredentialProviderSearch } from '@/components/usage/credentials/credentialProviderFilters';
+import { persistCredentialListContentMode, readCredentialListContentMode, type CredentialListContentMode } from '@/components/usage/credentials/credentialListPreferences';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { useThemeStore } from '@/stores';
@@ -60,7 +64,8 @@ import { getDailyAverageCardUsage, isDailyAverageRange } from '@/utils/usage/ove
 import type { Theme } from '@/types';
 import { BrandLink } from '@/components/BrandLink';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
-import { DashboardToolbar } from '@/components/dashboard/DashboardToolbar';
+import { DashboardToolbar, DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS } from '@/components/dashboard/DashboardToolbar';
+import { PageShell } from '@/components/dashboard/PageShell';
 import { cpamcEmbedSearch, isCPAMCEmbed } from '@/embed/cpamcEmbed';
 import styles from './UsagePage.module.scss';
 
@@ -81,6 +86,7 @@ const USAGE_TAB_LABEL_KEYS: Record<UsageTab, string> = {
   overview: 'usage_stats.tab_overview',
   realtime: 'usage_stats.tab_realtime',
   analysis: 'usage_stats.tab_analysis',
+  ranking: 'usage_stats.tab_ranking',
   events: 'usage_stats.tab_events',
   'credentials': 'usage_stats.tab_credentials',
   'ai-provider': 'usage_stats.tab_ai_provider',
@@ -147,7 +153,7 @@ export const getCredentialSectionVisibility = (tab: UsageTab) => ({
   showAiProvider: tab === 'ai-provider',
 });
 
-export const shouldShowRangeControls = (tab: UsageTab) => tab !== 'realtime' && tab !== 'settings' && tab !== 'models' && !getCredentialSectionVisibility(tab).enabled;
+export const shouldShowRangeControls = (tab: UsageTab) => tab !== 'ranking' && tab !== 'realtime' && tab !== 'settings' && tab !== 'models' && !getCredentialSectionVisibility(tab).enabled;
 
 export const shouldShowApiKeyFilter = (tab: UsageTab) => tab === 'realtime' || shouldShowRangeControls(tab);
 
@@ -605,8 +611,9 @@ export { normalizeUsageTabValue } from '@/lib/usageNavigation';
 
 export const getUsageTabOptions = (
   translate: Translate,
+  rankingEnabled = false,
 ): Array<{ value: UsageTab; label: string }> =>
-  USAGE_TAB_OPTIONS.map((value) => ({
+  USAGE_TAB_OPTIONS.filter((value) => value !== 'ranking' || rankingEnabled).map((value) => ({
     value,
     label: translate(USAGE_TAB_LABEL_KEYS[value]),
   }));
@@ -689,7 +696,7 @@ export const triggerBrowserURLDownload = (url: string) => {
   link.remove();
 };
 
-export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
+export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRequired?: () => void; rankingEnabled?: boolean }) {
   const { t, i18n } = useTranslation();
   const isMobile = useMediaQuery('(max-width: 768px)');
   const isEmbeddedInCPAMC = isCPAMCEmbed();
@@ -697,7 +704,15 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
   const setTheme = useThemeStore((state) => state.setTheme);
   const isDark = resolvedTheme === 'dark';
-  const [activeTab, setActiveTab] = useState<UsageTab>(loadUsageTab);
+  const [selectedTab, setActiveTab] = useState<UsageTab>(loadUsageTab);
+  const activeTab = selectedTab === 'ranking' && !rankingEnabled ? 'overview' : selectedTab;
+  const rankingRef = useRef<RankingHandle>(null);
+  useEffect(() => {
+    if (selectedTab === 'ranking' && !rankingEnabled) {
+      window.history.replaceState(null, '', appPath('/') + cpamcEmbedSearch());
+      setActiveTab('overview');
+    }
+  }, [selectedTab, rankingEnabled]);
   const modelCatalog = useModelCatalogData({ enabled: activeTab === 'models', onAuthRequired });
   const modelPricing = useModelPricingData({ enabled: activeTab === 'models', onAuthRequired });
   const pricingSettingsRef = useRef<PricingSettingsHandle | null>(null);
@@ -839,7 +854,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
     apiKeyId: requestApiKeyId,
     realtimeWindow,
   });
-  const [apiKeySettings, setApiKeySettings] = useState<CpaApiKeySettingsItem[]>([]);
+  const [apiKeySettings, setApiKeySettings] = useState<CpaApiKeySettingsResponse | null>(null);
   const [apiKeySettingsLoading, setApiKeySettingsLoading] = useState(false);
   const [apiKeySettingsError, setApiKeySettingsError] = useState('');
   const [apiKeySettingsSavingId, setApiKeySettingsSavingId] = useState<string | null>(null);
@@ -961,8 +976,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
   const analysisRequestControllerRef = useRef<AbortController | null>(null);
 
   const tabOptions = useMemo(
-    () => getUsageTabOptions(t),
-    [t],
+    () => getUsageTabOptions(t, rankingEnabled),
+    [t, rankingEnabled],
   );
   const apiKeySelectOptions = useMemo(
     () => [
@@ -1042,13 +1057,13 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
       if (apiKeySettingsRequestControllerRef.current !== controller) {
         return;
       }
-      setApiKeySettings(response.items ?? []);
+      setApiKeySettings({ ...response, items: response.items ?? [] });
     } catch (error) {
       if (controller.signal.aborted) {
         return;
       }
       if (apiKeySettingsRequestControllerRef.current === controller) {
-        setApiKeySettings([]);
+        setApiKeySettings(null);
       }
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
@@ -1101,7 +1116,10 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
     setApiKeySettingsError('');
     try {
       const updated = await updateCpaApiKeyAlias(id, keyAlias);
-      setApiKeySettings((current) => current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)));
+      setApiKeySettings((current) => current && {
+        ...current,
+        items: current.items.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+      });
       setApiKeyOptions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       showTopNotice('success', t('usage_stats.api_key_settings_alias_save_success'));
     } catch (error) {
@@ -1604,6 +1622,10 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
   }, [activeTab, apiKeyFilterReady, credentialSectionVisibility.enabled, loadActivity, loadAnalysis, loadApiKeySettings, loadAuthSessions, loadComparisons, loadEventFilterOptions, loadEvents, loadRealtime, loadUsage, refreshCredentialDetail, refreshCredentials, markOverviewLoaded, markComparisonsLoaded]);
 
   const refreshActiveTab = useCallback(async () => {
+    if (activeTab === 'ranking') {
+      await rankingRef.current?.refresh(true);
+      return;
+    }
     if (!apiKeyFilterReady && shouldShowApiKeyFilter(activeTab)) return;
     await Promise.all([refreshActiveTabData(), refreshScopedApiKeys()]);
   }, [activeTab, apiKeyFilterReady, refreshActiveTabData, refreshScopedApiKeys]);
@@ -1743,6 +1765,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
     if (activeTab !== 'settings') {
       apiKeySettingsRequestControllerRef.current?.abort();
       apiKeySettingsRequestControllerRef.current = null;
+      // 离开设置页时丢弃已获取的明文，重入时使用后端最新的隐藏策略。
+      setApiKeySettings(null);
       setApiKeySettingsLoading(false);
       authSessionsRequestControllerRef.current?.abort();
       authSessionsRequestControllerRef.current = null;
@@ -1802,7 +1826,85 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
     costSparkline
   } = useSparklines({ usage: currentOverviewUsage, loading });
 
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading, hasUsage: Boolean(usage) });
+  const [overviewLoadStarted, setOverviewLoadStarted] = useState(false);
+  if (loading && !overviewLoadStarted) {
+    setOverviewLoadStarted(true);
+  }
+  // 持久化 API Key 筛选解析前及首轮总览请求启动前，保持总览处于 pending 遮罩态，避免空卡片提前入场并二次重播。
+  const overviewPending = loading
+    || !apiKeyFilterReady
+    || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
+  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
+  const overviewEnterReady = !overviewDisplayLoading;
+  const firstRevealRegistry = useFirstRevealRegistry();
+  const overviewFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'overview',
+    enabled: activeTab === 'overview',
+    ready: !overviewDisplayLoading && Boolean(usage),
+    lockSignature: JSON.stringify([usageRangeQuery, requestApiKeyId]),
+  });
+  const visibleRealtime = apiKeyFilterReady ? currentRealtime : null;
+  // 持久化 API Key 筛选解析前及首轮/切换后的实时请求启动前，维持 loading 占位，避免先渲染空 5 卡网格。
+  const realtimePending = realtimeLoading
+    || (activeTab === 'realtime' && (!apiKeyFilterReady || (!visibleRealtime && !displayRealtimeError)));
+  const realtimeFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'realtime',
+    enabled: activeTab === 'realtime',
+    ready: !(realtimePending && !visibleRealtime) && Boolean(visibleRealtime?.insights),
+    lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
+  });
+  const [credentialListContentMode, setCredentialListContentModeState] = useState<CredentialListContentMode>(readCredentialListContentMode);
+  const handleCredentialListContentModeChange = useCallback((mode: CredentialListContentMode) => {
+    setCredentialListContentModeState(mode);
+    persistCredentialListContentMode(mode);
+  }, []);
+  const credentialsRevealLockSignature = JSON.stringify([
+    credentialsData.credentialProviderFilter,
+    credentialsData.credentialPage,
+    credentialsData.credentialPageSize,
+    credentialsData.credentialSort,
+    credentialsData.credentialActiveOnly,
+    credentialsData.credentialViewMode,
+    credentialListContentMode,
+  ]);
+  const credentialsHealthFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'credentials:health',
+    enabled: activeTab === 'credentials' && (credentialsData.credentialViewMode === 'cards' || credentialListContentMode === 'health'),
+    ready: !credentialsData.loading && credentialsData.credentialRows.length > 0,
+    lockSignature: credentialsRevealLockSignature,
+  });
+  const credentialsQuotaFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'credentials:quota',
+    enabled: activeTab === 'credentials' && (credentialsData.credentialViewMode === 'cards' || credentialListContentMode === 'quota'),
+    ready: credentialsData.credentialRows.some((row) => !row.quotaLoading && !row.quotaError && row.refreshStatus !== 'queued' && row.refreshStatus !== 'running' && row.displayQuotas.length > 0),
+    lockSignature: credentialsRevealLockSignature,
+  });
+  const aiProviderHealthFirstReveal = useFirstRevealGate({
+    registry: firstRevealRegistry,
+    scopeKey: 'ai-provider:health',
+    enabled: activeTab === 'ai-provider',
+    ready: !credentialsData.loading && credentialsData.aiProviderRows.length > 0,
+    lockSignature: JSON.stringify([
+      credentialsData.aiProviderProviderFilter,
+      credentialsData.aiProviderPage,
+      credentialsData.aiProviderPageSize,
+      credentialsData.aiProviderSort,
+      credentialsData.aiProviderActiveOnly,
+      credentialsData.aiProviderViewMode,
+    ]),
+  });
+  const credentialsFirstRevealValue = useMemo(
+    () => ({ healthFirstReveal: credentialsHealthFirstReveal, quotaFirstReveal: credentialsQuotaFirstReveal }),
+    [credentialsHealthFirstReveal, credentialsQuotaFirstReveal],
+  );
+  const aiProviderFirstRevealValue = useMemo(
+    () => ({ healthFirstReveal: aiProviderHealthFirstReveal, quotaFirstReveal: false }),
+    [aiProviderHealthFirstReveal],
+  );
   const reserveDailyAverageCard = isDailyAverageRange({
     range: timeRange,
     customUnit: customRange?.unit,
@@ -1811,86 +1913,86 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
   });
   const dailyAverageCardUsage = getDailyAverageCardUsage(currentOverviewUsage, usage, reserveDailyAverageCard, loading);
 
-  return (
-    <div className={`${styles.pageShell} ${!isEmbeddedInCPAMC ? styles.standalone : ''}`.trim()} data-keeper-page="usage">
-      <div className={styles.pageFrame}>
-        {isEmbeddedInCPAMC ? <header className={styles.topBar}>
-          <div className={styles.brandBlock}>
-            <BrandLink className={styles.eyebrow} />
-          </div>
-          <div className={styles.topBarActions}>
-            <LanguageSwitcher />
-            <div className={styles.themeSwitcher} role="tablist" aria-label={t('usage_stats.theme_switch')}>
-              {themeOptions.map((option) => {
-                const active = theme === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`${styles.themePill} ${active ? styles.themePillActive : ''}`.trim()}
-                    onClick={() => setTheme(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            {shouldShowUpdateCheckButton(versionInfo) && (
-              <div className={styles.updateCheckSwitcher} role="group" aria-label={t('usage_stats.check_updates')}>
-                <button
-                  type="button"
-                  className={`${styles.updateCheckPill} ${styles.updateCheckPillActive} ${updateCheckLoading ? styles.updateCheckPillLoading : ''}`.trim()}
-                  onClick={() => void handleUpdateCheck()}
-                  disabled={updateCheckLoading}
-                  aria-busy={updateCheckLoading}
-                  aria-pressed={hasNewVersion}
-                >
-                  {updateCheckLoading ? (
-                    <span className={styles.updateCheckPillInner}>
-                      <LoadingSpinner size={12} className={styles.updateCheckSpinner} />
-                      <span>{t('common.loading')}</span>
-                    </span>
-                  ) : (
-                    <span className={styles.updateCheckPillInner}>
-                      <span>{t('usage_stats.check_updates')}</span>
-                      {hasNewVersion && <span className={styles.updateCheckDot} aria-hidden="true" />}
-                    </span>
-                  )}
-                </button>
-              </div>
-            )}
-            <MainActionButton
+  const pageHeader = isEmbeddedInCPAMC ? (
+    <header className={styles.topBar}>
+      <div className={styles.brandBlock}>
+        <BrandLink className={styles.eyebrow} />
+      </div>
+      <div className={styles.topBarActions}>
+        <LanguageSwitcher />
+        <div className={styles.themeSwitcher} role="tablist" aria-label={t('usage_stats.theme_switch')}>
+          {themeOptions.map((option) => {
+            const active = theme === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`${styles.themePill} ${active ? styles.themePillActive : ''}`.trim()}
+                onClick={() => setTheme(option.value)}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        {shouldShowUpdateCheckButton(versionInfo) && (
+          <div className={styles.updateCheckSwitcher} role="group" aria-label={t('usage_stats.check_updates')}>
+            <button
               type="button"
-              aria-label={t('common.logout')}
-              onClick={handleRequestLogout}
-              disabled={loggingOut}
-              loading={loggingOut}
+              className={`${styles.updateCheckPill} ${styles.updateCheckPillActive} ${updateCheckLoading ? styles.updateCheckPillLoading : ''}`.trim()}
+              onClick={() => void handleUpdateCheck()}
+              disabled={updateCheckLoading}
+              aria-busy={updateCheckLoading}
+              aria-pressed={hasNewVersion}
             >
-              {loggingOut ? t('common.loading') : t('common.logout')}
-            </MainActionButton>
+              {updateCheckLoading ? (
+                <span className={styles.updateCheckPillInner}>
+                  <LoadingSpinner size={12} className={styles.updateCheckSpinner} />
+                  <span>{t('common.loading')}</span>
+                </span>
+              ) : (
+                <span className={styles.updateCheckPillInner}>
+                  <span>{t('usage_stats.check_updates')}</span>
+                  {hasNewVersion && <span className={styles.updateCheckDot} aria-hidden="true" />}
+                </span>
+              )}
+            </button>
           </div>
-        </header> : <DashboardHeader
-          backToCPA={cpaManagementURL || undefined}
-          backToCPADisabled={import.meta.env.MODE === 'demo'}
-          onLogout={handleRequestLogout}
-          loggingOut={loggingOut}
-          onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
-          checkingUpdates={updateCheckLoading}
-          updateAvailable={hasNewVersion}
-        />}
+        )}
+        <MainActionButton
+          type="button"
+          aria-label={t('common.logout')}
+          onClick={handleRequestLogout}
+          disabled={loggingOut}
+          loading={loggingOut}
+        >
+          {loggingOut ? t('common.loading') : t('common.logout')}
+        </MainActionButton>
+      </div>
+    </header>
+  ) : (
+    <DashboardHeader
+      backToCPA={cpaManagementURL || undefined}
+      backToCPADisabled={import.meta.env.MODE === 'demo'}
+      onLogout={handleRequestLogout}
+      loggingOut={loggingOut}
+      onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
+      checkingUpdates={updateCheckLoading}
+      updateAvailable={hasNewVersion}
+    />
+  );
 
-        <main className={styles.contentColumn}>
-          <div className={styles.container}>
-            {loading && !usage && activeTab === 'overview' && (
-              <div className={styles.loadingOverlay} aria-busy="true">
-                <div className={styles.loadingOverlayContent}>
-                  <LoadingSpinner size={28} className={styles.loadingOverlaySpinner} />
-                  <span className={styles.loadingOverlayText}>{t('common.loading')}</span>
-                </div>
-              </div>
-            )}
+  return (
+    <>
+    <PageShell
+      page="usage"
+      mode={isEmbeddedInCPAMC ? 'embedded' : 'standalone'}
+      header={pageHeader}
+      loading={overviewDisplayLoading && activeTab === 'overview'}
+      containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
+    >
 
             {topNotice && (
               <div
@@ -1949,8 +2051,12 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                     <div className={styles.usageFilterTransitionInner}>
                       <div className={styles.usageFilterBar}>
                     <div className={styles.apiKeyFilterGroup}>
-                    <label className={`${styles.usageFilterField} ${styles.apiKeyFilterField}`.trim()}>
-                      <span className={styles.usageFilterLabel}>{t('usage_stats.api_key_filter')}</span>
+                    <FormField
+                      as="div"
+                      className={`${styles.usageFilterField} ${styles.apiKeyFilterField}`.trim()}
+                      label={t('usage_stats.api_key_filter')}
+                      labelClassName={styles.usageFilterLabel}
+                    >
                       <Select
                         value={selectedApiKeyId}
                         options={apiKeySelectOptions}
@@ -1962,7 +2068,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                         fullWidth={false}
                         dropdownMinWidth={180}
                       />
-                    </label>
+                    </FormField>
                   </div>
                     {showRangeControls && <TimeRangeControl
                       value={timeRange}
@@ -2011,6 +2117,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                   selectedOption={selectedApiKeyOption}
                   onOpen={scopedApiKeys.ensureFresh}
                   onChange={setSelectedApiKeyId}
+                  variant="ghost"
+                  triggerClassName={DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS}
                   ariaLabel={`${t('usage_stats.api_key_filter')}: ${selectedApiKeyOption.label}`}
                   fullWidth={false}
                   dropdownMinWidth={180}
@@ -2035,6 +2143,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                   loading={overviewDisplayLoading}
                   dailyAverageUsage={dailyAverageCardUsage}
                   reserveDailyAverage={reserveDailyAverageCard}
+                  enterReady={overviewEnterReady}
+                  firstReveal={overviewFirstReveal}
                   sparklines={{
                     requests: requestsSparkline,
                     tokens: tokensSparkline,
@@ -2053,27 +2163,29 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                   window={activityWindow}
                   windowIsCurrent={activityWindowIsCurrent}
                   requestIdentity={activityRequestIdentity}
+                  enterReady={overviewEnterReady}
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={overviewEnterReady} />
                 </ChartLifecycleProvider>
               </>
             )}
 
             {activeTab === 'realtime' && (
               <OverviewRealtimePanel
-                realtime={currentRealtime ?? undefined}
+                realtime={visibleRealtime ?? undefined}
                 modelSpeedPreferenceScope={isEmbeddedInCPAMC ? 'admin:embed' : 'admin'}
                 modelSpeedQueryKey={JSON.stringify([realtimeWindow, requestApiKeyId])}
                 chartRefreshSignal={realtimeChartRefresh}
-                loading={realtimeLoading}
+                firstReveal={realtimeFirstReveal}
+                loading={realtimePending}
                 error={displayRealtimeError}
                 window={realtimeWindow}
                 onWindowChange={setRealtimeWindow}
                 isDark={isDark}
                 isMobile={isMobile}
-                timezone={currentRealtime?.timezone ?? status?.timezone}
+                timezone={visibleRealtime?.timezone ?? status?.timezone}
               />
             )}
 
@@ -2143,6 +2255,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
               <>
                 {credentialsData.error && <div className={styles.errorBox}>{credentialsData.error}</div>}
                 <CredentialProviderFilterBar
+                  key={activeCredentialProviderFilterScope}
                   scope={activeCredentialProviderFilterScope}
                   typeCounts={credentialTypeCountsForProviderFilter}
                   value={activeCredentialProviderFilter}
@@ -2150,6 +2263,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                 />
                 <div className={styles.credentialsSections}>
                   {credentialSectionVisibility.showCredentials && (
+                    <CredentialFirstRevealContext.Provider value={credentialsFirstRevealValue}>
                     <CredentialsSection
                       rows={credentialsData.credentialRows}
                       timeZone={credentialTimeZone}
@@ -2158,6 +2272,10 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                       totalPages={credentialsData.credentialTotalPages}
                       pageSize={credentialsData.credentialPageSize}
                       activeOnly={credentialsData.credentialActiveOnly}
+                      viewMode={credentialsData.credentialViewMode}
+                      onViewModeChange={credentialsData.setCredentialViewMode}
+                      listContentMode={credentialListContentMode}
+                      onListContentModeChange={handleCredentialListContentModeChange}
                       sort={credentialsData.credentialSort}
                       loading={credentialsData.loading}
                       quotaRefreshing={credentialsData.quotaRefreshing}
@@ -2183,8 +2301,10 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                       onStartInspection={credentialsData.startQuotaInspection}
                       onAfterInvalidAccountAction={credentialsData.refresh}
                     />
+                    </CredentialFirstRevealContext.Provider>
                   )}
                   {credentialSectionVisibility.showAiProvider && (
+                    <CredentialFirstRevealContext.Provider value={aiProviderFirstRevealValue}>
                     <AiProviderCredentialsSection
                       rows={credentialsData.aiProviderRows}
                       total={credentialsData.aiProviderTotal}
@@ -2192,6 +2312,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                       totalPages={credentialsData.aiProviderTotalPages}
                       pageSize={credentialsData.aiProviderPageSize}
                       activeOnly={credentialsData.aiProviderActiveOnly}
+                      viewMode={credentialsData.aiProviderViewMode}
+                      onViewModeChange={credentialsData.setAiProviderViewMode}
                       sort={credentialsData.aiProviderSort}
                       loading={credentialsData.loading}
                       editFallbackRef={credentialEditFallbackRef}
@@ -2205,11 +2327,13 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                       onActiveOnlyChange={credentialsData.setAiProviderActiveOnly}
                       onSortChange={credentialsData.setAiProviderSort}
                     />
+                    </CredentialFirstRevealContext.Provider>
                   )}
                 </div>
               </>
             )}
 
+            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} onAuthRequired={onAuthRequired} />}
             {activeTab === 'models' && (
               <div className={styles.settingsSections}>
                 <ModelCatalog ref={modelCatalogRef} catalog={modelCatalog} />
@@ -2229,7 +2353,8 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                   onSaveAlias={handleSaveAuthSessionAlias}
                 />
                 <ApiKeySettingsCard
-                  apiKeys={apiKeySettings}
+                  apiKeys={apiKeySettings?.items ?? []}
+                  hideApiKeyPlaintext={apiKeySettings?.hideApiKeyPlaintext}
                   loading={apiKeySettingsLoading}
                   savingId={apiKeySettingsSavingId}
                   onSaveAlias={handleSaveApiKeyAlias}
@@ -2237,9 +2362,7 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
                 />
               </div>
             )}
-          </div>
-        </main>
-      </div>
+    </PageShell>
       {credentialEditSelection && <CredentialEditModal
         key={`${credentialEditSelection.kind}:${credentialEditSelection.row.identity.id}`}
         selection={credentialEditSelection}
@@ -2268,24 +2391,17 @@ export function UsagePage({ onAuthRequired }: { onAuthRequired?: () => void }) {
         requestLogDownloading={requestLogDownloading}
         onClose={handleCredentialDetailClose}
       />
-      <Modal
+      <ConfirmModal
         open={logoutConfirmOpen}
         title={t('usage_stats.logout_confirm_title')}
+        description={t('usage_stats.logout_confirm_body')}
+        cancelText={t('common.cancel')}
+        confirmText={loggingOut ? t('common.loading') : t('usage_stats.logout_confirm_action')}
+        confirmVariant="danger"
+        loading={loggingOut}
         onClose={() => setLogoutConfirmOpen(false)}
-        closeDisabled={loggingOut}
-        footer={
-          <>
-            <Button type="button" variant="secondary" appearance="action" onClick={() => setLogoutConfirmOpen(false)} disabled={loggingOut}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="button" variant="danger" appearance="action" onClick={() => void handleConfirmLogout()} loading={loggingOut}>
-              {loggingOut ? t('common.loading') : t('usage_stats.logout_confirm_action')}
-            </Button>
-          </>
-        }
-      >
-        <p className={styles.sessionSettingsConfirmText}>{t('usage_stats.logout_confirm_body')}</p>
-      </Modal>
-    </div>
+        onConfirm={handleConfirmLogout}
+      />
+    </>
   );
 }

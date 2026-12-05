@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { useCredentialEnterSave } from './useCredentialEnterSave'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Input } from '@/components/ui/Input'
+import { SwitchControl } from '@/components/ui/SwitchControl'
 import { ApiError } from '@/lib/api'
 import { parseCredentialPriority } from './CredentialPriorityEditor'
 import { isCredentialStatusToggleSupported } from './CredentialStatusToggle'
@@ -92,25 +94,27 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
       </>}>
       <form {...enterSave} className={styles.credentialEditForm} onSubmit={(event) => { event.preventDefault(); void save() }}>
         <p className={styles.credentialEditName}>{displayName}</p>
-        <Input label={t('usage_stats.credentials_edit_alias')} value={alias} maxLength={50} disabled={saving || readOnly}
+        <Input label={t('usage_stats.credentials_edit_alias')} variant="subtle" value={alias} maxLength={50} disabled={saving || readOnly}
           placeholder={t('usage_stats.credentials_alias_placeholder')}
           hint={t('usage_stats.credentials_edit_alias_hint')} onChange={(event) => setAlias(event.target.value)} />
         <div className={styles.credentialEditStatusRow}>
           <span>{t('usage_stats.credentials_edit_status')}</span>
-          <label className={`${styles.credentialActiveOnlySwitch} ${!statusSupported || saving || readOnly ? styles.credentialActiveOnlySwitchDisabled : ''}`}>
-            <span className={styles.credentialActiveOnlyLabel}>{t(enabled ? 'usage_stats.credentials_edit_enabled' : 'usage_stats.credentials_edit_disabled')}</span>
-            <input type="checkbox" checked={enabled} disabled={!statusSupported || saving || readOnly}
-              aria-label={t('usage_stats.credentials_edit_status')} onChange={(event) => setEnabled(event.target.checked)} />
-            <span className={styles.credentialActiveOnlyTrack} aria-hidden="true"><span className={styles.credentialActiveOnlyThumb} /></span>
-          </label>
+          <SwitchControl
+            checked={enabled}
+            disabled={!statusSupported || saving || readOnly}
+            label={t(enabled ? 'usage_stats.credentials_edit_enabled' : 'usage_stats.credentials_edit_disabled')}
+            ariaLabel={t('usage_stats.credentials_edit_status')}
+            variant="pill"
+            onChange={setEnabled}
+          />
         </div>
-        {!statusSupported && <p className="hint">{t('usage_stats.credentials_edit_unsupported')}</p>}
-        <Input label={t('usage_stats.credentials_edit_priority')} type="text" value={priority} disabled={saving || readOnly}
+        {!statusSupported && <p className={styles.credentialEditHint}>{t('usage_stats.credentials_edit_unsupported')}</p>}
+        <Input label={t('usage_stats.credentials_edit_priority')} variant="subtle" type="text" value={priority} disabled={saving || readOnly}
           hint={t('usage_stats.credentials_priority_order_hint')} onChange={(event) => setPriority(event.target.value)} />
         {selection.kind === 'ai-provider' && identity.type.trim().toLowerCase() === 'openai' &&
-          <p className="hint">{t('usage_stats.credentials_priority_openai_scope')}</p>}
-        {partial && <p className={styles.credentialEditPartial} role="status">{t('usage_stats.credentials_edit_partial')}</p>}
-        {error && <p className="error-box" role="alert">{error}</p>}
+          <p className={styles.credentialEditHint}>{t('usage_stats.credentials_priority_openai_scope')}</p>}
+        {partial && <InlineNotice variant="warning" role="status">{t('usage_stats.credentials_edit_partial')}</InlineNotice>}
+        {error && <InlineNotice variant="danger" role="alert">{error}</InlineNotice>}
       </form>
     </Modal>
   )

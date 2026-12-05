@@ -98,6 +98,8 @@ func TestPricingSyncPrefersLiteLLMOfficialProviderAliases(t *testing.T) {
 		{"dashscope", "qwen-plus", "alibaba-cn", 0.4, 1.2},
 		{"qwencloud", "qwen-plus", "alibaba", 0.4, 1.2},
 		{"qwen_ai_platform", "qwen-plus", "alibaba-cn", 0.4, 1.2},
+		{"bigmodel", "glm-5.3-flashx", "zhipuai", 0.285714, 1},
+		{"vertex_ai-openai_models", "gemma-4-26b-a4b-it-maas", "google-vertex", 0.15, 0.6},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			catalog := fmt.Sprintf(`{
@@ -177,12 +179,24 @@ func TestPricingSyncOfficialPriceBeforeMatchFormatting(t *testing.T) {
 
 func TestPricingSyncPreservesProviderFallbackOrder(t *testing.T) {
 	for _, source := range []string{"models-dev", "litellm"} {
+		bedrock, mantle := "amazon-bedrock", "amazon-bedrock-mantle"
+		if source == "litellm" {
+			bedrock, mantle = "bedrock", "bedrock_mantle"
+		}
 		for _, tc := range []struct {
 			name, provider, officialModel, fallback, model, input, output, requested, want string
 		}{
 			{"native_before_cloud", "openai", "gpt-4.1", "azure", "gpt_4_1", "2", "8", "gpt_4_1", "openai"},
 			{"cloud_when_native_unavailable", "openai", "gpt-4.1", "azure", "gpt_4_1", "null", "8", "gpt_4_1", "azure"},
-			{"third_party_exact_before_normalized", "openrouter", "gpt-4.1", "custom", "gpt_4_1", "2", "8", "gpt_4_1", "custom"},
+			{"third_party_exact_before_normalized", "openrouter", "gpt-4.1", "vercel", "gpt_4_1", "2", "8", "gpt_4_1", "vercel"},
+			{"bedrock_before_exact_vercel", bedrock, "Nova Micro", "vercel", "nova-micro", "2", "8", "nova-micro", "amazon-bedrock"},
+			{"vercel_when_bedrock_price_missing", bedrock, "Nova Micro", "vercel", "nova-micro", "null", "8", "nova-micro", "vercel"},
+			{"siliconflow_before_exact_openrouter", "siliconflow", "qwen3-32b", "openrouter", "qwen3_32b", "2", "8", "qwen3_32b", "siliconflow"},
+			{"openrouter_when_siliconflow_price_invalid", "siliconflow", "qwen3-32b", "openrouter", "qwen3_32b", "-1", "8", "qwen3_32b", "openrouter"},
+			{"native_before_mantle", "anthropic", "claude-sonnet", mantle, "claude_sonnet", "2", "8", "claude_sonnet", "anthropic"},
+			{"standard_bedrock_before_exact_mantle", bedrock, "claude-sonnet", mantle, "claude_sonnet", "2", "8", "claude_sonnet", "amazon-bedrock"},
+			{"standard_bedrock_before_mantle", bedrock, "openai.gpt-oss-120b", mantle, "openai.gpt-oss-120b", "2", "8", "openai.gpt-oss-120b", "amazon-bedrock"},
+			{"mantle_without_standard_bedrock", bedrock, "other-model", mantle, "openai.gpt-oss-120b", "2", "8", "openai.gpt-oss-120b", "amazon-bedrock-mantle"},
 			{"plan_zero_does_not_replace_api_price", "minimax-coding-plan", "minimax-m3", "openrouter", "minimax_m3", "0", "0", "minimax_m3", "openrouter"},
 			{"exact_plan_zero_does_not_replace_api_price", "minimax-coding-plan", "minimax_m3", "openrouter", "minimax-m3", "0", "0", "minimax_m3", "openrouter"},
 		} {

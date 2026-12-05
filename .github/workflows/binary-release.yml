@@ -17,7 +17,7 @@ jobs:
 
   binary-release-linux:
     needs: release-policy
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -240,7 +240,7 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     needs:
       - release-policy
       - binary-release-linux
@@ -282,7 +282,7 @@ jobs:
             ${{ steps.version_file.outputs.path }}
 
   update-homebrew-tap:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     needs: [release-policy, publish-release]
     steps:
       - name: Download binary package artifacts

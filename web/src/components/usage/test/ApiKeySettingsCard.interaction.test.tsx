@@ -274,6 +274,21 @@ describe('ApiKeySettingsCard interactions', () => {
     await expectNoTextTooltip(textElement(longApiKey.displayKey))
   })
 
+  it('masks a revealed key and removes reveal and copy when plaintext is hidden', async () => {
+    const save = vi.fn(async () => undefined)
+    await renderCard(vi.fn(), [apiKey], save)
+    await click(button('Show API key'))
+    expect(container.textContent).toContain(apiKey.apiKey)
+
+    await act(async () => root.render(<ApiKeySettingsCard apiKeys={[apiKey]} hideApiKeyPlaintext onSaveAlias={save} />))
+
+    expect(container.textContent).toContain(apiKey.displayKey)
+    expect(container.innerHTML).not.toContain(apiKey.apiKey)
+    expect(container.querySelector('button[aria-label="Show API key"], button[aria-label="Hide API key"], button[aria-label="Copy"]')).toBeNull()
+    await click(button('Edit credential'))
+    expect(document.querySelector('[role="dialog"] input')).toHaveProperty('value', apiKey.keyAlias)
+  })
+
   it('does not show a tooltip when the masked key is also used as the native name', async () => {
     await renderCard(vi.fn(), [{ ...longApiKey, keyAlias: '', label: longApiKey.displayKey }])
     const maskedTexts = textElements(longApiKey.displayKey)

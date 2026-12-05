@@ -4,7 +4,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { resolve } from 'node:path'
 import { compile } from 'sass'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QuotaAutoRefreshSettingsModal, QuotaInspectionModal } from '../CredentialsSection'
+import { QuotaInspectionModal } from '../inspection/QuotaInspectionModal'
+import { QuotaAutoRefreshSettingsForm } from '../inspection/QuotaAutoRefreshSettingsModal'
 import credentialStyles from '../CredentialSections.module.scss'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -48,12 +49,26 @@ describe('quota inspection select accessibility', () => {
       onStart={async () => undefined} onRefreshStatus={async () => undefined}
     />))
     const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!
+    expect(trigger.closest('label')).toBeNull()
     expect(trigger.getAttribute('aria-label')).toBe('usage_stats.rows_per_page: 10')
     await act(async () => trigger.click())
-    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(item => item.textContent === '20')!
-    await act(async () => option.click())
+    const rowsLabel = [...document.querySelectorAll<HTMLElement>('span')].find(item => item.textContent === 'usage_stats.rows_per_page')!
+    await act(async () => {
+      rowsLabel.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      rowsLabel.click()
+    })
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
+    await act(async () => trigger.click())
+    const pageSizeOption = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .find(item => item.textContent === '20')!
+    await act(async () => pageSizeOption.click())
     expect(trigger.getAttribute('aria-label')).toBe('usage_stats.rows_per_page: 20')
     expect(trigger.textContent).toBe('20')
+
+    // Verify shared PaginationBar navigation controls remain wired after page size changes.
+    const nextButton = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent === 'usage_stats.next_page')!
+    expect(nextButton.disabled).toBe(true)
   })
 
   it.each([
@@ -79,6 +94,12 @@ describe('quota inspection select accessibility', () => {
     expect(buttons[0].className).toContain('btn-action')
     expect(buttons[1].className).toContain(confirmVariant)
     expect(buttons[1].className).toContain('btn-action')
+    expect(buttons[1].disabled).toBe(false)
+
+    // Unchecking the only invalid account disables confirmation via ConfirmModal.confirmDisabled.
+    const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    await act(async () => checkbox.click())
+    expect(buttons[1].disabled).toBe(true)
   })
 
   it('uses the theme-aware failure color in quota workflow errors', async () => {
@@ -91,7 +112,7 @@ describe('quota inspection select accessibility', () => {
     expect(error.className).toContain(credentialStyles.credentialInlineError)
     expect(getComputedStyle(error).color).toBe('#f1b0a6')
 
-    await act(async () => root.render(<QuotaAutoRefreshSettingsModal
+    await act(async () => root.render(<QuotaAutoRefreshSettingsForm
       open enabled unit="hour" value="6" loading={false} saving={false} loaded error="Settings failed"
       onClose={() => undefined} onEnabledChange={() => undefined} onUnitChange={() => undefined}
       onValueChange={() => undefined} onSave={async () => undefined}
@@ -105,7 +126,7 @@ describe('quota inspection select accessibility', () => {
     const onValueChange = vi.fn()
     function Settings() {
       const [value, setValue] = useState(initialValue)
-      return <QuotaAutoRefreshSettingsModal
+      return <QuotaAutoRefreshSettingsForm
         open enabled unit="week" value={value} loading={false} saving={false} loaded error=""
         onClose={() => undefined} onEnabledChange={() => undefined} onUnitChange={() => undefined}
         onValueChange={next => { onValueChange(next); setValue(next) }} onSave={async () => undefined}
@@ -113,8 +134,16 @@ describe('quota inspection select accessibility', () => {
     }
     await act(async () => root.render(<Settings />))
     const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!
+    expect(trigger.closest('label')).toBeNull()
     const initialLabel = initialValue ? 'usage_stats.credentials_auto_refresh_weekday_1' : 'usage_stats.credentials_auto_refresh_select'
     expect(trigger.getAttribute('aria-label')).toBe(`usage_stats.credentials_auto_refresh_weekday: ${initialLabel}`)
+    await act(async () => trigger.click())
+    const weekdayLabel = [...document.querySelectorAll<HTMLElement>('span')].find(item => item.textContent === 'usage_stats.credentials_auto_refresh_weekday')!
+    await act(async () => {
+      weekdayLabel.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      weekdayLabel.click()
+    })
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
     await act(async () => trigger.click())
     const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
       .find(item => item.textContent === 'usage_stats.credentials_auto_refresh_weekday_3')!

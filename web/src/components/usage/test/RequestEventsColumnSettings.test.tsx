@@ -40,6 +40,14 @@ describe('RequestEvents column settings', () => {
   let restoreElementAnimate = () => undefined;
 
   beforeEach(() => {
+    const cancelAnimation = Animation.prototype.cancel;
+    // Happy DOM #2339：补齐浏览器取消动画时对 finished 拒绝的处理。
+    vi.spyOn(Animation.prototype, 'cancel').mockImplementation(function (this: Animation) {
+      void this.finished.catch((error: unknown) => {
+        if (!(error instanceof DOMException) || error.name !== 'AbortError') throw error;
+      });
+      cancelAnimation.call(this);
+    });
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     container = document.createElement('div');
     document.body.appendChild(container);

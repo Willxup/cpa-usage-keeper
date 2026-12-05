@@ -5,8 +5,7 @@ import { ApiError, fetchKeyAnalysis, fetchKeyAnalysisLatency, isCostsBusy, isUsa
 import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthSessionAPIKeySummary, UsageCustomRange, UsageTimeRange } from '@/lib/types';
 import { AnalysisPanel, TimeRangeControl } from '@/components/usage';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
-import { KeyViewerShell } from '@/features/key-viewer/KeyViewerShell';
-import type { KeyViewerPath } from '@/features/key-viewer/navigation';
+import { KeyViewerShell, type KeyViewerPageProps } from '@/features/key-viewer/KeyViewerShell';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { buildUsageStatsQueryKey, useThemeStore } from '@/stores';
 import {
@@ -15,20 +14,17 @@ import {
   type StoredUsageRangeState,
 } from '@/utils/usage/customRange';
 import { buildUsageRangeQuery } from '@/utils/usage/rangeQuery';
+import { Button } from '@/components/ui/Button';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import { loadKeyViewerTimeRange, persistKeyViewerTimeRange } from '@/features/key-viewer/timeRange';
-import styles from '@/features/key-viewer/KeyViewerShell.module.scss';
 
 const loadTimeRange = (): StoredUsageRangeState => {
   return loadKeyViewerTimeRange();
 };
 
-export interface KeyAnalysisPageProps {
-  apiKey?: AuthSessionAPIKeySummary;
-  onNavigate: (path: KeyViewerPath) => void;
-  onAuthRequired?: () => void;
-}
+export type KeyAnalysisPageProps = KeyViewerPageProps;
 
-export function KeyAnalysisPage({ apiKey, onNavigate, onAuthRequired }: KeyAnalysisPageProps) {
+export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequired }: KeyAnalysisPageProps) {
   const { t } = useTranslation();
   const isMobile = useMediaQuery('(max-width: 768px)');
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
@@ -171,6 +167,7 @@ export function KeyAnalysisPage({ apiKey, onNavigate, onAuthRequired }: KeyAnaly
 
   return (
     <KeyViewerShell
+      rankingEnabled={rankingEnabled}
       activePage="analysis"
       apiKey={apiKey}
       loading={analysisLoading && !currentAnalysis}
@@ -181,12 +178,17 @@ export function KeyAnalysisPage({ apiKey, onNavigate, onAuthRequired }: KeyAnaly
       onAuthRequired={onAuthRequired}
     >
       {displayAnalysisError && (
-        <div className={`${styles.errorBox} ${styles.errorBoxWithAction}`} role="alert">
-          <span>{displayAnalysisError}</span>
-          <button type="button" className={styles.errorRetryButton} onClick={() => void handleManualRefresh()}>
-            {t('common.retry')}
-          </button>
-        </div>
+        <InlineNotice
+          variant="danger"
+          role="alert"
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={() => void handleManualRefresh()}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          {displayAnalysisError}
+        </InlineNotice>
       )}
       <AnalysisPanel
         analysis={currentAnalysis}

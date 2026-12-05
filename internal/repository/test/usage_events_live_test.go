@@ -62,7 +62,7 @@ func TestUsageEventsLiveTextOrderAndHistoryBoundary(t *testing.T) {
 	if _, _, err := repository.InsertUsageEvents(db, late); err != nil {
 		t.Fatal(err)
 	}
-	added, _, _, err := repository.UsageEventsLiveIDBatch(db, filter, high, 100, emptyPricingSnapshotForTest())
+	added, _, _, err := repository.UsageEventsLiveIDBatch(db, filter, high, late[0].ID, 100, emptyPricingSnapshotForTest())
 	if err != nil || len(added) != 1 {
 		t.Fatalf("live batch: %+v, %v", added, err)
 	}
@@ -150,8 +150,44 @@ func TestUsageEventsLiveSnapshotUsesOneReaderSnapshotAcrossConcurrentCommit(t *t
 	if got.err != nil || got.high != first[0].ID || got.page.TotalCount != 1 || len(got.page.Events) != 1 || got.page.Events[0].ID != first[0].ID {
 		t.Fatalf("snapshot and high ID crossed commits: %+v", got)
 	}
-	rows, high, scanned, err := repository.UsageEventsLiveIDBatch(db, dto.UsageQueryFilter{}, got.high, 100, emptyPricingSnapshotForTest())
+	rows, high, scanned, err := repository.UsageEventsLiveIDBatch(db, dto.UsageQueryFilter{}, got.high, second[0].ID, 100, emptyPricingSnapshotForTest())
 	if err != nil || scanned != 1 || high != second[0].ID || len(rows) != 1 || rows[0].ID != second[0].ID {
 		t.Fatalf("committed event not recoverable after snapshot: rows=%+v high=%d scanned=%d err=%v", rows, high, scanned, err)
+	}
+}
+
+func TestUsageEventsLiveIDBatchRespectsUpperHighAcrossConcurrentWrites(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Now()
+	events := requestEventFixtureWithZeroFees([]entities.UsageEvent{
+		{Timestamp: now.Add(-5 * time.Minute), Model: "m1"},
+		{Timestamp: now.Add(-4 * time.Minute), Model: "m2"},
+		{Timestamp: now.Add(-3 * time.Minute), Model: "m3"},
+		{Timestamp: now.Add(-2 * time.Minute), Model: "m4"},
+		{Timestamp: now.Add(-1 * time.Minute), Model: "m5"},
+	})
+	if _, _, err := repository.InsertUsageEvents(db, events); err != nil {
+		t.Fatal(err)
+	}
+
+	// 表中已并发提交到 events[4]，但本轮固定上界为 events[2].ID，预扫必须严格止步于 upperHigh。
+	rows, high, scanned, err := repository.UsageEventsLiveIDBatch(db, dto.UsageQueryFilter{}, events[0].ID, events[2].ID, 100, emptyPricingSnapshotForTest())
+	if err != nil {
+		t.Fatalf("live id batch: %v", err)
+	}
+	if scanned != 2 || high != events[2].ID || len(rows) != 2 || rows[0].ID != events[1].ID || rows[1].ID != events[2].ID {
+		t.Fatalf("batch crossed upperHigh: rows=%+v high=%d scanned=%d wantMax=%d", rows, high, scanned, events[2].ID)
+	}
+
+	// 达到 upperHigh 后再次调用不得越界扫描后续并发提交。
+	rows, high, scanned, err = repository.UsageEventsLiveIDBatch(db, dto.UsageQueryFilter{}, events[2].ID, events[2].ID, 100, emptyPricingSnapshotForTest())
+	if err != nil || scanned != 0 || high != events[2].ID || len(rows) != 0 {
+		t.Fatalf("empty range after upperHigh should not scan: rows=%+v high=%d scanned=%d err=%v", rows, high, scanned, err)
+	}
+
+	// 上界范围内行被并发清理删除时返回 0 扫描量，供上层识别目标不可达。
+	rows, high, scanned, err = repository.UsageEventsLiveIDBatch(db, dto.UsageQueryFilter{}, events[4].ID, events[4].ID+10, 100, emptyPricingSnapshotForTest())
+	if err != nil || scanned != 0 || high != events[4].ID || len(rows) != 0 {
+		t.Fatalf("missing upperHigh range should return zero count: rows=%+v high=%d scanned=%d err=%v", rows, high, scanned, err)
 	}
 }

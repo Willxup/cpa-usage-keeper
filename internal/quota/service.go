@@ -16,6 +16,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// QuotaHistoryChangeNotifier 在限额观测写入或周期删除提交后非阻塞唤醒后台汇总。
+type QuotaHistoryChangeNotifier interface {
+	NotifyQuotaHistoryChanged()
+}
+
 type ServiceOptions struct {
 	RefreshWorkerLimit               int
 	QuotaUpstreamResponsesEnabled    bool
@@ -26,6 +31,8 @@ type ServiceOptions struct {
 	CodexQuotaHistoryHeartbeatInterval time.Duration
 	// CodexQuotaHistoryQueueSize 分别覆盖 Header 与可信主动查询两条有界队列容量，非正值使用生产默认值。
 	CodexQuotaHistoryQueueSize int
+	// QuotaHistoryChangeNotifier 在观测落库或周期删除提交后唤醒限额历史后台持久化汇总。
+	QuotaHistoryChangeNotifier QuotaHistoryChangeNotifier
 }
 
 type Service struct {
@@ -109,6 +116,8 @@ type Service struct {
 	codexQuotaHistoryLoad codexQuotaHistoryLoader
 	// codexQuotaHistoryListIdentities 批量确认 Header 来源属于活跃 Codex Credential。
 	codexQuotaHistoryListIdentities codexQuotaHistoryIdentityLister
+	// quotaHistoryChangeNotifier 在观测 flush 或周期删除提交后非阻塞唤醒后台聚合 runner。
+	quotaHistoryChangeNotifier QuotaHistoryChangeNotifier
 	// codexQuotaHistoryMu 同时保护 closing 检查和非阻塞发送，避免 stop/send 竞态。
 	codexQuotaHistoryMu sync.Mutex
 	// codexQuotaHistoryClosing 表示 runner 已停止接收任何新 history 候选。
@@ -129,7 +138,6 @@ type CheckResponse struct {
 	Subscription                        *SubscriptionInfo       `json:"subscription,omitempty"`
 	RateLimitResetCreditsAvailableCount *int                    `json:"rateLimitResetCreditsAvailableCount,omitempty"`
 	ClaudeResetGrants                   *ClaudeResetGrantStatus `json:"claudeResetGrants,omitempty"`
-	antigravityHasSeparateArgon         bool
 }
 
 // NewService 构造额度服务；窗口费用读取已存事件金额，不需要价格目录。
@@ -209,6 +217,7 @@ func NewServiceWithRegistryAndOptions(db *gorm.DB, registry ProviderRegistry, op
 		codexQuotaHistoryWrite:             repository.WriteCodexMainQuotaObservations,
 		codexQuotaHistoryLoad:              repository.LoadLatestQuotaHistoryState,
 		codexQuotaHistoryListIdentities:    repository.ListActiveCredentialUsageIdentitiesByAuthIndexes,
+		quotaHistoryChangeNotifier:         options.QuotaHistoryChangeNotifier,
 	}
 	go service.runUsageHeaderSnapshotWorker()
 	// history 拥有独立队列、timer 和稳定尾段，不能复用一分钟 cache worker 的 pending map。
@@ -355,25 +364,26 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 		}
 		return CheckResponse{}, false, err
 	}
-	// 主动查询只从真实 provider 的账号主窗口提取可信观察；其它窗口不参与历史。
-	if provider := normalizeIdentityType(identity.Type); provider == "codex" || provider == "claude" {
-		observations := BuildMainQuotaObservations(authIndex, providerOutput, time.Now())
-		if len(observations) > 0 && observations[0].Provider != provider {
-			observations = nil
+	// 主动查询以 identity.Type 为权威凭证类型，经注册表提取并投递限额历史观测；优先采用主额度响应到达时刻。
+	if provider := normalizeIdentityType(identity.Type); hasQuotaHistoryProvider(provider) {
+		observedAt := providerOutput.ObservedAt
+		if observedAt.IsZero() {
+			observedAt = time.Now()
 		}
+		observations := BuildQuotaHistoryObservations(provider, authIndex, providerOutput, observedAt)
 		if len(observations) > 0 && !s.tryAppendCodexQuotaHistoryObservations(observations, request.Source) {
 			// history 是 best-effort 统计链路，队列满或 shutdown 不能改变手动/定时/巡检刷新结果。
 			logrus.WithFields(logrus.Fields{
+				"provider":   provider,
 				"auth_index": authIndex,
 				"source":     refreshSourceLogValue(request.Source),
 			}).Warn("codex quota history active observation append skipped")
 		}
 	}
 	response := CheckResponse{
-		ID:                          authIndex,
-		Quota:                       NormalizeQuotaRows(providerOutput),
-		Subscription:                NormalizeSubscription(providerOutput),
-		antigravityHasSeparateArgon: antigravitySeparateArgonObserved(providerOutput),
+		ID:           authIndex,
+		Quota:        NormalizeQuotaRows(providerOutput),
+		Subscription: NormalizeSubscription(providerOutput),
 	}
 	if result, ok := providerOutput.Result.(ClaudeResult); ok && result.Usage != nil {
 		response.ClaudeResetGrants = result.Usage.ResetGrants

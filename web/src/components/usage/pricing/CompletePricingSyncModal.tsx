@@ -1,8 +1,12 @@
+import { Button } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { FormField } from '@/components/ui/FormField'
+import { InlineNotice } from '@/components/ui/InlineNotice'
+import { Input } from '@/components/ui/Input'
+import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { Modal } from '@/components/ui/Modal'
 import { ApiError, applyPricingSync, fetchPricingModels, fetchPricingSync } from '@/lib/api'
 import type { ModelPricingConfig, PricingBasePrices, PricingSyncFetchMatch, PricingSyncFetchResponse, PricingSyncSource } from '@/lib/types'
 import { readPricingSyncSource, storePricingSyncSource } from './pricingSyncSource'
@@ -224,33 +228,45 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
   const selectedCount = drafts.filter((draft) => draft.selected).length
   return <Modal open={open} width={1120} title={t('usage_stats.pricing_settings_sync_title')}
     closeDisabled={applying} onClose={close} footer={<div className={styles.footer}>
-      <Button type="button" appearance="action" variant="secondary" disabled={applying} onClick={close}>{t('common.cancel')}</Button>
-      <Button type="button" appearance="action" disabled={locked || applying || fetching || !preview || selectedCount === 0}
+      <Button type="button" appearance="action" variant="secondary" className={styles.actionButton} disabled={applying} onClick={close}>{t('common.cancel')}</Button>
+      <Button type="button" appearance="action" className={styles.actionButton} disabled={locked || applying || fetching || !preview || selectedCount === 0}
         loading={applying} onClick={() => void apply()}>{t('usage_stats.pricing_settings_sync_apply')}{preview ? `（${selectedCount}）` : ''}</Button>
     </div>}>
     <div ref={bodyRef} className={styles.body}>
       <div className={styles.toolbar}>
-        <label>{t('usage_stats.pricing_settings_sync_source')}
-          <Select className={styles.sourceSelect} fullWidth={false} value={source} dataAttributes={{ 'data-sync-source': true }} disabled={locked || applying} onChange={chooseSource}
-            ariaLabel={t('usage_stats.pricing_settings_sync_source')}
-            options={[{ value: 'models-dev', label: 'Models.dev' }, { value: 'litellm', label: 'LiteLLM' }]} />
-        </label>
-        <Button type="button" appearance="action" variant="secondary" disabled={locked || fetching || applying}
+        <FormField
+          as="div"
+          className={styles.sourceField}
+          label={t('usage_stats.pricing_settings_sync_source')}
+          labelClassName={styles.sourceLabel}
+        >
+          <Select
+            className={styles.sourceSelect}
+            triggerClassName={styles.sourceSelectTrigger}
+            fullWidth={false}
+            value={source}
+            dataAttributes={{ 'data-sync-source': true }}
+            disabled={locked || applying}
+            onChange={chooseSource}
+            options={[{ value: 'models-dev', label: 'Models.dev' }, { value: 'litellm', label: 'LiteLLM' }]}
+          />
+        </FormField>
+        <Button type="button" size="md" appearance="action" variant="secondary" className={`${styles.actionButton} ${styles.fetchButton}`} disabled={locked || fetching || applying}
           onClick={() => void loadPreview()}>{t('usage_stats.pricing_settings_sync_fetch')}</Button>
       </div>
       <p className={styles.note}>{t('usage_stats.pricing_settings_sync_scope')}</p>
       {preview ? <p className={styles.unit}>{t('usage_stats.pricing_settings_price_unit')}</p> : null}
-      {fetchError ? <p role="alert" className={styles.error}>{fetchError}</p> : null}
-      {fetching ? <p role="status" className={styles.empty}>{t('usage_stats.pricing_settings_sync_fetching')}</p>
-        : !preview ? <p role="status" className={styles.empty}>{t('usage_stats.pricing_settings_sync_empty')}</p> : <>
+      {fetchError ? <InlineNotice variant="danger" role="alert">{fetchError}</InlineNotice> : null}
+      {fetching ? <EmptyState variant="plain" role="status" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_fetching')} />
+        : !preview ? <EmptyState variant="plain" role="status" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_empty')} /> : <>
           <div className={styles.selection}>
             <span>{t('usage_stats.pricing_settings_sync_matches', { matched: drafts.length, selected: selectedCount })}</span>
             <div className={styles.actions}>
-              <Button type="button" appearance="action" variant="ghost" disabled={locked || applying}
+              <Button type="button" appearance="action" variant="ghost" className={styles.actionButton} disabled={locked || applying}
                 onClick={() => setDrafts((current) => current.map((draft) => ({ ...draft, selected: true })))}>
                 {t('usage_stats.pricing_settings_sync_select_all')}
               </Button>
-              <Button type="button" appearance="action" variant="ghost" disabled={locked || applying}
+              <Button type="button" appearance="action" variant="ghost" className={styles.actionButton} disabled={locked || applying}
                 onClick={() => setDrafts((current) => current.map((draft) => ({ ...draft, selected: false })))}>
                 {t('usage_stats.pricing_settings_sync_clear_selection')}
               </Button>
@@ -273,26 +289,41 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
               })}</p>
               <div className={styles.priceGrid}>{priceKeys.map((key) => {
                 const error = fieldErrors[`${index}.${key}`]
-                const errorId = `sync-${index}-${key}-error`
-                return <label key={key} className={styles.priceField}>
-                  <span>{t(`usage_stats.pricing_settings_${key}`)}</span>
-                  <input type="number" min={0} step="any" value={draft.prices[key]} disabled={locked || applying}
-                    data-sync-index={index} data-sync-price={key} aria-invalid={Boolean(error)}
-                    aria-describedby={error ? errorId : undefined}
-                    onChange={(event) => editPrice(index, key, event.target.value)} />
-                  <small>{t('usage_stats.pricing_settings_sync_current')}: {existing ? `$${existing.base_prices[key]}` : '—'}</small>
-                  {error ? <span id={errorId} className={styles.screenReaderOnly}>
-                    {t(`usage_stats.pricing_settings_error_${error === 'required' ? 'required' : 'invalid'}`)}
-                  </span> : null}
-                </label>
+                const errorText = error
+                  ? t(`usage_stats.pricing_settings_error_${error === 'required' ? 'required' : 'invalid'}`)
+                  : undefined
+                return <FormField
+                  key={key}
+                  as="label"
+                  id={`sync-${index}-${key}`}
+                  className={styles.priceField}
+                  label={t(`usage_stats.pricing_settings_${key}`)}
+                  labelClassName={styles.priceLabel}
+                  hint={<small>{t('usage_stats.pricing_settings_sync_current')}: {existing ? `$${existing.base_prices[key]}` : '—'}</small>}
+                  error={errorText}
+                  srOnlyError
+                >
+                  <Input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={draft.prices[key]}
+                    disabled={locked || applying}
+                    data-sync-index={index}
+                    data-sync-price={key}
+                    invalid={Boolean(error)}
+                    className={error ? styles.syncInvalid : undefined}
+                    onChange={(event) => editPrice(index, key, event.target.value)}
+                  />
+                </FormField>
               })}</div>
             </article>
-          })}</div> : <p className={styles.empty}>{t('usage_stats.pricing_settings_sync_no_matches')}</p>}
+          })}</div> : <EmptyState variant="plain" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_no_matches')} />}
           {preview.unmatched_models.length ? <details className={styles.unmatched}>
             <summary>{t('usage_stats.pricing_settings_sync_unmatched', { count: preview.unmatched_models.length })}</summary>
             <p>{preview.unmatched_models.join(' · ')} · {t('usage_stats.pricing_settings_sync_unmatched_hint')}</p>
           </details> : null}
-          {applyError ? <p role="alert" className={styles.error}>{applyError}</p> : null}
+          {applyError ? <InlineNotice variant="danger" role="alert">{applyError}</InlineNotice> : null}
         </>}
     </div>
   </Modal>

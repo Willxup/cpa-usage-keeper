@@ -1,0 +1,924 @@
+@use '../../styles/variables' as *;
+@use '../../styles/mixins' as *;
+@use './statCard';
+
+.errorBox {
+  padding: 10px;
+  background-color: rgba($error-color, 0.1);
+  border: 1px solid var(--error-color);
+  border-radius: $radius-sm;
+  color: var(--error-color);
+  font-size: 12px;
+}
+
+// Stats Layout
+// 首屏遮罩覆盖期间先维持透明占位，待遮罩揭开后再统一触发错峰入场。
+.overviewEnterPending {
+  opacity: 0;
+
+  @media (prefers-reduced-motion: reduce) {
+    opacity: 1;
+  }
+}
+
+.overviewEnterStep0 {
+  @include section-enter(0);
+}
+
+.overviewEnterStep1 {
+  @include section-enter(1);
+}
+
+.overviewEnterStep2 {
+  @include section-enter(2);
+}
+
+.statsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.primaryStatsRow {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  width: 100%;
+  min-height: 176px;
+
+  @include tablet {
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  @include mobile {
+    flex-direction: column;
+    min-height: 168px;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+}
+
+.dailyAverageSlot {
+  display: flex;
+  flex: 0 1 0;
+  min-width: 0;
+  margin-right: -14px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateX(-12px) scale(0.98);
+  transform-origin: left center;
+  transition:
+    flex-grow 220ms ease,
+    flex-basis 220ms ease,
+    max-height 220ms ease,
+    margin-right 220ms ease,
+    margin-bottom 220ms ease,
+    opacity 160ms ease,
+    transform 220ms ease;
+
+  > .dailyAverageCard {
+    flex: 1;
+    width: 100%;
+  }
+
+  @include tablet {
+    flex: 0 0 0;
+    scroll-snap-align: start;
+  }
+
+  @include mobile {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: 0;
+    margin-right: 0;
+    margin-bottom: -14px;
+    scroll-snap-align: none;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.primaryStatsRowExpanded {
+  .dailyAverageSlot {
+    flex-grow: 0.72;
+    margin-right: 0;
+    overflow: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(0) scale(1);
+  }
+
+  @include tablet {
+    .dailyAverageSlot {
+      flex-basis: calc(50% - 7px);
+      flex-grow: 0;
+    }
+  }
+
+  @include mobile {
+    .dailyAverageSlot {
+      flex-basis: auto;
+      flex-grow: 0;
+      max-height: 220px;
+      margin-bottom: 0;
+      transform: translateY(0) scale(1);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dailyAverageSlot {
+    transition: none;
+    transform: none;
+  }
+
+  .primaryStatsRowExpanded .dailyAverageSlot {
+    transform: none;
+  }
+}
+
+.primaryStatSlot {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+
+  > .statCard {
+    flex: 1;
+    width: 100%;
+  }
+
+  @include tablet {
+    flex: 0 0 calc(50% - 7px);
+    scroll-snap-align: start;
+  }
+
+  @include mobile {
+    flex: 0 0 auto;
+    width: 100%;
+    scroll-snap-align: none;
+  }
+}
+
+.secondaryStatsGrid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+
+  @include tablet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include mobile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.statCard.dailyAverageCard {
+  --accent-border: rgba(139, 92, 246, 0.36);
+  --stat-card-accent-strip: linear-gradient(
+    90deg,
+    transparent 0%,
+    #3b82f6 var(--stat-card-strip-corner-offset),
+    #8b5cf6 28%,
+    #f59e0b 48%,
+    transparent var(--stat-card-strip-fade-end)
+  );
+
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding-inline: 18px;
+  background:
+    radial-gradient(90% 120% at 0% 0%, rgba(59, 130, 246, 0.14), transparent 58%),
+    linear-gradient(180deg, rgba(139, 92, 246, 0.07), rgba(255, 255, 255, 0)),
+    var(--bg-primary);
+
+  @include desktop {
+    padding-inline: 22px;
+  }
+}
+
+.dailyAverageCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dailyAverageTitle {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.dailyAverageRangePill {
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: $radius-full;
+  border: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
+  background: color-mix(in srgb, var(--bg-secondary) 86%, transparent);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dailyAverageMetrics {
+  display: grid;
+  flex: 1;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.dailyAverageMetric {
+  --metric-accent: var(--primary-color);
+
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.dailyAverageMetricIcon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: $radius-md;
+  background: color-mix(in srgb, var(--metric-accent) 12%, var(--bg-primary));
+  color: var(--metric-accent);
+}
+
+.dailyAverageMetricCopy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dailyAverageMetricLabel {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dailyAverageMetricValue {
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dailyAverageCostHint {
+  color: var(--text-tertiary);
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.statCard {
+  @include statCard.base;
+}
+
+.primaryStatSlot {
+  .statValue {
+    font-size: 32px;
+  }
+}
+
+@include mobile {
+  .primaryStatSlot {
+    .statValue {
+      font-size: 28px;
+    }
+  }
+}
+
+.statCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.statLabelGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.statIconBadge {
+  width: 34px;
+  height: 34px;
+  border-radius: $radius-md;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 13px;
+  background: var(--accent);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+
+  svg {
+    display: block;
+  }
+}
+
+.statLabel {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.statValue {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.statMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.statMetaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.statMetaDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--text-secondary);
+}
+
+.statSubtle {
+  color: var(--text-tertiary);
+}
+
+.statTrend {
+  margin-top: auto;
+  background: var(--bg-tertiary);
+  border-radius: $radius-md;
+  padding: 8px;
+  height: 58px;
+  border: 1px solid var(--border-color);
+}
+
+.statTrendPlaceholder {
+  width: 100%;
+  height: 100%;
+  background: var(--bg-secondary);
+  border-radius: $radius-md;
+}
+
+.sparkline {
+  width: 100%;
+  height: 100% !important;
+}
+
+.recentActivitySection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.recentActivityToolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.recentActivityHeading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.recentActivityTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.recentActivityToolbarActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+
+  @include mobile {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+.recentActivityRange {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  @include mobile {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.recentActivityGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 530px), 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.overviewRealtimeUsageList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+}
+
+.overviewRealtimeUsageItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-color);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.overviewRealtimeUsageTopline,
+.overviewRealtimeUsageMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.overviewRealtimeUsageLabel {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overviewRealtimeUsageShare {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.overviewRealtimeUsageTrack {
+  position: relative;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+}
+
+.overviewRealtimeUsageBar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  min-width: 3px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #3b82f6, #14b8a6);
+}
+
+.overviewRealtimeUsageMeta {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.overviewRealtimeUsageMetaPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 4px 7px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  line-height: 1;
+}
+
+.overviewRealtimeUsageMetaLabel {
+  color: var(--text-tertiary);
+}
+
+.overviewRealtimeUsageMetaValue {
+  color: var(--text-secondary);
+}
+
+.overviewRealtimeEmpty {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+// Overview Activity cards share one fixed 7×52 grid and only vary metric semantics.
+.activityCard {
+  min-width: 0;
+  padding: var(--keeper-card-padding);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  --activity-heatmap-gap: 3px;
+  --activity-heatmap-idle: var(--border-secondary, #e5e7eb);
+}
+
+.tokenActivityCard {
+  --token-activity-level-1: #dbeafe;
+  --token-activity-level-2: #93c5fd;
+  --token-activity-level-3: #60a5fa;
+  --token-activity-level-4: #3b82f6;
+  --token-activity-level-5: #1d4ed8;
+}
+
+:global([data-theme='dark']) .tokenActivityCard {
+  // 两种主题都用浅→深表示 Token 量增加；暗色背景下收窄亮度范围以保留辨识度。
+  --token-activity-level-1: #60a5fa;
+  --token-activity-level-2: #3b82f6;
+  --token-activity-level-3: #2563eb;
+  --token-activity-level-4: #1d4ed8;
+  --token-activity-level-5: #1e40af;
+}
+
+.activityCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.activitySummary {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  min-width: 148px;
+  text-align: right;
+}
+
+.activitySummaryLabel {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.activitySummaryValue {
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tokenActivitySummaryValue {
+  color: #3b82f6;
+}
+
+.activitySummaryDetails {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.healthCountRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.healthCountDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+.healthCountDotSuccess {
+  background: #22c55e;
+}
+
+.healthCountDotFailure {
+  background: #ef4444;
+}
+
+
+.activityCardEmpty {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.activityHeatmapScroller {
+  width: 100%;
+  overflow: hidden;
+}
+
+.activityHeatmapGrid {
+  display: grid;
+  width: 100%;
+  max-width: 100%;
+  gap: var(--activity-heatmap-gap);
+  grid-template-columns: repeat(52, minmax(0, 1fr));
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  grid-auto-flow: column;
+  margin-left: auto;
+  margin-right: auto;
+  aspect-ratio: 52 / 7;
+}
+
+.activityHeatmapCell {
+  position: relative;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  width: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
+}
+
+.activityHeatmapBlock {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  transition:
+    transform 0.15s ease,
+    opacity 0.15s ease;
+
+  .activityHeatmapCell:hover &,
+  .activityHeatmapCell.activityHeatmapCellActive & {
+    transform: scaleY(1.6);
+    opacity: 0.85;
+  }
+}
+
+.activityHeatmapBlockIdle {
+  background-color: var(--activity-heatmap-idle, var(--border-secondary, #e5e7eb));
+}
+
+.activityTooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: var(--floating-surface, #ffffff);
+  background-image: none;
+  border: 1px solid var(--floating-border, #e5e7eb);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  box-shadow: var(--floating-shadow, 0 10px 24px rgba(0, 0, 0, 0.16));
+  z-index: $z-dropdown;
+  pointer-events: none;
+  color: var(--text-primary);
+  opacity: 1;
+  background-clip: padding-box;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+    border-top-color: var(--floating-surface, #ffffff);
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 6px solid transparent;
+    border-top-color: var(--floating-border, #e5e7eb);
+  }
+}
+
+.activityTooltipBelow {
+  bottom: auto;
+  top: calc(100% + 8px);
+
+  &::after {
+    top: auto;
+    bottom: 100%;
+    border-top-color: transparent;
+    border-bottom-color: var(--floating-surface, #ffffff);
+  }
+
+  &::before {
+    top: auto;
+    bottom: 100%;
+    border-top-color: transparent;
+    border-bottom-color: var(--floating-border, #e5e7eb);
+  }
+}
+
+.activityTooltipLeft {
+  left: 0;
+  transform: translateX(0);
+
+  &::after,
+  &::before {
+    left: 8px;
+    transform: none;
+  }
+}
+
+.activityTooltipRight {
+  left: auto;
+  right: 0;
+  transform: translateX(0);
+
+  &::after,
+  &::before {
+    left: auto;
+    right: 8px;
+    transform: none;
+  }
+}
+
+.activityTooltipTime {
+  color: var(--text-secondary);
+  display: block;
+  margin-bottom: 2px;
+}
+
+.activityTooltipStats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tokenActivityTooltipStats {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 2px 12px;
+  color: var(--text-secondary);
+
+  strong {
+    color: var(--text-primary);
+    font-weight: 700;
+  }
+}
+
+.healthTooltipSuccess {
+  color: var(--success-color, #22c55e);
+  font-weight: 700;
+}
+
+.healthTooltipFailure {
+  color: var(--danger-color, #ef4444);
+  font-weight: 700;
+}
+
+.healthTooltipRate {
+  color: var(--text-secondary);
+  margin-left: 2px;
+}
+
+.activityLegend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.activityLegendLabel {
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.activityLegendColors {
+  display: flex;
+  gap: 3px;
+}
+
+.activityLegendBlock {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+@include mobile {
+  .activityCard {
+    padding: 14px;
+    gap: 10px;
+    --activity-heatmap-gap: 2px;
+  }
+
+  .activitySummary {
+    width: 100%;
+    min-width: 0;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .activitySummaryDetails {
+    justify-content: flex-start;
+  }
+
+  .activityTooltip {
+    font-size: 10px;
+    padding: 4px 8px;
+  }
+
+  .activityLegendBlock {
+    width: 8px;
+    height: 8px;
+  }
+
+  .tokenActivityTooltipStats {
+    grid-template-columns: max-content;
+  }
+}

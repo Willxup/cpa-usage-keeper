@@ -1,11 +1,14 @@
+import { Button } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { FormField } from '@/components/ui/FormField'
+import { IconInfo, IconChevronDown } from '@/components/ui/icons'
+import { InlineNotice } from '@/components/ui/InlineNotice'
+import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { Modal } from '@/components/ui/Modal'
 import { ApiError, fetchPricingRecalculationOptions } from '@/lib/api'
 import type { ModelPricingConfig, PricingRecalculationOptions, PricingRecalculationTask, StartPricingRecalculationResponse } from '@/lib/types'
-import { IconInfo, IconChevronDown } from '@/components/ui/icons'
 import { buildPricingRecalculationHours } from './pricingRecalculationHours'
 import { PricingRuleCounts } from './PricingRuleCounts'
 import styles from './PricingRecalculationModal.module.scss'
@@ -193,10 +196,12 @@ export function PricingRecalculationModal({
   const showRangeOffsets = currentTask ? taskRangeHasDifferentOffsets(currentTask.start_at, currentTask.end_at) : false
 
   return <Modal open={open} width={720} title={t('usage_stats.pricing_recalculation_title')} onClose={onClose}
-    closeDisabled={starting || running} className={`${styles.modal} ${starting || running ? styles.runningModal : ''}`} footer={running ? undefined : currentTask ? <div className={styles.footer}><Button type="button" variant="secondary" appearance="action" data-recalculation-close
+    bodyPadding="flush" bodyClassName={styles.modalBody} footerClassName={styles.modalFooter}
+    hideCloseButton={starting || running} closeDisabled={starting || running}
+    footer={running ? undefined : currentTask ? <div className={styles.footer}><Button type="button" variant="secondary" appearance="action" className={styles.footerButton} data-recalculation-close
           onClick={onClose}>{t('usage_stats.pricing_recalculation_return')}</Button></div> : <div className={styles.footer}>
-          <Button type="button" variant="secondary" appearance="action" disabled={starting} onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="button" appearance="action" data-recalculation-start disabled={!canStart} loading={starting}
+          <Button type="button" variant="secondary" appearance="action" className={styles.footerButton} disabled={starting} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button type="button" appearance="action" className={styles.footerButton} data-recalculation-start disabled={!canStart} loading={starting}
             onClick={() => void start()}>{t('usage_stats.pricing_recalculation_start')}</Button>
         </div>}>
     <div className={styles.body}>
@@ -226,34 +231,54 @@ export function PricingRecalculationModal({
           ? t('usage_stats.pricing_recalculation_processed_total', { processed: currentTask.processed_count, total: currentTask.total_count })
           : t('usage_stats.pricing_recalculation_processed', { processed: currentTask.processed_count })}</p>
         {currentTask.status === 'running' ? <p className={styles.impact}><IconInfo size={16} />{t('usage_stats.pricing_recalculation_impact')}</p> : null}
-        {currentTask.status === 'completed' ? <p role="status" className={styles.success}>{t('usage_stats.pricing_recalculation_done')}</p> : null}
-        {currentTask.status === 'failed' ? <p role="alert" className={styles.failure}>
+        {currentTask.status === 'completed' ? <InlineNotice variant="success" role="status" className={styles.notice}>{t('usage_stats.pricing_recalculation_done')}</InlineNotice> : null}
+        {currentTask.status === 'failed' ? <InlineNotice variant="danger" role="alert" className={styles.notice}>
           {currentTask.error?.message || t('usage_stats.pricing_recalculation_failed')}
-          {' '}{t('usage_stats.pricing_recalculation_partial_kept')}</p> : null}
-        {connectionError ? <div role="status" className={styles.connection}>
-          <span>{t('usage_stats.pricing_recalculation_connection_lost')}</span>
-          <Button type="button" variant="secondary" appearance="action" onClick={() => void onRefreshCurrent()}>{t('common.retry')}</Button>
-        </div> : null}
+          {' '}{t('usage_stats.pricing_recalculation_partial_kept')}</InlineNotice> : null}
+        {connectionError ? <InlineNotice variant="warning" role="status" className={styles.notice}
+          action={<Button type="button" variant="secondary" appearance="action" className={styles.actionButton} onClick={() => void onRefreshCurrent()}>{t('common.retry')}</Button>}>
+          {t('usage_stats.pricing_recalculation_connection_lost')}
+        </InlineNotice> : null}
 
       </> : <>
         <p className={styles.intro}>{t('usage_stats.pricing_recalculation_intro')}</p>
         <div className={styles.range}>
           <div className={styles.startFields}>
-            <label>{t('usage_stats.pricing_recalculation_start_date')}
-              <Select dataAttributes={{ 'data-recalculation-date': true }} value={optionsLoading ? '' : selectedDate} placeholder={optionsLoading ? t('common.loading') : undefined} disabled={!dates.length || optionsLoading || reloading || starting}
-                ariaLabel={t('usage_stats.pricing_recalculation_start_date')}
+            <FormField
+              as="div"
+              className={`${styles.startField} ${styles.startDateField}`}
+              label={t('usage_stats.pricing_recalculation_start_date')}
+              labelClassName={styles.startFieldLabel}
+            >
+              <Select
+                dataAttributes={{ 'data-recalculation-date': true }}
+                triggerClassName={styles.startFieldTrigger}
+                value={optionsLoading ? '' : selectedDate}
+                placeholder={optionsLoading ? t('common.loading') : undefined}
+                disabled={!dates.length || optionsLoading || reloading || starting}
                 options={dates.map((date) => ({ value: date, label: date }))}
                 onChange={(date) => {
                   setSelectedDate(date)
                   setSelectedHour(hours.filter((hour) => hour.date === date).at(-1)?.value ?? '')
-                }} />
-            </label>
-            <label>{t('usage_stats.pricing_recalculation_start_hour')}
-              <Select dataAttributes={{ 'data-recalculation-hour': true }} value={optionsLoading ? '' : selectedHour} placeholder={optionsLoading ? t('common.loading') : undefined} disabled={!hoursOnDate.length || optionsLoading || reloading || starting}
-                ariaLabel={t('usage_stats.pricing_recalculation_start_hour')}
+                }}
+              />
+            </FormField>
+            <FormField
+              as="div"
+              className={`${styles.startField} ${styles.startHourField}`}
+              label={t('usage_stats.pricing_recalculation_start_hour')}
+              labelClassName={styles.startFieldLabel}
+            >
+              <Select
+                dataAttributes={{ 'data-recalculation-hour': true }}
+                triggerClassName={styles.startFieldTrigger}
+                value={optionsLoading ? '' : selectedHour}
+                placeholder={optionsLoading ? t('common.loading') : undefined}
+                disabled={!hoursOnDate.length || optionsLoading || reloading || starting}
                 options={hoursOnDate.map((hour) => ({ value: hour.value, label: hour.hourLabel }))}
-                onChange={setSelectedHour} />
-            </label>
+                onChange={setSelectedHour}
+              />
+            </FormField>
           </div>
           <span className={styles.rangeArrow} aria-hidden="true">→</span>
           <div className={styles.rangeEnd}><strong>{t('usage_stats.pricing_recalculation_until_now')}</strong></div>
@@ -267,15 +292,15 @@ export function PricingRecalculationModal({
             {models.map((model) => <SavedModelPricingPreview key={model.model} model={model} />)}
           </div>
         </details>
-        {options && !hours.length ? <p role="status" className={styles.muted}>{t('usage_stats.pricing_recalculation_no_data')}</p> : null}
-        {optionsError ? <p role="alert" className={styles.failure}>{optionsError}</p> : null}
-        {mismatch || requiresReconfirm ? <div role="alert" className={styles.failure}>
-          <span>{t('usage_stats.pricing_recalculation_config_changed')}</span>
-          <Button type="button" variant="secondary" appearance="action" data-recalculation-reload disabled={reloading}
-            onClick={() => void reloadConfirmation()}>{t('usage_stats.pricing_recalculation_reload')}</Button>
-        </div> : null}
-        {startAttempted && error && errorCode !== 'pricing_changed' && errorCode !== 'pricing_busy' ? <p role="alert" className={styles.failure}>{error}</p> : null}
-        {startAttempted && errorCode === 'pricing_busy' && !task ? <p role="status" className={styles.failure}>{t('usage_stats.pricing_recalculation_busy')}</p> : null}
+        {options && !hours.length ? <EmptyState variant="plain" compact role="status" className={styles.emptyState} title={t('usage_stats.pricing_recalculation_no_data')} /> : null}
+        {optionsError ? <InlineNotice variant="danger" role="alert" className={styles.notice}>{optionsError}</InlineNotice> : null}
+        {mismatch || requiresReconfirm ? <InlineNotice variant="warning" role="alert" className={styles.notice}
+          action={<Button type="button" variant="secondary" appearance="action" className={styles.actionButton} data-recalculation-reload disabled={reloading}
+            onClick={() => void reloadConfirmation()}>{t('usage_stats.pricing_recalculation_reload')}</Button>}>
+          {t('usage_stats.pricing_recalculation_config_changed')}
+        </InlineNotice> : null}
+        {startAttempted && error && errorCode !== 'pricing_changed' && errorCode !== 'pricing_busy' ? <InlineNotice variant="danger" role="alert" className={styles.notice}>{error}</InlineNotice> : null}
+        {startAttempted && errorCode === 'pricing_busy' && !task ? <InlineNotice variant="warning" role="status" className={styles.notice}>{t('usage_stats.pricing_recalculation_busy')}</InlineNotice> : null}
 
       </>}
     </div>
