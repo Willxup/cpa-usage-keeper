@@ -72,6 +72,7 @@ describe('demo endpoint contracts', () => {
     expect((await (await req('/pricing/models')).json()).models.find((m: { model: string }) => m.model === candidate.model).base_prices).toEqual(candidate.base_prices)
     expect((await req('/credentials', write('DELETE', { names: [invalid.file_name] }))).status).toBe(200)
     expect((await (await req('/usage/identities')).json()).identities.some((i: { id: string }) => i.id === invalid.auth_index)).toBe(false)
+    expect((await req(`/usage/identities/${invalid.auth_index}`)).status).toBe(404)
     d.close()
   })
 

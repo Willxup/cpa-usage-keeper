@@ -36,14 +36,18 @@ export class DemoData {
   private lastReplay = 0
   private readonly keyLabels = new Map<string, string>()
   private readonly identityLabels = new Map<string, string>()
+  private readonly disabledIdentities = new Set<string>()
   private readonly deletedIdentities = new Set<string>()
   private events: DemoEvent[]
   constructor(private readonly clock: () => number = Date.now, private readonly priceFor: (model: string) => ModelPricingConfig | undefined = () => undefined, samples?: Sample[]) {
     this.start = clock()
+    for (const [id, item] of demoIdentityById) {
+      if (item.disabled || item.quotaErrorStatus) this.disabledIdentities.add(id)
+    }
     samples ??= generateSamples(this.start)
     this.samples = samples
-    this.replay = samples.filter(e => e.age_seconds <= 3600).slice().reverse()
-    if (!this.replay.length) this.replay = samples.slice(0, 1)
+    this.replay = samples.filter(e => e.age_seconds <= 3600 && !this.disabledIdentities.has(e.identity)).slice().reverse()
+    if (!this.replay.length) this.replay = samples.filter(e => !this.disabledIdentities.has(e.identity)).slice(0, 1)
     this.events = samples.slice().reverse().map((sample, index) => this.event(sample, this.start - sample.age_seconds * second, index + 1))
   }
   private event(s: Sample, time: number, id: number): DemoEvent {
@@ -101,16 +105,35 @@ export class DemoData {
     this.identityLabels.set(id, alias || '')
     for (const event of this.events) if (event.identityId === id) event.source = alias || id
   }
+  setIdentityDisabled(id: string, disabled: boolean) {
+    if (disabled) this.disabledIdentities.add(id)
+    else if (!this.deletedIdentities.has(id) && !demoIdentityById.get(id)?.quotaErrorStatus) this.disabledIdentities.delete(id)
+  }
   markIdentityDeleted(id: string) {
     this.deletedIdentities.add(id)
+    this.disabledIdentities.add(id)
     for (const event of this.events) if (event.identityId === id) event.isDelete = true
+  }
+  private pickReplaySample(step: number): Sample | undefined {
+    const length = this.replay.length
+    if (!length) return undefined
+    const startIndex = (step - 1) % length
+    for (let offset = 0; offset < length; offset++) {
+      const candidate = this.replay[(startIndex + offset) % length]
+      if (!this.disabledIdentities.has(candidate.identity) && !this.deletedIdentities.has(candidate.identity)) {
+        return candidate
+      }
+    }
+    return undefined
   }
   all(): DemoEvent[] {
     const due = Math.max(this.lastReplay, Math.floor((this.clock() - this.start) / replayInterval), 0)
     // 极长时间离线后直接跳至有界尾段，不生成无意义的中间对象。
     const first = Math.max(this.lastReplay + 1, due - maxEvents + 1)
     if (this.replay.length) for (let i = first; i <= due; i++) {
-      this.events.push(this.event(this.replay[(i - 1) % this.replay.length], this.start + i * replayInterval, this.samples.length + i))
+      const sample = this.pickReplaySample(i)
+      if (!sample) continue
+      this.events.push(this.event(sample, this.start + i * replayInterval, this.samples.length + i))
     }
     this.lastReplay = due
     // 固定历史样本不被回放挤掉；只淘汰最早的回放记录，查询和统计共享同一保留集合。

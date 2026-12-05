@@ -48,7 +48,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
   const keyItem = (id: string) => ({ sourceType: 'native' as const, accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
-    if (!state || !definition) return null
+    if (!state || state.deleted || !definition) return null
     return { state, definition }
   }
   const identity = (id: string): UsageIdentity | null => {
@@ -344,7 +344,13 @@ export function createDemoTransport(clock: () => number = Date.now) {
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
       if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() })
-      if (method === 'GET' && path === '/usage/events/filters/sources') return json({ sources: [...identities.keys()].map(id => ({ value: id, label: identities.get(id)?.alias || id, displayName: identities.get(id)?.alias || id })) })
+      if (method === 'GET' && path === '/usage/events/filters/sources') {
+        const sources = [...identities.keys()]
+          .map(identity)
+          .filter((i): i is UsageIdentity => !!i && !i.is_deleted && i.total_requests > 0)
+          .map(i => ({ value: i.id, label: i.displayName || i.id, displayName: i.displayName || i.id }))
+        return json({ sources })
+      }
       if (method === 'GET' && path === '/usage/events/export') {
         const rows = data.query(p).slice().reverse().map(e => ({ id: e.id, timestamp: e.timestamp, api_key: e.api_key || '', cpa_api_key_id: e.keyId,
           source: e.source, source_type: e.source_type || '', auth_index: e.identityId, is_identity_deleted: identities.get(e.identityId)?.deleted ?? false,
@@ -396,9 +402,9 @@ export function createDemoTransport(clock: () => number = Date.now) {
             ...(has_more ? { next_cursor: page.at(-1)!.id } : {}),
           })
         }
-        if (identityMatch[2] === 'stats/reset' && method === 'POST') { state.resetAt = clock(); return json(identity(id)) }
-        if (!identityMatch[2] && method === 'PATCH') { state.alias = typeof body.alias === 'string' ? body.alias : null; data.setIdentityAlias(id, state.alias); return json(identity(id)) }
-        if (!identityMatch[2] && method === 'GET') return json(identity(id))
+        if (identityMatch[2] === 'stats/reset' && method === 'POST') { state.resetAt = clock(); return json(identity(id)!) }
+        if (!identityMatch[2] && method === 'PATCH') { state.alias = typeof body.alias === 'string' ? body.alias : null; data.setIdentityAlias(id, state.alias); return json(identity(id)!) }
+        if (!identityMatch[2] && method === 'GET') return json(identity(id)!)
       }
       if (method === 'GET' && path === '/usage/api-keys/options') {
         const rows = p.get('scope') === 'realtime' ? data.all().filter(e => e.time >= clock() - (parseInt(p.get('window') || '15') || 15) * 60000) : data.query(p)
@@ -411,8 +417,34 @@ export function createDemoTransport(clock: () => number = Date.now) {
       if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(clock()), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] })
       if (path === '/auth/sessions/demo-session' && method === 'PATCH') { sessionAlias = String(body.alias || ''); return json({ id: 'demo-session', kind: 'admin', role: 'admin', current: true, alias: sessionAlias }) }
       if (path === '/auth/sessions/demo-session' && method === 'DELETE') { logout(); return json({}) }
-      if (path === '/credentials/status' && method === 'PATCH') { const names = Array.isArray(body.names) ? body.names.map(String) : []; for (const name of names) { const state = identities.get(name.replace(/\.json$/, '')); if (state) state.disabled = Boolean(body.disabled) } return json({ names, affected: names.filter(n => identities.has(n.replace(/\.json$/, ''))).length }) }
-      if (path === '/credentials' && method === 'DELETE') { const names = Array.isArray(body.names) ? body.names.map(String) : []; for (const name of names) { const id = name.replace(/\.json$/, ''), state = identities.get(id); if (state) { state.deleted = true; data.markIdentityDeleted(id) } } return json({ names, affected: names.filter(n => identities.has(n.replace(/\.json$/, ''))).length }) }
+      if (path === '/credentials/status' && method === 'PATCH') {
+        const names = Array.isArray(body.names) ? body.names.map(String).filter(Boolean) : []
+        if (!names.length || typeof body.disabled !== 'boolean') return error('names and disabled are required', 400)
+        let affected = 0
+        for (const name of names) {
+          const id = name.replace(/\.json$/, ''), found = activeIdentity(id)
+          if (found && found.definition.authType === 1) {
+            found.state.disabled = body.disabled
+            data.setIdentityDisabled(id, found.state.disabled)
+            affected++
+          }
+        }
+        return json({ names, affected })
+      }
+      if (path === '/credentials' && method === 'DELETE') {
+        const names = Array.isArray(body.names) ? body.names.map(String).filter(Boolean) : []
+        if (!names.length) return error('names are required', 400)
+        let affected = 0
+        for (const name of names) {
+          const id = name.replace(/\.json$/, ''), found = activeIdentity(id)
+          if (found && found.definition.authType === 1) {
+            found.state.deleted = true
+            data.markIdentityDeleted(id)
+            affected++
+          }
+        }
+        return json({ names, affected })
+      }
       const credentialMatch = /^\/(credentials|ai-providers)\/([^/]+)\/(status|priority)$/.exec(path)
       if (credentialMatch && method === 'PATCH') {
         const targetKind = credentialMatch[1], id = decodeURIComponent(credentialMatch[2]), found = activeIdentity(id)
@@ -424,6 +456,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
           }
           if (typeof body.disabled !== 'boolean') return error('disabled is required', 400)
           found.state.disabled = body.disabled
+          data.setIdentityDisabled(id, found.state.disabled)
           return json({ auth_index: id, disabled: found.state.disabled })
         }
         if (targetKind === 'ai-providers' && !AI_PROVIDER_PRIORITY_SUPPORTED_TYPES.has(found.definition.type.toLowerCase())) {

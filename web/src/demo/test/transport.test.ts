@@ -281,6 +281,58 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('stops replay and preserves marked history after credential mutations', async () => {
+    let now = Date.parse('2026-11-13T12:34:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const get = async (path: string) => (await d.request(api + path)).json()
+
+    // 6. 禁用和删除真正阻断实时回放，并同步筛选器、404 与历史导出
+    const initialSources = (await get('/usage/events/filters/sources')).sources.map((s: { value: string }) => s.value)
+    expect(initialSources).not.toContain('codex-paused')
+    expect(initialSources).toContain('codex-pro20')
+    expect(initialSources).toContain('codex-expired')
+
+    await d.request(api + '/credentials/codex-pro20/status', payload('PATCH', { disabled: true }))
+    const countBeforeReplay = d.data.all().filter(e => e.identityId === 'codex-pro20').length
+    now += 200 * 8000
+    expect(d.data.all().filter(e => e.identityId === 'codex-pro20').length).toBe(countBeforeReplay)
+
+    await d.request(api + '/credentials', payload('DELETE', { names: ['codex-expired.json', 'codex-plus.json'] }))
+    const afterDeleteSources = (await get('/usage/events/filters/sources')).sources.map((s: { value: string }) => s.value)
+    expect(afterDeleteSources).not.toContain('codex-expired')
+    expect(afterDeleteSources).not.toContain('codex-plus')
+
+    const plusCountBefore = d.data.all().filter(e => e.identityId === 'codex-plus').length
+    now += 100 * 8000
+    expect(d.data.all().filter(e => e.identityId === 'codex-plus').length).toBe(plusCountBefore)
+
+    // 已删除身份的单条路由全部返回 404
+    expect((await d.request(api + '/usage/identities/codex-plus')).status).toBe(404)
+    expect((await d.request(api + '/usage/identities/codex-plus', payload('PATCH', { alias: 'Nope' }))).status).toBe(404)
+    expect((await d.request(api + '/usage/identities/codex-plus/errors')).status).toBe(404)
+    expect((await d.request(api + '/usage/identities/codex-plus/stats/reset', { method: 'POST' })).status).toBe(404)
+    expect((await d.request(api + '/credentials/codex-plus/status', payload('PATCH', { disabled: false }))).status).toBe(404)
+    expect((await d.request(api + '/credentials/codex-plus/priority', payload('PATCH', { priority: 1 }))).status).toBe(404)
+    expect((await d.request(api + '/quota/refresh/codex-plus')).status).toBe(404)
+    expect((await d.request(api + '/quota/reset', payload('POST', { auth_index: 'codex-plus' }))).status).toBe(404)
+    expect((await d.request(api + '/quota/reset-credits/codex-plus')).status).toBe(404)
+    expect((await d.request(api + '/quota/history/codex-plus')).status).toBe(404)
+
+    const cacheAfterDelete = await (await d.request(api + '/quota/cache', payload('POST', { auth_indexes: ['codex-plus', 'claude-max20'] }))).json()
+    expect(cacheAfterDelete.items.map((item: { auth_index: string }) => item.auth_index)).toEqual(['claude-max20'])
+    const refreshAfterDelete = await (await d.request(api + '/quota/refresh', payload('POST', { auth_indexes: ['codex-plus', 'claude-max20'] }))).json()
+    expect(refreshAfterDelete.tasks.map((t: { authIndex: string }) => t.authIndex)).toEqual(['claude-max20'])
+    expect(refreshAfterDelete.rejected).toEqual([{ authIndex: 'codex-plus', error: 'not_found' }])
+
+    const exported = await get('/usage/events/export?range=today&format=json')
+    const deletedExportRow = exported.events.find((e: { auth_index: string }) => e.auth_index === 'codex-plus')
+    expect(deletedExportRow.is_identity_deleted).toBe(true)
+    const deletedEventRow = (await get('/usage/events?range=today&source=codex-plus&page_size=1')).events[0]
+    expect(deletedEventRow.isDelete).toBe(true)
+    d.close()
+  })
+
   it('persists edits and simulated tasks only until refresh, and returns local downloads', async () => {
     let now = Date.parse('2026-11-13T12:00:00Z')
     const d = createDemoTransport(() => now)
