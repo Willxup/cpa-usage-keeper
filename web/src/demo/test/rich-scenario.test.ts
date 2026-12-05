@@ -178,24 +178,17 @@ describe('rich demo scenarios', () => {
       ['seven_day', 'Weekly'],
     ])
 
-    // Antigravity quota_group 分组结构与组内真实模型消耗
-    // Antigravity：Ultra 无独立 Gemini 4 Argon 分组（并入共享 Gemini 池）；Pro 具有独立 Argon 周限额分组
-    const agUltra = byId.get('antigravity-ultra')!.quota!
-    expect(agUltra.quota.every((row: UsageQuotaRow) => row.scope === 'quota_group' && typeof row.groupKey === 'string' && typeof row.groupLabel === 'string' && typeof row.remainingFraction === 'number' && row.usedPercent === undefined)).toBe(true)
-    expect(agUltra.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-models')).toBe(true)
-    expect(agUltra.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon')).toBe(false)
-    expect(agUltra.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-claude-and-gpt-models')).toBe(true)
-    expect(agUltra.quota).toHaveLength(4)
-    expect(agUltra.quota.some((row: UsageQuotaRow) => (row.window_usage_tokens ?? 0) > 0 && (row.window_usage_cost ?? 0) > 0)).toBe(true)
-
-    const agPro = byId.get('antigravity-pro')!.quota!
-    expect(agPro.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-models')).toBe(true)
-    expect(agPro.quota.filter((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon').map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
-      ['bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly', 'Weekly'],
-    ])
-    expect(agPro.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-claude-and-gpt-models')).toBe(true)
-    expect(agPro.quota).toHaveLength(5)
-    expect(agPro.quota.find((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon')!.window_usage_tokens).toBeGreaterThan(0)
+    // Antigravity：对齐 main（6eeb0462），Ultra 与 Pro 均仅返回 Gemini Models 与 Claude and GPT models 两个规范分组
+    for (const id of ['antigravity-ultra', 'antigravity-pro']) {
+      const ag = byId.get(id)!.quota!
+      expect(ag.quota.every((row: UsageQuotaRow) => row.scope === 'quota_group' && typeof row.groupKey === 'string' && typeof row.groupLabel === 'string' && typeof row.remainingFraction === 'number' && row.usedPercent === undefined)).toBe(true)
+      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-models')).toBe(true)
+      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon')).toBe(false)
+      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-claude-and-gpt-models')).toBe(true)
+      expect(ag.quota).toHaveLength(4)
+      expect(ag.quota.find((row: UsageQuotaRow) => row.key === 'bucket.antigravity-gemini-models.gemini-5h')!.window_usage_tokens).toBeGreaterThan(0)
+      expect(ag.quota.find((row: UsageQuotaRow) => row.key === 'bucket.antigravity-gemini-models.gemini-weekly')!.window_usage_cost).toBeGreaterThan(0)
+    }
 
     // Kimi limits.* + 顶层 usage Weekly 结构
     const kimi = byId.get('kimi-code')!.quota!
@@ -222,8 +215,23 @@ describe('rich demo scenarios', () => {
     // 失效演示凭据在 cache 返回 failed 401
     expect(byId.get('codex-expired')).toMatchObject({ status: 'failed', http_status_code: 401 })
 
-    // Codex & Claude Quota History 区间统计校验，非 Codex/Claude 返回 400
+    // Codex、Claude 与 Antigravity Quota History 区间统计校验，Kimi 等不支持类型返回 400
+    expect((await demo.request(base + '/quota/history/kimi-code')).status).toBe(400)
     expect((await demo.request(base + '/quota/history/antigravity-ultra?window_role=primary')).status).toBe(400)
+    const agHistory = await get('/quota/history/antigravity-ultra')
+    expect(agHistory.windows.map((w: { window_role: string; group_label?: string }) => [w.window_role, w.group_label])).toEqual([
+      ['gemini_5h', 'Gemini'],
+      ['gemini_weekly', 'Gemini'],
+      ['claude_gpt_5h', 'Claude & GPT'],
+      ['claude_gpt_weekly', 'Claude & GPT'],
+    ])
+    expect(agHistory.selected_window).toMatchObject({ window_role: 'gemini_5h', group_key: 'antigravity-gemini-models' })
+    expect(agHistory.cycles[0].usage_ready).toBe(true)
+    expect(agHistory.cycles[0].usage.total_tokens).toBeGreaterThan(0)
+    expect(agHistory.cycles[0].last_remaining_percent).toBe(Math.round(byId.get('antigravity-ultra')!.quota!.quota[0].remainingFraction! * 100))
+    const agClaudePoolHistory = await get('/quota/history/antigravity-ultra?window_role=claude_gpt_5h')
+    expect(agClaudePoolHistory.cycles[0].last_remaining_percent).toBe(100)
+    expect(agClaudePoolHistory.cycles[0].transitions).toEqual([])
     expect((await demo.request(base + '/quota/history/codex-pro20?window_role=invalid')).status).toBe(400)
     expect((await get('/quota/history/codex-pro20?window_role=secondary')).selected_window).toBeNull()
     expect((await get('/quota/history/claude-max20?window_role=primary')).selected_window).toBeNull()

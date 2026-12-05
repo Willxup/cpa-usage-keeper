@@ -170,7 +170,7 @@ describe('demo endpoint contracts', () => {
       ['POST /usage/events/:param/request-log/download-token', () => ['/usage/events/1/request-log/download-token', { method: 'POST' }]],
     ])
 
-    const adminProbes = new Map<string, (ctx: { eventId: string; model: string; revision: number; recalcStart: string }) => [string, RequestInit?]>([
+    const adminProbes = new Map<string, (ctx: { eventId: string; cycleId: number; model: string; revision: number; recalcStart: string }) => [string, RequestInit?]>([
       ['GET /startup/status', () => ['/startup/status']],
       ['GET /auth/session', () => ['/auth/session']],
       ['POST /auth/login', () => ['/auth/login', write('POST', { password: DEMO_PASSWORD })]],
@@ -194,7 +194,7 @@ describe('demo endpoint contracts', () => {
       ['POST /usage/identities/:param/stats/reset', () => ['/usage/identities/codex-plus/stats/reset', { method: 'POST' }]],
       ['POST /quota/cache', () => ['/quota/cache', write('POST', { auth_indexes: ['codex-pro20'] })]],
       ['GET /quota/history/:param', () => ['/quota/history/codex-pro20?window_role=primary']],
-      ['DELETE /quota/history/:param/cycles/:param', () => ['/quota/history/codex-pro20/cycles/2', { method: 'DELETE' }]],
+      ['DELETE /quota/history/:param/cycles/:param', ctx => [`/quota/history/codex-pro20/cycles/${ctx.cycleId}`, { method: 'DELETE' }]],
       ['POST /quota/refresh', () => ['/quota/refresh', write('POST', { auth_indexes: ['codex-pro20'] })]],
       ['GET /quota/inspection', () => ['/quota/inspection']],
       ['POST /quota/inspection', () => ['/quota/inspection', { method: 'POST' }]],
@@ -258,7 +258,8 @@ describe('demo endpoint contracts', () => {
     const eventId = (await (await req('/usage/events?range=7d&page_size=1')).json()).events[0].id
     const pricing = await (await req('/pricing/models')).json()
     const recalcOpts = await (await req('/pricing/recalculations/options')).json()
-    const ctx = { eventId, model: pricing.models[0].model as string, revision: pricing.config_revision as number, recalcStart: recalcOpts.latest_start as string }
+    const history = await (await req('/quota/history/codex-pro20')).json()
+    const ctx = { eventId, cycleId: history.cycles[1].id, model: pricing.models[0].model as string, revision: pricing.config_revision as number, recalcStart: recalcOpts.latest_start as string }
 
     for (const [signature, build] of controlledUnsupported) {
       const [urlPath, init] = build()

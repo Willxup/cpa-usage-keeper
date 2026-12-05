@@ -404,6 +404,27 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('keeps quota cycle identities and deletions across a reset', async () => {
+    let now = Date.parse('2026-12-04T12:00:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const path = api + '/quota/history/antigravity-ultra'
+    const read = async (role: string) => (await d.request(path + '?window_role=' + role)).json()
+    const before = (await read('gemini_5h')).cycles[0]
+    const sibling = (await read('claude_gpt_5h')).cycles[0]
+    expect((await d.request(path + '/cycles/' + before.id, { method: 'DELETE' })).status).toBe(200)
+    expect((await read('gemini_5h')).selected_window.has_current_cycle).toBe(false)
+
+    now = Date.parse(before.reset_at) + 1000
+    const after = await read('gemini_5h')
+    expect(after.selected_window.has_current_cycle).toBe(true)
+    expect(after.cycles).toHaveLength(1)
+    expect(after.cycles[0]).toMatchObject({ status: 'current', window_started_at: before.reset_at })
+    expect(after.cycles[0].id).not.toBe(before.id)
+    expect((await read('claude_gpt_5h')).cycles[1]).toMatchObject({ status: 'completed', id: sibling.id, reset_at: sibling.reset_at })
+    d.close()
+  })
+
   it('persists edits and simulated tasks only until refresh, and returns local downloads', async () => {
     let now = Date.parse('2026-11-13T12:00:00Z')
     const d = createDemoTransport(() => now)
@@ -417,9 +438,9 @@ describe('in-memory demo transport', () => {
     expect(await get(`/usage/identities/${id}`)).toMatchObject({ alias: 'Example alias', priority: 7, disabled: true })
     await d.request(api + '/usage/api-keys/key-1', payload('PATCH', { keyAlias: 'Example key' }))
     expect((await get('/usage/api-keys/settings')).items.find((k: { id: string }) => k.id === 'key-1').keyAlias).toBe('Example key')
-    const before = (await get('/quota/history/' + id)).cycles.length
-    await d.request(api + `/quota/history/${id}/cycles/2`, { method: 'DELETE' })
-    expect((await get('/quota/history/' + id)).cycles.length).toBe(before - 1)
+    const before = (await get('/quota/history/' + id)).cycles
+    await d.request(api + `/quota/history/${id}/cycles/${before[1].id}`, { method: 'DELETE' })
+    expect((await get('/quota/history/' + id)).cycles.length).toBe(before.length - 1)
     await d.request(api + '/quota/refresh', payload('POST', { auth_indexes: [id] }))
     expect(await get('/quota/refresh/' + id)).toMatchObject({ status: 'completed' })
     const prices = await get('/pricing/models'), model = prices.models[0]

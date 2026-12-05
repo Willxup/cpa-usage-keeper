@@ -140,38 +140,18 @@ export function createDemoTransport(clock: () => number = Date.now) {
     const subscription = definition?.plan ? { provider: definition.provider, plan: definition.plan } : undefined
     if (definition?.type === 'antigravity') {
       const frac = (pctUsed: number) => Number(((100 - pctUsed) / 100).toFixed(4))
-      const isUltra = definition.plan === 'ultra' || definition.plan === 'ultra-lite'
       const isAnyGemini = (m: string) => m.startsWith('gemini-')
-      const isGeminiMain = (m: string) => m.startsWith('gemini-') && m !== 'gemini-4-argon'
-      const isArgon = (m: string) => m === 'gemini-4-argon'
       const isClaudeGpt = (m: string) => m.startsWith('claude-') || m.startsWith('gpt-')
-      const geminiFilter = isUltra ? isAnyGemini : isGeminiMain
-      const hasGeminiPool = definition.models.some(geminiFilter)
+      const hasGeminiPool = definition.models.some(isAnyGemini)
       const gemini5hUsed = hasGeminiPool ? used5h : 0
       const geminiWeeklyUsed = hasGeminiPool ? usedWeekly : 0
+      // main 已移除独立 Argon 组（6eeb0462），全部 gemini-* 模型统一归入 Gemini Models 共享池。
       const rows: UsageQuotaRow[] = [
-        { key: 'bucket.antigravity-gemini-models.gemini-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Models within this group: Gemini Flash, Gemini Pro', remainingFraction: frac(gemini5hUsed), window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, geminiFilter) },
-        { key: 'bucket.antigravity-gemini-models.gemini-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Models within this group: Gemini Flash, Gemini Pro', remainingFraction: frac(geminiWeeklyUsed), window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, geminiFilter) },
+        { key: 'bucket.antigravity-gemini-models.gemini-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Models within this group: Gemini Flash, Gemini Pro', remainingFraction: frac(gemini5hUsed), window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isAnyGemini) },
+        { key: 'bucket.antigravity-gemini-models.gemini-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Models within this group: Gemini Flash, Gemini Pro', remainingFraction: frac(geminiWeeklyUsed), window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isAnyGemini) },
         { key: 'bucket.antigravity-claude-and-gpt-models.3p-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude and GPT models', groupDescription: 'Models within this group: Claude Opus, Claude Sonnet, GPT-OSS', remainingFraction: 1, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isClaudeGpt) },
         { key: 'bucket.antigravity-claude-and-gpt-models.3p-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude and GPT models', groupDescription: 'Models within this group: Claude Opus, Claude Sonnet, GPT-OSS', remainingFraction: 1, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isClaudeGpt) },
       ]
-      if (!isUltra) {
-        const hasArgon = definition.models.includes('gemini-4-argon')
-        const argonWeeklyUsed = hasArgon ? (hasGeminiPool ? Math.max(14, usedWeekly - 18) : usedWeekly) : 0
-        rows.push({
-          key: 'bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly',
-          label: 'Weekly',
-          scope: 'quota_group',
-          metric: 'weekly',
-          groupKey: 'antigravity-gemini-4-argon',
-          groupLabel: 'Gemini 4 Argon',
-          groupDescription: 'For paid Pro plans, Argon quota is separate. Higher Argon quota (included as part of the larger Gemini quota bucket) is available on Ultra plans.',
-          remainingFraction: frac(argonWeeklyUsed),
-          window: { seconds: 604800 },
-          resetAt: iso(resetWeekly),
-          ...windowUsage(id, resetWeekly, 604800, isArgon),
-        })
-      }
       return { id, ...(subscription ? { subscription } : {}), quota: rows } satisfies UsageQuotaCheckResponse
     }
     if (definition?.type === 'kimi-ai' || definition?.type === 'kimi') {
@@ -249,20 +229,60 @@ export function createDemoTransport(clock: () => number = Date.now) {
       results,
     } satisfies UsageQuotaInspectionStatusResponse
   }
-  const history = (id: string, roleName: string | null): CodexQuotaHistoryResponse => {
+  type HistoryWindowSpec = {
+    window_role: string
+    group_key?: string
+    group_label?: string
+    window_kind: 'five_hour' | 'weekly'
+    window_seconds: number
+    roleCode: number
+    modelFilter?: (model: string) => boolean
+    currentUsed: () => number
+  }
+  const historySpecs = (id: string): HistoryWindowSpec[] => {
     const definition = demoIdentityById.get(id)
-    const windows = definition?.type === 'codex' && isCodexWeeklyOnly(definition.plan)
-      ? [{ window_role: 'primary' as const, window_kind: 'weekly' as const, window_seconds: 604800, has_current_cycle: !deletedCycles.has(`${id}:1`), last_observed_at: iso(clock()) }]
-      : definition?.type === 'claude' && isClaudeWeeklyOnly(definition.plan)
-        ? [{ window_role: 'secondary' as const, window_kind: 'weekly' as const, window_seconds: 604800, has_current_cycle: !deletedCycles.has(`${id}:3`), last_observed_at: iso(clock()) }]
-        : (['primary', 'secondary'] as const).map((window_role, i) => ({ window_role, window_kind: (i ? 'weekly' : 'five_hour') as 'weekly' | 'five_hour', window_seconds: i ? 604800 : 18000, has_current_cycle: !deletedCycles.has(`${id}:${i ? 3 : 1}`), last_observed_at: iso(clock()) }))
-    const selected = roleName ? (windows.find(w => w.window_role === roleName) ?? null) : (windows[0] ?? null)
-    if (!selected) return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
-    const width = selected.window_seconds * 1000
+    if (definition?.type === 'antigravity') {
+      const isGemini = (model: string) => model.startsWith('gemini-')
+      const isClaudeGpt = (model: string) => model.startsWith('claude-') || model.startsWith('gpt-')
+      return [
+        { window_role: 'gemini_5h', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'five_hour', window_seconds: 18000, roleCode: 1, modelFilter: isGemini, currentUsed: () => used(id, false) },
+        { window_role: 'gemini_weekly', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, modelFilter: isGemini, currentUsed: () => used(id, true) },
+        { window_role: 'claude_gpt_5h', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'five_hour', window_seconds: 18000, roleCode: 5, modelFilter: isClaudeGpt, currentUsed: () => 0 },
+        { window_role: 'claude_gpt_weekly', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'weekly', window_seconds: 604800, roleCode: 7, modelFilter: isClaudeGpt, currentUsed: () => 0 },
+      ]
+    }
+    if (definition?.type === 'codex' && isCodexWeeklyOnly(definition.plan)) {
+      return [{ window_role: 'primary', window_kind: 'weekly', window_seconds: 604800, roleCode: 1, currentUsed: () => used(id, false) }]
+    }
+    if (definition?.type === 'claude' && isClaudeWeeklyOnly(definition.plan)) {
+      return [{ window_role: 'secondary', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, currentUsed: () => used(id, false) }]
+    }
+    return [
+      { window_role: 'primary', window_kind: 'five_hour', window_seconds: 18000, roleCode: 1, currentUsed: () => used(id, false) },
+      { window_role: 'secondary', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, currentUsed: () => used(id, true) },
+    ]
+  }
+  const history = (id: string, roleName: string | null): CodexQuotaHistoryResponse => {
+    const specs = historySpecs(id).map(spec => ({ ...spec, resetAt: cycleEnd(id, spec.window_seconds * 1000) }))
+    // 固定窗口宽度下，绝对结束时间确定起止区间；个位区分同一账号同时重置的窗口角色。
+    const cycleId = (roleCode: number, end: number) => end * 10 + roleCode
+    const toWindow = (spec: typeof specs[number]) => ({
+      window_role: spec.window_role,
+      ...(spec.group_key ? { group_key: spec.group_key } : {}),
+      ...(spec.group_label ? { group_label: spec.group_label } : {}),
+      window_kind: spec.window_kind,
+      window_seconds: spec.window_seconds,
+      has_current_cycle: !deletedCycles.has(`${id}:${cycleId(spec.roleCode, spec.resetAt)}`),
+      last_observed_at: iso(clock()),
+    })
+    const windows = specs.map(toWindow)
+    const selectedSpec = roleName ? (specs.find(w => w.window_role === roleName) ?? null) : (specs[0] ?? null)
+    const selected = selectedSpec ? toWindow(selectedSpec) : null
+    if (!selectedSpec || !selected) return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
+    const width = selectedSpec.window_seconds * 1000
     const cycles = ([0, 1] as const).map(index => {
-      const cycleId = (selected.window_role === 'primary' ? 1 : 3) + index
-      const end = cycleEnd(id, width) - index * width, start = end - width, observedEnd = Math.min(end, clock())
-      const rows = data.all().filter(e => e.identityId === id && e.time >= start && e.time <= observedEnd)
+      const end = selectedSpec.resetAt - index * width, start = end - width, observedEnd = Math.min(end, clock())
+      const rows = data.all().filter(e => e.identityId === id && e.time >= start && e.time <= observedEnd && (!selectedSpec.modelFilter || selectedSpec.modelFilter(e.model)))
       const usageOf = (items: DemoEvent[]) => {
         const count = (f: (e: DemoEvent) => number) => items.reduce((n, e) => n + f(e), 0)
         return { requests: items.length, successful_requests: items.filter(e => !e.failed).length, failed_requests: items.filter(e => e.failed).length,
@@ -272,8 +292,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
       }
       // 无流量或仅存在无 Token 失败请求时不虚构额度消耗。
       const hasTokenUsage = rows.some(row => row.tokens.total_tokens > 0)
-      const currentUsed = windows.length === 1 ? used(id, false) : used(id, selected.window_role === 'secondary')
-      const consumed = hasTokenUsage ? (index ? 82 : currentUsed) : 0
+      const consumed = hasTokenUsage ? (index ? 82 : selectedSpec.currentUsed()) : 0
       const timestamps = [...new Set(rows.filter(row => row.tokens.total_tokens > 0).map(row => row.time))]
       const observations = Math.min(14, consumed, timestamps.length)
       const steps = Array.from({ length: observations }, () => 1)
@@ -289,15 +308,15 @@ export function createDemoTransport(clock: () => number = Date.now) {
         const from = previous
         const usage = usageOf(rows.filter(e => e.time >= from && (i === steps.length - 1 ? e.time <= to : e.time < to)))
         const transition = { from_remaining_percent: fromPercent, to_remaining_percent: fromPercent - step, percentage_points: step, is_direct: step === 1,
-          interval_started_at: iso(from), interval_ended_at: iso(to), usage, tokens_per_point: usage.total_tokens / step,
+          interval_started_at: iso(from), interval_ended_at: iso(to), usage_ready: true, usage, tokens_per_point: usage.total_tokens / step,
           cost_per_point: usage.total_cost_usd / step, cost_per_point_available: usage.cost_available }
         previous = to
         fromPercent -= step
         return transition
       })
-      return { id: cycleId, status: (index ? 'completed' : 'current') as 'current' | 'completed', window_seconds: selected.window_seconds, window_started_at: iso(start), reset_at: iso(end),
+      return { id: cycleId(selectedSpec.roleCode, end), status: (index ? 'completed' : 'current') as 'current' | 'completed', window_seconds: selected.window_seconds, window_started_at: iso(start), reset_at: iso(end),
         effective_started_at: iso(start), effective_ended_at: iso(observedEnd), first_observed_at: iso(start), last_observed_at: iso(observedEnd), first_remaining_percent: steps.length ? 100 : 100 - consumed, last_remaining_percent: 100 - consumed,
-        observation_count: steps.length + 1, usage: usageOf(rows), transitions }
+        observation_count: steps.length + 1, usage_ready: true, cost_stale: false, usage: usageOf(rows), transitions }
     }).filter(cycle => !deletedCycles.has(`${id}:${cycle.id}`))
     return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: selected, cycles } satisfies CodexQuotaHistoryResponse
   }
@@ -644,7 +663,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
           return json({ authIndex: id, status: { eligible: false, atLimit: false, grants: [], availableCount: 0 } } satisfies ClaudeResetGrantsResponse)
         }
         if (quotaMatch[1] === 'history') {
-          if (definition.type !== 'codex' && definition.type !== 'claude') return error('quota history request is invalid', 400)
+          if (definition.type !== 'codex' && definition.type !== 'claude' && definition.type !== 'antigravity') return error('quota history request is invalid', 400)
           if (method === 'DELETE' && quotaMatch[3]) {
             const cycleId = Number(quotaMatch[3])
             if (!Number.isSafeInteger(cycleId) || cycleId <= 0) return error('auth_index and positive cycle_id are required', 400)
@@ -653,8 +672,11 @@ export function createDemoTransport(clock: () => number = Date.now) {
           }
           if (method === 'GET') {
             const requestedRole = p.get('window_role')?.trim().toLowerCase() ?? null
-            if (requestedRole !== null && requestedRole !== 'primary' && requestedRole !== 'secondary') {
-              return error('window_role must be primary or secondary', 400)
+            const allowedRoles = definition.type === 'antigravity'
+              ? ['gemini_5h', 'gemini_weekly', 'claude_gpt_5h', 'claude_gpt_weekly']
+              : ['primary', 'secondary']
+            if (requestedRole !== null && !allowedRoles.includes(requestedRole)) {
+              return error('invalid window_role', 400)
             }
             return json(history(id, requestedRole))
           }
