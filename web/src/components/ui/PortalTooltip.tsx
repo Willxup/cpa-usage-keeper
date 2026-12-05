@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './PortalTooltip.module.scss'
 
@@ -193,6 +193,43 @@ export function usePortalTooltip({
     hideOnBlur,
     dismiss,
   }
+}
+
+export type TooltipDismissOptions = {
+  /** 提示已打开且当前允许交互；为 false 时不注册任何监听。 */
+  open: boolean
+  /** 关闭提示；仅在确实关掉了打开的提示时返回 true。 */
+  dismiss: () => boolean
+  /** 提供时，在锚点外按下指针也关闭提示；capture 决定是否在捕获阶段处理。 */
+  outsidePointer?: { anchorRef: RefObject<HTMLElement | null>; capture: boolean }
+}
+
+/**
+ * 抽屉等父层会在冒泡阶段响应 Escape；提示打开时先在 document 捕获阶段关闭提示。
+ * 只有 dismiss() 确实关掉提示才阻止默认行为和传播，没有可关闭的提示时 Escape 照常交给父层。
+ */
+export function useTooltipDismiss({ open, dismiss, outsidePointer }: TooltipDismissOptions) {
+  const anchorRef = outsidePointer?.anchorRef
+  const pointerCapture = outsidePointer?.capture
+
+  useEffect(() => {
+    if (!open) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && dismiss()) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!anchorRef?.current?.contains(event.target as Node)) dismiss()
+    }
+    document.addEventListener('keydown', closeOnEscape, true)
+    if (anchorRef) document.addEventListener('pointerdown', closeOnOutsidePointer, pointerCapture)
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape, true)
+      if (anchorRef) document.removeEventListener('pointerdown', closeOnOutsidePointer, pointerCapture)
+    }
+  }, [open, dismiss, anchorRef, pointerCapture])
 }
 
 export interface PortalTooltipProps {

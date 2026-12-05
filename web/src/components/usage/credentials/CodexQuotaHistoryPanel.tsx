@@ -13,7 +13,7 @@ import { ChartSurface } from '@/components/ui/ChartSurface'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { IconButton } from '@/components/ui/IconButton'
 import { PillSwitcher } from '@/components/ui/PillSwitcher'
-import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { IconCheck, IconChevronDown, IconTrash2 } from '@/components/ui/icons'
 import type { CodexQuotaHistoryCycle, CodexQuotaHistoryResponse, CodexQuotaHistoryTransition, CodexQuotaHistoryWindow } from '@/lib/types'
 import { useThemeStore } from '@/stores'
@@ -140,27 +140,8 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
     return rawDismissTooltip()
   }, [rawDismissTooltip])
   const tooltipOpen = tooltip !== null
-  useEffect(() => {
-    if (!tooltipOpen) return
-    // 在 document 捕获阶段处理 Escape 与外部点击，确保焦点停留在抽屉标签栏时按 Escape 只关浮层而不误关抽屉。
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!activeAnchorRef.current?.contains(event.target as Node)) {
-        dismissTooltip()
-      }
-    }
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismissTooltip()) {
-        event.preventDefault()
-        event.stopPropagation()
-      }
-    }
-    document.addEventListener('pointerdown', handlePointerDown, true)
-    document.addEventListener('keydown', handleEscape, true)
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown, true)
-      document.removeEventListener('keydown', handleEscape, true)
-    }
-  }, [tooltipOpen, dismissTooltip])
+  // 焦点停留在抽屉标签栏时按 Escape 也只关浮层而不误关抽屉；外部点击按当前锚点判断。
+  useTooltipDismiss({ open: tooltipOpen, dismiss: dismissTooltip, outsidePointer: { anchorRef: activeAnchorRef, capture: true } })
   const tooltipController = useMemo<QuotaHistoryTooltipController>(() => ({
     tooltipId,
     activeTargetId,

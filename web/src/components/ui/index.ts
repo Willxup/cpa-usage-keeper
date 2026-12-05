@@ -56,9 +56,11 @@ export {
 export {
   PortalTooltip,
   usePortalTooltip,
+  useTooltipDismiss,
   type PortalTooltipContent,
   type PortalTooltipProps,
   type PortalTooltipState,
+  type TooltipDismissOptions,
 } from './PortalTooltip';
 export { QuestionMarkHelp } from './QuestionMarkHelp';
 export { QuestionMarkHelpButton } from './QuestionMarkHelpButton';

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type { UsageIdentityModelsRange, UsageIdentityModelTotals } from '@/lib/types'
 import { calculateCacheReadRate, calculateDisplayInputTokens, calculateDisplayOutputTokens, formatCompactTokenValue, formatUsd } from '@/utils/usage'
@@ -162,16 +162,7 @@ function ModelName({ text, enabled }: { text: string; enabled: boolean }) {
   useEffect(() => {
     if (!enabled) dismiss()
   }, [enabled, dismiss])
-  useEffect(() => {
-    if (!interactive || !tooltip) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) dismiss() }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismiss()) { event.preventDefault(); event.stopPropagation() }
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
-    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', escape, true) }
-  }, [interactive, tooltip, dismiss])
+  useTooltipDismiss({ open: interactive && tooltip !== null, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
 
   return <>
     <strong ref={anchor} className={styles.modelName} data-model-name="model"
@@ -206,16 +197,7 @@ function ModelCost({ totals, enabled }: { totals: UsageIdentityModelTotals; enab
   useEffect(() => {
     if (!interactive) dismiss()
   }, [interactive, dismiss])
-  useEffect(() => {
-    if (!interactive || !tooltip) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) dismiss() }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismiss()) { event.preventDefault(); event.stopPropagation() }
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
-    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', escape, true) }
-  }, [interactive, tooltip, dismiss])
+  useTooltipDismiss({ open: interactive && tooltip !== null, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
 
   if (totals.cost_available) return <>{formatted}</>
 
@@ -267,16 +249,7 @@ function TokenBreakdown({ model, name, enabled }: { model: UsageIdentityModelTot
   useEffect(() => {
     if (!enabled) dismiss()
   }, [enabled, dismiss])
-  useEffect(() => {
-    if (!isOpen || !enabled) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) dismiss() }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismiss()) { event.preventDefault(); event.stopPropagation() }
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
-    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', escape, true) }
-  }, [isOpen, enabled, dismiss])
+  useTooltipDismiss({ open: isOpen && enabled, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
 
   return <>
     <div ref={anchor} className={styles.tokenTarget} data-token-breakdown role="img" tabIndex={enabled ? 0 : -1}
