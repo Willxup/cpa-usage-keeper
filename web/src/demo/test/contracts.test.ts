@@ -71,7 +71,7 @@ function extractApiEndpointsFromSource(relPath: string): ExtractedEndpoint[] {
       if (apiPathCall && apiPathCall.arguments.length >= 1) {
         const method = extractMethod(node.arguments[1])
         for (const template of normalizeApiPathExpression(apiPathCall.arguments[0], sourceFile)) {
-          endpoints.push({ method, template })
+          endpoints.push({ method, template: template.split('?')[0] })
         }
       }
     }
@@ -188,6 +188,7 @@ describe('demo endpoint contracts', () => {
       ['GET /usage/events/export', () => ['/usage/events/export?range=7d&format=json']],
       ['GET /usage/identities', () => ['/usage/identities']],
       ['GET /usage/identities/:param', () => ['/usage/identities/codex-pro20']],
+      ['GET /usage/identities/:param/models', () => ['/usage/identities/codex-pro20/models?range=7d']],
       ['GET /usage/identities/page', () => ['/usage/identities/page?auth_type=1&page=1&page_size=10']],
       ['PATCH /usage/identities/:param', () => ['/usage/identities/codex-pro20', write('PATCH', { alias: 'Main Codex' })]],
       ['POST /usage/identities/:param/stats/reset', () => ['/usage/identities/codex-plus/stats/reset', { method: 'POST' }]],
@@ -320,6 +321,25 @@ describe('demo endpoint contracts', () => {
     expect((await apiClient.fetchUsageIdentities()).identities.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageIdentitiesPage(undefined, { authType: 1 })).identities.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageIdentity('codex-pro20')).id).toBe('codex-pro20')
+    // 固定时钟为 11 月 13 日，直接从原始事件按 UTC 七个自然日独立核对。
+    const start = Date.parse('2026-11-07T00:00:00Z'), end = Date.parse('2026-11-14T00:00:00Z')
+    const modelSets = []
+    for (const id of ['codex-pro20', 'claude-max20']) {
+      const rows = clientDemo.data.all().filter(e => e.identityId === id && e.time >= start && e.time < end)
+      const names = [...new Set(rows.map(e => e.model))].sort()
+      expect(names.length).toBeGreaterThan(0)
+      modelSets.push(names)
+      const expected = names.map(model => {
+        const members = rows.filter(e => e.model === model)
+        return { model, request_count: members.length, total_tokens: members.reduce((n, e) => n + e.tokens.total_tokens, 0) }
+      })
+      const result = await apiClient.fetchUsageIdentityModels(id, '7d')
+      expect(result).toMatchObject({ identity_id: id, timezone: 'UTC', models: expected,
+        summary: { request_count: rows.length, total_tokens: rows.reduce((n, e) => n + e.tokens.total_tokens, 0) } })
+    }
+    expect(modelSets[0]).not.toEqual(modelSets[1])
+    expect((await clientDemo.request(base + '/usage/identities/codex-pro20/models?range=90d')).status).toBe(400)
+    expect((await clientDemo.request(base + '/usage/identities/missing-id/models?range=7d')).status).toBe(404)
     expect(await apiClient.fetchCpaApiKeySettings()).toMatchObject({ hideApiKeyPlaintext: false })
     expect((await apiClient.fetchErrorEvents('codex-expired')).events[0].status_code).toBe(401)
     expect((await apiClient.fetchUsageQuotaCache(['codex-pro20', 'antigravity-ultra', 'kimi-code'])).items).toHaveLength(3)

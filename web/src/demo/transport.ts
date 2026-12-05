@@ -423,11 +423,18 @@ export function createDemoTransport(clock: () => number = Date.now) {
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
         return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse)
       }
-      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|stats\/reset))?$/.exec(path)
+      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset))?$/.exec(path)
       if (identityMatch) {
         const id = decodeURIComponent(identityMatch[1]), found = activeIdentity(id)
         if (!found) return error('Identity not found', 404)
         const { state, definition } = found
+        if (identityMatch[2] === 'models' && method === 'GET') {
+          const rangeParam = (p.get('range') ?? '').trim() || '7d'
+          if (rangeParam !== 'today' && rangeParam !== '7d' && rangeParam !== '30d') {
+            return error('range must be today, 7d, or 30d', 400)
+          }
+          return json(data.identityModels(id, rangeParam))
+        }
         if (identityMatch[2] === 'errors' && method === 'GET') {
           const errors = data.all().filter(e => e.identityId === id && e.failed).slice().reverse()
           const cursor = p.get('cursor'), index = cursor ? errors.findIndex(e => e.id === cursor) : -1

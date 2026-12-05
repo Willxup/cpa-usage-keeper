@@ -3,7 +3,7 @@ import { demoIdentityById } from './catalog'
 import { generateSamples, type Sample } from './scenario'
 import { decimal, priceEvent } from './pricing'
 import { DEMO_TIMEZONE, dayStart, parseDay } from './timezone'
-import type { AnalysisLatencyDiagnostics, AnalysisResponse, ModelPricingConfig, OverviewRealtimeBlock, UsageActivityResponse, UsageComparisonItem, UsageEvent, UsageEventsResponse, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types'
+import type { AnalysisLatencyDiagnostics, AnalysisResponse, ModelPricingConfig, OverviewRealtimeBlock, UsageActivityResponse, UsageComparisonItem, UsageEvent, UsageEventsResponse, UsageIdentityModel, UsageIdentityModelsRange, UsageIdentityModelsResponse, UsageIdentityModelTotals, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types'
 export interface DemoEvent extends UsageEvent { id: string; keyId: string; identityId: string; authType: number; time: number }
 export interface Bounds { start: number; end: number; exclusive: boolean }
 export type DemoViewerKey = boolean | string
@@ -399,5 +399,51 @@ export class DemoData {
       total_success: t.requests - t.failures, total_failure: t.failures, success_rate: t.requests ? (t.requests - t.failures) / t.requests * 100 : 0,
       input_tokens: t.input_tokens, output_tokens: t.output_tokens, reasoning_tokens: t.reasoning_tokens, cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, total_tokens: t.total_tokens,
       rows: 7, columns: 52, bucket_seconds: Math.max(...spans.map(span => (span.end - span.start) / second)), window_start: iso(spans[0].start), window_end: iso(spans[spans.length - 1].end), blocks } satisfies UsageActivityResponse
+  }
+  identityModels(identityId: string, rawRange: string | null): UsageIdentityModelsResponse {
+    const trimmed = (rawRange ?? '').trim() || '7d'
+    if (trimmed !== 'today' && trimmed !== '7d' && trimmed !== '30d') {
+      throw new Error('range must be today, 7d, or 30d')
+    }
+    const range: UsageIdentityModelsRange = trimmed
+    const days = range === 'today' ? 1 : range === '7d' ? 7 : 30
+    const now = this.clock()
+    const rangeStart = dayStart(now, 1 - days)
+    const rangeEnd = nextDay(localDay(now))
+    const rows = this.all().filter(e => e.identityId === identityId && e.time >= rangeStart && e.time < rangeEnd)
+    const summarize = (group: DemoEvent[]): UsageIdentityModelTotals => {
+      const t = totals(group)
+      const unavailable = group.filter(e => !e.cost_available).length
+      return {
+        request_count: t.requests,
+        input_tokens: t.input_tokens,
+        output_tokens: t.output_tokens,
+        reasoning_tokens: t.reasoning_tokens,
+        cache_read_tokens: t.cache_read_tokens,
+        cache_creation_tokens: t.cache_creation_tokens,
+        total_tokens: t.total_tokens,
+        cost_usd: t.cost_usd,
+        unavailable_cost_count: unavailable,
+        cost_available: unavailable === 0,
+      }
+    }
+    const byModel = new Map<string, DemoEvent[]>()
+    for (const row of rows) {
+      const group = byModel.get(row.model) ?? []
+      group.push(row)
+      byModel.set(row.model, group)
+    }
+    const models: UsageIdentityModel[] = [...byModel.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([model, group]) => ({ model, ...summarize(group) }))
+    return {
+      identity_id: identityId,
+      range,
+      timezone: DEMO_TIMEZONE,
+      range_start: iso(rangeStart),
+      range_end: iso(rangeEnd),
+      models,
+      summary: summarize(rows),
+    } satisfies UsageIdentityModelsResponse
   }
 }
