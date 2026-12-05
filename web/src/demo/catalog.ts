@@ -14,14 +14,15 @@ export interface DemoIdentity {
 }
 
 export const demoIdentities: readonly DemoIdentity[] = [
+  // 单行限额卡片排在前列（2 列和 3 列断点下 Codex / Claude / Kimi 均同排对齐），多分组 Antigravity 卡片集中排在末尾。
   { id: 'codex-pro20', type: 'codex', provider: 'codex', authType: 1, plan: 'pro-20x', models: ['gpt-6-astra', 'gpt-6.1-sol'], usedPercent: 32, resetMinutes: 145, trafficWeight: 7 },
   { id: 'claude-max20', type: 'claude', provider: 'claude', authType: 1, plan: 'max-20x', models: ['claude-fable-5-2', 'claude-sonnet-5-5'], usedPercent: 68, resetMinutes: 22, trafficWeight: 6 },
-  { id: 'antigravity-ultra', type: 'antigravity', provider: 'antigravity', authType: 1, plan: 'ultra', models: ['gemini-4-carbon', 'gemini-4-argon'], usedPercent: 91, resetMinutes: 8, trafficWeight: 5 },
   { id: 'codex-plus', type: 'codex', provider: 'codex', authType: 1, plan: 'plus', models: ['gpt-6.1-sol'], usedPercent: 17, resetMinutes: 237, trafficWeight: 3 },
   { id: 'claude-pro', type: 'claude', provider: 'claude', authType: 1, plan: 'pro', models: ['claude-sonnet-5-5'], usedPercent: 49, resetMinutes: 95, trafficWeight: 4 },
-  { id: 'antigravity-pro', type: 'antigravity', provider: 'antigravity', authType: 1, plan: 'pro', models: ['gemini-4-hydrogen', 'gemini-4-argon'], usedPercent: 73, resetMinutes: 63, trafficWeight: 5 },
   { id: 'kimi-code', type: 'kimi-ai', provider: 'kimi-ai', authType: 1, models: ['kimi-k3.1-pro'], usedPercent: 54, resetMinutes: 105, trafficWeight: 3 },
   { id: 'codex-paused', type: 'codex', provider: 'codex', authType: 1, plan: 'pro-5x', models: ['gpt-6-astra'], disabled: true, usedPercent: 0, resetMinutes: 180 },
+  { id: 'antigravity-ultra', type: 'antigravity', provider: 'antigravity', authType: 1, plan: 'ultra', models: ['gemini-4-carbon', 'gemini-4-argon'], usedPercent: 91, resetMinutes: 8, trafficWeight: 5 },
+  { id: 'antigravity-pro', type: 'antigravity', provider: 'antigravity', authType: 1, plan: 'pro', models: ['gemini-4-hydrogen', 'gemini-4-argon'], usedPercent: 73, resetMinutes: 63, trafficWeight: 5 },
   { id: 'codex-expired', type: 'codex', provider: 'codex', authType: 1, plan: 'plus', models: ['gpt-6.1-sol'], usedPercent: 0, resetMinutes: 180, quotaErrorStatus: 401 },
   { id: 'openai-api', type: 'openai', provider: 'openai', authType: 2, models: ['gpt-6-astra', 'gpt-6.1-sol'], usedPercent: 0, resetMinutes: 180, trafficWeight: 6 },
   { id: 'anthropic-api', type: 'claude', provider: 'claude', authType: 2, models: ['claude-fable-5-2', 'claude-sonnet-5-5'], usedPercent: 0, resetMinutes: 180, trafficWeight: 5 },

@@ -21,6 +21,11 @@ describe('rich demo scenarios', () => {
     expect(identities.some((item: { id: string }) => item.id === 'openai-paused')).toBe(false)
     expect(identities.some((item: { id: string }) => item.id === 'antigravity-free')).toBe(false)
     expect(identities.find((item: { id: string }) => item.id === 'claude-paused')).toMatchObject({ type: 'claude', provider: 'claude', auth_type: 2, disabled: true })
+    const credentialPage = await get('/usage/identities/page?auth_type=1&sort=priority')
+    expect(credentialPage.identities.map((item: { id: string }) => item.id)).toEqual([
+      'codex-pro20', 'claude-max20', 'codex-plus', 'claude-pro', 'kimi-code', 'codex-paused',
+      'antigravity-ultra', 'antigravity-pro', 'codex-expired',
+    ])
 
     for (const definition of demoIdentities) {
       const identity = identities.find((item: { id: string }) => item.id === definition.id)
