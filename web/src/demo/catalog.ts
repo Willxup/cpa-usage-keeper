@@ -20,7 +20,7 @@ export const demoIdentities: readonly DemoIdentity[] = [
   { id: 'antigravity-pro', type: 'antigravity', provider: 'antigravity', authType: 1, plan: 'pro', models: ['gemini-4-argon'], usedPercent: 73, resetMinutes: 63 },
   { id: 'antigravity-free', type: 'antigravity', provider: 'antigravity', authType: 1, plan: 'free', models: ['gemini-4-hydrogen'], usedPercent: 27, resetMinutes: 190 },
   { id: 'kimi-code', type: 'kimi-ai', provider: 'kimi-ai', authType: 1, models: ['kimi-k3.1-pro'], usedPercent: 54, resetMinutes: 105 },
-  { id: 'codex-paused', type: 'codex', provider: 'codex', authType: 1, plan: 'pro-5x', models: ['gpt-6-astra'], disabled: true, usedPercent: 8, resetMinutes: 180 },
+  { id: 'codex-paused', type: 'codex', provider: 'codex', authType: 1, plan: 'pro-5x', models: ['gpt-6-astra'], disabled: true, usedPercent: 0, resetMinutes: 180 },
   { id: 'openai-api', type: 'openai', provider: 'openai', authType: 2, models: ['gpt-6-astra', 'gpt-6.1-sol'], usedPercent: 0, resetMinutes: 180 },
   { id: 'anthropic-api', type: 'claude', provider: 'claude', authType: 2, models: ['claude-fable-5-2', 'claude-sonnet-5-5'], usedPercent: 0, resetMinutes: 180 },
   { id: 'google-api', type: 'gemini', provider: 'gemini', authType: 2, models: ['gemini-4-carbon', 'gemini-4-hydrogen'], usedPercent: 0, resetMinutes: 180 },

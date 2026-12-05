@@ -30,7 +30,7 @@ describe('demo endpoint contracts', () => {
       '/usage/events?range=7d', '/usage/events/filters/models', '/usage/events/filters/sources',
       '/usage/identities', '/usage/identities/page?auth_type=1&sort=priority', `/usage/identities/${id}`, `/usage/identities/${id}/errors`,
       '/usage/api-keys', '/usage/api-keys/options?scope=overview&range=7d', '/usage/api-keys/options?scope=realtime&window=60m', '/usage/api-keys/settings',
-      `/quota/refresh/${id}`, `/quota/history/${id}?window_role=primary`, `/quota/reset-credits/${id}`, `/quota/claude-reset-grants/${id}`,
+      `/quota/refresh/${id}`, `/quota/history/${id}?window_role=primary`, `/quota/reset-credits/${id}`, `/quota/claude-reset-grants/claude-max20`,
       '/quota/inspection', '/quota/auto-refresh/settings', '/status', '/version', '/update/check', '/models', '/pricing/models', '/pricing/model-options',
       '/pricing/recalculations/options', '/pricing/recalculations/current', '/pricing/sync/fetch?source=models-dev', '/pricing/sync/fetch?source=litellm',
     ]

@@ -243,6 +243,25 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('decrements Codex reset credits and rejects exhausted balances', async () => {
+    const now = Date.parse('2026-11-13T12:34:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const get = async (path: string) => (await d.request(api + path)).json()
+
+    // 5. Codex reset credits 扣减匹配 GET /quota/reset-credits/:id
+    const creditsBefore = await get('/quota/reset-credits/codex-pro20')
+    expect(creditsBefore.availableCount).toBe(2)
+    expect(creditsBefore.credits).toHaveLength(2)
+    expect((await d.request(api + '/quota/reset', payload('POST', { auth_index: 'codex-pro20' }))).status).toBe(200)
+    const creditsAfter = await get('/quota/reset-credits/codex-pro20')
+    expect(creditsAfter.availableCount).toBe(1)
+    expect(creditsAfter.credits).toHaveLength(1)
+    expect((await d.request(api + '/quota/reset', payload('POST', { auth_index: 'codex-pro20' }))).status).toBe(200)
+    expect((await d.request(api + '/quota/reset', payload('POST', { auth_index: 'codex-pro20' }))).status).toBe(400)
+    d.close()
+  })
+
   it('persists edits and simulated tasks only until refresh, and returns local downloads', async () => {
     let now = Date.parse('2026-11-13T12:00:00Z')
     const d = createDemoTransport(() => now)

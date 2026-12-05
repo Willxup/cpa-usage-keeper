@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { activityBuckets } from '../activity'
 import { demoIdentities } from '../catalog'
 import { createDemoTransport, DEMO_PASSWORD } from '../transport'
-import type { UsageEvent } from '@/lib/types'
+import type { UsageEvent, UsageQuotaCheckResponse, UsageQuotaRow } from '@/lib/types'
 
 const base = '/api/v1'
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
@@ -129,14 +129,68 @@ describe('rich demo scenarios', () => {
     demo.close()
   })
 
-  it('derives nonuniform direct and multi-point quota transitions from actual interval events', async () => {
-    const { demo, get } = await open(new Date(2026, 10, 13, 12).getTime())
-    const quotas = await (await demo.request(base + '/quota/cache', post({ auth_indexes: ['codex-pro20', 'claude-max20', 'antigravity-ultra'] }))).json()
-    expect(new Set(quotas.items.map((item: { quota: { quota: Array<{ usedPercent: number }> } }) => item.quota.quota[0].usedPercent)).size).toBe(3)
-    for (const item of quotas.items) {
-      const history = await get(`/quota/history/${item.auth_index}?window_role=primary`), cycle = history.cycles[0]
-      expect(cycle.last_remaining_percent).toBe(100 - item.quota.quota[0].usedPercent)
-      expect(cycle.reset_at).toBe(item.quota.quota[0].resetAt)
+  it('normalizes provider quotas, window usage stats, paused zero usage and Codex/Claude quota history', async () => {
+    const { demo, get } = await open(Date.parse('2026-11-13T12:00:00Z'))
+    const quotas = await (await demo.request(base + '/quota/cache', post({
+      auth_indexes: ['codex-pro20', 'claude-max20', 'codex-plus', 'antigravity-ultra', 'antigravity-pro', 'antigravity-free', 'kimi-code', 'codex-paused'],
+    }))).json()
+    const byId = new Map<string, { status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }>(
+      quotas.items.map((item: { auth_index: string; status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }) => [item.auth_index, item]),
+    )
+
+    // Codex & Claude 规范窗口与窗口消耗
+    const codexPro = byId.get('codex-pro20')!.quota!
+    expect(codexPro.rateLimitResetCreditsAvailableCount).toBe(2)
+    expect(codexPro.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
+      ['rate_limit.primary_window', '5h'],
+      ['rate_limit.secondary_window', 'Weekly'],
+    ])
+    expect(codexPro.quota[0].window_usage_tokens).toBeGreaterThan(0)
+    expect(codexPro.quota[0].window_usage_cost).toBeGreaterThan(0)
+
+    const claudeMax = byId.get('claude-max20')!.quota!
+    expect(claudeMax.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
+      ['five_hour', '5h'],
+      ['seven_day', 'Weekly'],
+    ])
+    expect(claudeMax.quota[0].window_usage_tokens).toBeGreaterThan(0)
+    expect(claudeMax.quota[0].window_usage_cost).toBeGreaterThan(0)
+
+    // Antigravity quota_group 分组结构与组内真实模型消耗
+    for (const id of ['antigravity-ultra', 'antigravity-pro', 'antigravity-free']) {
+      const ag = byId.get(id)!.quota!
+      expect(ag.quota.every((row: UsageQuotaRow) => row.scope === 'quota_group' && typeof row.groupKey === 'string' && typeof row.groupLabel === 'string' && typeof row.remainingFraction === 'number' && row.usedPercent === undefined)).toBe(true)
+      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-models')).toBe(true)
+      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon')).toBe(true)
+      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-claude-and-gpt-models')).toBe(true)
+      expect(ag.quota.some((row: UsageQuotaRow) => (row.window_usage_tokens ?? 0) > 0 && (row.window_usage_cost ?? 0) > 0)).toBe(true)
+    }
+
+    // Kimi limits.* + 顶层 usage Weekly 结构
+    const kimi = byId.get('kimi-code')!.quota!
+    expect(kimi.quota[0].key).toMatch(/^limits\./)
+    expect(kimi.quota[0]).toMatchObject({ label: '5h', used: 540, limit: 1000, usedPercent: 54 })
+    expect(kimi.quota[1]).toMatchObject({ key: 'usage', label: 'Weekly' })
+    expect(kimi.quota[0].window_usage_tokens).toBeGreaterThan(0)
+    expect(kimi.quota[0].window_usage_cost).toBeGreaterThan(0)
+
+    // 禁用凭据零消耗自洽，Quota History 无虚假扣点
+    const paused = byId.get('codex-paused')!.quota!
+    expect(paused.quota.every((row: UsageQuotaRow) => row.usedPercent === 0 && row.window_usage_tokens === 0 && row.window_usage_cost === 0)).toBe(true)
+    const pausedHistory = await get('/quota/history/codex-paused?window_role=primary')
+    expect(pausedHistory.cycles[0].last_remaining_percent).toBe(100)
+    expect(pausedHistory.cycles[0].transitions).toEqual([])
+    expect(pausedHistory.cycles[1].last_remaining_percent).toBe(100)
+    expect(pausedHistory.cycles[1].transitions).toEqual([])
+
+    // Codex & Claude Quota History 区间统计校验，非 Codex/Claude 返回 400
+    expect((await demo.request(base + '/quota/history/antigravity-ultra?window_role=primary')).status).toBe(400)
+    expect(new Set(['codex-pro20', 'claude-max20', 'codex-plus'].map(id => byId.get(id)!.quota!.quota[0].usedPercent)).size).toBe(3)
+    for (const id of ['codex-pro20', 'claude-max20', 'codex-plus']) {
+      const q = byId.get(id)!.quota!.quota[0]
+      const history = await get(`/quota/history/${id}?window_role=primary`), cycle = history.cycles[0]
+      expect(cycle.last_remaining_percent).toBe(100 - q.usedPercent!)
+      expect(cycle.reset_at).toBe(q.resetAt)
       expect(cycle.observation_count).toBe(cycle.transitions.length + 1)
       expect(cycle.transitions.some((t: { is_direct: boolean }) => t.is_direct)).toBe(true)
       expect(cycle.transitions.some((t: { is_direct: boolean }) => !t.is_direct)).toBe(true)
@@ -146,7 +200,7 @@ describe('rich demo scenarios', () => {
         expect(transition.percentage_points).toBe(transition.from_remaining_percent - transition.to_remaining_percent)
         expect(transition.is_direct).toBe(transition.percentage_points === 1)
         const from = Date.parse(transition.interval_started_at), to = Date.parse(transition.interval_ended_at)
-        const rows = demo.data.all().filter(event => event.identityId === item.auth_index && event.time >= from && (index === cycle.transitions.length - 1 ? event.time <= to : event.time < to))
+        const rows = demo.data.all().filter(event => event.identityId === id && event.time >= from && (index === cycle.transitions.length - 1 ? event.time <= to : event.time < to))
         const tokens = rows.reduce((n, event) => n + event.tokens.total_tokens, 0)
         expect(transition.usage.total_tokens).toBe(tokens)
         expect(tokens).toBeGreaterThan(0)

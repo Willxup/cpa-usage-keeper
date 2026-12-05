@@ -3,6 +3,7 @@ import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent } from './pricing'
 import { DEMO_TIMEZONE } from './timezone'
 import type { AuthRole, ModelPricingConfig, PricingBasePrices, PricingRecalculationTask, QuotaAutoRefreshSettings, UsageIdentity } from '@/lib/types'
+import type { UsageQuotaCheckResponse, UsageQuotaRow, CodexQuotaHistoryResponse } from '@/lib/types'
 
 export const DEMO_PASSWORD = 'keeper-demo'
 export const DEMO_API_KEY = 'demo-key-1'
@@ -35,6 +36,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
   let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', revision = 1, taskSeq = 0, task: PricingRecalculationTask | null = null, inspectionComplete = false
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoLast = clock()
   const streams = new Set<() => void>(), quotaValues = new Map(demoIdentities.map(item => [item.id, item.usedPercent])), deletedCycles = new Set<string>()
+  const codexResetCredits = new Map(demoIdentities.filter(item => item.type === 'codex').map(item => [item.id, item.disabled ? 0 : 2]))
   const keyItem = (id: string) => ({ sourceType: 'native' as const, accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
@@ -80,12 +82,77 @@ export function createDemoTransport(clock: () => number = Date.now) {
     const first = sessionStart + (width === 18000000 ? (demoIdentityById.get(id)?.resetMinutes ?? 120) * 60000 : 4 * 86400000)
     return first + Math.max(0, Math.ceil((clock() - first) / width)) * width
   }
-  const used = (id: string, secondary: boolean) => Math.min(100, (quotaValues.get(id) ?? 25) + (secondary ? 12 : 0))
-  const quota = (id: string) => {
+  const used = (id: string, secondary: boolean) => {
+    const primary = quotaValues.get(id) ?? 0
+    if (primary <= 0) return 0
+    return secondary ? Math.min(97, primary + 5) : Math.min(100, primary)
+  }
+  const windowUsage = (id: string, resetAtMs: number, windowSeconds: number, modelFilter?: (model: string) => boolean) => {
+    const now = clock(), startMs = resetAtMs - windowSeconds * 1000, endMs = Math.min(now, resetAtMs)
+    let tokens = 0, cost = 0
+    for (const e of data.all()) {
+      if (e.identityId !== id || e.time < startMs || e.time > endMs) continue
+      if (modelFilter && !modelFilter(e.model)) continue
+      tokens += e.tokens.total_tokens
+      cost += e.cost_usd ?? 0
+    }
+    return { window_usage_tokens: tokens, window_usage_cost: decimal(cost) }
+  }
+  const quota = (id: string): UsageQuotaCheckResponse => {
     const definition = demoIdentityById.get(id)
-    return { id, ...(definition?.plan ? { subscription: { provider: definition.provider, plan: definition.plan } } : {}),
-      quota: [{ key: 'primary', label: '5 hour', usedPercent: used(id, false), window: { seconds: 18000 }, resetAt: iso(cycleEnd(id, 18000000)) },
-        { key: 'secondary', label: 'Weekly', usedPercent: used(id, true), window: { seconds: 604800 }, resetAt: iso(cycleEnd(id, 604800000)) }] }
+    const now = clock()
+    const reset5h = cycleEnd(id, 18000000), resetWeekly = cycleEnd(id, 604800000)
+    const resetAfter5h = Math.max(0, Math.round((reset5h - now) / 1000))
+    const resetAfterWeekly = Math.max(0, Math.round((resetWeekly - now) / 1000))
+    const used5h = used(id, false), usedWeekly = used(id, true)
+    const subscription = definition?.plan ? { provider: definition.provider, plan: definition.plan } : undefined
+    if (definition?.type === 'antigravity') {
+      const frac = (pctUsed: number) => Number(((100 - pctUsed) / 100).toFixed(4))
+      const hasGeminiMain = definition.models.some(m => m.startsWith('gemini-') && m !== 'gemini-4-argon')
+      const hasArgon = definition.models.includes('gemini-4-argon')
+      const gemini5hUsed = hasGeminiMain ? used5h : 0
+      const geminiWeeklyUsed = hasGeminiMain ? usedWeekly : 0
+      const argon5hUsed = hasArgon ? (hasGeminiMain ? Math.max(10, used5h - 18) : used5h) : 0
+      const argonWeeklyUsed = hasArgon ? (hasGeminiMain ? Math.max(14, usedWeekly - 18) : usedWeekly) : 0
+      const isGeminiMain = (m: string) => m.startsWith('gemini-') && m !== 'gemini-4-argon'
+      const isArgon = (m: string) => m === 'gemini-4-argon'
+      const isClaudeGpt = (m: string) => m.startsWith('claude-') || m.startsWith('gpt-')
+      const rows: UsageQuotaRow[] = [
+        { key: 'bucket.antigravity-gemini-models.gemini-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Shared quota across Gemini 4 Carbon & Hydrogen', remainingFraction: frac(gemini5hUsed), window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isGeminiMain) },
+        { key: 'bucket.antigravity-gemini-models.gemini-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Shared quota across Gemini 4 Carbon & Hydrogen', remainingFraction: frac(geminiWeeklyUsed), window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isGeminiMain) },
+        { key: 'bucket.antigravity-gemini-4-argon.gemini-argon-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-gemini-4-argon', groupLabel: 'Gemini 4 Argon', remainingFraction: frac(argon5hUsed), window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isArgon) },
+        { key: 'bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-gemini-4-argon', groupLabel: 'Gemini 4 Argon', remainingFraction: frac(argonWeeklyUsed), window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isArgon) },
+        { key: 'bucket.antigravity-claude-and-gpt-models.claude-gpt-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude & GPT Models', groupDescription: 'Shared quota across Claude and GPT models', remainingFraction: 1, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isClaudeGpt) },
+        { key: 'bucket.antigravity-claude-and-gpt-models.claude-gpt-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude & GPT Models', groupDescription: 'Shared quota across Claude and GPT models', remainingFraction: 1, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isClaudeGpt) },
+      ]
+      return { id, ...(subscription ? { subscription } : {}), quota: rows }
+    }
+    if (definition?.type === 'kimi-ai' || definition?.type === 'kimi') {
+      const limit5h = 1000, used5hUnits = Math.round(limit5h * used5h / 100)
+      const limitWeekly = 5000, usedWeeklyUnits = Math.round(limitWeekly * usedWeekly / 100)
+      const rows: UsageQuotaRow[] = [
+        { key: 'limits.LIMIT_5H', label: '5h', scope: 'limit', metric: 'LIMIT_5H', used: used5hUnits, limit: limit5h, remaining: limit5h - used5hUnits, usedPercent: used5h, window: { duration: 5, unit: 'TIME_UNIT_HOUR', seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
+        { key: 'usage', label: 'Weekly', scope: 'summary', metric: 'weekly', used: usedWeeklyUnits, limit: limitWeekly, remaining: limitWeekly - usedWeeklyUnits, usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) },
+      ]
+      return { id, ...(subscription ? { subscription } : {}), quota: rows }
+    }
+    if (definition?.type === 'claude') {
+      const rows: UsageQuotaRow[] = [
+        { key: 'five_hour', label: '5h', scope: 'window', usedPercent: used5h, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000) },
+        { key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) },
+      ]
+      return { id, ...(subscription ? { subscription } : {}), quota: rows, claudeResetGrants: { eligible: false, atLimit: false, grants: [], availableCount: 0 } }
+    }
+    const rows: UsageQuotaRow[] = [
+      { key: 'rate_limit.primary_window', label: '5h', scope: 'window', usedPercent: used5h, allowed: used5h < 100, limitReached: used5h >= 100, window: { seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
+      { key: 'rate_limit.secondary_window', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, allowed: usedWeekly < 100, limitReached: usedWeekly >= 100, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) },
+    ]
+    return {
+      id,
+      ...(subscription ? { subscription } : {}),
+      quota: rows,
+      ...(definition?.type === 'codex' ? { rateLimitResetCreditsAvailableCount: codexResetCredits.get(id) ?? 0 } : {}),
+    }
   }
   const inspection = () => {
     const items = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted && i.auth_type === 1)
@@ -95,10 +162,10 @@ export function createDemoTransport(clock: () => number = Date.now) {
       ...(inspectionComplete ? { completed_at: iso(clock()) } : {}), normal: count('normal'), limit_reached: 0, unauthorized_401: count('unauthorized_401'), payment_required_402: count('payment_required_402'),
       unauthorized_401_402: count('unauthorized_401') + count('payment_required_402'), other_failed: 0, unknown: inspectionComplete ? 0 : items.length, results }
   }
-  const history = (id: string, roleName: string) => {
-    const windows = (['primary', 'secondary'] as const).map((window_role, i) => ({ window_role, window_kind: i ? 'weekly' : 'five_hour', window_seconds: i ? 604800 : 18000, has_current_cycle: !deletedCycles.has(`${id}:${i ? 3 : 1}`), last_observed_at: iso(clock()) }))
+  const history = (id: string, roleName: string): CodexQuotaHistoryResponse => {
+    const windows = (['primary', 'secondary'] as const).map((window_role, i) => ({ window_role, window_kind: (i ? 'weekly' : 'five_hour') as 'weekly' | 'five_hour', window_seconds: i ? 604800 : 18000, has_current_cycle: !deletedCycles.has(`${id}:${i ? 3 : 1}`), last_observed_at: iso(clock()) }))
     const selected = windows.find(w => w.window_role === roleName) ?? windows[0], width = selected.window_seconds * 1000
-    const cycles = [0, 1].map(index => {
+    const cycles = ([0, 1] as const).map(index => {
       const cycleId = (selected.window_role === 'primary' ? 1 : 3) + index
       const end = cycleEnd(id, width) - index * width, start = end - width, observedEnd = Math.min(end, clock())
       const rows = data.all().filter(e => e.identityId === id && e.time >= start && e.time <= observedEnd)
@@ -109,9 +176,10 @@ export function createDemoTransport(clock: () => number = Date.now) {
           cache_read_tokens: count(e => e.tokens.cache_read_tokens), cache_creation_tokens: count(e => e.tokens.cache_creation_tokens), total_tokens: count(e => e.tokens.total_tokens),
           total_cost_usd: decimal(count(e => e.cost_usd ?? 0)), cost_available: items.every(e => e.cost_available) }
       }
-      // 以实际事件时间划分观测，避免出现没有任何用量却消耗额度的虚假转换。
-      const consumed = index ? 82 : used(id, selected.window_role === 'secondary')
-      const timestamps = [...new Set(rows.map(row => row.time))]
+      // 无流量或仅存在无 Token 失败请求时不虚构额度消耗。
+      const hasTokenUsage = rows.some(row => row.tokens.total_tokens > 0)
+      const consumed = hasTokenUsage ? (index ? 82 : used(id, selected.window_role === 'secondary')) : 0
+      const timestamps = [...new Set(rows.filter(row => row.tokens.total_tokens > 0).map(row => row.time))]
       const observations = Math.min(14, consumed, timestamps.length)
       const steps = Array.from({ length: observations }, () => 1)
       const crossPoints = steps.map((_, i) => i).filter(i => i % 3 !== 0)
@@ -132,7 +200,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         fromPercent -= step
         return transition
       })
-      return { id: cycleId, status: index ? 'completed' : 'current', window_seconds: selected.window_seconds, window_started_at: iso(start), reset_at: iso(end),
+      return { id: cycleId, status: (index ? 'completed' : 'current') as 'current' | 'completed', window_seconds: selected.window_seconds, window_started_at: iso(start), reset_at: iso(end),
         effective_started_at: iso(start), effective_ended_at: iso(observedEnd), first_observed_at: iso(start), last_observed_at: iso(observedEnd), first_remaining_percent: steps.length ? 100 : 100 - consumed, last_remaining_percent: 100 - consumed,
         observation_count: steps.length + 1, usage: usageOf(rows), transitions }
     }).filter(cycle => !deletedCycles.has(`${id}:${cycle.id}`))
@@ -307,15 +375,46 @@ export function createDemoTransport(clock: () => number = Date.now) {
       if (path === '/quota/refresh' && method === 'POST') { const ids = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String).filter(id => identities.has(id)) : []; for (const id of ids) quotaValues.set(id, ((quotaValues.get(id) ?? 25) + 3) % 90); return json({ tasks: ids.map(authIndex => ({ authIndex })), rejected: [], accepted: ids.length, skipped: 0, limit: 100 }) }
       if (path === '/quota/inspection' && method === 'POST') { inspectionComplete = true; return json(inspection()) }
       if (path === '/quota/inspection' && method === 'GET') return json(inspection())
-      if (path === '/quota/reset' && method === 'POST') { const id = String(body.auth_index || ''); if (!identities.has(id)) return error('Identity not found', 404); quotaValues.set(id, 0); return json({ authIndex: id, windowsReset: 2 }) }
+      if (path === '/quota/reset' && method === 'POST') {
+        const id = String(body.auth_index || '').trim()
+        if (!id) return error('auth_index is required', 400)
+        const found = activeIdentity(id)
+        if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
+        if (found.definition.type !== 'codex') return error('quota_reset_failed', 400)
+        const available = codexResetCredits.get(id) ?? 0
+        if (available <= 0) return error('quota_reset_failed', 400)
+        codexResetCredits.set(id, available - 1)
+        quotaValues.set(id, 0)
+        return json({ authIndex: id, windowsReset: 2 })
+      }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+))?$/.exec(path)
       if (quotaMatch) {
-        const id = decodeURIComponent(quotaMatch[2]); if (!identities.has(id)) return error('Identity not found', 404)
-        if (quotaMatch[1] === 'refresh' && method === 'GET') return json({ authIndex: id, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) })
-        if (quotaMatch[1] === 'reset-credits' && method === 'GET') return json({ authIndex: id, availableCount: 1, credits: [{ id: 'demo-credit', status: 'available', expiresAt: iso(clock() + 86400000) }] })
-        if (quotaMatch[1] === 'claude-reset-grants' && method === 'GET') return json({ authIndex: id, status: { eligible: false, atLimit: false, grants: [], availableCount: 0 } })
-        if (quotaMatch[1] === 'history' && method === 'DELETE' && quotaMatch[3]) { deletedCycles.add(`${id}:${quotaMatch[3]}`); return json({}) }
-        if (quotaMatch[1] === 'history' && method === 'GET') return json(history(id, p.get('window_role') || 'primary'))
+        const id = decodeURIComponent(quotaMatch[2]), found = activeIdentity(id)
+        if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
+        const { definition } = found
+        if (quotaMatch[1] === 'refresh' && method === 'GET') {
+          return json({ authIndex: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) })
+        }
+        if (quotaMatch[1] === 'reset-credits' && method === 'GET') {
+          if (definition.type !== 'codex') return error('quota_reset_credits_failed', 400)
+          const available = codexResetCredits.get(id) ?? 0
+          const credits = Array.from({ length: available }, (_, idx) => ({ id: `demo-credit-${idx + 1}`, status: 'available', expiresAt: iso(sessionStart + (idx + 1) * 7 * 86400000) }))
+          return json({ authIndex: id, availableCount: available, credits })
+        }
+        if (quotaMatch[1] === 'claude-reset-grants' && method === 'GET') {
+          if (definition.type !== 'claude') return error('quota_reset_credits_failed', 400)
+          return json({ authIndex: id, status: { eligible: false, atLimit: false, grants: [], availableCount: 0 } })
+        }
+        if (quotaMatch[1] === 'history') {
+          if (definition.type !== 'codex' && definition.type !== 'claude') return error('quota history request is invalid', 400)
+          if (method === 'DELETE' && quotaMatch[3]) {
+            const cycleId = Number(quotaMatch[3])
+            if (!Number.isSafeInteger(cycleId) || cycleId <= 0) return error('auth_index and positive cycle_id are required', 400)
+            deletedCycles.add(`${id}:${cycleId}`)
+            return json({})
+          }
+          if (method === 'GET') return json(history(id, p.get('window_role') || 'primary'))
+        }
       }
       if (path === '/quota/auto-refresh/settings' && method === 'GET') return json(autoRefresh)
       if (path === '/quota/auto-refresh/settings' && method === 'PUT') {
