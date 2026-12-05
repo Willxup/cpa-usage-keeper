@@ -461,7 +461,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         const ids = new Set(rows.map(e => e.keyId)); return json({ options: [...keyAliases.keys()].filter(id => ids.has(id)).map(id => ({ id, label: keyItem(id).label })) } satisfies CpaApiKeyOptionsResponse)
       }
       if (method === 'GET' && path === '/usage/api-keys') return json({ items: [...keyAliases.keys()].map(id => keyItem(id)) } satisfies CpaApiKeysResponse)
-      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })) } satisfies CpaApiKeySettingsResponse)
+      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })), hideApiKeyPlaintext: false } satisfies CpaApiKeySettingsResponse)
       const keyMatch = /^\/usage\/api-keys\/([^/]+)$/.exec(path)
       if (keyMatch && method === 'PATCH') { const id = decodeURIComponent(keyMatch[1]); if (!keyAliases.has(id)) return error('Key not found', 404); const alias = String(body.keyAlias || ''); keyAliases.set(id, alias); data.setKeyAlias(id, alias); return json(keyItem(id) satisfies CpaApiKeyDisplayItem) }
       if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(sessionStart), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] } satisfies AuthManagedSessionsResponse)

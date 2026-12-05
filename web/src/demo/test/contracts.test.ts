@@ -320,6 +320,7 @@ describe('demo endpoint contracts', () => {
     expect((await apiClient.fetchUsageIdentities()).identities.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageIdentitiesPage(undefined, { authType: 1 })).identities.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageIdentity('codex-pro20')).id).toBe('codex-pro20')
+    expect(await apiClient.fetchCpaApiKeySettings()).toMatchObject({ hideApiKeyPlaintext: false })
     expect((await apiClient.fetchErrorEvents('codex-expired')).events[0].status_code).toBe(401)
     expect((await apiClient.fetchUsageQuotaCache(['codex-pro20', 'antigravity-ultra', 'kimi-code'])).items).toHaveLength(3)
     expect((await apiClient.startUsageQuotaInspection()).completed).toBe(true)
