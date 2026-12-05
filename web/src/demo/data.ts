@@ -12,6 +12,53 @@ const hour = 3600 * second
 const day = 24 * hour
 const replayInterval = 8 * second
 const maxEvents = 20000
+export const LIVE_MAX_CURSOR_AGE_MS = 5 * 60 * second
+const toBase64Url = (value: string) => {
+  const bytes = new TextEncoder().encode(value)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+const fromBase64Url = (raw: string) => {
+  if (!raw || raw.length > 512 || !/^[A-Za-z0-9_-]+$/.test(raw)) return null
+  try {
+    const padded = raw.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - raw.length % 4) % 4)
+    const binary = atob(padded)
+    const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0))
+    return new TextDecoder().decode(bytes)
+  } catch {
+    return null
+  }
+}
+export function liveScopeKey(params: URLSearchParams): string {
+  const range = (params.get('range') || '8h').trim()
+  const fields = ['unit', 'start', 'end', 'model', 'source', 'auth_type', 'api_key_id', 'result']
+    .map(key => `${key}=${(params.get(key) || '').trim()}`)
+  return `range=${range}&${fields.join('&')}`
+}
+export function encodeLiveCursor(id: number, anchorMs: number, scope: string): string {
+  return toBase64Url(`v1|${id}|${anchorMs}|${scope}`)
+}
+export function decodeLiveCursor(raw: string, expectedScope: string): { id: number; anchorMs: number } | null {
+  const decoded = fromBase64Url(raw)
+  if (!decoded) return null
+  const first = decoded.indexOf('|')
+  const secondSep = first >= 0 ? decoded.indexOf('|', first + 1) : -1
+  const third = secondSep >= 0 ? decoded.indexOf('|', secondSep + 1) : -1
+  if (first < 0 || secondSep < 0 || third < 0) return null
+  if (decoded.slice(0, first) !== 'v1') return null
+  const id = Number(decoded.slice(first + 1, secondSep))
+  const anchorMs = Number(decoded.slice(secondSep + 1, third))
+  const scope = decoded.slice(third + 1)
+  if (!Number.isSafeInteger(id) || id < 0 || !Number.isFinite(anchorMs) || scope !== expectedScope) return null
+  return { id, anchorMs }
+}
+const parseBoolParam = (raw: string): boolean | null => {
+  const trimmed = raw.trim()
+  if (['1', 't', 'T', 'true', 'TRUE', 'True'].includes(trimmed)) return true
+  if (['0', 'f', 'F', 'false', 'FALSE', 'False'].includes(trimmed)) return false
+  return null
+}
 const iso = (ms: number) => new Date(ms).toISOString()
 const localDay = dayStart
 const nextDay = (ms: number) => dayStart(ms, 1)
@@ -140,8 +187,8 @@ export class DemoData {
     if (this.events.length > maxEvents) this.events.splice(this.samples.length, this.events.length - maxEvents)
     return this.events
   }
-  bounds(params: URLSearchParams): Bounds {
-    const now = this.clock(), range = params.get('range') || '8h'
+  bounds(params: URLSearchParams, now = this.clock()): Bounds {
+    const range = params.get('range') || '8h'
     if (range === 'today' || range === 'yesterday') {
       const start = dayStart(now, range === 'yesterday' ? -1 : 0)
       return { start, end: nextDay(start), exclusive: true }
@@ -199,16 +246,42 @@ export class DemoData {
     return { events, total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), has_more, next_cursor } satisfies UsageEventsResponse
   }
   page(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageEventsResponse {
-    return this.pageFromFiltered(params, this.query(params, viewerKey))
+    const includeLiveValues = params.getAll('include_live')
+    if (!includeLiveValues.length) {
+      return this.pageFromFiltered(params, this.query(params, viewerKey))
+    }
+    if (includeLiveValues.length !== 1) throw new Error('invalid range')
+    const includeLive = parseBoolParam(includeLiveValues[0])
+    if (includeLive === null) throw new Error('invalid range')
+    if (!includeLive) {
+      return this.pageFromFiltered(params, this.query(params, viewerKey))
+    }
+    if (params.get('cursor_mode') !== 'true') throw new Error('invalid range')
+    if ((params.get('cursor') || '').trim()) throw new Error('invalid range')
+    if (!params.has('range')) throw new Error('invalid range')
+    const rawPage = (params.get('page') || '').trim()
+    if (rawPage) {
+      const parsedPage = Number(rawPage)
+      if (!Number.isSafeInteger(parsedPage) || parsedPage < 1 || parsedPage > 1) throw new Error('invalid range')
+    }
+    const { page, lastId, bounds, now } = this.liveSnapshot(params, viewerKey)
+    return {
+      ...page,
+      live_cursor: encodeLiveCursor(lastId, now, liveScopeKey(params)),
+      range_start: iso(bounds.start),
+      range_end: iso(bounds.end),
+      end_exclusive: bounds.exclusive,
+      snapshot_at: iso(now),
+    } satisfies UsageEventsResponse
   }
-  liveSnapshot(params: URLSearchParams) {
+  liveSnapshot(params: URLSearchParams, viewerKey: DemoViewerKey = false) {
     const now = this.clock()
     const all = this.all()
     const bounds = this.queryBounds(params, now)
-    const filtered = this.filterEvents(all, bounds, params, false)
+    const filtered = this.filterEvents(all, bounds, params, viewerKey)
     const page = this.pageFromFiltered(params, filtered)
     const lastId = Number(all.at(-1)?.id ?? '0')
-    return { page, lastId, bounds }
+    return { page, lastId, bounds, now }
   }
   liveCatchup(params: URLSearchParams, lastId: number) {
     const now = this.clock()
@@ -217,7 +290,7 @@ export class DemoData {
     const filtered = this.filterEvents(all, bounds, params, false)
     const newestId = Number(all.at(-1)?.id ?? lastId)
     const appended = filtered.filter(e => Number(e.id) > lastId).slice().reverse()
-    return { bounds, newestId, appended, totalCount: filtered.length }
+    return { bounds, newestId, appended, totalCount: filtered.length, now }
   }
   private buckets(params: URLSearchParams, rows: DemoEvent[], now: number, bounds = this.bounds(params)) {
     const { start, end, exclusive } = bounds, daily = end - start > 2 * day

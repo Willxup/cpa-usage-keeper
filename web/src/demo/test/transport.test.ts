@@ -194,6 +194,77 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('supports HTTP baseline include_live cursors and incremental ready/append/checkpoint/reset SSE handshake', async () => {
+    vi.useFakeTimers()
+    let now = Date.parse('2026-11-13T12:00:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+
+    // include_live=1 校验：必须配合 cursor_mode=true 且不能带 cursor 或 page>1
+    expect((await d.request(api + '/usage/events?range=today&include_live=1')).status).toBe(400)
+    expect((await d.request(api + '/usage/events?range=today&cursor_mode=true&page=2&include_live=1')).status).toBe(400)
+    expect((await d.request(api + '/usage/events?range=today&cursor_mode=true&include_live=maybe')).status).toBe(400)
+
+    const baseline = await (await d.request(api + '/usage/events?range=today&page_size=10&cursor_mode=true&include_live=1')).json()
+    expect(typeof baseline.live_cursor).toBe('string')
+    expect(baseline.range_start).toBe('2026-11-13T00:00:00.000Z')
+    expect(baseline.range_end).toBe('2026-11-14T00:00:00.000Z')
+    expect(baseline.end_exclusive).toBe(true)
+    expect(baseline.snapshot_at).toBe('2026-11-13T12:00:00.000Z')
+
+    // 非法或作用域不匹配的 live_cursor 返回 400
+    expect((await d.request(api + '/usage/events/live?range=today&live_cursor=bad-cursor')).status).toBe(400)
+    expect((await d.request(api + `/usage/events/live?range=7d&live_cursor=${encodeURIComponent(baseline.live_cursor)}`)).status).toBe(400)
+
+    // 增量建流先发 ready，再按 8s 回放发带 live_cursor 的 append 与 busy:false 的 heartbeat
+    const decoder = new TextDecoder()
+    const controller = new AbortController()
+    const stream = await d.request(api + `/usage/events/live?range=today&page_size=10&cursor_mode=true&live_cursor=${encodeURIComponent(baseline.live_cursor)}`, { signal: controller.signal })
+    expect(stream.status).toBe(200)
+    const reader = stream.body!.getReader()
+    expect(decoder.decode((await reader.read()).value)).toContain('event: ready')
+
+    await vi.advanceTimersByTimeAsync(5000)
+    const hbFrame = decoder.decode((await reader.read()).value)
+    expect(hbFrame).toContain('event: heartbeat')
+    expect(JSON.parse(hbFrame.split('data: ')[1].trim())).toMatchObject({ busy: false })
+
+    now += 8000
+    await vi.advanceTimersByTimeAsync(5000)
+    const appendFrame = decoder.decode((await reader.read()).value)
+    expect(appendFrame).toContain('event: append')
+    const appendPayload = JSON.parse(appendFrame.split('data: ')[1].trim())
+    expect(appendPayload.events).toHaveLength(1)
+    expect(typeof appendPayload.live_cursor).toBe('string')
+    expect(appendPayload.live_cursor).not.toBe(baseline.live_cursor)
+    controller.abort()
+    expect((await reader.read()).done).toBe(true)
+
+    // 过滤未命中的新事件推进水位时发送 checkpoint
+    const filteredBase = await (await d.request(api + '/usage/events?range=today&model=absent-model&cursor_mode=true&include_live=1')).json()
+    const cpController = new AbortController()
+    const cpStream = await d.request(api + `/usage/events/live?range=today&model=absent-model&cursor_mode=true&live_cursor=${encodeURIComponent(filteredBase.live_cursor)}`, { signal: cpController.signal })
+    const cpReader = cpStream.body!.getReader()
+    await cpReader.read() // ready
+    now += 8000
+    await vi.advanceTimersByTimeAsync(5000)
+    const cpFrame = decoder.decode((await cpReader.read()).value)
+    expect(cpFrame).toContain('event: checkpoint')
+    expect(typeof JSON.parse(cpFrame.split('data: ')[1].trim()).live_cursor).toBe('string')
+    cpController.abort()
+    expect((await cpReader.read()).done).toBe(true)
+
+    // 超过 5 分钟的过期游标发送 reset (stale_cursor) 并关闭流
+    now += 6 * 60 * 1000
+    const staleStream = await d.request(api + `/usage/events/live?range=today&live_cursor=${encodeURIComponent(baseline.live_cursor)}`)
+    const staleReader = staleStream.body!.getReader()
+    const staleFrame = decoder.decode((await staleReader.read()).value)
+    expect(staleFrame).toContain('event: reset')
+    expect(staleFrame).toContain('stale_cursor')
+    expect((await staleReader.read()).done).toBe(true)
+    d.close()
+  })
+
   it('aligns recalculation options, detects stale revisions and preserves pricing styles', async () => {
     const now = Date.parse('2026-11-13T12:34:00Z')
     const d = createDemoTransport(() => now)

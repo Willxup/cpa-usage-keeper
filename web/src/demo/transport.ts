@@ -1,4 +1,4 @@
-import { DemoData, type DemoEvent } from './data'
+import { decodeLiveCursor, DemoData, encodeLiveCursor, LIVE_MAX_CURSOR_AGE_MS, liveScopeKey, type Bounds, type DemoEvent } from './data'
 import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent } from './pricing'
 import { DEMO_TIMEZONE } from './timezone'
@@ -303,22 +303,37 @@ export function createDemoTransport(clock: () => number = Date.now) {
   }
   const closeStreams = () => { for (const close of [...streams]) close() }
   const live = (params: URLSearchParams, signal?: AbortSignal | null): Response => {
-    const { page: initial, lastId, bounds: initialBounds } = data.liveSnapshot(params)
+    const now = clock()
+    const currentBounds = data.bounds(params, now)
     const subscribedRange = params.get('range') || '8h'
-    const subscribedStart = initialBounds.start
+    const scope = liveScopeKey(params)
+    const rawCursors = params.getAll('live_cursor')
+    const hasLiveCursor = rawCursors.length > 0
+    let decodedCursor: { id: number; anchorMs: number } | null = null
+    if (hasLiveCursor) {
+      if (rawCursors.length !== 1) return error('invalid live_cursor', 400)
+      decodedCursor = decodeLiveCursor(rawCursors[0], scope)
+      if (!decodedCursor) return error('invalid live_cursor', 400)
+    }
+    const formatBounds = (bounds: Bounds) => ({ range_start: iso(bounds.start), range_end: iso(bounds.end), end_exclusive: bounds.exclusive })
+    const rangeChanged = (previous: Bounds, next: Bounds) => (
+      ((subscribedRange === 'today' || subscribedRange === 'yesterday') && previous.start !== next.start)
+      || next.start < previous.start
+      || next.end < previous.end
+    )
+    const sseHeaders = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' }
     const encoder = new TextEncoder()
     let timer: ReturnType<typeof setInterval> | undefined, controller: ReadableStreamDefaultController<Uint8Array> | undefined, closed = false
     const cleanup = () => { if (closed) return; closed = true; if (timer) clearInterval(timer); signal?.removeEventListener('abort', cleanup); streams.delete(cleanup); try { controller?.close() } catch { /* 流已由消费方关闭。 */ } }
     const stream = new ReadableStream<Uint8Array>({
       start(c) {
         controller = c
-        const formatBounds = (bounds: typeof initialBounds) => ({ range_start: iso(bounds.start), range_end: iso(bounds.end), end_exclusive: bounds.exclusive })
         const send = (event: string, payload: unknown) => { if (!closed) c.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)) }
-        let last = lastId
-        send('snapshot', { ...initial, ...formatBounds(initialBounds), snapshot_at: iso(clock()) })
-        timer = setInterval(() => {
+        let last = 0
+        let anchorBounds = currentBounds
+        const flushCatchup = (emitHeartbeat: boolean) => {
           const catchup = data.liveCatchup(params, last)
-          if ((subscribedRange === 'today' || subscribedRange === 'yesterday') && catchup.bounds.start !== subscribedStart) {
+          if (rangeChanged(anchorBounds, catchup.bounds)) {
             send('reset', { code: 'range_changed', reason: 'range_changed' })
             cleanup()
             return
@@ -328,22 +343,58 @@ export function createDemoTransport(clock: () => number = Date.now) {
             cleanup()
             return
           }
-          last = catchup.newestId
+          const nextCursor = hasLiveCursor ? encodeLiveCursor(catchup.newestId, catchup.now, scope) : undefined
           if (catchup.appended.length) {
             for (let offset = 0; offset < catchup.appended.length; offset += 50) {
-              send('append', { ...formatBounds(catchup.bounds), events: catchup.appended.slice(offset, offset + 50) })
+              const isLastBatch = offset + 50 >= catchup.appended.length
+              send('append', {
+                ...formatBounds(catchup.bounds),
+                events: catchup.appended.slice(offset, offset + 50),
+                ...(isLastBatch && nextCursor ? { live_cursor: nextCursor } : {}),
+              })
             }
-          } else {
-            send('heartbeat', { ...formatBounds(catchup.bounds), total_count: catchup.totalCount })
+          } else if (hasLiveCursor && catchup.newestId > last && nextCursor) {
+            send('checkpoint', { ...formatBounds(catchup.bounds), live_cursor: nextCursor })
+          } else if (emitHeartbeat) {
+            send('heartbeat', { ...formatBounds(catchup.bounds), busy: false, total_count: catchup.totalCount })
           }
-        }, 5000)
+          last = catchup.newestId
+          anchorBounds = catchup.bounds
+        }
+
+        if (hasLiveCursor && decodedCursor) {
+          if (decodedCursor.anchorMs > now || now - decodedCursor.anchorMs > LIVE_MAX_CURSOR_AGE_MS) {
+            send('reset', { code: 'stale_cursor', reason: 'stale_cursor' })
+            cleanup()
+            return
+          }
+          const oldBounds = data.bounds(params, decodedCursor.anchorMs)
+          if (rangeChanged(oldBounds, currentBounds)) {
+            send('reset', { code: 'range_changed', reason: 'range_changed' })
+            cleanup()
+            return
+          }
+          last = decodedCursor.id
+          anchorBounds = oldBounds
+          // 增量流在任何追赶前先发 ready 握手帧，对齐 #741 协议。
+          send('ready', formatBounds(oldBounds))
+          flushCatchup(false)
+          if (closed) return
+        } else {
+          const { page: initial, lastId, bounds: initialBounds, now: snapshotNow } = data.liveSnapshot(params)
+          last = lastId
+          anchorBounds = initialBounds
+          send('snapshot', { ...initial, ...formatBounds(initialBounds), snapshot_at: iso(snapshotNow) })
+        }
+
+        timer = setInterval(() => flushCatchup(true), 5000)
         streams.add(cleanup)
         signal?.addEventListener('abort', cleanup, { once: true })
         if (signal?.aborted) cleanup()
       },
       cancel: cleanup,
     })
-    return new Response(stream, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' } })
+    return new Response(stream, { headers: sseHeaders })
   }
   const logout = () => { role = null; viewerKeyId = null; closeStreams() }
   const request = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
