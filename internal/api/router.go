@@ -55,6 +55,7 @@ type OptionalProviders struct {
 	CostReadGate           *service.CostReadGate
 	UsageEventsLive        *service.UsageEventsNotifier
 	UsageEventsLiveContext context.Context
+	UsageEventImport       *service.UsageEventImportService
 	UsageIdentity          service.UsageIdentityProvider
 	ErrorEvents            service.ErrorEventProvider
 	Quota                  QuotaProvider
@@ -111,6 +112,7 @@ func NewRouter(
 	var costReadGate *service.CostReadGate
 	var usageEventsLive *service.UsageEventsNotifier
 	var usageEventsLiveContext context.Context
+	var usageEventImport *service.UsageEventImportService
 	var errorEventProvider service.ErrorEventProvider
 	var quotaProvider QuotaProvider
 	var cpaAPIKeyProvider service.CPAAPIKeyProvider
@@ -126,6 +128,7 @@ func NewRouter(
 		costReadGate = optionalProviders[0].CostReadGate
 		usageEventsLive = optionalProviders[0].UsageEventsLive
 		usageEventsLiveContext = optionalProviders[0].UsageEventsLiveContext
+		usageEventImport = optionalProviders[0].UsageEventImport
 		errorEventProvider = optionalProviders[0].ErrorEvents
 		quotaProvider = optionalProviders[0].Quota
 		cpaAPIKeyProvider = optionalProviders[0].CPAAPIKeys
@@ -159,6 +162,7 @@ func NewRouter(
 	registerUsageActivityRoute(adminProtected, usageProvider)
 	registerUsageAnalysisRoute(adminProtected, usageProvider, cpaAPIKeyProvider)
 	registerUsageEventsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, requestLogProvider, requestLogDownloadTokens, statusConfig.CPARequestLogAccessEnabled, usageEventsLive != nil)
+	registerUsageEventImportRoute(adminProtected, usageEventImport)
 	registerUsageEventsLiveRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, usageEventsLive, costReadGate, authHandler, usageEventsLiveContext)
 	registerUsageIdentityRoutes(adminProtected, usageIdentityProvider)
 	registerErrorEventRoutes(adminProtected, errorEventProvider)
