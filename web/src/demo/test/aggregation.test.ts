@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DemoData } from '../data'
+import { defaultPrice } from '../pricing'
 import type { Sample } from '../scenario'
 
 const now = Date.parse('2026-11-13T04:00:00Z')
@@ -110,7 +111,7 @@ describe('demo aggregation', () => {
   })
 
   it('samples latency scatter evenly across the entire range without stack overflow on large inputs', () => {
-    const largeSamples = Array.from({ length: 2000 }, (_, i) => sample(i * 10000, i))
+    const largeSamples = Array.from({ length: 2000 }, (_, i) => ({ ...sample(i * 10000, i), failed: false }))
     const data = new DemoData(() => now, undefined, largeSamples)
     const rows = data.query(new URLSearchParams('range=365d'))
     const diagnostics = data.latency(rows)
@@ -122,5 +123,36 @@ describe('demo aggregation', () => {
     expect(diagnostics.points.at(-1)).toEqual({ ttft_ms: rows.at(-1)!.ttft_ms, latency_ms: rows.at(-1)!.latency_ms })
     expect(diagnostics.max_ttft_ms).toBe(800)
     expect(diagnostics.max_latency_ms).toBe(2500)
+  })
+
+  it('counts all realtime requests but uses eligible rows for tokens and paired latency', () => {
+    const ok = sample(4, 1)
+    const data = new DemoData(() => now, model => defaultPrice(model, 0), [
+      ok, { ...ok, failed: true, ttft_ms: 9000 }, { ...ok, total_tokens: 0, latency_ms: 0 },
+    ])
+    const cost = data.all().find(e => !e.failed && e.tokens.total_tokens > 0)!.cost_usd
+    const realtime = data.realtime(new URLSearchParams('window=15m'))
+    expect(realtime.insights.summary).toEqual({
+      requests: 3, failures: 1, token_requests: 1, cached_requests: 1,
+      total_tokens: ok.total_tokens, input_tokens: ok.input_tokens, output_tokens: ok.output_tokens,
+      reasoning_tokens: ok.reasoning_tokens, cache_read_tokens: ok.cache_read_tokens,
+      cache_creation_tokens: ok.cache_creation_tokens, cost,
+    })
+    expect(realtime.insights.outcomes.at(-1)).toMatchObject({ requests: 3, failures: 1 })
+    expect(realtime.request_level.at(-1)?.requests).toBe(3)
+    expect(realtime.token_velocity.at(-1)).toMatchObject({ tokens: ok.total_tokens, tokens_per_minute: 2 * ok.total_tokens, cost })
+    expect(realtime.cache_level.at(-1)).toMatchObject({ input_tokens: ok.input_tokens, cache_read_tokens: ok.cache_read_tokens, cache_read_rate: ok.cache_read_tokens / ok.input_tokens * 100 })
+    expect(realtime.current_usage.models[0]).toMatchObject({ requests: 3, tokens: ok.total_tokens, share: 100, cost })
+    expect(realtime.latency_scatter?.points).toEqual([{ ttft_ms: ok.ttft_ms, latency_ms: ok.latency_ms }])
+    expect(realtime.model_speed?.series[0]).toMatchObject({ total_tokens: ok.total_tokens, speed_sample_count: 2 })
+  })
+
+  it('includes raw input_tokens and cache_read_tokens in realtime usage rankings', () => {
+    const data = makeData()
+    const realtime = data.realtime(new URLSearchParams('window=15m'))
+    const models = realtime.current_usage.models
+    expect(models.length).toBeGreaterThan(0)
+    expect(models.reduce((sum, item) => sum + (item.input_tokens ?? 0), 0)).toBe(realtime.insights.summary.input_tokens)
+    expect(models.reduce((sum, item) => sum + (item.cache_read_tokens ?? 0), 0)).toBe(realtime.insights.summary.cache_read_tokens)
   })
 })

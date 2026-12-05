@@ -55,7 +55,8 @@ describe('demo joint profile and pricing', () => {
   it('returns correlated, bounded points through the latency diagnostics API', async () => {
     const { demo, get } = await open(() => nowAtNoon)
     const diagnostics = await get('/usage/analysis/latency?range=today')
-    expect(diagnostics.total_points).toBe(2400)
+    const valid = demo.data.query(new URLSearchParams('range=today')).filter(e => !e.failed && (e.ttft_ms ?? 0) > 0 && e.latency_ms > 0)
+    expect(diagnostics.total_points).toBe(valid.length)
     expect(diagnostics.sampled).toBe(true)
     expect(diagnostics.points).toHaveLength(500)
     const points: Array<{ ttft_ms: number; latency_ms: number }> = diagnostics.points

@@ -342,10 +342,10 @@ export class DemoData {
         rpm: series.map(x => x.requests / (b.daily ? 1440 : 60)), tpm: series.map(x => x.total_tokens / (b.daily ? 1440 : 60)),
         cost: series.map(x => x.cost_usd), cache_read_rate: series.map(x => x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null) } } satisfies UsageOverviewResponse
   }
-  private groups(rows: DemoEvent[], key: (e: DemoEvent) => string) {
+  private groups(rows: DemoEvent[], key: (e: DemoEvent) => string, summarize = totals) {
     const groups = new Map<string, DemoEvent[]>()
     for (const row of rows) { const k = key(row); const group = groups.get(k) ?? []; group.push(row); groups.set(k, group) }
-    return [...groups].map(([id, group]) => ({ id, group, ...totals(group) })).sort((a, b) => b.total_tokens - a.total_tokens)
+    return [...groups].map(([id, group]) => ({ id, group, ...summarize(group) })).sort((a, b) => b.total_tokens - a.total_tokens)
   }
   comparisons(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageOverviewComparisons {
     const now = this.clock()
@@ -398,7 +398,7 @@ export class DemoData {
     let maxLatency = 0
     for (const e of rows) {
       const ttft = e.ttft_ms ?? 0
-      if (ttft > 0 && e.latency_ms > 0) {
+      if (!e.failed && ttft > 0 && e.latency_ms > 0) {
         points.push({ ttft_ms: ttft, latency_ms: e.latency_ms })
         ttftValues.push(ttft)
         latencyValues.push(e.latency_ms)
@@ -432,18 +432,30 @@ export class DemoData {
     const seconds = window === '60m' ? 120 : window === '30m' ? 60 : 30, end = this.clock(), start = end - parseInt(window) * 60000
     const { keyOnly, key } = this.resolveViewerKey(params, viewerKey)
     const rows = this.all().filter(e => e.time >= start && e.time <= end && (!key || e.keyId === key))
-    const buckets = Array.from({ length: 30 }, (_, i) => { const time = start + i * seconds * second; return { time, rows: rows.filter(e => e.time >= time && (i === 29 ? e.time <= end : e.time < time + seconds * second)) } })
-    const t = totals(rows), top = (rs: DemoEvent[], keyFn: (e: DemoEvent) => string) => this.groups(rs, keyFn).map(g => ({ key: g.id, label: this.keyLabels.get(g.id) || this.identityLabels.get(g.id) || g.id, tokens: g.total_tokens, requests: g.requests, cost: g.cost_available ? g.cost_usd : null, share: t.total_tokens ? g.total_tokens / t.total_tokens * 100 : 0 }))
+    // 请求和结果保留失败事件；Token、缓存和费用只累计有正 Token 的成功请求。
+    const hasTokens = (e: DemoEvent) => !e.failed && e.tokens.total_tokens > 0
+    const tokenTotals = (events: DemoEvent[]) => totals(events.filter(hasTokens))
+    const tokenRows = rows.filter(hasTokens), t = totals(tokenRows)
+    const buckets = Array.from({ length: 30 }, (_, i) => {
+      const time = start + i * seconds * second
+      const events = rows.filter(e => e.time >= time && (i === 29 ? e.time <= end : e.time < time + seconds * second))
+      return { time, rows: events, tokens: tokenTotals(events) }
+    })
+    const top = (rs: DemoEvent[], keyFn: (e: DemoEvent) => string) => this.groups(rs, keyFn, tokenTotals).map(g => ({
+      key: g.id, label: this.keyLabels.get(g.id) || this.identityLabels.get(g.id) || g.id,
+      tokens: g.total_tokens, input_tokens: g.input_tokens, cache_read_tokens: g.cache_read_tokens, requests: g.group.length,
+      cost: g.cost_available ? g.cost_usd : null, share: t.total_tokens ? g.total_tokens / t.total_tokens * 100 : 0,
+    }))
     const latency = this.latency(rows)
     return { window, timezone: DEMO_TIMEZONE, bucket_seconds: seconds, window_start: iso(start), window_end: iso(end),
-      insights: { summary: { requests: t.requests, failures: t.failures, token_requests: rows.filter(e => e.tokens.total_tokens > 0).length, cached_requests: rows.filter(e => e.tokens.cache_read_tokens > 0).length,
+      insights: { summary: { requests: rows.length, failures: rows.filter(e => e.failed).length, token_requests: tokenRows.length, cached_requests: tokenRows.filter(e => e.tokens.cache_read_tokens > 0).length,
         total_tokens: t.total_tokens, input_tokens: t.input_tokens, output_tokens: t.output_tokens, reasoning_tokens: t.reasoning_tokens,
         cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, cost: t.cost_available ? t.cost_usd : null },
         outcomes: buckets.map(b => ({ bucket: iso(b.time), requests: b.rows.length, failures: b.rows.filter(e => e.failed).length })) },
-      token_velocity: buckets.map(b => { const x = totals(b.rows); return { bucket: iso(b.time), tokens: x.total_tokens, tokens_per_minute: x.total_tokens * 60 / seconds, cost: x.cost_usd } }),
+      token_velocity: buckets.map(({ time, tokens }) => ({ bucket: iso(time), tokens: tokens.total_tokens, tokens_per_minute: tokens.total_tokens * 60 / seconds, cost: tokens.cost_available ? tokens.cost_usd : undefined })),
       request_level: buckets.map(b => ({ bucket: iso(b.time), requests: b.rows.length, requests_per_minute: b.rows.length * 60 / seconds })),
-      cache_level: buckets.map(b => { const x = totals(b.rows); return { bucket: iso(b.time), input_tokens: x.input_tokens, cache_read_tokens: x.cache_read_tokens, cache_creation_tokens: x.cache_creation_tokens, cache_read_rate: x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null } }),
-      model_speed: { available: true, start: iso(start), mid: iso((start + end) / 2), end: iso(end), series: this.groups(rows, e => e.model).map(g => ({ model: g.id, total_tokens: g.total_tokens,
+      cache_level: buckets.map(({ time, tokens }) => ({ bucket: iso(time), input_tokens: tokens.input_tokens, cache_read_tokens: tokens.cache_read_tokens, cache_creation_tokens: tokens.cache_creation_tokens, cache_read_rate: tokens.input_tokens ? tokens.cache_read_tokens / tokens.input_tokens * 100 : null })),
+      model_speed: { available: true, start: iso(start), mid: iso((start + end) / 2), end: iso(end), series: this.groups(rows, e => e.model, tokenTotals).map(g => ({ model: g.id, total_tokens: g.total_tokens,
         speed_sample_count: g.group.filter(e => (e.speed_tps ?? 0) > 0).length, first_half: speed(g.group.filter(e => e.time < (start + end) / 2)), second_half: speed(g.group.filter(e => e.time >= (start + end) / 2)) })) },
       latency_scatter: latency, current_usage: { models: top(rows, e => e.model), api_keys: keyOnly ? [] : top(rows, e => e.keyId), credentials: keyOnly ? [] : top(rows.filter(e => e.authType === 1), e => e.identityId), ai_providers: keyOnly ? [] : top(rows.filter(e => e.authType === 2), e => e.identityId) } } satisfies OverviewRealtimeBlock
   }
