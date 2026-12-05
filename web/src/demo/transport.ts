@@ -107,8 +107,11 @@ export function createDemoTransport(clock: () => number = Date.now) {
     }
     autoLast += steps * interval
   }
+  const isCodexWeeklyOnly = (plan?: string) => plan === 'pro-20x' || plan === 'pro-5x'
+  const isClaudeWeeklyOnly = (plan?: string) => plan === 'max-20x'
   const cycleEnd = (id: string, width: number) => {
-    const first = sessionStart + (width === 18000000 ? (demoIdentityById.get(id)?.resetMinutes ?? 120) * 60000 : 4 * 86400000)
+    const resetOffsetMs = (demoIdentityById.get(id)?.resetMinutes ?? 120) * 60000
+    const first = sessionStart + (width === 18000000 ? resetOffsetMs : 3 * 86400000 + resetOffsetMs)
     return first + Math.max(0, Math.ceil((clock() - first) / width)) * width
   }
   const used = (id: string, secondary: boolean) => {
@@ -137,23 +140,38 @@ export function createDemoTransport(clock: () => number = Date.now) {
     const subscription = definition?.plan ? { provider: definition.provider, plan: definition.plan } : undefined
     if (definition?.type === 'antigravity') {
       const frac = (pctUsed: number) => Number(((100 - pctUsed) / 100).toFixed(4))
-      const hasGeminiMain = definition.models.some(m => m.startsWith('gemini-') && m !== 'gemini-4-argon')
-      const hasArgon = definition.models.includes('gemini-4-argon')
-      const gemini5hUsed = hasGeminiMain ? used5h : 0
-      const geminiWeeklyUsed = hasGeminiMain ? usedWeekly : 0
-      const argon5hUsed = hasArgon ? (hasGeminiMain ? Math.max(10, used5h - 18) : used5h) : 0
-      const argonWeeklyUsed = hasArgon ? (hasGeminiMain ? Math.max(14, usedWeekly - 18) : usedWeekly) : 0
+      const isUltra = definition.plan === 'ultra' || definition.plan === 'ultra-lite'
+      const isAnyGemini = (m: string) => m.startsWith('gemini-')
       const isGeminiMain = (m: string) => m.startsWith('gemini-') && m !== 'gemini-4-argon'
       const isArgon = (m: string) => m === 'gemini-4-argon'
       const isClaudeGpt = (m: string) => m.startsWith('claude-') || m.startsWith('gpt-')
+      const geminiFilter = isUltra ? isAnyGemini : isGeminiMain
+      const hasGeminiPool = definition.models.some(geminiFilter)
+      const gemini5hUsed = hasGeminiPool ? used5h : 0
+      const geminiWeeklyUsed = hasGeminiPool ? usedWeekly : 0
       const rows: UsageQuotaRow[] = [
-        { key: 'bucket.antigravity-gemini-models.gemini-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Shared quota across Gemini 4 Carbon & Hydrogen', remainingFraction: frac(gemini5hUsed), window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isGeminiMain) },
-        { key: 'bucket.antigravity-gemini-models.gemini-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Shared quota across Gemini 4 Carbon & Hydrogen', remainingFraction: frac(geminiWeeklyUsed), window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isGeminiMain) },
-        { key: 'bucket.antigravity-gemini-4-argon.gemini-argon-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-gemini-4-argon', groupLabel: 'Gemini 4 Argon', remainingFraction: frac(argon5hUsed), window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isArgon) },
-        { key: 'bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-gemini-4-argon', groupLabel: 'Gemini 4 Argon', remainingFraction: frac(argonWeeklyUsed), window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isArgon) },
-        { key: 'bucket.antigravity-claude-and-gpt-models.claude-gpt-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude & GPT Models', groupDescription: 'Shared quota across Claude and GPT models', remainingFraction: 1, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isClaudeGpt) },
-        { key: 'bucket.antigravity-claude-and-gpt-models.claude-gpt-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude & GPT Models', groupDescription: 'Shared quota across Claude and GPT models', remainingFraction: 1, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isClaudeGpt) },
+        { key: 'bucket.antigravity-gemini-models.gemini-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Models within this group: Gemini Flash, Gemini Pro', remainingFraction: frac(gemini5hUsed), window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, geminiFilter) },
+        { key: 'bucket.antigravity-gemini-models.gemini-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', groupDescription: 'Models within this group: Gemini Flash, Gemini Pro', remainingFraction: frac(geminiWeeklyUsed), window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, geminiFilter) },
+        { key: 'bucket.antigravity-claude-and-gpt-models.3p-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude and GPT models', groupDescription: 'Models within this group: Claude Opus, Claude Sonnet, GPT-OSS', remainingFraction: 1, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isClaudeGpt) },
+        { key: 'bucket.antigravity-claude-and-gpt-models.3p-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude and GPT models', groupDescription: 'Models within this group: Claude Opus, Claude Sonnet, GPT-OSS', remainingFraction: 1, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isClaudeGpt) },
       ]
+      if (!isUltra) {
+        const hasArgon = definition.models.includes('gemini-4-argon')
+        const argonWeeklyUsed = hasArgon ? (hasGeminiPool ? Math.max(14, usedWeekly - 18) : usedWeekly) : 0
+        rows.push({
+          key: 'bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly',
+          label: 'Weekly',
+          scope: 'quota_group',
+          metric: 'weekly',
+          groupKey: 'antigravity-gemini-4-argon',
+          groupLabel: 'Gemini 4 Argon',
+          groupDescription: 'For paid Pro plans, Argon quota is separate. Higher Argon quota (included as part of the larger Gemini quota bucket) is available on Ultra plans.',
+          remainingFraction: frac(argonWeeklyUsed),
+          window: { seconds: 604800 },
+          resetAt: iso(resetWeekly),
+          ...windowUsage(id, resetWeekly, 604800, isArgon),
+        })
+      }
       return { id, ...(subscription ? { subscription } : {}), quota: rows } satisfies UsageQuotaCheckResponse
     }
     if (definition?.type === 'kimi-ai' || definition?.type === 'kimi') {
@@ -166,16 +184,21 @@ export function createDemoTransport(clock: () => number = Date.now) {
       return { id, ...(subscription ? { subscription } : {}), quota: rows } satisfies UsageQuotaCheckResponse
     }
     if (definition?.type === 'claude') {
-      const rows: UsageQuotaRow[] = [
-        { key: 'five_hour', label: '5h', scope: 'window', usedPercent: used5h, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000) },
-        { key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) },
-      ]
+      const rows: UsageQuotaRow[] = isClaudeWeeklyOnly(definition.plan)
+        ? [{ key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: used5h, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) }]
+        : [
+            { key: 'five_hour', label: '5h', scope: 'window', usedPercent: used5h, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000) },
+            { key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) },
+          ]
       return { id, ...(subscription ? { subscription } : {}), quota: rows, claudeResetGrants: { eligible: false, atLimit: false, grants: [], availableCount: 0 } } satisfies UsageQuotaCheckResponse
     }
-    const rows: UsageQuotaRow[] = [
-      { key: 'rate_limit.primary_window', label: '5h', scope: 'window', usedPercent: used5h, allowed: used5h < 100, limitReached: used5h >= 100, window: { seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
-      { key: 'rate_limit.secondary_window', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, allowed: usedWeekly < 100, limitReached: usedWeekly >= 100, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) },
-    ]
+    const weeklyOnlyCodex = definition?.type === 'codex' && isCodexWeeklyOnly(definition.plan)
+    const rows: UsageQuotaRow[] = weeklyOnlyCodex
+      ? [{ key: 'rate_limit.primary_window', label: 'Weekly', scope: 'window', usedPercent: used5h, allowed: used5h < 100, limitReached: used5h >= 100, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) }]
+      : [
+          { key: 'rate_limit.primary_window', label: '5h', scope: 'window', usedPercent: used5h, allowed: used5h < 100, limitReached: used5h >= 100, window: { seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
+          { key: 'rate_limit.secondary_window', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, allowed: usedWeekly < 100, limitReached: usedWeekly >= 100, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) },
+        ]
     return {
       id,
       ...(subscription ? { subscription } : {}),
@@ -226,9 +249,16 @@ export function createDemoTransport(clock: () => number = Date.now) {
       results,
     } satisfies UsageQuotaInspectionStatusResponse
   }
-  const history = (id: string, roleName: string): CodexQuotaHistoryResponse => {
-    const windows = (['primary', 'secondary'] as const).map((window_role, i) => ({ window_role, window_kind: (i ? 'weekly' : 'five_hour') as 'weekly' | 'five_hour', window_seconds: i ? 604800 : 18000, has_current_cycle: !deletedCycles.has(`${id}:${i ? 3 : 1}`), last_observed_at: iso(clock()) }))
-    const selected = windows.find(w => w.window_role === roleName) ?? windows[0], width = selected.window_seconds * 1000
+  const history = (id: string, roleName: string | null): CodexQuotaHistoryResponse => {
+    const definition = demoIdentityById.get(id)
+    const windows = definition?.type === 'codex' && isCodexWeeklyOnly(definition.plan)
+      ? [{ window_role: 'primary' as const, window_kind: 'weekly' as const, window_seconds: 604800, has_current_cycle: !deletedCycles.has(`${id}:1`), last_observed_at: iso(clock()) }]
+      : definition?.type === 'claude' && isClaudeWeeklyOnly(definition.plan)
+        ? [{ window_role: 'secondary' as const, window_kind: 'weekly' as const, window_seconds: 604800, has_current_cycle: !deletedCycles.has(`${id}:3`), last_observed_at: iso(clock()) }]
+        : (['primary', 'secondary'] as const).map((window_role, i) => ({ window_role, window_kind: (i ? 'weekly' : 'five_hour') as 'weekly' | 'five_hour', window_seconds: i ? 604800 : 18000, has_current_cycle: !deletedCycles.has(`${id}:${i ? 3 : 1}`), last_observed_at: iso(clock()) }))
+    const selected = roleName ? (windows.find(w => w.window_role === roleName) ?? null) : (windows[0] ?? null)
+    if (!selected) return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
+    const width = selected.window_seconds * 1000
     const cycles = ([0, 1] as const).map(index => {
       const cycleId = (selected.window_role === 'primary' ? 1 : 3) + index
       const end = cycleEnd(id, width) - index * width, start = end - width, observedEnd = Math.min(end, clock())
@@ -242,7 +272,8 @@ export function createDemoTransport(clock: () => number = Date.now) {
       }
       // 无流量或仅存在无 Token 失败请求时不虚构额度消耗。
       const hasTokenUsage = rows.some(row => row.tokens.total_tokens > 0)
-      const consumed = hasTokenUsage ? (index ? 82 : used(id, selected.window_role === 'secondary')) : 0
+      const currentUsed = windows.length === 1 ? used(id, false) : used(id, selected.window_role === 'secondary')
+      const consumed = hasTokenUsage ? (index ? 82 : currentUsed) : 0
       const timestamps = [...new Set(rows.filter(row => row.tokens.total_tokens > 0).map(row => row.time))]
       const observations = Math.min(14, consumed, timestamps.length)
       const steps = Array.from({ length: observations }, () => 1)
@@ -531,7 +562,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         if (available <= 0) return error('quota_reset_failed', 400)
         codexResetCredits.set(id, available - 1)
         quotaValues.set(id, 0)
-        return json({ authIndex: id, windowsReset: 2 } satisfies UsageQuotaResetResponse)
+        return json({ authIndex: id, windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+))?$/.exec(path)
       if (quotaMatch) {
@@ -562,7 +593,13 @@ export function createDemoTransport(clock: () => number = Date.now) {
             deletedCycles.add(`${id}:${cycleId}`)
             return json({})
           }
-          if (method === 'GET') return json(history(id, p.get('window_role') || 'primary'))
+          if (method === 'GET') {
+            const requestedRole = p.get('window_role')?.trim().toLowerCase() ?? null
+            if (requestedRole !== null && requestedRole !== 'primary' && requestedRole !== 'secondary') {
+              return error('window_role must be primary or secondary', 400)
+            }
+            return json(history(id, requestedRole))
+          }
         }
       }
       if (path === '/quota/auto-refresh/settings' && method === 'GET') return json(autoRefresh satisfies QuotaAutoRefreshSettings)

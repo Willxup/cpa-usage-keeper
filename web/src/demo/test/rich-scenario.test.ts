@@ -19,6 +19,7 @@ describe('rich demo scenarios', () => {
     const identities = (await get('/usage/identities')).identities
     expect(identities).toHaveLength(demoIdentities.length)
     expect(identities.some((item: { id: string }) => item.id === 'openai-paused')).toBe(false)
+    expect(identities.some((item: { id: string }) => item.id === 'antigravity-free')).toBe(false)
     expect(identities.find((item: { id: string }) => item.id === 'claude-paused')).toMatchObject({ type: 'claude', provider: 'claude', auth_type: 2, disabled: true })
 
     for (const definition of demoIdentities) {
@@ -135,39 +136,61 @@ describe('rich demo scenarios', () => {
   it('normalizes provider quotas, window usage stats, paused zero usage and Codex/Claude quota history', async () => {
     const { demo, get } = await open(Date.parse('2026-11-13T12:00:00Z'))
     const quotas = await (await demo.request(base + '/quota/cache', post({
-      auth_indexes: ['codex-pro20', 'claude-max20', 'codex-plus', 'antigravity-ultra', 'antigravity-pro', 'antigravity-free', 'kimi-code', 'codex-paused', 'codex-expired'],
+      auth_indexes: ['codex-pro20', 'claude-max20', 'codex-plus', 'claude-pro', 'antigravity-ultra', 'antigravity-pro', 'antigravity-free', 'kimi-code', 'codex-paused', 'codex-expired'],
     }))).json()
     const byId = new Map<string, { status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }>(
       quotas.items.map((item: { auth_index: string; status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }) => [item.auth_index, item]),
     )
+    expect(byId.has('antigravity-free')).toBe(false)
 
-    // Codex & Claude 规范窗口与窗口消耗
+    // Codex Pro (pro-20x / pro-5x) 与 Claude Max 20x 仅返回周限额（无 5h）；Plus / Pro 保留 5h + Weekly
     const codexPro = byId.get('codex-pro20')!.quota!
     expect(codexPro.rateLimitResetCreditsAvailableCount).toBe(2)
     expect(codexPro.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
-      ['rate_limit.primary_window', '5h'],
-      ['rate_limit.secondary_window', 'Weekly'],
+      ['rate_limit.primary_window', 'Weekly'],
     ])
+    expect(codexPro.quota[0].window?.seconds).toBe(604800)
     expect(codexPro.quota[0].window_usage_tokens).toBeGreaterThan(0)
     expect(codexPro.quota[0].window_usage_cost).toBeGreaterThan(0)
 
+    const codexPlus = byId.get('codex-plus')!.quota!
+    expect(codexPlus.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
+      ['rate_limit.primary_window', '5h'],
+      ['rate_limit.secondary_window', 'Weekly'],
+    ])
+
     const claudeMax = byId.get('claude-max20')!.quota!
     expect(claudeMax.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
-      ['five_hour', '5h'],
       ['seven_day', 'Weekly'],
     ])
+    expect(claudeMax.quota[0].window?.seconds).toBe(604800)
     expect(claudeMax.quota[0].window_usage_tokens).toBeGreaterThan(0)
     expect(claudeMax.quota[0].window_usage_cost).toBeGreaterThan(0)
 
+    const claudePro = byId.get('claude-pro')!.quota!
+    expect(claudePro.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
+      ['five_hour', '5h'],
+      ['seven_day', 'Weekly'],
+    ])
+
     // Antigravity quota_group 分组结构与组内真实模型消耗
-    for (const id of ['antigravity-ultra', 'antigravity-pro', 'antigravity-free']) {
-      const ag = byId.get(id)!.quota!
-      expect(ag.quota.every((row: UsageQuotaRow) => row.scope === 'quota_group' && typeof row.groupKey === 'string' && typeof row.groupLabel === 'string' && typeof row.remainingFraction === 'number' && row.usedPercent === undefined)).toBe(true)
-      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-models')).toBe(true)
-      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon')).toBe(true)
-      expect(ag.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-claude-and-gpt-models')).toBe(true)
-      expect(ag.quota.some((row: UsageQuotaRow) => (row.window_usage_tokens ?? 0) > 0 && (row.window_usage_cost ?? 0) > 0)).toBe(true)
-    }
+    // Antigravity：Ultra 无独立 Gemini 4 Argon 分组（并入共享 Gemini 池）；Pro 具有独立 Argon 周限额分组
+    const agUltra = byId.get('antigravity-ultra')!.quota!
+    expect(agUltra.quota.every((row: UsageQuotaRow) => row.scope === 'quota_group' && typeof row.groupKey === 'string' && typeof row.groupLabel === 'string' && typeof row.remainingFraction === 'number' && row.usedPercent === undefined)).toBe(true)
+    expect(agUltra.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-models')).toBe(true)
+    expect(agUltra.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon')).toBe(false)
+    expect(agUltra.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-claude-and-gpt-models')).toBe(true)
+    expect(agUltra.quota).toHaveLength(4)
+    expect(agUltra.quota.some((row: UsageQuotaRow) => (row.window_usage_tokens ?? 0) > 0 && (row.window_usage_cost ?? 0) > 0)).toBe(true)
+
+    const agPro = byId.get('antigravity-pro')!.quota!
+    expect(agPro.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-models')).toBe(true)
+    expect(agPro.quota.filter((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon').map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
+      ['bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly', 'Weekly'],
+    ])
+    expect(agPro.quota.some((row: UsageQuotaRow) => row.groupKey === 'antigravity-claude-and-gpt-models')).toBe(true)
+    expect(agPro.quota).toHaveLength(5)
+    expect(agPro.quota.find((row: UsageQuotaRow) => row.groupKey === 'antigravity-gemini-4-argon')!.window_usage_tokens).toBeGreaterThan(0)
 
     // Kimi limits.* + 顶层 usage Weekly 结构
     const kimi = byId.get('kimi-code')!.quota!
@@ -177,10 +200,15 @@ describe('rich demo scenarios', () => {
     expect(kimi.quota[0].window_usage_tokens).toBeGreaterThan(0)
     expect(kimi.quota[0].window_usage_cost).toBeGreaterThan(0)
 
-    // 禁用凭据零消耗自洽，Quota History 无虚假扣点
+    // 禁用凭据 codex-paused (pro-5x) 同样无 5h 限额、零消耗自洽，Quota History 无虚假扣点
     const paused = byId.get('codex-paused')!.quota!
+    expect(paused.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
+      ['rate_limit.primary_window', 'Weekly'],
+    ])
     expect(paused.quota.every((row: UsageQuotaRow) => row.usedPercent === 0 && row.window_usage_tokens === 0 && row.window_usage_cost === 0)).toBe(true)
-    const pausedHistory = await get('/quota/history/codex-paused?window_role=primary')
+    const pausedHistory = await get('/quota/history/codex-paused')
+    expect(pausedHistory.windows).toHaveLength(1)
+    expect(pausedHistory.windows[0]).toMatchObject({ window_role: 'primary', window_kind: 'weekly', window_seconds: 604800 })
     expect(pausedHistory.cycles[0].last_remaining_percent).toBe(100)
     expect(pausedHistory.cycles[0].transitions).toEqual([])
     expect(pausedHistory.cycles[1].last_remaining_percent).toBe(100)
@@ -191,10 +219,13 @@ describe('rich demo scenarios', () => {
 
     // Codex & Claude Quota History 区间统计校验，非 Codex/Claude 返回 400
     expect((await demo.request(base + '/quota/history/antigravity-ultra?window_role=primary')).status).toBe(400)
+    expect((await demo.request(base + '/quota/history/codex-pro20?window_role=invalid')).status).toBe(400)
+    expect((await get('/quota/history/codex-pro20?window_role=secondary')).selected_window).toBeNull()
+    expect((await get('/quota/history/claude-max20?window_role=primary')).selected_window).toBeNull()
     expect(new Set(['codex-pro20', 'claude-max20', 'codex-plus'].map(id => byId.get(id)!.quota!.quota[0].usedPercent)).size).toBe(3)
     for (const id of ['codex-pro20', 'claude-max20', 'codex-plus']) {
       const q = byId.get(id)!.quota!.quota[0]
-      const history = await get(`/quota/history/${id}?window_role=primary`), cycle = history.cycles[0]
+      const history = await get(`/quota/history/${id}`), cycle = history.cycles[0]
       expect(cycle.last_remaining_percent).toBe(100 - q.usedPercent!)
       expect(cycle.reset_at).toBe(q.resetAt)
       expect(cycle.observation_count).toBe(cycle.transitions.length + 1)

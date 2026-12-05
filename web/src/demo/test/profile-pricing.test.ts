@@ -96,7 +96,9 @@ describe('demo joint profile and pricing', () => {
     expect(kimi).toMatchObject({ type: 'kimi-ai', provider: 'kimi-ai', auth_type: 1 })
     expect(kimiCredentialSite(kimi.type)).toBe('international')
     expect(identities.every((item: { id: string; type: string; provider: string }) => ![item.id, item.type, item.provider].includes('gemini-cli'))).toBe(true)
-    expect(identities.find((item: { id: string }) => item.id === 'antigravity-free')).toMatchObject({ type: 'antigravity', provider: 'antigravity', subscription: { plan: 'free' } })
+    expect(identities.find((item: { id: string }) => item.id === 'antigravity-ultra')).toMatchObject({ type: 'antigravity', provider: 'antigravity', subscription: { plan: 'ultra' } })
+    expect(identities.find((item: { id: string }) => item.id === 'antigravity-pro')).toMatchObject({ type: 'antigravity', provider: 'antigravity', subscription: { plan: 'pro' } })
+    expect(identities.some((item: { id: string }) => item.id === 'antigravity-free')).toBe(false)
     const events = (await get('/usage/events/export?range=7d&format=json')).events
     expect(events.some((event: { model: string }) => event.model === DEEPSEEK_FLASH)).toBe(true)
     expect(events.every((event: { model: string; response_model: string }) => event.model !== 'deepseek-flash' && event.response_model !== 'deepseek-flash')).toBe(true)
