@@ -114,6 +114,7 @@ type usageEventExportPayload struct {
 	ID                   string   `json:"id"`
 	Timestamp            string   `json:"timestamp"`
 	APIKey               string   `json:"api_key"`
+	APIKeyAlias          string   `json:"api_key_alias"`
 	CPAAPIKeyID          string   `json:"cpa_api_key_id"`
 	Source               string   `json:"source"`
 	SourceType           string   `json:"source_type"`
@@ -130,10 +131,14 @@ type usageEventExportPayload struct {
 	XForwardedFor        *string  `json:"x_forwarded_for"`
 	UserAgent            *string  `json:"user_agent"`
 	ExecutorType         string   `json:"executor_type"`
+	Provider             string   `json:"provider"`
 	Result               string   `json:"result"`
 	StatusCode           *int     `json:"status_code,omitempty"`
 	Stream               *bool    `json:"stream,omitempty"`
 	Endpoint             string   `json:"endpoint"`
+	RequestID            string   `json:"request_id"`
+	ExecutionID          string   `json:"execution_id"`
+	SessionID            string   `json:"session_id"`
 	TTFTMS               *int64   `json:"ttft_ms"`
 	LatencyMS            int64    `json:"latency_ms"`
 	SpeedTPS             *float64 `json:"speed_tps"`
@@ -611,7 +616,8 @@ func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usag
 	return usageEventExportPayload{
 		ID:                   id,
 		Timestamp:            timeutil.FormatStorageTime(row.Timestamp),
-		APIKey:               usageEventAPIKeyLabel(row.APIGroupKey, apiKeyInfos),
+		APIKey:               usageEventExportAPIKey(row.APIGroupKey, apiKeyInfos),
+		APIKeyAlias:          usageEventAPIKeyAlias(row.APIGroupKey, apiKeyInfos),
 		CPAAPIKeyID:          usageEventCPAAPIKeyID(row.APIGroupKey, apiKeyInfos),
 		Source:               source,
 		SourceType:           identity.Type,
@@ -628,10 +634,14 @@ func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usag
 		XForwardedFor:        row.XForwardedFor,
 		UserAgent:            row.UserAgent,
 		ExecutorType:         strings.TrimSpace(row.ExecutorType),
+		Provider:             strings.TrimSpace(row.Provider),
 		Result:               result,
 		StatusCode:           row.StatusCode,
 		Stream:               row.Stream,
 		Endpoint:             strings.TrimSpace(row.Endpoint),
+		RequestID:            strings.TrimSpace(row.RequestID),
+		ExecutionID:          strings.TrimSpace(row.ExecutionID),
+		SessionID:            strings.TrimSpace(row.SessionID),
 		TTFTMS:               row.TTFTMS,
 		LatencyMS:            row.LatencyMS,
 		SpeedTPS:             usageEventSpeedTPS(row),
@@ -667,6 +677,7 @@ var usageEventsExportCSVHeader = []string{
 	"id",
 	"timestamp",
 	"api_key",
+	"api_key_alias",
 	"cpa_api_key_id",
 	"source",
 	"source_type",
@@ -680,10 +691,14 @@ var usageEventsExportCSVHeader = []string{
 	"effective_service_tier",
 	"response_service_tier",
 	"executor_type",
+	"provider",
 	"result",
 	"status_code",
 	"stream",
 	"endpoint",
+	"request_id",
+	"execution_id",
+	"session_id",
 	"ttft_ms",
 	"latency_ms",
 	"speed_tps",
@@ -868,6 +883,7 @@ func usageEventExportCSVRecord(event usageEventExportPayload) []string {
 		event.ID,
 		event.Timestamp,
 		event.APIKey,
+		formatOptionalCSVText(&event.APIKeyAlias),
 		event.CPAAPIKeyID,
 		event.Source,
 		event.SourceType,
@@ -881,10 +897,14 @@ func usageEventExportCSVRecord(event usageEventExportPayload) []string {
 		formatOptionalCSVText(&event.EffectiveServiceTier),
 		event.ResponseServiceTier,
 		event.ExecutorType,
+		formatOptionalCSVText(&event.Provider),
 		event.Result,
 		formatOptionalInt(event.StatusCode),
 		formatOptionalBool(event.Stream),
 		event.Endpoint,
+		formatOptionalCSVText(&event.RequestID),
+		formatOptionalCSVText(&event.ExecutionID),
+		formatOptionalCSVText(&event.SessionID),
 		formatOptionalInt64(event.TTFTMS),
 		strconv.FormatInt(event.LatencyMS, 10),
 		formatOptionalFloat64(event.SpeedTPS),
@@ -954,6 +974,29 @@ func usageEventAPIKeyLabel(apiGroupKey string, apiKeyInfos map[string]analysisAP
 		return ""
 	}
 	return analysisAPIKeyLabel(apiKey, apiKeyInfos)
+}
+
+// usageEventExportAPIKey 导出始终输出脱敏后的密钥本身，与 api_key_alias 分列便于导回核验。
+func usageEventExportAPIKey(apiGroupKey string, apiKeyInfos map[string]analysisAPIKeyInfo) string {
+	apiKey := strings.TrimSpace(apiGroupKey)
+	if apiKey == "" {
+		return ""
+	}
+	if info, ok := apiKeyInfos[apiKey]; ok && info.MaskedKey != "" {
+		return info.MaskedKey
+	}
+	return helper.RedactSensitiveValue(apiKey)
+}
+
+func usageEventAPIKeyAlias(apiGroupKey string, apiKeyInfos map[string]analysisAPIKeyInfo) string {
+	apiKey := strings.TrimSpace(apiGroupKey)
+	if apiKey == "" {
+		return ""
+	}
+	if info, ok := apiKeyInfos[apiKey]; ok {
+		return info.Alias
+	}
+	return ""
 }
 
 func usageEventCPAAPIKeyID(apiGroupKey string, apiKeyInfos map[string]analysisAPIKeyInfo) string {
