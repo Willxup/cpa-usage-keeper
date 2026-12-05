@@ -41,6 +41,13 @@ class DemoWorkflowTest(unittest.TestCase):
         for expected in ('scripts/demo/**', '.github/workflows/demo.yml', 'scripts/demo/test', 'Asia/Shanghai', 'America/Los_Angeles', 'run build:demo', '--production web/dist --demo web/dist-demo'):
             self.assertIn(expected, text)
 
+    def test_demo_routes_and_check_share_navigation_sources(self):
+        routes_text = (ROOT / 'scripts/demo/routes.mjs').read_text(encoding='utf-8')
+        check_text = (ROOT / 'scripts/demo/check.py').read_text(encoding='utf-8')
+        for source in ('web/src/lib/usageNavigation.ts', 'web/src/features/key-viewer/navigation.ts', 'USAGE_TAB_PATHS', 'KEY_VIEWER_PAGE_PATHS'):
+            self.assertIn(source, routes_text)
+            self.assertIn(source, check_text)
+
 
 if __name__ == '__main__':
     unittest.main()

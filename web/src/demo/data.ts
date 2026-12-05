@@ -196,7 +196,7 @@ export class DemoData {
     }
     const events = rows.slice(start, start + size), has_more = start + size < rows.length, last = events.at(-1)
     const next_cursor = has_more && last ? btoa(`${last.timestamp}|${last.id}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : undefined
-    return { events, total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), has_more, next_cursor }
+    return { events, total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), has_more, next_cursor } satisfies UsageEventsResponse
   }
   page(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageEventsResponse {
     return this.pageFromFiltered(params, this.query(params, viewerKey))
@@ -267,7 +267,7 @@ export class DemoData {
         } : {}) },
       series: { buckets: b.keys.map(iso), requests: series.map(x => x.requests), tokens: series.map(x => x.total_tokens),
         rpm: series.map(x => x.requests / (b.daily ? 1440 : 60)), tpm: series.map(x => x.total_tokens / (b.daily ? 1440 : 60)),
-        cost: series.map(x => x.cost_usd), cache_read_rate: series.map(x => x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null) } }
+        cost: series.map(x => x.cost_usd), cache_read_rate: series.map(x => x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null) } } satisfies UsageOverviewResponse
   }
   private groups(rows: DemoEvent[], key: (e: DemoEvent) => string) {
     const groups = new Map<string, DemoEvent[]>()
@@ -294,7 +294,7 @@ export class DemoData {
     })
     return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, e => e.model),
       api_keys: build(rows, e => e.keyId), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), e => e.identityId),
-      ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), e => e.identityId) }
+      ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), e => e.identityId) } satisfies UsageOverviewComparisons
   }
   analysis(params: URLSearchParams, viewerKey: DemoViewerKey = false): AnalysisResponse {
     const now = this.clock()
@@ -315,7 +315,7 @@ export class DemoData {
       credentials_composition: keyOnly ? [] : composition(rows.filter(e => e.authType === 1), e => e.identityId), ai_provider_composition: keyOnly ? [] : composition(rows.filter(e => e.authType === 2), e => e.identityId),
       heatmap: { api_keys: keys.map(k => k.id), api_key_labels: Object.fromEntries(keys.map(k => [k.id, this.keyLabels.get(k.id) || k.id])), models: models.map(m => m.id), cells },
       cost_summary: { total_cost_usd: t.cost_usd, cost_available: t.cost_available }, model_efficiency: models.map(({ id, group: _group, ...m }) => ({ model: id, ...m,
-        cost_per_request_usd: m.cost_usd / m.requests, output_tokens_per_request: m.output_tokens / m.requests, cache_read_rate: m.input_tokens ? m.cache_read_tokens / m.input_tokens : 0 })) }
+        cost_per_request_usd: m.cost_usd / m.requests, output_tokens_per_request: m.output_tokens / m.requests, cache_read_rate: m.input_tokens ? m.cache_read_tokens / m.input_tokens : 0 })) } satisfies AnalysisResponse
   }
   latency(rows: DemoEvent[]): AnalysisLatencyDiagnostics {
     const points: Array<{ ttft_ms: number; latency_ms: number }> = []
@@ -352,7 +352,7 @@ export class DemoData {
       p95_latency_ms: percentile(latencyValues),
       max_ttft_ms: maxTtft,
       max_latency_ms: maxLatency,
-    }
+    } satisfies AnalysisLatencyDiagnostics
   }
   realtime(params: URLSearchParams, viewerKey: DemoViewerKey = false): OverviewRealtimeBlock {
     const window = params.get('window') === '60m' ? '60m' : params.get('window') === '30m' ? '30m' : '15m'
@@ -372,7 +372,7 @@ export class DemoData {
       cache_level: buckets.map(b => { const x = totals(b.rows); return { bucket: iso(b.time), input_tokens: x.input_tokens, cache_read_tokens: x.cache_read_tokens, cache_creation_tokens: x.cache_creation_tokens, cache_read_rate: x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null } }),
       model_speed: { available: true, start: iso(start), mid: iso((start + end) / 2), end: iso(end), series: this.groups(rows, e => e.model).map(g => ({ model: g.id, total_tokens: g.total_tokens,
         speed_sample_count: g.group.filter(e => (e.speed_tps ?? 0) > 0).length, first_half: speed(g.group.filter(e => e.time < (start + end) / 2)), second_half: speed(g.group.filter(e => e.time >= (start + end) / 2)) })) },
-      latency_scatter: latency, current_usage: { models: top(rows, e => e.model), api_keys: keyOnly ? [] : top(rows, e => e.keyId), credentials: keyOnly ? [] : top(rows.filter(e => e.authType === 1), e => e.identityId), ai_providers: keyOnly ? [] : top(rows.filter(e => e.authType === 2), e => e.identityId) } }
+      latency_scatter: latency, current_usage: { models: top(rows, e => e.model), api_keys: keyOnly ? [] : top(rows, e => e.keyId), credentials: keyOnly ? [] : top(rows.filter(e => e.authType === 1), e => e.identityId), ai_providers: keyOnly ? [] : top(rows.filter(e => e.authType === 2), e => e.identityId) } } satisfies OverviewRealtimeBlock
   }
   activity(params: URLSearchParams, viewerKey: DemoViewerKey = false): UsageActivityResponse {
     const requested = params.get('window'), range = params.get('range')
@@ -398,6 +398,6 @@ export class DemoData {
     return { window, grain: grain[window], timezone: DEMO_TIMEZONE,
       total_success: t.requests - t.failures, total_failure: t.failures, success_rate: t.requests ? (t.requests - t.failures) / t.requests * 100 : 0,
       input_tokens: t.input_tokens, output_tokens: t.output_tokens, reasoning_tokens: t.reasoning_tokens, cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, total_tokens: t.total_tokens,
-      rows: 7, columns: 52, bucket_seconds: Math.max(...spans.map(span => (span.end - span.start) / second)), window_start: iso(spans[0].start), window_end: iso(spans[spans.length - 1].end), blocks }
+      rows: 7, columns: 52, bucket_seconds: Math.max(...spans.map(span => (span.end - span.start) / second)), window_start: iso(spans[0].start), window_end: iso(spans[spans.length - 1].end), blocks } satisfies UsageActivityResponse
   }
 }

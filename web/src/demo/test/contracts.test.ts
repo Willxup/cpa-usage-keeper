@@ -1,10 +1,90 @@
-import { describe, expect, it } from 'vitest'
-import { createDemoTransport, DEMO_PASSWORD } from '../transport'
+// @vitest-environment happy-dom
+
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import ts from 'typescript'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createDemoTransport, DEMO_API_KEY, DEMO_PASSWORD } from '../transport'
 import { priceEvent } from '../pricing'
+import { getStartupStatus } from '@/lib/startup'
+import * as apiClient from '@/lib/api'
 import type { ModelPricingConfig } from '@/lib/types'
 
 const base = '/api/v1'
+const repoRoot = path.resolve(import.meta.dirname, '../../../..')
 const write = (method: string, value: unknown): RequestInit => ({ method, body: JSON.stringify(value) })
+
+type ExtractedEndpoint = { method: string; template: string }
+
+function normalizeApiPathExpression(node: ts.Expression, sourceFile: ts.SourceFile): string[] {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return [node.text]
+  }
+  if (ts.isTemplateExpression(node)) {
+    let variants = [node.head.text]
+    for (const span of node.templateSpans) {
+      const exprText = span.expression.getText(sourceFile)
+      if (exprText.includes('credentialStatusPathByKind')) {
+        variants = variants.flatMap(prefix => [`${prefix}/credentials`, `${prefix}/ai-providers`])
+      } else {
+        variants = variants.map(prefix => `${prefix}:param`)
+      }
+      variants = variants.map(prefix => `${prefix}${span.literal.text}`)
+    }
+    return variants
+  }
+  if (ts.isIdentifier(node) && node.text === 'path') {
+    // fetchUsageOverviewComparisons 依据 options.keyViewer 选择两个比较端点。
+    return ['/key-overview/comparisons', '/usage/overview/comparisons']
+  }
+  throw new Error(`Unhandled apiPath expression in AST extractor: ${node.getText(sourceFile)}`)
+}
+
+function extractApiEndpointsFromSource(relPath: string): ExtractedEndpoint[] {
+  const fullPath = path.join(repoRoot, relPath)
+  const content = readFileSync(fullPath, 'utf8')
+  const sourceFile = ts.createSourceFile(fullPath, content, ts.ScriptTarget.Latest, true)
+  const endpoints: ExtractedEndpoint[] = []
+
+  const extractMethod = (initExpr: ts.Expression | undefined): string => {
+    if (!initExpr || !ts.isObjectLiteralExpression(initExpr)) return 'GET'
+    for (const prop of initExpr.properties) {
+      if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === 'method' && ts.isStringLiteral(prop.initializer)) {
+        return prop.initializer.text.toUpperCase()
+      }
+    }
+    return 'GET'
+  }
+
+  const findApiPathCall = (node: ts.Node): ts.CallExpression | null => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'apiPath') return node
+    let found: ts.CallExpression | null = null
+    ts.forEachChild(node, child => {
+      if (!found) found = findApiPathCall(child)
+    })
+    return found
+  }
+
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'apiFetch' && node.arguments.length >= 1) {
+      const apiPathCall = findApiPathCall(node.arguments[0])
+      if (apiPathCall && apiPathCall.arguments.length >= 1) {
+        const method = extractMethod(node.arguments[1])
+        for (const template of normalizeApiPathExpression(apiPathCall.arguments[0], sourceFile)) {
+          endpoints.push({ method, template })
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return endpoints
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 describe('demo endpoint contracts', () => {
   it('covers the dashboard reads and makes simulated writes observable', async () => {
@@ -74,6 +154,203 @@ describe('demo endpoint contracts', () => {
     expect((await (await req('/usage/identities')).json()).identities.some((i: { id: string }) => i.id === invalid.auth_index)).toBe(false)
     expect((await req(`/usage/identities/${invalid.auth_index}`)).status).toBe(404)
     d.close()
+  })
+
+  it('guards against missing endpoints across api.ts and startup.ts and verifies real client parsers', async () => {
+    const discovered = [
+      ...extractApiEndpointsFromSource('web/src/lib/startup.ts'),
+      ...extractApiEndpointsFromSource('web/src/lib/api.ts'),
+    ]
+    const uniqueEndpoints = Array.from(new Map(discovered.map(e => [`${e.method} ${e.template}`, e])).values())
+    expect(uniqueEndpoints.length).toBeGreaterThanOrEqual(60)
+
+    const controlledUnsupported = new Map<string, () => [string, RequestInit?]>([
+      ['POST /auth/oidc/login', () => ['/auth/oidc/login', write('POST', { return_to: '/' })]],
+      ['GET /usage/events/:param/request-log', () => ['/usage/events/1/request-log']],
+      ['POST /usage/events/:param/request-log/download-token', () => ['/usage/events/1/request-log/download-token', { method: 'POST' }]],
+    ])
+
+    const adminProbes = new Map<string, (ctx: { eventId: string; model: string; revision: number; recalcStart: string }) => [string, RequestInit?]>([
+      ['GET /startup/status', () => ['/startup/status']],
+      ['GET /auth/session', () => ['/auth/session']],
+      ['POST /auth/login', () => ['/auth/login', write('POST', { password: DEMO_PASSWORD })]],
+      ['GET /auth/sessions', () => ['/auth/sessions']],
+      ['PATCH /auth/sessions/:param', () => ['/auth/sessions/demo-session', write('PATCH', { alias: 'Ops' })]],
+      ['GET /usage/overview', () => ['/usage/overview?range=7d']],
+      ['GET /usage/overview/comparisons', () => ['/usage/overview/comparisons?range=7d']],
+      ['GET /usage/overview/realtime', () => ['/usage/overview/realtime?window=15m']],
+      ['GET /usage/activity', () => ['/usage/activity?window=week']],
+      ['GET /usage/events/filters/models', () => ['/usage/events/filters/models']],
+      ['GET /usage/events/filters/sources', () => ['/usage/events/filters/sources']],
+      ['GET /usage/events/live', () => ['/usage/events/live?range=today&page_size=10']],
+      ['GET /usage/events', () => ['/usage/events?range=7d&page_size=10']],
+      ['GET /usage/identities/:param/errors', () => ['/usage/identities/codex-expired/errors?page_size=10']],
+      ['GET /usage/events/export', () => ['/usage/events/export?range=7d&format=json']],
+      ['GET /usage/identities', () => ['/usage/identities']],
+      ['GET /usage/identities/:param', () => ['/usage/identities/codex-pro20']],
+      ['GET /usage/identities/page', () => ['/usage/identities/page?auth_type=1&page=1&page_size=10']],
+      ['PATCH /usage/identities/:param', () => ['/usage/identities/codex-pro20', write('PATCH', { alias: 'Main Codex' })]],
+      ['POST /usage/identities/:param/stats/reset', () => ['/usage/identities/codex-plus/stats/reset', { method: 'POST' }]],
+      ['POST /quota/cache', () => ['/quota/cache', write('POST', { auth_indexes: ['codex-pro20'] })]],
+      ['GET /quota/history/:param', () => ['/quota/history/codex-pro20?window_role=primary']],
+      ['DELETE /quota/history/:param/cycles/:param', () => ['/quota/history/codex-pro20/cycles/2', { method: 'DELETE' }]],
+      ['POST /quota/refresh', () => ['/quota/refresh', write('POST', { auth_indexes: ['codex-pro20'] })]],
+      ['GET /quota/inspection', () => ['/quota/inspection']],
+      ['POST /quota/inspection', () => ['/quota/inspection', { method: 'POST' }]],
+      ['POST /quota/reset', () => ['/quota/reset', write('POST', { auth_index: 'codex-pro20' })]],
+      ['GET /quota/reset-credits/:param', () => ['/quota/reset-credits/codex-pro20']],
+      ['GET /quota/claude-reset-grants/:param', () => ['/quota/claude-reset-grants/claude-max20']],
+      ['GET /quota/refresh/:param', () => ['/quota/refresh/codex-pro20']],
+      ['PATCH /credentials/status', () => ['/credentials/status', write('PATCH', { names: ['claude-pro.json'], disabled: true })]],
+      ['PATCH /credentials/:param/status', () => ['/credentials/claude-pro/status', write('PATCH', { disabled: false })]],
+      ['PATCH /ai-providers/:param/status', () => ['/ai-providers/claude-paused/status', write('PATCH', { disabled: true })]],
+      ['PATCH /credentials/:param/priority', () => ['/credentials/codex-pro20/priority', write('PATCH', { priority: 5 })]],
+      ['PATCH /ai-providers/:param/priority', () => ['/ai-providers/xai-api/priority', write('PATCH', { priority: 3 })]],
+      ['DELETE /credentials', () => ['/credentials', write('DELETE', { names: ['codex-expired.json'] })]],
+      ['GET /usage/analysis', () => ['/usage/analysis?range=7d']],
+      ['GET /usage/analysis/latency', () => ['/usage/analysis/latency?range=7d']],
+      ['GET /usage/api-keys/options', () => ['/usage/api-keys/options?scope=overview&range=7d']],
+      ['GET /usage/api-keys', () => ['/usage/api-keys']],
+      ['GET /usage/api-keys/settings', () => ['/usage/api-keys/settings']],
+      ['PATCH /usage/api-keys/:param', () => ['/usage/api-keys/key-1', write('PATCH', { keyAlias: 'Primary Key' })]],
+      ['GET /status', () => ['/status']],
+      ['GET /version', () => ['/version']],
+      ['GET /quota/auto-refresh/settings', () => ['/quota/auto-refresh/settings']],
+      ['PUT /quota/auto-refresh/settings', () => ['/quota/auto-refresh/settings', write('PUT', { enabled: false, schedule: null })]],
+      ['GET /update/check', () => ['/update/check']],
+      ['GET /models', () => ['/models']],
+      ['GET /pricing/models', () => ['/pricing/models']],
+      ['GET /pricing/model-options', () => ['/pricing/model-options']],
+      ['PUT /pricing/models', ({ model }) => ['/pricing/models', write('PUT', { model, pricing_style: 'openai', base_prices: { input: 1, output: 2, cache_read: 0.1, cache_write: 1.25 }, model_multiplier: 1, conditional_multipliers: [], branches: [] })]],
+      ['DELETE /pricing/models', ({ model }) => [`/pricing/models?model=${encodeURIComponent(model)}`, { method: 'DELETE' }]],
+      ['GET /pricing/recalculations/options', () => ['/pricing/recalculations/options']],
+      ['POST /pricing/recalculations', ({ revision, recalcStart }) => ['/pricing/recalculations', write('POST', { start_at: recalcStart, config_revision: revision })]],
+      ['GET /pricing/recalculations/current', () => ['/pricing/recalculations/current']],
+      ['GET /pricing/sync/fetch', () => ['/pricing/sync/fetch?source=models-dev']],
+      ['POST /pricing/sync/apply', ({ model }) => ['/pricing/sync/apply', write('POST', { source: 'models-dev', items: [{ model, base_prices: { input: 1.1, output: 2.2, cache_read: 0.11, cache_write: 1.3 }, pricing_style: 'openai' }] })]],
+      // 会话销毁端点放于末尾阶段单独校验
+      ['DELETE /auth/sessions/:param', () => ['/auth/sessions/demo-session', { method: 'DELETE' }]],
+      ['POST /auth/logout', () => ['/auth/logout', { method: 'POST' }]],
+    ])
+
+    const keyViewerProbes = new Map<string, () => [string, RequestInit?]>([
+      ['POST /auth/api-key-login', () => ['/auth/api-key-login', write('POST', { apiKey: DEMO_API_KEY })]],
+      ['GET /key-overview', () => ['/key-overview?range=7d']],
+      ['GET /key-overview/comparisons', () => ['/key-overview/comparisons?range=7d']],
+      ['GET /key-overview/realtime', () => ['/key-overview/realtime?window=15m']],
+      ['GET /key-analysis', () => ['/key-analysis?range=7d']],
+      ['GET /key-analysis/latency', () => ['/key-analysis/latency?range=7d']],
+      ['GET /key-activity', () => ['/key-activity?window=week']],
+    ])
+
+    // 静态守卫：api.ts / startup.ts 新增的任何 apiPath 模板都必须在本守卫中被覆盖，否则立即失败。
+    for (const endpoint of uniqueEndpoints) {
+      const signature = `${endpoint.method} ${endpoint.template}`
+      const covered = controlledUnsupported.has(signature) || adminProbes.has(signature) || keyViewerProbes.has(signature)
+      expect(covered, `Uncovered endpoint in api.ts/startup.ts: ${signature}`).toBe(true)
+    }
+
+    // 动态守卫 1：逐个探测全部端点（受控不支持返回 501，其余必须 2xx 且绝不返回 501）。
+    const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
+    const req = (p: string, init?: RequestInit) => d.request(base + p, init)
+    await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
+    const eventId = (await (await req('/usage/events?range=7d&page_size=1')).json()).events[0].id
+    const pricing = await (await req('/pricing/models')).json()
+    const recalcOpts = await (await req('/pricing/recalculations/options')).json()
+    const ctx = { eventId, model: pricing.models[0].model as string, revision: pricing.config_revision as number, recalcStart: recalcOpts.latest_start as string }
+
+    for (const [signature, build] of controlledUnsupported) {
+      const [urlPath, init] = build()
+      const resp = await req(urlPath, init)
+      expect(resp.status, signature).toBe(501)
+    }
+
+    const sessionDestructive = new Set(['DELETE /auth/sessions/:param', 'POST /auth/logout'])
+    for (const [signature, build] of adminProbes) {
+      if (sessionDestructive.has(signature)) continue
+      const [urlPath, init] = build(ctx)
+      const controller = signature === 'GET /usage/events/live' ? new AbortController() : undefined
+      const resp = await req(urlPath, controller ? { ...init, signal: controller.signal } : init)
+      expect(resp.status, signature).toBeGreaterThanOrEqual(200)
+      expect(resp.status, signature).toBeLessThan(300)
+      expect(resp.status, signature).not.toBe(501)
+      if (signature === 'PUT /pricing/models') ctx.revision += 1
+      if (signature === 'DELETE /pricing/models') ctx.revision += 1
+      if (signature === 'POST /pricing/sync/apply') ctx.revision += 1
+      controller?.abort()
+    }
+    for (const signature of ['DELETE /auth/sessions/:param', 'POST /auth/logout'] as const) {
+      await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
+      const [urlPath, init] = adminProbes.get(signature)!(ctx)
+      const resp = await req(urlPath, init)
+      expect(resp.status, signature).toBeGreaterThanOrEqual(200)
+      expect(resp.status, signature).toBeLessThan(300)
+    }
+
+    for (const [signature, build] of keyViewerProbes) {
+      const [urlPath, init] = build()
+      const resp = await req(urlPath, init)
+      expect(resp.status, signature).toBeGreaterThanOrEqual(200)
+      expect(resp.status, signature).toBeLessThan(300)
+      expect(resp.status, signature).not.toBe(501)
+    }
+    d.close()
+
+    // 动态守卫 2：通过真实 api.ts / startup.ts 导出函数走完关键流程，验证客户端解析逻辑。
+    const clientDemo = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => clientDemo.request(input, init))
+
+    expect((await getStartupStatus()).phase).toBe('ready')
+    await apiClient.login(DEMO_PASSWORD)
+    expect(await apiClient.getSession()).toMatchObject({ authenticated: true, role: 'admin' })
+    expect((await apiClient.fetchStatus()).timezone).toBe('UTC')
+    expect((await apiClient.fetchVersion()).updateCheckEnabled).toBe(false)
+    expect((await apiClient.fetchUpdateCheck()).updateAvailable).toBe(false)
+    expect((await apiClient.fetchAuthSessions()).items.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchUsageOverview({ range: '7d' })).summary?.daily_average_range_days).toBe(7)
+    expect((await apiClient.fetchUsageOverviewComparisons({ range: '7d' })).timezone).toBe('UTC')
+    expect((await apiClient.fetchUsageOverviewRealtime({ window: '30m' })).model_speed?.available).toBe(true)
+    expect((await apiClient.fetchUsageActivity({ request: { window: 'week' } })).blocks).toHaveLength(364)
+    expect((await apiClient.fetchAnalysis({ range: '7d' })).timezone).toBe('UTC')
+    expect((await apiClient.fetchAnalysisLatency({ range: '7d' })).points.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchUsageEvents({ range: '7d' }, undefined, { pageSize: 20 })).events.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchUsageEventModelFilterOptions()).models.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchUsageEventSourceFilterOptions()).sources.length).toBeGreaterThan(0)
+    expect((await apiClient.exportUsageEvents({ range: '7d' }, 'csv')).filename).toContain('.csv')
+    expect((await apiClient.fetchUsageIdentities()).identities.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchUsageIdentitiesPage(undefined, { authType: 1 })).identities.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchUsageIdentity('codex-pro20')).id).toBe('codex-pro20')
+    expect((await apiClient.fetchErrorEvents('codex-expired')).events[0].status_code).toBe(401)
+    expect((await apiClient.fetchUsageQuotaCache(['codex-pro20', 'antigravity-ultra', 'kimi-code'])).items).toHaveLength(3)
+    expect((await apiClient.startUsageQuotaInspection()).completed).toBe(true)
+    expect((await apiClient.fetchUsageQuotaInspectionStatus()).unauthorized_401).toBe(1)
+    expect((await apiClient.fetchUsageQuotaResetCredits('codex-pro20')).availableCount).toBe(2)
+    expect((await apiClient.resetUsageQuota('codex-pro20')).windowsReset).toBe(2)
+    expect((await apiClient.fetchCodexQuotaHistory('codex-pro20')).cycles.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchQuotaAutoRefreshSettings()).enabled).toBe(false)
+    expect((await apiClient.updateQuotaAutoRefreshSettings({ enabled: true, schedule: { unit: 'hour', value: 1 } })).enabled).toBe(true)
+    expect((await apiClient.fetchAvailableModels()).data.length).toBeGreaterThan(0)
+    const clientPricing = await apiClient.fetchPricingModels()
+    expect((await apiClient.fetchPricingModelOptions()).models.length).toBeGreaterThan(0)
+    const clientRecalcOpts = await apiClient.fetchPricingRecalculationOptions()
+    expect((await apiClient.startPricingRecalculation({ start_at: clientRecalcOpts.latest_start!, config_revision: clientPricing.config_revision })).started).toBe(true)
+    expect((await apiClient.fetchCurrentPricingRecalculation())?.status).toBe('completed')
+    const syncMatches = await apiClient.fetchPricingSync('models-dev')
+    expect((await apiClient.applyPricingSync({ source: 'models-dev', items: [syncMatches.matches[0]] })).models.length).toBeGreaterThan(0)
+    expect((await apiClient.fetchCpaApiKeys()).items).toHaveLength(3)
+    expect((await apiClient.fetchCpaApiKeySettings()).items.some(i => i.apiKey === 'demo-key-2')).toBe(true)
+    expect((await apiClient.fetchCpaApiKeyOptions(undefined, { scope: 'overview', range: { range: '7d' } })).options.length).toBeGreaterThan(0)
+
+    await apiClient.logout()
+    await apiClient.loginWithCPAAPIKey('demo-key-2')
+    expect(await apiClient.getSession()).toMatchObject({ authenticated: true, role: 'api_key_viewer', api_key: { id: 'key-2' } })
+    expect((await apiClient.fetchKeyOverview({ range: '7d' })).summary?.daily_average_range_days).toBe(7)
+    expect((await apiClient.fetchUsageOverviewComparisons({ range: '7d' }, { keyViewer: true })).api_keys?.map(k => k.key)).toEqual(['key-2'])
+    expect((await apiClient.fetchKeyOverviewRealtime({ window: '15m' })).window).toBe('15m')
+    expect((await apiClient.fetchKeyActivity({ request: { window: 'week' } })).blocks).toHaveLength(364)
+    expect((await apiClient.fetchKeyAnalysis({ range: '7d' })).timezone).toBe('UTC')
+    expect((await apiClient.fetchKeyAnalysisLatency({ range: '7d' })).points.length).toBeGreaterThan(0)
+    clientDemo.close()
   })
 
   it('advances configured quota refresh only for active enabled credentials on the in-memory clock', async () => {

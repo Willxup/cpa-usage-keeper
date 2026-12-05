@@ -2,8 +2,25 @@ import { DemoData, type DemoEvent } from './data'
 import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent } from './pricing'
 import { DEMO_TIMEZONE } from './timezone'
-import type { AuthRole, ModelPricingConfig, PricingBasePrices, PricingRecalculationTask, QuotaAutoRefreshSettings, UsageIdentity } from '@/lib/types'
-import type { UsageQuotaCheckResponse, UsageQuotaRow, UsageQuotaInspectionResult, UsageQuotaInspectionStatusResponse, UsageQuotaCacheItem, UsageQuotaRefreshRejectedAuthIndex, CodexQuotaHistoryResponse } from '@/lib/types'
+import type {
+  AuthManagedSessionItem, AuthManagedSessionsResponse, AuthRole, AuthSessionResponse,
+  ClaudeResetGrantsResponse, CodexQuotaHistoryResponse, CpaApiKeyDisplayItem,
+  CpaApiKeyOptionsResponse, CpaApiKeySettingsResponse, CpaApiKeysResponse,
+  CredentialsManagementResponse, DeletePricingModelResponse, ErrorEventsResponse,
+  ModelPricingConfig, PricingBasePrices, PricingErrorResponse, PricingModelOptionsResponse,
+  PricingModelsResponse, PricingRecalculationOptions, PricingRecalculationTask,
+  PricingSyncApplyResponse, PricingSyncFetchResponse, QuotaAutoRefreshSettings,
+  SavePricingModelResponse, StartPricingRecalculationResponse, StatusResponse,
+  UpdateCheckResponse, UsageEventModelFilterOptionsResponse,
+  UsageEventSourceFilterOptionsResponse, UsageIdentitiesPageResponse,
+  UsageIdentitiesResponse, UsageIdentity, UsageQuotaCacheItem,
+  UsageQuotaCacheResponse, UsageQuotaCheckResponse, UsageQuotaInspectionResult,
+  UsageQuotaInspectionStatusResponse, UsageQuotaRefreshRejectedAuthIndex,
+  UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse, UsageQuotaResetCreditsResponse,
+  UsageQuotaResetResponse, UsageQuotaRow, VersionResponse,
+} from '@/lib/types'
+import type { AvailableModel, CredentialPriorityResponse, CredentialStatusResponse } from '@/lib/api'
+import type { StartupStatus } from '@/lib/startup'
 
 export const DEMO_PASSWORD = 'keeper-demo'
 export const DEMO_API_KEY = 'demo-key-1'
@@ -45,7 +62,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoLast = clock()
   const streams = new Set<() => void>(), quotaValues = new Map(demoIdentities.map(item => [item.id, item.usedPercent])), deletedCycles = new Set<string>()
   const codexResetCredits = new Map(demoIdentities.filter(item => item.type === 'codex').map(item => [item.id, item.disabled || item.quotaErrorStatus ? 0 : 2]))
-  const keyItem = (id: string) => ({ sourceType: 'native' as const, accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
+  const keyItem = (id: string): CpaApiKeyDisplayItem => ({ sourceType: 'native', accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
     if (!state || state.deleted || !definition) return null
@@ -137,7 +154,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         { key: 'bucket.antigravity-claude-and-gpt-models.claude-gpt-5h', label: '5h', scope: 'quota_group', metric: '5h', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude & GPT Models', groupDescription: 'Shared quota across Claude and GPT models', remainingFraction: 1, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000, isClaudeGpt) },
         { key: 'bucket.antigravity-claude-and-gpt-models.claude-gpt-weekly', label: 'Weekly', scope: 'quota_group', metric: 'weekly', groupKey: 'antigravity-claude-and-gpt-models', groupLabel: 'Claude & GPT Models', groupDescription: 'Shared quota across Claude and GPT models', remainingFraction: 1, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800, isClaudeGpt) },
       ]
-      return { id, ...(subscription ? { subscription } : {}), quota: rows }
+      return { id, ...(subscription ? { subscription } : {}), quota: rows } satisfies UsageQuotaCheckResponse
     }
     if (definition?.type === 'kimi-ai' || definition?.type === 'kimi') {
       const limit5h = 1000, used5hUnits = Math.round(limit5h * used5h / 100)
@@ -146,14 +163,14 @@ export function createDemoTransport(clock: () => number = Date.now) {
         { key: 'limits.LIMIT_5H', label: '5h', scope: 'limit', metric: 'LIMIT_5H', used: used5hUnits, limit: limit5h, remaining: limit5h - used5hUnits, usedPercent: used5h, window: { duration: 5, unit: 'TIME_UNIT_HOUR', seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
         { key: 'usage', label: 'Weekly', scope: 'summary', metric: 'weekly', used: usedWeeklyUnits, limit: limitWeekly, remaining: limitWeekly - usedWeeklyUnits, usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) },
       ]
-      return { id, ...(subscription ? { subscription } : {}), quota: rows }
+      return { id, ...(subscription ? { subscription } : {}), quota: rows } satisfies UsageQuotaCheckResponse
     }
     if (definition?.type === 'claude') {
       const rows: UsageQuotaRow[] = [
         { key: 'five_hour', label: '5h', scope: 'window', usedPercent: used5h, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000) },
         { key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) },
       ]
-      return { id, ...(subscription ? { subscription } : {}), quota: rows, claudeResetGrants: { eligible: false, atLimit: false, grants: [], availableCount: 0 } }
+      return { id, ...(subscription ? { subscription } : {}), quota: rows, claudeResetGrants: { eligible: false, atLimit: false, grants: [], availableCount: 0 } } satisfies UsageQuotaCheckResponse
     }
     const rows: UsageQuotaRow[] = [
       { key: 'rate_limit.primary_window', label: '5h', scope: 'window', usedPercent: used5h, allowed: used5h < 100, limitReached: used5h >= 100, window: { seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
@@ -164,7 +181,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
       ...(subscription ? { subscription } : {}),
       quota: rows,
       ...(definition?.type === 'codex' ? { rateLimitResetCreditsAvailableCount: codexResetCredits.get(id) ?? 0 } : {}),
-    }
+    } satisfies UsageQuotaCheckResponse
   }
   const inspection = (): UsageQuotaInspectionStatusResponse => {
     const items = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted && !i.disabled && i.auth_type === 1)
@@ -207,7 +224,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
       other_failed: count('other_failed'),
       unknown: inspectionComplete ? 0 : items.length,
       results,
-    }
+    } satisfies UsageQuotaInspectionStatusResponse
   }
   const history = (id: string, roleName: string): CodexQuotaHistoryResponse => {
     const windows = (['primary', 'secondary'] as const).map((window_role, i) => ({ window_role, window_kind: (i ? 'weekly' : 'five_hour') as 'weekly' | 'five_hour', window_seconds: i ? 604800 : 18000, has_current_cycle: !deletedCycles.has(`${id}:${i ? 3 : 1}`), last_observed_at: iso(clock()) }))
@@ -251,7 +268,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         effective_started_at: iso(start), effective_ended_at: iso(observedEnd), first_observed_at: iso(start), last_observed_at: iso(observedEnd), first_remaining_percent: steps.length ? 100 : 100 - consumed, last_remaining_percent: 100 - consumed,
         observation_count: steps.length + 1, usage: usageOf(rows), transitions }
     }).filter(cycle => !deletedCycles.has(`${id}:${cycle.id}`))
-    return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: selected, cycles }
+    return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: selected, cycles } satisfies CodexQuotaHistoryResponse
   }
   const closeStreams = () => { for (const close of [...streams]) close() }
   const live = (params: URLSearchParams, signal?: AbortSignal | null): Response => {
@@ -307,16 +324,16 @@ export function createDemoTransport(clock: () => number = Date.now) {
     const path = url.pathname.slice(at + prefix.length), method = (init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase(), p = url.searchParams
     let body: Record<string, unknown> = {}
     if (typeof init.body === 'string') { try { body = JSON.parse(init.body) as Record<string, unknown> } catch { return error('Invalid JSON', 400) } }
-    if (path === '/startup/status' && method === 'GET') return json({ phase: 'ready', message: '', progress: null })
+    if (path === '/startup/status' && method === 'GET') return json({ phase: 'ready', message: '', progress: null } satisfies StartupStatus)
     if (path === '/auth/session' && method === 'GET') {
-      if (!role) return json({ authenticated: false, oidc_login_enabled: false })
+      if (!role) return json({ authenticated: false, oidc_login_enabled: false } satisfies AuthSessionResponse)
       const boundKey = role === 'api_key_viewer' && viewerKeyId ? keyItem(viewerKeyId) : null
       return json({
         authenticated: true,
         role,
         oidc_login_enabled: false,
         ...(boundKey ? { api_key: { id: boundKey.id, display_key: boundKey.displayKey, alias: boundKey.keyAlias } } : {}),
-      })
+      } satisfies AuthSessionResponse)
     }
     if (path === '/auth/login' && method === 'POST') { if (body.password !== DEMO_PASSWORD) return error('Invalid password', 401); role = 'admin'; viewerKeyId = null; return json({}) }
     if (path === '/auth/api-key-login' && method === 'POST') {
@@ -328,8 +345,8 @@ export function createDemoTransport(clock: () => number = Date.now) {
     if (path === '/auth/logout' && method === 'POST') { logout(); return json({}) }
     if (!role) return error('Authentication required', 401)
     advanceQuotaRefresh()
-    if (path === '/version' && method === 'GET') return json({ version, updateCheckEnabled: false })
-    if (path === '/status' && method === 'GET') return json({ running: true, sync_running: true, timezone: DEMO_TIMEZONE, cpa_request_log_access_enabled: false })
+    if (path === '/version' && method === 'GET') return json({ version, updateCheckEnabled: false } satisfies VersionResponse)
+    if (path === '/status' && method === 'GET') return json({ running: true, sync_running: true, timezone: DEMO_TIMEZONE, cpa_request_log_access_enabled: false } satisfies StatusResponse)
     const keyOnly = role === 'api_key_viewer'
     if (keyOnly && !path.startsWith('/key-')) return error('Forbidden', 403)
     if (!keyOnly && path.startsWith('/key-')) return error('Forbidden', 403)
@@ -343,13 +360,13 @@ export function createDemoTransport(clock: () => number = Date.now) {
       if (method === 'GET' && (path === '/usage/analysis/latency' || path === '/key-analysis/latency')) return json(data.latency(data.query(p, viewerScope)))
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
-      if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() })
+      if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() } satisfies UsageEventModelFilterOptionsResponse)
       if (method === 'GET' && path === '/usage/events/filters/sources') {
         const sources = [...identities.keys()]
           .map(identity)
           .filter((i): i is UsageIdentity => !!i && !i.is_deleted && i.total_requests > 0)
           .map(i => ({ value: i.id, label: i.displayName || i.id, displayName: i.displayName || i.id }))
-        return json({ sources })
+        return json({ sources } satisfies UsageEventSourceFilterOptionsResponse)
       }
       if (method === 'GET' && path === '/usage/events/export') {
         const rows = data.query(p).slice().reverse().map(e => ({ id: e.id, timestamp: e.timestamp, api_key: e.api_key || '', cpa_api_key_id: e.keyId,
@@ -364,7 +381,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         const text = format === 'json' ? JSON.stringify({ events: rows, total_count: rows.length }, null, 2) : [columns, ...rows.map(e => columns.map(key => e[key]))].map(line => line.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
         return new Response(text, { headers: { 'Content-Type': format === 'json' ? 'application/json' : 'text/csv', 'Content-Disposition': `attachment; filename="usage-events.${format}"` } })
       }
-      if (method === 'GET' && path === '/usage/identities') return json({ identities: [...identities.keys()].map(identity).filter(i => i && !i.is_deleted) })
+      if (method === 'GET' && path === '/usage/identities') return json({ identities: [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted) } satisfies UsageIdentitiesResponse)
       if (method === 'GET' && path === '/usage/identities/page') {
         let rows = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted)
         if (p.get('auth_type')) rows = rows.filter(i => String(i.auth_type) === p.get('auth_type'))
@@ -373,7 +390,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         if (p.getAll('type').length) rows = rows.filter(i => p.getAll('type').includes(i.type))
         const sort = p.get('sort'); rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
-        return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts })
+        return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse)
       }
       const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|stats\/reset))?$/.exec(path)
       if (identityMatch) {
@@ -400,22 +417,24 @@ export function createDemoTransport(clock: () => number = Date.now) {
             })),
             has_more,
             ...(has_more ? { next_cursor: page.at(-1)!.id } : {}),
-          })
+          } satisfies ErrorEventsResponse)
         }
         if (identityMatch[2] === 'stats/reset' && method === 'POST') { state.resetAt = clock(); return json(identity(id)!) }
         if (!identityMatch[2] && method === 'PATCH') { state.alias = typeof body.alias === 'string' ? body.alias : null; data.setIdentityAlias(id, state.alias); return json(identity(id)!) }
         if (!identityMatch[2] && method === 'GET') return json(identity(id)!)
       }
       if (method === 'GET' && path === '/usage/api-keys/options') {
-        const rows = p.get('scope') === 'realtime' ? data.all().filter(e => e.time >= clock() - (parseInt(p.get('window') || '15') || 15) * 60000) : data.query(p)
-        const ids = new Set(rows.map(e => e.keyId)); return json({ options: [...keyAliases.keys()].filter(id => ids.has(id)).map(id => ({ id, label: keyItem(id).label })) })
+        const scope = p.get('scope')
+        if (!scope && !p.has('range')) return json({ options: [...keyAliases.keys()].map(id => ({ id, label: keyItem(id).label })) } satisfies CpaApiKeyOptionsResponse)
+        const rows = scope === 'realtime' ? data.all().filter(e => e.time >= clock() - (parseInt(p.get('window') || '15') || 15) * 60000) : data.query(p)
+        const ids = new Set(rows.map(e => e.keyId)); return json({ options: [...keyAliases.keys()].filter(id => ids.has(id)).map(id => ({ id, label: keyItem(id).label })) } satisfies CpaApiKeyOptionsResponse)
       }
-      if (method === 'GET' && path === '/usage/api-keys') return json({ items: [...keyAliases.keys()].map(id => keyItem(id)) })
-      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })) })
+      if (method === 'GET' && path === '/usage/api-keys') return json({ items: [...keyAliases.keys()].map(id => keyItem(id)) } satisfies CpaApiKeysResponse)
+      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })) } satisfies CpaApiKeySettingsResponse)
       const keyMatch = /^\/usage\/api-keys\/([^/]+)$/.exec(path)
-      if (keyMatch && method === 'PATCH') { const id = decodeURIComponent(keyMatch[1]); if (!keyAliases.has(id)) return error('Key not found', 404); const alias = String(body.keyAlias || ''); keyAliases.set(id, alias); data.setKeyAlias(id, alias); return json(keyItem(id)) }
-      if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(clock()), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] })
-      if (path === '/auth/sessions/demo-session' && method === 'PATCH') { sessionAlias = String(body.alias || ''); return json({ id: 'demo-session', kind: 'admin', role: 'admin', current: true, alias: sessionAlias }) }
+      if (keyMatch && method === 'PATCH') { const id = decodeURIComponent(keyMatch[1]); if (!keyAliases.has(id)) return error('Key not found', 404); const alias = String(body.keyAlias || ''); keyAliases.set(id, alias); data.setKeyAlias(id, alias); return json(keyItem(id) satisfies CpaApiKeyDisplayItem) }
+      if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(sessionStart), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] } satisfies AuthManagedSessionsResponse)
+      if (path === '/auth/sessions/demo-session' && method === 'PATCH') { sessionAlias = String(body.alias || ''); return json({ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias } satisfies AuthManagedSessionItem) }
       if (path === '/auth/sessions/demo-session' && method === 'DELETE') { logout(); return json({}) }
       if (path === '/credentials/status' && method === 'PATCH') {
         const names = Array.isArray(body.names) ? body.names.map(String).filter(Boolean) : []
@@ -429,7 +448,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
             affected++
           }
         }
-        return json({ names, affected })
+        return json({ names, affected } satisfies CredentialsManagementResponse)
       }
       if (path === '/credentials' && method === 'DELETE') {
         const names = Array.isArray(body.names) ? body.names.map(String).filter(Boolean) : []
@@ -443,7 +462,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
             affected++
           }
         }
-        return json({ names, affected })
+        return json({ names, affected } satisfies CredentialsManagementResponse)
       }
       const credentialMatch = /^\/(credentials|ai-providers)\/([^/]+)\/(status|priority)$/.exec(path)
       if (credentialMatch && method === 'PATCH') {
@@ -457,14 +476,14 @@ export function createDemoTransport(clock: () => number = Date.now) {
           if (typeof body.disabled !== 'boolean') return error('disabled is required', 400)
           found.state.disabled = body.disabled
           data.setIdentityDisabled(id, found.state.disabled)
-          return json({ auth_index: id, disabled: found.state.disabled })
+          return json({ auth_index: id, disabled: found.state.disabled } satisfies CredentialStatusResponse)
         }
         if (targetKind === 'ai-providers' && !AI_PROVIDER_PRIORITY_SUPPORTED_TYPES.has(found.definition.type.toLowerCase())) {
           return error('credential priority is not supported', 409)
         }
         if (typeof body.priority !== 'number' || !Number.isSafeInteger(body.priority)) return error('priority must be a safe integer', 400)
         found.state.priority = body.priority
-        return json({ auth_index: id, priority: found.state.priority })
+        return json({ auth_index: id, priority: found.state.priority } satisfies CredentialPriorityResponse)
       }
       if (path === '/quota/cache' && method === 'POST') {
         const ids = Array.isArray(body.auth_indexes) ? distinct(body.auth_indexes.map(String).map(v => v.trim()).filter(Boolean)) : []
@@ -479,7 +498,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
             items.push({ auth_index: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })
           }
         }
-        return json({ items })
+        return json({ items } satisfies UsageQuotaCacheResponse)
       }
       if (path === '/quota/refresh' && method === 'POST') {
         const rawIds = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []
@@ -498,7 +517,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
           }
           tasks.push({ authIndex: id })
         }
-        return json({ tasks, rejected, accepted: tasks.length, skipped: rejected.length, limit: Math.max(100, rawIds.length) })
+        return json({ tasks, rejected, accepted: tasks.length, skipped: rejected.length, limit: Math.max(100, rawIds.length) } satisfies UsageQuotaRefreshResponse)
       }
       if (path === '/quota/inspection' && method === 'POST') { inspectionComplete = true; return json(inspection()) }
       if (path === '/quota/inspection' && method === 'GET') return json(inspection())
@@ -512,7 +531,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         if (available <= 0) return error('quota_reset_failed', 400)
         codexResetCredits.set(id, available - 1)
         quotaValues.set(id, 0)
-        return json({ authIndex: id, windowsReset: 2 })
+        return json({ authIndex: id, windowsReset: 2 } satisfies UsageQuotaResetResponse)
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+))?$/.exec(path)
       if (quotaMatch) {
@@ -521,19 +540,19 @@ export function createDemoTransport(clock: () => number = Date.now) {
         const { definition } = found
         if (quotaMatch[1] === 'refresh' && method === 'GET') {
           if (definition.quotaErrorStatus) {
-            return json({ authIndex: id, file_name: `${id}.json`, status: 'failed', error: quotaErrorMessage(definition.quotaErrorStatus), http_status_code: definition.quotaErrorStatus, refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) })
+            return json({ authIndex: id, file_name: `${id}.json`, status: 'failed', error: quotaErrorMessage(definition.quotaErrorStatus), http_status_code: definition.quotaErrorStatus, refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) } satisfies UsageQuotaRefreshTaskResponse)
           }
-          return json({ authIndex: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) })
+          return json({ authIndex: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) } satisfies UsageQuotaRefreshTaskResponse)
         }
         if (quotaMatch[1] === 'reset-credits' && method === 'GET') {
           if (definition.type !== 'codex') return error('quota_reset_credits_failed', 400)
           const available = codexResetCredits.get(id) ?? 0
           const credits = Array.from({ length: available }, (_, idx) => ({ id: `demo-credit-${idx + 1}`, status: 'available', expiresAt: iso(sessionStart + (idx + 1) * 7 * 86400000) }))
-          return json({ authIndex: id, availableCount: available, credits })
+          return json({ authIndex: id, availableCount: available, credits } satisfies UsageQuotaResetCreditsResponse)
         }
         if (quotaMatch[1] === 'claude-reset-grants' && method === 'GET') {
           if (definition.type !== 'claude') return error('quota_reset_credits_failed', 400)
-          return json({ authIndex: id, status: { eligible: false, atLimit: false, grants: [], availableCount: 0 } })
+          return json({ authIndex: id, status: { eligible: false, atLimit: false, grants: [], availableCount: 0 } } satisfies ClaudeResetGrantsResponse)
         }
         if (quotaMatch[1] === 'history') {
           if (definition.type !== 'codex' && definition.type !== 'claude') return error('quota history request is invalid', 400)
@@ -546,24 +565,24 @@ export function createDemoTransport(clock: () => number = Date.now) {
           if (method === 'GET') return json(history(id, p.get('window_role') || 'primary'))
         }
       }
-      if (path === '/quota/auto-refresh/settings' && method === 'GET') return json(autoRefresh)
+      if (path === '/quota/auto-refresh/settings' && method === 'GET') return json(autoRefresh satisfies QuotaAutoRefreshSettings)
       if (path === '/quota/auto-refresh/settings' && method === 'PUT') {
         const settings = body as unknown as QuotaAutoRefreshSettings, schedule = settings.schedule
         if (typeof settings.enabled !== 'boolean' || (settings.enabled && (!schedule || !['minute', 'hour', 'day', 'week'].includes(schedule.unit) || !Number.isSafeInteger(schedule.value) || schedule.value < 1))) return error('Invalid auto-refresh schedule', 400)
-        autoRefresh = settings; autoLast = clock(); return json(autoRefresh)
+        autoRefresh = settings; autoLast = clock(); return json(autoRefresh satisfies QuotaAutoRefreshSettings)
       }
-      if (path === '/update/check' && method === 'GET') return json({ currentVersion: version, latestVersion: version, updateAvailable: false, canCompare: true, message: '' })
-      if (path === '/models' && method === 'GET') return json({ object: 'list', data: distinct(original.map(e => e.model)).map(id => ({ id, object: 'model', owned_by: 'demo' })) })
-      if (path === '/pricing/models' && method === 'GET') return json({ models: [...prices.values()], config_revision: revision })
-      if (path === '/pricing/model-options' && method === 'GET') return json({ models: distinct(original.map(e => e.model)).sort() })
-      if (path === '/pricing/models' && method === 'PUT') { const config = body as unknown as ModelPricingConfig; if (!config.model || !validPrices(config.base_prices) || !Array.isArray(config.branches) || !Array.isArray(config.conditional_multipliers)) return error('Invalid pricing model', 400); prices.set(config.model, config); return json({ model: config.model, config_revision: ++revision }) }
-      if (path === '/pricing/models' && method === 'DELETE') { const model = p.get('model') || ''; if (!prices.delete(model)) return error('Model not found', 404); return json({ config_revision: ++revision }) }
+      if (path === '/update/check' && method === 'GET') return json({ currentVersion: version, latestVersion: version, updateAvailable: false, canCompare: true, message: '' } satisfies UpdateCheckResponse)
+      if (path === '/models' && method === 'GET') return json({ object: 'list', data: distinct(original.map(e => e.model)).map(id => ({ id, object: 'model', owned_by: 'demo' })) } satisfies { object: string; data: AvailableModel[] })
+      if (path === '/pricing/models' && method === 'GET') return json({ models: [...prices.values()], config_revision: revision } satisfies PricingModelsResponse)
+      if (path === '/pricing/model-options' && method === 'GET') return json({ models: distinct(original.map(e => e.model)).sort() } satisfies PricingModelOptionsResponse)
+      if (path === '/pricing/models' && method === 'PUT') { const config = body as unknown as ModelPricingConfig; if (!config.model || !validPrices(config.base_prices) || !Array.isArray(config.branches) || !Array.isArray(config.conditional_multipliers)) return error('Invalid pricing model', 400); prices.set(config.model, config); return json({ model: config.model, config_revision: ++revision } satisfies SavePricingModelResponse) }
+      if (path === '/pricing/models' && method === 'DELETE') { const model = p.get('model') || ''; if (!prices.delete(model)) return error('Model not found', 404); return json({ config_revision: ++revision } satisfies DeletePricingModelResponse) }
       if (path === '/pricing/recalculations/options' && method === 'GET') {
         const latest = Math.floor((clock() - 1) / 3600000) * 3600000
         const earliest = latest - 30 * 86400000
-        return json({ timezone: DEMO_TIMEZONE, earliest_start: iso(earliest), latest_start: iso(latest), step_seconds: 3600, max_days: 30, config_revision: revision })
+        return json({ timezone: DEMO_TIMEZONE, earliest_start: iso(earliest), latest_start: iso(latest), step_seconds: 3600, max_days: 30, config_revision: revision } satisfies PricingRecalculationOptions)
       }
-      if (path === '/pricing/recalculations/current' && method === 'GET') return json(task)
+      if (path === '/pricing/recalculations/current' && method === 'GET') return json(task satisfies PricingRecalculationTask | null)
       if (path === '/pricing/recalculations' && method === 'POST') {
         if (Number(body.config_revision) !== revision) {
           return json({
@@ -571,7 +590,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
             code: 'pricing_changed',
             message: 'Pricing configuration changed',
             fields: [{ path: 'config_revision', code: 'invalid' }],
-          }, 409)
+          } satisfies PricingErrorResponse & { error: string }, 409)
         }
         const start = Date.parse(String(body.start_at)); if (!Number.isFinite(start)) return error('Invalid start', 400)
         const rows = data.all().filter(e => e.time >= start)
@@ -579,7 +598,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
           row.cost_usd = priceEvent(row, config)
           row.cost_available = true }
         task = { task_id: `demo-recalculation-${++taskSeq}`, status: 'completed', stage: 'finalizing', start_at: iso(start), end_at: iso(clock()), config_revision: revision, processed_count: rows.length, total_count: rows.length, updated_at: iso(clock()), error: null }
-        return json({ started: true, task })
+        return json({ started: true, task } satisfies StartPricingRecalculationResponse)
       }
       if (path === '/pricing/sync/fetch' && method === 'GET') {
         // 模拟来源快照与本地配置独立，不进行真实第三方请求。
@@ -589,7 +608,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
           const snapshot = defaultPrice(model, i), multiplier = model === DEEPSEEK_FLASH ? 1 : factor, base = snapshot.base_prices
           return { model, matched_model: model, provider: 'demo', pricing_style: snapshot.pricing_style,
             base_prices: { input: decimal(base.input * multiplier), output: decimal(base.output * multiplier), cache_read: decimal(base.cache_read * multiplier), cache_write: decimal(base.cache_write * multiplier) } }
-        }), unmatched_models: [] })
+        }), unmatched_models: [] } satisfies PricingSyncFetchResponse)
       }
       if (path === '/pricing/sync/apply' && method === 'POST') {
         if (!Array.isArray(body.items)) return error('Invalid pricing data', 400)
@@ -603,7 +622,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
             base_prices: { input: decimal(base.input), output: decimal(base.output), cache_read: decimal(base.cache_read), cache_write: decimal(base.cache_write) },
             pricing_style: old?.pricing_style ?? entry.pricing_style! })
         }
-        return json({ models: [...prices.values()], config_revision: ++revision })
+        return json({ models: [...prices.values()], config_revision: ++revision } satisfies PricingSyncApplyResponse)
       }
       return error(`Unsupported demo endpoint: ${method} ${path}`, 501)
     } catch (e) { if (e instanceof Error && e.message === 'invalid range') return error('Invalid range', 400); throw e }
