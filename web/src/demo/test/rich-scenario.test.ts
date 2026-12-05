@@ -14,7 +14,7 @@ const open = async (now: number) => {
 }
 
 describe('rich demo scenarios', () => {
-  it('keeps enabled identities, compatible models, metadata and disabled catalog entries consistent', async () => {
+  it('keeps enabled identities, compatible models, metadata, expired/paused catalog entries and provider capabilities consistent', async () => {
     const now = Date.parse('2026-11-13T12:00:00Z'), { demo, get } = await open(now)
     const identities = (await get('/usage/identities')).identities
     expect(identities).toHaveLength(demoIdentities.length)
@@ -27,7 +27,10 @@ describe('rich demo scenarios', () => {
       if (definition.plan) expect(identity.subscription).toEqual({ provider: definition.provider, plan: definition.plan })
       const rows = demo.data.all().filter(event => event.identityId === definition.id)
       if (definition.disabled) expect(rows).toHaveLength(0)
-      else {
+      else if (definition.quotaErrorStatus) {
+        expect(rows.length).toBeGreaterThan(0)
+        expect(rows.every(event => event.failed && event.status_code === definition.quotaErrorStatus && event.tokens.total_tokens === 0)).toBe(true)
+      } else {
         for (const range of ['today', 'yesterday']) expect(demo.data.query(new URLSearchParams({ range, source: definition.id })).length).toBeGreaterThan(0)
         expect(rows.some(event => event.time >= now - 15 * 60000)).toBe(true)
         expect(rows.every(event => definition.models.includes(event.model))).toBe(true)
@@ -132,7 +135,7 @@ describe('rich demo scenarios', () => {
   it('normalizes provider quotas, window usage stats, paused zero usage and Codex/Claude quota history', async () => {
     const { demo, get } = await open(Date.parse('2026-11-13T12:00:00Z'))
     const quotas = await (await demo.request(base + '/quota/cache', post({
-      auth_indexes: ['codex-pro20', 'claude-max20', 'codex-plus', 'antigravity-ultra', 'antigravity-pro', 'antigravity-free', 'kimi-code', 'codex-paused'],
+      auth_indexes: ['codex-pro20', 'claude-max20', 'codex-plus', 'antigravity-ultra', 'antigravity-pro', 'antigravity-free', 'kimi-code', 'codex-paused', 'codex-expired'],
     }))).json()
     const byId = new Map<string, { status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }>(
       quotas.items.map((item: { auth_index: string; status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }) => [item.auth_index, item]),
@@ -182,6 +185,9 @@ describe('rich demo scenarios', () => {
     expect(pausedHistory.cycles[0].transitions).toEqual([])
     expect(pausedHistory.cycles[1].last_remaining_percent).toBe(100)
     expect(pausedHistory.cycles[1].transitions).toEqual([])
+
+    // 失效演示凭据在 cache 返回 failed 401
+    expect(byId.get('codex-expired')).toMatchObject({ status: 'failed', http_status_code: 401 })
 
     // Codex & Claude Quota History 区间统计校验，非 Codex/Claude 返回 400
     expect((await demo.request(base + '/quota/history/antigravity-ultra?window_role=primary')).status).toBe(400)

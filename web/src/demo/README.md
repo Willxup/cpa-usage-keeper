@@ -12,7 +12,7 @@
 | Alibaba Cloud / Qwen | `qwen4-max-preview` | [模型文档](https://www.alibabacloud.com/help/en/model-studio/qwen4-max-preview)、[文本模型列表](https://www.alibabacloud.com/help/en/model-studio/text-generation-model)。官方列出 API ID；仅 Token Plan 可用，预览期为 2026-11-11 至 11-25（UTC+8），之后会退役，需按官方后续公告更新。 |
 | Moonshot / Kimi | `kimi-k3.1-pro` | [K3.1 Pro 快速开始](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart.md)、[平台更新](https://platform.kimi.ai/docs/platform-changelog)。官方文档列出 API ID 和 2026 年可用记录。 |
 
-DeepSeek、Qwen 和 Kimi 的 API Key 场景使用 Keeper 已支持的 OpenAI-compatible `openai` 类型，身份名称区分上游；Kimi Code 凭据使用已有的 `kimi-ai` 国际站类型；`claude-paused` 演示支持整条停用的 AI 供应商停用态。所有启用身份仅生成其目录内的兼容模型；禁用身份保留目录但不生成用量。自然日各 2,400 条高上下文事件，事件本身求和超过 500M Token；最近 15 分钟预热覆盖全部启用身份，历史覆盖 365 天，有界回放与统计、筛选、导出共享事件池。极短的午夜边界会把当天样本压缩在已过去时间内。
+DeepSeek、Qwen 和 Kimi 的 API Key 场景使用 Keeper 已支持的 OpenAI-compatible `openai` 类型，身份名称区分上游；Kimi Code 凭据使用已有的 `kimi-ai` 国际站类型；`claude-paused` 演示支持整条停用的 AI 供应商停用态；`codex-expired` 演示巡检/缓存/刷新的 401 失效凭据（不参与活跃成功流量和实时回放）。所有正常启用身份仅生成其目录内的兼容模型；禁用身份保留目录但不生成用量。自然日各 2,400 条高上下文事件，事件本身求和超过 500M Token；最近 15 分钟预热覆盖全部正常启用身份，历史覆盖 365 天，有界回放与统计、筛选、导出共享事件池。极短的午夜边界会把当天样本压缩在已过去时间内。
 
 ## 联合耗时与演示计价
 

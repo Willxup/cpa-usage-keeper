@@ -18,10 +18,9 @@ const random = (seed: number) => {
 }
 
 export function generateSamples(now: number): Sample[] {
-  const active = demoIdentities.filter(item => !item.disabled), samples: Sample[] = []
-  // 权重模拟不同团队的流量规模，同时每个短时预热周期都覆盖所有启用身份。
-  const weights = [7, 6, 5, 3, 4, 4, 2, 3, 6, 5, 4, 4, 3, 4, 3]
-  const slots = active.flatMap((identity, index) => Array.from({ length: weights[index] }, () => identity))
+  const active = demoIdentities.filter(item => !item.disabled && !item.quotaErrorStatus), samples: Sample[] = []
+  // 权重模拟不同团队的流量规模，同时每个短时预热周期都覆盖所有正常启用身份。
+  const slots = active.flatMap(identity => Array.from({ length: identity.trafficWeight ?? 1 }, () => identity))
   let sequence = 0
   const add = (time: number) => {
     const i = sequence++, identity = slots[i % slots.length]
@@ -40,7 +39,7 @@ export function generateSamples(now: number): Sample[] {
       input_tokens: input, output_tokens: output, reasoning_tokens: Math.floor(output * random(i + 231) * 0.65),
       cache_read_tokens: cacheRead, cache_creation_tokens: cacheCreation, total_tokens: input + output })
   }
-  // 当天压缩到已过去的时间内，午夜首秒也不产生未来事件；最近 15 分钟覆盖全部启用身份。
+  // 当天压缩到已过去的时间内，午夜首秒也不产生未来事件；最近 15 分钟覆盖全部正常启用身份。
   for (let offset = 0; offset >= -1; offset--) {
     const start = dayStart(now, offset), end = offset === 0 ? now : dayStart(now)
     for (let i = 0; i < 2400; i++) {
@@ -55,6 +54,32 @@ export function generateSamples(now: number): Sample[] {
     const start = dayStart(now, offset), end = dayStart(now, offset + 1)
     const count = 8 + Math.floor(random(-offset * 91) * 17)
     for (let i = 0; i < count; i++) add(start + Math.floor(random(-offset * 100 + i) * (end - start)))
+  }
+  // 专门配置的失效演示凭据仅保留少量历史失败记录，不进入活跃成功流量槽位或实时回放。
+  const todayStart = dayStart(now, 0)
+  for (const invalid of demoIdentities.filter(item => item.quotaErrorStatus)) {
+    const times = [
+      now > todayStart ? Math.max(todayStart, now - 2 * 3600000) : todayStart,
+      dayStart(now, -1) + 12 * 3600000,
+    ]
+    for (const [index, time] of times.entries()) {
+      samples.push({
+        age_seconds: (now - time) / 1000,
+        identity: invalid.id,
+        auth_type: invalid.authType,
+        model: invalid.models[index % invalid.models.length],
+        key: `key-${1 + (index % 3)}`,
+        failed: true,
+        latency_ms: 180 + index * 30,
+        ttft_ms: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        reasoning_tokens: 0,
+        cache_read_tokens: 0,
+        cache_creation_tokens: 0,
+        total_tokens: 0,
+      })
+    }
   }
   return samples.sort((a, b) => a.age_seconds - b.age_seconds)
 }

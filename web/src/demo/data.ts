@@ -47,7 +47,8 @@ export class DemoData {
     this.events = samples.slice().reverse().map((sample, index) => this.event(sample, this.start - sample.age_seconds * second, index + 1))
   }
   private event(s: Sample, time: number, id: number): DemoEvent {
-    const type = demoIdentityById.get(s.identity)?.type
+    const definition = demoIdentityById.get(s.identity)
+    const type = definition?.type
     const executor = type === 'codex' ? 'CodexExecutor' : type === 'claude' ? 'ClaudeExecutor' : type === 'antigravity' ? 'AntigravityExecutor' : type === 'gemini' ? 'GeminiExecutor' : type === 'kimi-ai' ? 'KimiExecutor' : type === 'xai' ? 'XAIExecutor' : 'OpenAICompatExecutor'
     const efforts = s.model === 'gpt-6-astra' || s.model === 'gpt-6.1-sol' || s.model === 'claude-fable-5-2'
       ? ['low', 'medium', 'high', 'xhigh', 'max']
@@ -74,7 +75,7 @@ export class DemoData {
       id: String(id), request_id: `demo-request-${id}`, timestamp: iso(time), time, keyId: s.key, identityId: s.identity,
       authType: s.auth_type, api_key: this.keyLabels.get(s.key) || s.key, model: s.model, source: this.identityLabels.get(s.identity) || s.identity, source_raw: s.identity,
       source_type: s.auth_type === 2 ? 'ai-provider' : 'credential', auth_index: s.identity, isDelete: this.deletedIdentities.has(s.identity), failed: s.failed,
-      status_code: s.failed ? 429 : 200, stream: true, latency_ms: s.latency_ms, ttft_ms: s.ttft_ms,
+      status_code: definition?.quotaErrorStatus ?? (s.failed ? 429 : 200), stream: true, latency_ms: s.latency_ms, ...(s.ttft_ms > 0 ? { ttft_ms: s.ttft_ms } : {}),
       reasoning_effort: efforts[id % efforts.length], service_tier: serviceTier,
       effective_service_tier: tier, response_service_tier: tier, executor_type: executor,
       endpoint,
@@ -82,7 +83,7 @@ export class DemoData {
       client_ip: `192.0.2.${1 + id % 250}`,
       x_forwarded_for: `198.51.100.${1 + id % 250}, 203.0.113.${1 + (id * 7) % 250}`,
       user_agent: ['KeeperDemoClient/1.0', 'SyntheticAgent/2.1', 'ExampleCLI/3.0'][id % 3],
-      speed_tps: s.latency_ms > 0 ? s.output_tokens * 1000 / s.latency_ms : 0,
+      speed_tps: s.latency_ms > 0 && s.output_tokens > 0 ? s.output_tokens * 1000 / s.latency_ms : 0,
       tokens: { input_tokens: s.input_tokens, output_tokens: s.output_tokens, reasoning_tokens: s.reasoning_tokens,
         cache_read_tokens: s.cache_read_tokens, cache_creation_tokens: s.cache_creation_tokens, total_tokens: s.total_tokens },
       cost_usd: 0, cost_available: false,

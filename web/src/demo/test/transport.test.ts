@@ -243,6 +243,25 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('reports expired credentials without misclassifying healthy accounts', async () => {
+    const now = Date.parse('2026-11-13T12:34:00Z')
+    const d = createDemoTransport(() => now)
+    await login(d)
+    const get = async (path: string) => (await d.request(api + path)).json()
+
+    // 4. 巡检自洽性：排除 codex-paused，主力账号为 normal，仅 codex-expired 为 unauthorized_401
+    const inspection = await (await d.request(api + '/quota/inspection', { method: 'POST' })).json()
+    expect(inspection.results.some((r: { auth_index: string }) => r.auth_index === 'codex-paused')).toBe(false)
+    expect(inspection.results.find((r: { auth_index: string }) => r.auth_index === 'codex-pro20').status).toBe('normal')
+    expect(inspection.results.find((r: { auth_index: string }) => r.auth_index === 'claude-max20').status).toBe('normal')
+    const invalidResults = inspection.results.filter((r: { status: string }) => r.status !== 'normal')
+    expect(invalidResults).toHaveLength(1)
+    expect(invalidResults[0]).toMatchObject({ auth_index: 'codex-expired', status: 'unauthorized_401', http_status_code: 401 })
+    const expiredRefresh = await get('/quota/refresh/codex-expired')
+    expect(expiredRefresh).toMatchObject({ authIndex: 'codex-expired', status: 'failed', http_status_code: 401 })
+    d.close()
+  })
+
   it('decrements Codex reset credits and rejects exhausted balances', async () => {
     const now = Date.parse('2026-11-13T12:34:00Z')
     const d = createDemoTransport(() => now)

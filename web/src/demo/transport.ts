@@ -3,7 +3,7 @@ import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent } from './pricing'
 import { DEMO_TIMEZONE } from './timezone'
 import type { AuthRole, ModelPricingConfig, PricingBasePrices, PricingRecalculationTask, QuotaAutoRefreshSettings, UsageIdentity } from '@/lib/types'
-import type { UsageQuotaCheckResponse, UsageQuotaRow, CodexQuotaHistoryResponse } from '@/lib/types'
+import type { UsageQuotaCheckResponse, UsageQuotaRow, UsageQuotaInspectionResult, UsageQuotaInspectionStatusResponse, UsageQuotaCacheItem, UsageQuotaRefreshRejectedAuthIndex, CodexQuotaHistoryResponse } from '@/lib/types'
 
 export const DEMO_PASSWORD = 'keeper-demo'
 export const DEMO_API_KEY = 'demo-key-1'
@@ -14,6 +14,15 @@ const json = (body: unknown, status = 200) => Response.json(body, { status })
 const error = (message: string, status: number) => json({ error: message }, status)
 const iso = (time: number) => new Date(time).toISOString()
 const distinct = (values: string[]) => [...new Set(values)]
+const quotaErrorMessage = (status: 401 | 402) => status === 401
+  ? 'HTTP 401: Unauthorized - Demo expired credential'
+  : 'HTTP 402: Payment required - Demo billing error'
+const isQuotaLimitReached = (rows: UsageQuotaRow[]) => rows.some(row =>
+  row.limitReached === true
+  || (row.usedPercent !== undefined && row.usedPercent >= 100)
+  || (row.remainingFraction !== undefined && row.remainingFraction <= 0)
+  || (row.used !== undefined && row.limit !== undefined && row.limit > 0 && row.used >= row.limit),
+)
 const validPrices = (value: unknown): value is PricingBasePrices => {
   if (!value || typeof value !== 'object') return false
   const prices = value as Record<string, unknown>
@@ -23,7 +32,7 @@ const validPrices = (value: unknown): value is PricingBasePrices => {
 // Demo 只模拟传输和业务状态，绝不回退到网络；刷新会重新创建整个实例。
 export function createDemoTransport(clock: () => number = Date.now) {
   const version = import.meta.env.VITE_DEMO_VERSION || 'dev'
-  const models = distinct(demoIdentities.filter(item => !item.disabled).flatMap(item => [...item.models]))
+  const models = distinct(demoIdentities.filter(item => !item.disabled && !item.quotaErrorStatus).flatMap(item => [...item.models]))
   const prices = new Map<string, ModelPricingConfig>(models.map((model, i) => [model, defaultPrice(model, i)]))
   const data = new DemoData(clock, model => prices.get(model))
   const sessionStart = clock()
@@ -32,11 +41,10 @@ export function createDemoTransport(clock: () => number = Date.now) {
   const discoveredKeyIds = distinct(original.map(e => e.keyId)).sort()
   const keyAliases = new Map<string, string>((discoveredKeyIds.length ? discoveredKeyIds : ['key-1', 'key-2', 'key-3']).map(id => [id, '']))
   const apiKeySecret = (id: string) => id === 'key-1' ? DEMO_API_KEY : `demo-${id}`
-  const inspectionKinds = new Map(demoIdentities.filter(item => item.authType === 1 && !item.disabled).slice(0, 2).map((item, i) => [item.id, i ? 'payment_required_402' : 'unauthorized_401']))
   let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', revision = 1, taskSeq = 0, task: PricingRecalculationTask | null = null, inspectionComplete = false
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoLast = clock()
   const streams = new Set<() => void>(), quotaValues = new Map(demoIdentities.map(item => [item.id, item.usedPercent])), deletedCycles = new Set<string>()
-  const codexResetCredits = new Map(demoIdentities.filter(item => item.type === 'codex').map(item => [item.id, item.disabled ? 0 : 2]))
+  const codexResetCredits = new Map(demoIdentities.filter(item => item.type === 'codex').map(item => [item.id, item.disabled || item.quotaErrorStatus ? 0 : 2]))
   const keyItem = (id: string) => ({ sourceType: 'native' as const, accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
@@ -68,14 +76,18 @@ export function createDemoTransport(clock: () => number = Date.now) {
       last_aggregated_usage_event_id: rows.at(-1)?.id || '', first_used_at: all[0]?.timestamp, last_used_at: all.at(-1)?.timestamp, stats_updated_at: iso(end), credential_health,
       created_at: all[0]?.timestamp || iso(sessionStart), updated_at: iso(end), ...(state.resetAt ? { stats_reset_at: iso(state.resetAt) } : {}) }
   }
-  // 与请求回放一样按需推进模拟定时刷新，不为未打开的页面保留后台计时器。
+  // 与请求回放一样按需推进模拟定时刷新，跳过已禁用/已删除/失效身份。
   const advanceQuotaRefresh = () => {
     const schedule = autoRefresh.schedule
     if (!autoRefresh.enabled || !schedule) return
     const unitMs = { minute: 60000, hour: 3600000, day: 86400000, week: 604800000 }[schedule.unit]
     const interval = unitMs * schedule.value, steps = Math.floor((clock() - autoLast) / interval)
     if (steps <= 0) return
-    for (const id of identities.keys()) quotaValues.set(id, ((quotaValues.get(id) ?? 25) + steps * 3) % 90)
+    for (const [id, state] of identities) {
+      const def = demoIdentityById.get(id)
+      if (state.deleted || state.disabled || def?.authType !== 1 || def.quotaErrorStatus) continue
+      quotaValues.set(id, ((quotaValues.get(id) ?? 25) + steps * 3) % 90)
+    }
     autoLast += steps * interval
   }
   const cycleEnd = (id: string, width: number) => {
@@ -154,13 +166,48 @@ export function createDemoTransport(clock: () => number = Date.now) {
       ...(definition?.type === 'codex' ? { rateLimitResetCreditsAvailableCount: codexResetCredits.get(id) ?? 0 } : {}),
     }
   }
-  const inspection = () => {
-    const items = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted && i.auth_type === 1)
-    const results = inspectionComplete ? items.map(i => ({ auth_index: i.id, name: i.name, file_name: i.file_name, type: i.type, status: inspectionKinds.get(i.id) || 'normal', refreshed_at: iso(clock()) })) : []
-    const count = (status: string) => results.filter(r => r.status === status).length
-    return { total: items.length, cached: inspectionComplete ? items.length : 0, running: false, completed: inspectionComplete,
-      ...(inspectionComplete ? { completed_at: iso(clock()) } : {}), normal: count('normal'), limit_reached: 0, unauthorized_401: count('unauthorized_401'), payment_required_402: count('payment_required_402'),
-      unauthorized_401_402: count('unauthorized_401') + count('payment_required_402'), other_failed: 0, unknown: inspectionComplete ? 0 : items.length, results }
+  const inspection = (): UsageQuotaInspectionStatusResponse => {
+    const items = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted && !i.disabled && i.auth_type === 1)
+    const results: UsageQuotaInspectionResult[] = inspectionComplete ? items.map(i => {
+      const def = demoIdentityById.get(i.id)
+      if (def?.quotaErrorStatus === 401 || def?.quotaErrorStatus === 402) {
+        return {
+          auth_index: i.id,
+          name: i.displayName || i.name,
+          type: i.type,
+          file_name: i.file_name,
+          status: def.quotaErrorStatus === 401 ? 'unauthorized_401' : 'payment_required_402',
+          error: quotaErrorMessage(def.quotaErrorStatus),
+          http_status_code: def.quotaErrorStatus,
+          refreshed_at: iso(clock()),
+        }
+      }
+      const q = quota(i.id)
+      return {
+        auth_index: i.id,
+        name: i.displayName || i.name,
+        type: i.type,
+        file_name: i.file_name,
+        status: isQuotaLimitReached(q.quota) ? 'limit_reached' : 'normal',
+        refreshed_at: iso(clock()),
+      }
+    }) : []
+    const count = (status: UsageQuotaInspectionResult['status']) => results.filter(r => r.status === status).length
+    return {
+      total: items.length,
+      cached: inspectionComplete ? items.length : 0,
+      running: false,
+      completed: inspectionComplete,
+      ...(inspectionComplete ? { completed_at: iso(clock()) } : {}),
+      normal: count('normal'),
+      limit_reached: count('limit_reached'),
+      unauthorized_401: count('unauthorized_401'),
+      payment_required_402: count('payment_required_402'),
+      unauthorized_401_402: count('unauthorized_401') + count('payment_required_402'),
+      other_failed: count('other_failed'),
+      unknown: inspectionComplete ? 0 : items.length,
+      results,
+    }
   }
   const history = (id: string, roleName: string): CodexQuotaHistoryResponse => {
     const windows = (['primary', 'secondary'] as const).map((window_role, i) => ({ window_role, window_kind: (i ? 'weekly' : 'five_hour') as 'weekly' | 'five_hour', window_seconds: i ? 604800 : 18000, has_current_cycle: !deletedCycles.has(`${id}:${i ? 3 : 1}`), last_observed_at: iso(clock()) }))
@@ -324,15 +371,30 @@ export function createDemoTransport(clock: () => number = Date.now) {
       }
       const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|stats\/reset))?$/.exec(path)
       if (identityMatch) {
-        const id = decodeURIComponent(identityMatch[1]), state = identities.get(id)
-        if (!state) return error('Identity not found', 404)
+        const id = decodeURIComponent(identityMatch[1]), found = activeIdentity(id)
+        if (!found) return error('Identity not found', 404)
+        const { state, definition } = found
         if (identityMatch[2] === 'errors' && method === 'GET') {
           const errors = data.all().filter(e => e.identityId === id && e.failed).slice().reverse()
           const cursor = p.get('cursor'), index = cursor ? errors.findIndex(e => e.id === cursor) : -1
           if (cursor && index < 0) return error('Invalid cursor', 400)
           const size = Math.max(1, Math.min(100, Number(p.get('page_size')) || 50)), offset = index + 1, page = errors.slice(offset, offset + size)
           const has_more = offset + size < errors.length
-          return json({ events: page.map(e => ({ id: e.id, timestamp: e.timestamp, model: e.model, status_code: 429, body_summary: 'Simulated rate limit', body_truncated: false, retryable: true })), has_more, ...(has_more ? { next_cursor: page.at(-1)!.id } : {}) })
+          const isAuthErr = definition.quotaErrorStatus === 401 || definition.quotaErrorStatus === 402
+          return json({
+            events: page.map(e => ({
+              id: e.id,
+              timestamp: e.timestamp,
+              provider: definition.provider,
+              model: e.model,
+              status_code: definition.quotaErrorStatus ?? 429,
+              body_summary: definition.quotaErrorStatus ? quotaErrorMessage(definition.quotaErrorStatus) : 'Simulated rate limit',
+              body_truncated: false,
+              retryable: !isAuthErr,
+            })),
+            has_more,
+            ...(has_more ? { next_cursor: page.at(-1)!.id } : {}),
+          })
         }
         if (identityMatch[2] === 'stats/reset' && method === 'POST') { state.resetAt = clock(); return json(identity(id)) }
         if (!identityMatch[2] && method === 'PATCH') { state.alias = typeof body.alias === 'string' ? body.alias : null; data.setIdentityAlias(id, state.alias); return json(identity(id)) }
@@ -371,8 +433,40 @@ export function createDemoTransport(clock: () => number = Date.now) {
         found.state.priority = body.priority
         return json({ auth_index: id, priority: found.state.priority })
       }
-      if (path === '/quota/cache' && method === 'POST') { const ids = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []; return json({ items: ids.filter(id => identities.has(id)).map(id => ({ auth_index: id, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })) }) }
-      if (path === '/quota/refresh' && method === 'POST') { const ids = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String).filter(id => identities.has(id)) : []; for (const id of ids) quotaValues.set(id, ((quotaValues.get(id) ?? 25) + 3) % 90); return json({ tasks: ids.map(authIndex => ({ authIndex })), rejected: [], accepted: ids.length, skipped: 0, limit: 100 }) }
+      if (path === '/quota/cache' && method === 'POST') {
+        const ids = Array.isArray(body.auth_indexes) ? distinct(body.auth_indexes.map(String).map(v => v.trim()).filter(Boolean)) : []
+        if (!ids.length) return error('auth_indexes are required', 400)
+        const items: UsageQuotaCacheItem[] = []
+        for (const id of ids) {
+          const found = activeIdentity(id)
+          if (!found || found.definition.authType !== 1) continue
+          if (found.definition.quotaErrorStatus) {
+            items.push({ auth_index: id, file_name: `${id}.json`, status: 'failed', error: quotaErrorMessage(found.definition.quotaErrorStatus), http_status_code: found.definition.quotaErrorStatus, refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })
+          } else {
+            items.push({ auth_index: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })
+          }
+        }
+        return json({ items })
+      }
+      if (path === '/quota/refresh' && method === 'POST') {
+        const rawIds = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []
+        if (!rawIds.length) return error('auth_indexes are required', 400)
+        const seen = new Set<string>(), tasks: Array<{ authIndex: string }> = [], rejected: UsageQuotaRefreshRejectedAuthIndex[] = []
+        for (const raw of rawIds) {
+          const id = raw.trim()
+          if (!id) { rejected.push({ authIndex: id, error: 'invalid' }); continue }
+          if (seen.has(id)) { rejected.push({ authIndex: id, error: 'duplicate_request' }); continue }
+          seen.add(id)
+          const found = activeIdentity(id)
+          if (!found) { rejected.push({ authIndex: id, error: 'not_found' }); continue }
+          if (found.definition.authType !== 1) { rejected.push({ authIndex: id, error: 'not_credential' }); continue }
+          if (!found.state.disabled && !found.definition.quotaErrorStatus) {
+            quotaValues.set(id, ((quotaValues.get(id) ?? 25) + 3) % 90)
+          }
+          tasks.push({ authIndex: id })
+        }
+        return json({ tasks, rejected, accepted: tasks.length, skipped: rejected.length, limit: Math.max(100, rawIds.length) })
+      }
       if (path === '/quota/inspection' && method === 'POST') { inspectionComplete = true; return json(inspection()) }
       if (path === '/quota/inspection' && method === 'GET') return json(inspection())
       if (path === '/quota/reset' && method === 'POST') {
@@ -393,6 +487,9 @@ export function createDemoTransport(clock: () => number = Date.now) {
         if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
         const { definition } = found
         if (quotaMatch[1] === 'refresh' && method === 'GET') {
+          if (definition.quotaErrorStatus) {
+            return json({ authIndex: id, file_name: `${id}.json`, status: 'failed', error: quotaErrorMessage(definition.quotaErrorStatus), http_status_code: definition.quotaErrorStatus, refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) })
+          }
           return json({ authIndex: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expiresAt: iso(clock() + 3600000) })
         }
         if (quotaMatch[1] === 'reset-credits' && method === 'GET') {

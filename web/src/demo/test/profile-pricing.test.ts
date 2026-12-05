@@ -67,22 +67,22 @@ describe('demo joint profile and pricing', () => {
     demo.close()
   })
 
-  it('keeps high but varying cache rates representative for each model and enabled identity', async () => {
+  it('keeps high but varying cache rates representative for each model and enabled normal identity', async () => {
     const { demo } = await open(() => nowAtNoon)
     const rows = demo.data.query(new URLSearchParams('range=7d'))
     const rate = (events: DemoEvent[]) => events.reduce((sum, e) => sum + e.tokens.cache_read_tokens, 0) / events.reduce((sum, e) => sum + e.tokens.input_tokens, 0)
-    for (const identity of demoIdentities.filter(item => !item.disabled)) {
+    for (const identity of demoIdentities.filter(item => !item.disabled && !item.quotaErrorStatus)) {
       const events = rows.filter(row => row.identityId === identity.id)
       expect(events.length, identity.id).toBeGreaterThan(0)
       expect(rate(events), identity.id).toBeGreaterThan(0.9)
       expect(rate(events), identity.id).toBeLessThan(0.95)
     }
-    for (const model of new Set(rows.map(row => row.model))) {
-      const events = rows.filter(row => row.model === model)
+    for (const model of new Set(rows.filter(r => !r.failed || r.tokens.input_tokens > 0).map(row => row.model))) {
+      const events = rows.filter(row => row.model === model && row.tokens.input_tokens > 0)
       expect(rate(events), model).toBeGreaterThan(0.9)
       expect(rate(events), model).toBeLessThan(0.95)
     }
-    const rates = rows.map(row => row.tokens.cache_read_tokens / row.tokens.input_tokens)
+    const rates = rows.filter(row => row.tokens.input_tokens > 0).map(row => row.tokens.cache_read_tokens / row.tokens.input_tokens)
     expect(Math.min(...rates)).toBeGreaterThan(0.85)
     expect(Math.min(...rates)).toBeLessThan(0.9)
     expect(Math.max(...rates)).toBeGreaterThan(0.95)

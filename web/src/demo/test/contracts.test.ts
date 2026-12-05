@@ -45,8 +45,9 @@ describe('demo endpoint contracts', () => {
     for (const [path, init] of calls) expect((await req(path, init)).status, `${init.method} ${path}`).toBe(200)
     expect(await (await req('/quota/auto-refresh/settings')).json()).toMatchObject({ enabled: true, schedule: { unit: 'hour', value: 1 } })
     const inspection = await (await req('/quota/inspection')).json()
-    expect(inspection.unauthorized_401_402).toBeGreaterThan(0)
+    expect(inspection.unauthorized_401_402).toBe(1)
     const invalid = inspection.results.find((item: { status: string }) => item.status === 'unauthorized_401')
+    expect(invalid.auth_index).toBe('codex-expired')
     expect((await req('/credentials/status', write('PATCH', { names: [invalid.file_name], disabled: true }))).status).toBe(200)
     expect(await (await req(`/usage/identities/${invalid.auth_index}`)).json()).toMatchObject({ disabled: true })
     expect(await (await req(`/usage/identities/${id}`)).json()).toMatchObject({ disabled: true })
@@ -74,16 +75,17 @@ describe('demo endpoint contracts', () => {
     d.close()
   })
 
-  it('advances configured quota refresh on the same in-memory clock', async () => {
+  it('advances configured quota refresh only for active enabled credentials on the in-memory clock', async () => {
     let now = Date.parse('2026-11-13T12:00:00Z')
     const d = createDemoTransport(() => now), req = (path: string, init?: RequestInit) => d.request(base + path, init)
     await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
-    const ids = await (await req('/usage/identities')).json(), id = ids.identities[0].id
-    const cached = async () => (await (await req('/quota/cache', write('POST', { auth_indexes: [id] }))).json()).items[0].quota.quota[0].usedPercent
-    const before = await cached()
+    const cached = async (id: string) => (await (await req('/quota/cache', write('POST', { auth_indexes: [id] }))).json()).items[0]
+    const before = (await cached('codex-pro20')).quota.quota[0].usedPercent
     await req('/quota/auto-refresh/settings', write('PUT', { enabled: true, schedule: { unit: 'minute', value: 1 } }))
     now += 60000
-    expect(await cached()).toBe(before + 3)
+    expect((await cached('codex-pro20')).quota.quota[0].usedPercent).toBe(before + 3)
+    expect((await cached('codex-paused')).quota.quota[0].usedPercent).toBe(0)
+    expect((await cached('codex-expired')).status).toBe('failed')
     d.close()
   })
 
