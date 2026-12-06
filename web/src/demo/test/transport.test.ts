@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDemoTransport, DEMO_API_KEY, DEMO_PASSWORD } from '../transport'
 import { zonedParts } from '../timezone'
+import { fakeRankingService } from './rankingFake'
 
 const api = '/repo/api/v1'
 const payload = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) })
@@ -10,6 +11,57 @@ const login = async (d: ReturnType<typeof createDemoTransport>) => expect((await
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('in-memory demo transport', () => {
+  it('proxies public ranking reads to the real ranking service with Keeper cache and error semantics', async () => {
+    let now = Date.parse('2026-12-04T12:00:00Z')
+    const service = fakeRankingService()
+    let failure: 'none' | 'unavailable' | 'unauthorized' | 'html' | 'network' | 'abort' = 'none'
+    const inFlight = new AbortController()
+    const d = createDemoTransport(() => now, {
+      rankingFetch: async (input, init) => {
+        if (failure === 'abort') { inFlight.abort(); throw new DOMException('Aborted', 'AbortError') }
+        if (failure === 'network') throw new TypeError('Failed to fetch')
+        if (failure === 'unavailable') return Response.json({ error: { code: 'leaderboard_unavailable' } }, { status: 503, headers: { 'Retry-After': '30' } })
+        if (failure === 'unauthorized') return Response.json({ error: { code: 'invalid_token' } }, { status: 401 })
+        if (failure === 'html') return new Response('<html>Bad gateway</html>', { status: 502 })
+        return service.fetch(input, init)
+      },
+    })
+    await login(d)
+    const get = (path: string) => d.request(api + path)
+
+    // 上游响应原样透传，上周区间由真实服务决定。
+    const week = await (await get('/ranking/leaderboards/usage/week')).json()
+    expect(week).toMatchObject({ board: 'usage', period: 'week', start: '2026-11-23', end: '2026-11-30' })
+    expect(service.calls).toEqual(['https://ranking.router-for.ai/v1/leaderboards/usage/week'])
+
+    // 30 秒内复用缓存，refresh=1 与过期后重新请求。
+    await get('/ranking/leaderboards/usage/week')
+    expect(service.calls).toHaveLength(1)
+    await get('/ranking/leaderboards/usage/week?refresh=1')
+    expect(service.calls).toHaveLength(2)
+    now += 31_000
+    await get('/ranking/leaderboards/usage/week')
+    expect(service.calls).toHaveLength(3)
+    expect((await (await get('/ranking/avatars/catalog')).json()).avatars).toHaveLength(1)
+    expect(service.calls.at(-1)).toBe('https://ranking.router-for.ai/avatars/catalog.json')
+
+    // 参数校验与错误映射对齐 internal/api/ranking.go。
+    expect(await (await get('/ranking/leaderboards/unknown/week')).json()).toEqual({ error: { code: 'invalid_request' } })
+    const errorOf = async (mode: typeof failure) => {
+      failure = mode
+      const response = await get('/ranking/leaderboards/cost/today?refresh=1')
+      return { status: response.status, body: await response.json(), retryAfter: response.headers.get('Retry-After') }
+    }
+    expect(await errorOf('unavailable')).toEqual({ status: 503, body: { error: { code: 'leaderboard_unavailable' } }, retryAfter: '30' })
+    expect(await errorOf('unauthorized')).toMatchObject({ status: 502, body: { error: { code: 'invalid_token' } } })
+    expect(await errorOf('html')).toMatchObject({ status: 502, body: { error: { code: 'ranking_unavailable' } } })
+    expect(await errorOf('network')).toMatchObject({ status: 502, body: { error: { code: 'ranking_unavailable' } } })
+
+    // 请求中途取消时向上抛出 AbortError，交给前端忽略，而不是转成 502。
+    failure = 'abort'
+    await expect(d.request(api + '/ranking/leaderboards/usage/yesterday', { signal: inFlight.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    d.close()
+  })
   it('reports the exact deployed version without enabling update checks', async () => {
     vi.stubEnv('VITE_DEMO_VERSION', 'v2.9.3')
     const d = createDemoTransport()
@@ -20,7 +72,7 @@ describe('in-memory demo transport', () => {
   })
 
   it('authenticates in memory, binds multi-key API viewers cleanly, closes sessions and rejects unknown endpoints', async () => {
-    const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
+    const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'), { rankingFetch: fakeRankingService().fetch })
     expect(await (await d.request(api + '/auth/session')).json()).toMatchObject({ authenticated: false })
     expect((await d.request(api + '/usage/overview?range=today')).status).toBe(401)
     expect((await d.request(api + '/auth/login', payload('POST', { password: 'wrong' }))).status).toBe(401)
@@ -58,6 +110,9 @@ describe('in-memory demo transport', () => {
       expect(viewerActivity.total_tokens).toBe(adminActivity.total_tokens)
       expect((await d.request(api + '/key-overview/realtime?window=60m')).status).toBe(200)
       expect((await d.request(api + '/key-analysis/latency?range=7d')).status).toBe(200)
+      expect((await d.request(api + '/ranking/leaderboards/usage/today')).status).toBe(200)
+      expect((await d.request(api + '/ranking/avatars/catalog')).status).toBe(200)
+      expect((await d.request(api + '/ranking/status')).status).toBe(403)
       expect((await d.request(api + '/usage/events?range=7d')).status).toBe(403)
       await d.request(api + '/auth/logout', { method: 'POST' })
     }

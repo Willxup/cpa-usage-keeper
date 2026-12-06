@@ -8,6 +8,8 @@ import { createDemoTransport, DEMO_API_KEY, DEMO_PASSWORD } from '../transport'
 import { priceEvent } from '../pricing'
 import { getStartupStatus } from '@/lib/startup'
 import * as apiClient from '@/lib/api'
+import * as rankingApi from '@/components/usage/ranking/rankingApi'
+import { fakeRankingService } from './rankingFake'
 import type { ModelPricingConfig } from '@/lib/types'
 
 const base = '/api/v1'
@@ -299,12 +301,21 @@ describe('demo endpoint contracts', () => {
     d.close()
 
     // 动态守卫 2：通过真实 api.ts / startup.ts 导出函数走完关键流程，验证客户端解析逻辑。
-    const clientDemo = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
+    const rankingService = fakeRankingService()
+    const clientDemo = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'), { rankingFetch: rankingService.fetch })
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => clientDemo.request(input, init))
 
     expect((await getStartupStatus()).phase).toBe('ready')
     await apiClient.login(DEMO_PASSWORD)
-    expect(await apiClient.getSession()).toMatchObject({ authenticated: true, role: 'admin' })
+    expect(await apiClient.getSession()).toMatchObject({ authenticated: true, role: 'admin', ranking_enabled: true })
+    const rankingController = new AbortController()
+    expect((await rankingApi.fetchRankingStatus(rankingController.signal)).status).toBe('unregistered')
+    expect((await rankingApi.fetchCatalog(rankingController.signal)).avatars.length).toBeGreaterThan(0)
+    for (const board of rankingApi.boards) {
+      expect((await rankingApi.fetchLeaderboard(board, 'week', rankingController.signal, false)).board).toBe(board)
+    }
+    expect(rankingService.calls.every(url => url.startsWith('https://ranking.router-for.ai/'))).toBe(true)
+    expect((await clientDemo.request(base + '/ranking/leaderboards/unknown/today')).status).toBe(400)
     expect((await apiClient.fetchStatus()).timezone).toBe('UTC')
     expect((await apiClient.fetchVersion()).updateCheckEnabled).toBe(false)
     expect((await apiClient.fetchUpdateCheck()).updateAvailable).toBe(false)

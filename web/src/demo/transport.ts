@@ -1,6 +1,7 @@
 import { decodeLiveCursor, DemoData, encodeLiveCursor, LIVE_MAX_CURSOR_AGE_MS, liveScopeKey, type Bounds, type DemoEvent } from './data'
 import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent } from './pricing'
+import { createRankingProxy, demoRankingStatus, type RankingFetch } from './ranking'
 import { DEMO_TIMEZONE } from './timezone'
 import type {
   AuthManagedSessionItem, AuthManagedSessionsResponse, AuthRole, AuthSessionResponse,
@@ -46,12 +47,18 @@ const validPrices = (value: unknown): value is PricingBasePrices => {
   return ['input', 'output', 'cache_read', 'cache_write'].every(key => typeof prices[key] === 'number' && Number.isFinite(prices[key]) && (prices[key] as number) >= 0)
 }
 
-// Demo 只模拟传输和业务状态，绝不回退到网络；刷新会重新创建整个实例。
-export function createDemoTransport(clock: () => number = Date.now) {
+export interface DemoTransportOptions {
+  // 测试注入的排行服务请求函数；浏览器中默认使用全局 fetch。
+  rankingFetch?: RankingFetch
+}
+
+// Demo 只模拟传输和业务状态；除排行榜公开只读接口外绝不回退到网络，刷新会重新创建整个实例。
+export function createDemoTransport(clock: () => number = Date.now, options: DemoTransportOptions = {}) {
   const version = import.meta.env.VITE_DEMO_VERSION || 'dev'
   const models = distinct(demoIdentities.filter(item => !item.disabled && !item.quotaErrorStatus).flatMap(item => [...item.models]))
   const prices = new Map<string, ModelPricingConfig>(models.map((model, i) => [model, defaultPrice(model, i)]))
   const data = new DemoData(clock, model => prices.get(model))
+  const ranking = createRankingProxy(options.rankingFetch ?? ((input, init) => globalThis.fetch(input, init)), clock)
   const sessionStart = clock()
   const original = data.all()
   const identities = new Map<string, IdentityState>(demoIdentities.map(item => [item.id, { alias: null, priority: 0, disabled: !!item.disabled, deleted: false, resetAt: 0 }]))
@@ -433,6 +440,7 @@ export function createDemoTransport(clock: () => number = Date.now) {
         authenticated: true,
         role,
         oidc_login_enabled: false,
+        ranking_enabled: true,
         ...(boundKey ? { api_key: { id: boundKey.id, display_key: boundKey.displayKey, alias: boundKey.keyAlias } } : {}),
       } satisfies AuthSessionResponse)
     }
@@ -448,9 +456,16 @@ export function createDemoTransport(clock: () => number = Date.now) {
     advanceQuotaRefresh()
     if (path === '/version' && method === 'GET') return json({ version, updateCheckEnabled: false } satisfies VersionResponse)
     if (path === '/status' && method === 'GET') return json({ running: true, sync_running: true, timezone: DEMO_TIMEZONE, cpa_request_log_access_enabled: false } satisfies StatusResponse)
+    // 榜单与头像目录同时向管理员和 API Key 访客开放（对齐 internal/api/ranking.go）。
+    const leaderboardMatch = /^\/ranking\/leaderboards\/([^/]+)\/([^/]+)$/.exec(path)
+    if (leaderboardMatch && method === 'GET') {
+      return ranking.leaderboard(decodeURIComponent(leaderboardMatch[1]), decodeURIComponent(leaderboardMatch[2]), p.get('refresh') === '1', signal)
+    }
+    if (path === '/ranking/avatars/catalog' && method === 'GET') return ranking.catalog(signal)
     const keyOnly = role === 'api_key_viewer'
     if (keyOnly && !path.startsWith('/key-')) return error('Forbidden', 403)
     if (!keyOnly && path.startsWith('/key-')) return error('Forbidden', 403)
+    if (path === '/ranking/status' && method === 'GET') return json(demoRankingStatus())
     const viewerScope = keyOnly ? (viewerKeyId ?? 'key-1') : false
     try {
       if (method === 'GET' && (path === '/usage/overview' || path === '/key-overview')) return json(data.overview(p, viewerScope))
