@@ -561,6 +561,20 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('starts a fresh admin session after logging out and back in', async () => {
+    let now = Date.parse('2026-11-13T12:00:00Z')
+    const d = createDemoTransport(() => now)
+    const session = async () => (await (await d.request(api + '/auth/sessions')).json()).items[0]
+    await login(d)
+    expect((await d.request(api + '/auth/sessions/demo-session', payload('PATCH', { alias: 'First visit' }))).status).toBe(200)
+    expect(await session()).toMatchObject({ alias: 'First visit', loginAt: '2026-11-13T12:00:00.000Z' })
+    await d.request(api + '/auth/logout', { method: 'POST' })
+    now += 60_000
+    await login(d)
+    expect(await session()).toMatchObject({ alias: '', loginAt: '2026-11-13T12:01:00.000Z' })
+    d.close()
+  })
+
   it('persists edits and simulated tasks only until refresh, and returns local downloads', async () => {
     let now = Date.parse('2026-11-13T12:00:00Z')
     const d = createDemoTransport(() => now)

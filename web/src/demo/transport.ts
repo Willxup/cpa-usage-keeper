@@ -72,7 +72,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
   const discoveredKeyIds = distinct(original.map(e => e.keyId)).sort()
   const keyAliases = new Map<string, string>((discoveredKeyIds.length ? discoveredKeyIds : ['key-1', 'key-2', 'key-3']).map(id => [id, '']))
   const apiKeySecret = (id: string) => id === 'key-1' ? DEMO_API_KEY : `demo-${id}`
-  let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', revision = 1, taskSeq = 0, task: PricingRecalculationTask | null = null, inspectionComplete = false
+  let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', sessionLoginAt = sessionStart, revision = 1, taskSeq = 0, task: PricingRecalculationTask | null = null, inspectionComplete = false
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoDueAt = 0
   const streams = new Set<() => void>(), deletedCycles = new Set<string>()
   const fiveHours = 5 * 3600000, week = 7 * 86400000
@@ -471,7 +471,12 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         ...(boundKey ? { api_key: { id: boundKey.id, display_key: boundKey.displayKey, alias: boundKey.keyAlias } } : {}),
       } satisfies AuthSessionResponse)
     }
-    if (path === '/auth/login' && method === 'POST') { if (body.password !== DEMO_PASSWORD) return error('Invalid password', 401); role = 'admin'; viewerKeyId = null; return json({}) }
+    if (path === '/auth/login' && method === 'POST') {
+      if (body.password !== DEMO_PASSWORD) return error('Invalid password', 401)
+      // 与正式 Keeper 一致：每次密码登录都是新会话，别名清空、登录时间取当前时刻。
+      role = 'admin'; viewerKeyId = null; sessionAlias = ''; sessionLoginAt = clock()
+      return json({})
+    }
     if (path === '/auth/api-key-login' && method === 'POST') {
       const provided = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
       const matchedId = [...keyAliases.keys()].find(id => apiKeySecret(id) === provided)
@@ -584,7 +589,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })), hideApiKeyPlaintext: false } satisfies CpaApiKeySettingsResponse)
       const keyMatch = /^\/usage\/api-keys\/([^/]+)$/.exec(path)
       if (keyMatch && method === 'PATCH') { const id = decodeURIComponent(keyMatch[1]); if (!keyAliases.has(id)) return error('Key not found', 404); const alias = String(body.keyAlias || ''); keyAliases.set(id, alias); data.setKeyAlias(id, alias); return json(keyItem(id) satisfies CpaApiKeyDisplayItem) }
-      if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(sessionStart), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] } satisfies AuthManagedSessionsResponse)
+      if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(sessionLoginAt), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] } satisfies AuthManagedSessionsResponse)
       if (path === '/auth/sessions/demo-session' && method === 'PATCH') { sessionAlias = String(body.alias || ''); return json({ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias } satisfies AuthManagedSessionItem) }
       if (path === '/auth/sessions/demo-session' && method === 'DELETE') { logout(); return json({}) }
       if (path === '/credentials/status' && method === 'PATCH') {
