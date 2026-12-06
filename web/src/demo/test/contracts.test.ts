@@ -355,6 +355,11 @@ describe('demo endpoint contracts', () => {
     expect((await apiClient.fetchAvailableModels()).data.length).toBeGreaterThan(0)
     const clientPricing = await apiClient.fetchPricingModels()
     expect((await apiClient.fetchPricingModelOptions()).models.length).toBeGreaterThan(0)
+    const sampleRow = clientDemo.data.all()[0]
+    clientDemo.data.all().push({ ...sampleRow, id: '999999', request_id: 'demo-request-failed-only', model: 'failed-only-typo-model', failed: true, status_code: 400 })
+    expect((await apiClient.fetchPricingModelOptions()).models).not.toContain('failed-only-typo-model')
+    expect((await apiClient.fetchUsageEventModelFilterOptions()).models).toContain('failed-only-typo-model')
+    clientDemo.data.all().pop()
     const clientRecalcOpts = await apiClient.fetchPricingRecalculationOptions()
     expect((await apiClient.startPricingRecalculation({ start_at: clientRecalcOpts.latest_start!, config_revision: clientPricing.config_revision })).started).toBe(true)
     expect((await apiClient.fetchCurrentPricingRecalculation())?.status).toBe('completed')
