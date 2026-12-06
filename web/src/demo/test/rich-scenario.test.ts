@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { activityBuckets } from '../activity'
 import { demoIdentities } from '../catalog'
 import { createDemoTransport, DEMO_PASSWORD } from '../transport'
-import type { UsageEvent, UsageQuotaCheckResponse, UsageQuotaRow } from '@/lib/types'
+import type { UsageIdentitiesPageResponse, UsageEvent, UsageQuotaCheckResponse, UsageQuotaRow } from '@/lib/types'
 
 const base = '/api/v1'
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
@@ -14,6 +14,20 @@ const open = async (now: number) => {
 }
 
 describe('rich demo scenarios', () => {
+  it('counts enabled identities in every provider type before filtering the page by type', async () => {
+    const { demo, get } = await open(Date.parse('2026-11-13T12:00:00Z'))
+    for (const [authType, expected] of [
+      [1, { codex: 3, claude: 2, antigravity: 2 }],
+      [2, { openai: 4, claude: 1, gemini: 1, xai: 1 }],
+    ] as const) {
+      const page: UsageIdentitiesPageResponse = await get(`/usage/identities/page?auth_type=${authType}&active_only=true&type=claude`)
+      expect(Object.fromEntries(page.type_counts!.map(row => [row.type, row.count]))).toEqual(expected)
+      expect(page.total_count).toBe(expected.claude)
+      expect(page.identities.every(row => row.type === 'claude' && !row.disabled)).toBe(true)
+    }
+    demo.close()
+  })
+
   it('keeps enabled identities, compatible models, metadata, expired/paused catalog entries and provider capabilities consistent', async () => {
     const now = Date.parse('2026-11-13T12:00:00Z'), { demo, get } = await open(now)
     const identities = (await get('/usage/identities')).identities

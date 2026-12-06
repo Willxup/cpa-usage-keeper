@@ -522,8 +522,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (method === 'GET' && path === '/usage/identities/page') {
         let rows = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted)
         if (p.get('auth_type')) rows = rows.filter(i => String(i.auth_type) === p.get('auth_type'))
-        const counts = [...new Set(rows.map(i => i.type))].map(type => ({ type, count: rows.filter(i => i.type === type).length }))
         if (p.get('active_only') === 'true') rows = rows.filter(i => !i.disabled)
+        const counts = [...new Set(rows.map(i => i.type))].map(type => ({ type, count: rows.filter(i => i.type === type).length }))
         if (p.getAll('type').length) rows = rows.filter(i => p.getAll('type').includes(i.type))
         const sort = p.get('sort'); rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
