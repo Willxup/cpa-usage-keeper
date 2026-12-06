@@ -354,7 +354,7 @@ describe('demo endpoint contracts', () => {
     expect((await clientDemo.request(base + '/usage/identities/missing-id/models?range=7d')).status).toBe(404)
     expect(await apiClient.fetchCpaApiKeySettings()).toMatchObject({ hideApiKeyPlaintext: false })
     expect((await apiClient.fetchErrorEvents('codex-expired')).events[0].status_code).toBe(401)
-    expect((await apiClient.fetchUsageQuotaCache(['codex-pro20', 'antigravity-ultra', 'kimi-code'])).items).toHaveLength(3)
+    expect((await apiClient.fetchUsageQuotaCache(['codex-pro20', 'antigravity-ultra', 'claude-max20'])).items).toHaveLength(3)
     expect((await apiClient.startUsageQuotaInspection()).completed).toBe(true)
     expect((await apiClient.fetchUsageQuotaInspectionStatus()).unauthorized_401).toBe(1)
     expect((await apiClient.fetchUsageQuotaResetCredits('codex-pro20')).availableCount).toBe(2)

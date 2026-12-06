@@ -23,8 +23,8 @@ describe('rich demo scenarios', () => {
     expect(identities.find((item: { id: string }) => item.id === 'claude-paused')).toMatchObject({ type: 'claude', provider: 'claude', auth_type: 2, disabled: true })
     const credentialPage = await get('/usage/identities/page?auth_type=1&sort=priority')
     expect(credentialPage.identities.map((item: { id: string }) => item.id)).toEqual([
-      'codex-pro20', 'claude-max20', 'codex-plus', 'claude-pro', 'kimi-code', 'codex-paused',
-      'antigravity-ultra', 'antigravity-pro', 'codex-expired',
+      'codex-pro20', 'claude-max20', 'codex-plus', 'claude-pro', 'codex-paused', 'codex-expired',
+      'antigravity-ultra', 'antigravity-pro',
     ])
 
     for (const definition of demoIdentities) {
@@ -141,7 +141,7 @@ describe('rich demo scenarios', () => {
   it('normalizes provider quotas, window usage stats, paused zero usage and Codex/Claude quota history', async () => {
     const { demo, get } = await open(Date.parse('2026-11-13T12:00:00Z'))
     const quotas = await (await demo.request(base + '/quota/cache', post({
-      auth_indexes: ['codex-pro20', 'claude-max20', 'codex-plus', 'claude-pro', 'antigravity-ultra', 'antigravity-pro', 'antigravity-free', 'kimi-code', 'codex-paused', 'codex-expired'],
+      auth_indexes: ['codex-pro20', 'claude-max20', 'codex-plus', 'claude-pro', 'antigravity-ultra', 'antigravity-pro', 'antigravity-free', 'codex-paused', 'codex-expired'],
     }))).json()
     const byId = new Map<string, { status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }>(
       quotas.items.map((item: { auth_index: string; status: string; http_status_code?: number; quota?: UsageQuotaCheckResponse }) => [item.auth_index, item]),
@@ -190,14 +190,6 @@ describe('rich demo scenarios', () => {
       expect(ag.quota.find((row: UsageQuotaRow) => row.key === 'bucket.antigravity-gemini-models.gemini-weekly')!.window_usage_cost).toBeGreaterThan(0)
     }
 
-    // Kimi limits.* + 顶层 usage Weekly 结构
-    const kimi = byId.get('kimi-code')!.quota!
-    expect(kimi.quota[0].key).toMatch(/^limits\./)
-    expect(kimi.quota[0]).toMatchObject({ label: '5h', used: 540, limit: 1000, usedPercent: 54 })
-    expect(kimi.quota[1]).toMatchObject({ key: 'usage', label: 'Weekly' })
-    expect(kimi.quota[0].window_usage_tokens).toBeGreaterThan(0)
-    expect(kimi.quota[0].window_usage_cost).toBeGreaterThan(0)
-
     // 禁用凭据 codex-paused (pro-5x) 同样无 5h 限额、零消耗自洽，Quota History 无虚假扣点
     const paused = byId.get('codex-paused')!.quota!
     expect(paused.quota.map((row: UsageQuotaRow) => [row.key, row.label])).toEqual([
@@ -215,8 +207,7 @@ describe('rich demo scenarios', () => {
     // 失效演示凭据在 cache 返回 failed 401
     expect(byId.get('codex-expired')).toMatchObject({ status: 'failed', http_status_code: 401 })
 
-    // Codex、Claude 与 Antigravity Quota History 区间统计校验，Kimi 等不支持类型返回 400
-    expect((await demo.request(base + '/quota/history/kimi-code')).status).toBe(400)
+    // Codex、Claude 与 Antigravity Quota History 区间统计校验，不支持的窗口角色返回 400
     expect((await demo.request(base + '/quota/history/antigravity-ultra?window_role=primary')).status).toBe(400)
     const agHistory = await get('/quota/history/antigravity-ultra')
     expect(agHistory.windows.map((w: { window_role: string; group_label?: string }) => [w.window_role, w.group_label])).toEqual([

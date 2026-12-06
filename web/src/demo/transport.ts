@@ -161,15 +161,6 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       ]
       return { id, ...(subscription ? { subscription } : {}), quota: rows } satisfies UsageQuotaCheckResponse
     }
-    if (definition?.type === 'kimi-ai' || definition?.type === 'kimi') {
-      const limit5h = 1000, used5hUnits = Math.round(limit5h * used5h / 100)
-      const limitWeekly = 5000, usedWeeklyUnits = Math.round(limitWeekly * usedWeekly / 100)
-      const rows: UsageQuotaRow[] = [
-        { key: 'limits.LIMIT_5H', label: '5h', scope: 'limit', metric: 'LIMIT_5H', used: used5hUnits, limit: limit5h, remaining: limit5h - used5hUnits, usedPercent: used5h, window: { duration: 5, unit: 'TIME_UNIT_HOUR', seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
-        { key: 'usage', label: 'Weekly', scope: 'summary', metric: 'weekly', used: usedWeeklyUnits, limit: limitWeekly, remaining: limitWeekly - usedWeeklyUnits, usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) },
-      ]
-      return { id, ...(subscription ? { subscription } : {}), quota: rows } satisfies UsageQuotaCheckResponse
-    }
     if (definition?.type === 'claude') {
       const rows: UsageQuotaRow[] = isClaudeWeeklyOnly(definition.plan)
         ? [{ key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: used5h, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) }]

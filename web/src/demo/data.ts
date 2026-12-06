@@ -100,7 +100,7 @@ export class DemoData {
   private event(s: Sample, time: number, id: number): DemoEvent {
     const definition = demoIdentityById.get(s.identity)
     const type = definition?.type
-    const executor = type === 'codex' ? 'CodexExecutor' : type === 'claude' ? 'ClaudeExecutor' : type === 'antigravity' ? 'AntigravityExecutor' : type === 'gemini' ? 'GeminiExecutor' : type === 'kimi-ai' ? 'KimiExecutor' : type === 'xai' ? 'XAIExecutor' : 'OpenAICompatExecutor'
+    const executor = type === 'codex' ? 'CodexExecutor' : type === 'claude' ? 'ClaudeExecutor' : type === 'antigravity' ? 'AntigravityExecutor' : type === 'gemini' ? 'GeminiExecutor' : type === 'xai' ? 'XAIExecutor' : 'OpenAICompatExecutor'
     const efforts = s.model === 'gpt-6-astra' || s.model === 'gpt-6.1-sol' || s.model === 'claude-fable-5-2'
       ? ['low', 'medium', 'high', 'xhigh', 'max']
       : s.model === 'grok-4.7'
@@ -119,7 +119,7 @@ export class DemoData {
       ? 'POST /v1/messages'
       : type === 'gemini' || type === 'antigravity'
         ? `POST /v1beta/models/${s.model}:streamGenerateContent`
-        : type === 'kimi-ai' || ['deepseek-api', 'qwen-api', 'kimi-api'].includes(s.identity)
+        : ['deepseek-api', 'qwen-api', 'kimi-api'].includes(s.identity)
           ? 'POST /v1/chat/completions'
           : 'POST /v1/responses'
     const event: DemoEvent = {

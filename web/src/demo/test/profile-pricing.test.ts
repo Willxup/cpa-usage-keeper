@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { kimiCredentialSite } from '@/components/usage/credentials/CredentialKimiSiteBadge'
 import { demoIdentities } from '../catalog'
 import profile from '../latency-profile.json'
 import { DEEPSEEK_FLASH, priceEvent } from '../pricing'
@@ -90,12 +89,11 @@ describe('demo joint profile and pricing', () => {
     demo.close()
   })
 
-  it('returns international Kimi, Antigravity credentials, UTC timezone and the exact DeepSeek model across APIs', async () => {
+  it('returns Antigravity credentials without a Kimi credential, UTC timezone and the exact DeepSeek model across APIs', async () => {
     const { demo, get } = await open(() => nowAtNoon)
     const identities = (await get('/usage/identities')).identities
-    const kimi = identities.find((item: { id: string }) => item.id === 'kimi-code')
-    expect(kimi).toMatchObject({ type: 'kimi-ai', provider: 'kimi-ai', auth_type: 1 })
-    expect(kimiCredentialSite(kimi.type)).toBe('international')
+    expect(identities.some((item: { type: string; provider: string }) => item.type.startsWith('kimi') || item.provider.startsWith('kimi'))).toBe(false)
+    expect(identities.find((item: { id: string }) => item.id === 'kimi-api')).toMatchObject({ type: 'openai', auth_type: 2 })
     expect(identities.every((item: { id: string; type: string; provider: string }) => ![item.id, item.type, item.provider].includes('gemini-cli'))).toBe(true)
     expect(identities.find((item: { id: string }) => item.id === 'antigravity-ultra')).toMatchObject({ type: 'antigravity', provider: 'antigravity', subscription: { plan: 'ultra' } })
     expect(identities.find((item: { id: string }) => item.id === 'antigravity-pro')).toMatchObject({ type: 'antigravity', provider: 'antigravity', subscription: { plan: 'pro' } })
