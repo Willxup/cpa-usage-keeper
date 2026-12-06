@@ -37,6 +37,20 @@ func (g *usageWorkGate) enter(ctx context.Context) (func(), error) {
 	}
 }
 
+// tryEnter 用于导入请求，价格重算暂停时立即返回。
+func (g *usageWorkGate) tryEnter(ctx context.Context) (func(), error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if g.paused {
+		return nil, ErrCostsBusy
+	}
+	g.active++
+	return g.leave, nil
+}
+
 // leave 在整个批次或维护结束后释放许可，最后一个调用结束才唤醒停稳等待者。
 func (g *usageWorkGate) leave() {
 	g.mu.Lock()

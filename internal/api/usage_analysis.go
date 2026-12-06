@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"cpa-usage-keeper/internal/helper"
@@ -166,8 +167,10 @@ type analysisLatencyDiagnostics struct {
 }
 
 type analysisAPIKeyInfo struct {
-	ID    string
-	Label string
+	ID        string
+	Label     string
+	MaskedKey string
+	Alias     string
 }
 
 func registerUsageAnalysisRoute(router gin.IRoutes, usageProvider service.UsageProvider, cpaAPIKeyProvider service.CPAAPIKeyProvider) {
@@ -317,8 +320,10 @@ func loadCPAAPIKeyInfos(c *gin.Context, provider service.CPAAPIKeyProvider) (map
 	infos := make(map[string]analysisAPIKeyInfo, len(rows))
 	for _, row := range rows {
 		infos[row.APIKey] = analysisAPIKeyInfo{
-			ID:    strconv.FormatInt(row.ID, 10),
-			Label: helper.CPAAPIKeyDisplayName(row),
+			ID:        strconv.FormatInt(row.ID, 10),
+			Label:     helper.CPAAPIKeyDisplayName(row),
+			MaskedKey: helper.CPAAPIKeyMaskedDisplayKey(row),
+			Alias:     strings.TrimSpace(row.KeyAlias),
 		}
 	}
 	return infos, nil
