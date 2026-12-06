@@ -157,7 +157,7 @@ func TestReleaseChannelPolicy(t *testing.T) {
 }
 
 func TestReleasePublishersUseValidatedChannels(t *testing.T) {
-	for _, file := range []string{"docker-publish.yml", "binary-release.yml"} {
+	for _, file := range []string{"release-docker.yml", "release-binaries.yml"} {
 		workflow := readChannelWorkflow(t, file)
 		if workflow.Jobs["release-policy"].Uses != "./.github/workflows/release-policy.yml" {
 			t.Fatalf("%s must call the shared release policy", file)
@@ -204,7 +204,7 @@ func TestHomebrewReleaseUpdatePreservesFormulaSettings(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is required for the Linux tap updater")
 	}
-	script := channelScript(t, "binary-release.yml", "update-homebrew-tap", "Update formula")
+	script := channelScript(t, "release-binaries.yml", "update-homebrew-tap", "Update formula")
 	for _, tc := range []struct {
 		name, version, formula string
 		badSHA, missing        bool
@@ -275,7 +275,7 @@ func TestHomebrewReleaseUpdatePreservesFormulaSettings(t *testing.T) {
 }
 
 func TestReleaseVersionFileRemainsV2Only(t *testing.T) {
-	script := channelScript(t, "binary-release.yml", "publish-release", "Generate release version file")
+	script := channelScript(t, "release-binaries.yml", "publish-release", "Generate release version file")
 	for _, tag := range []string{"v1.15.12", "v2.0.0", "v2.1.3", "v2.0.0-rc.1", "v3.0.0", "v4.0.0"} {
 		t.Run(tag, func(t *testing.T) {
 			root := t.TempDir()
@@ -304,7 +304,7 @@ func TestReleaseVersionFileRemainsV2Only(t *testing.T) {
 			}
 		})
 	}
-	workflow := readChannelWorkflow(t, "binary-release.yml")
+	workflow := readChannelWorkflow(t, "release-binaries.yml")
 	uploaded := false
 	for _, step := range workflow.Jobs["publish-release"].Steps {
 		if step.Uses == "softprops/action-gh-release@v3" && strings.Contains(step.With["files"], "${{ steps.version_file.outputs.path }}") {

@@ -59,7 +59,7 @@ func (s *Service) cached(ctx context.Context, key string, ttl time.Duration, ref
 	}
 }
 func (s *Service) GetLeaderboard(ctx context.Context, board, period string, refresh bool) (Response, error) {
-	if !slices.Contains([]string{"overall", "usage", "cache", "success", "ttft"}, board) || !slices.Contains([]string{"today", "yesterday", "week", "month"}, period) {
+	if !slices.Contains([]string{"usage", "cost", "cache", "success", "ttft"}, board) || !slices.Contains([]string{"today", "yesterday", "week", "month"}, period) {
 		return Response{}, ErrInvalidRequest
 	}
 	return s.cached(ctx, board+"/"+period, 30*time.Second, refresh, func(ctx context.Context) (Response, error) { return s.client.FetchLeaderboard(ctx, board, period) })

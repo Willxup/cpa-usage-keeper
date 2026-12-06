@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { Button } from '@/components/ui/Button'
@@ -67,6 +68,8 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
     [loaded, models.length, providers, t],
   )
 
+  const copyNoticeNode = copyNotice ? <span className={styles.copyNotice} role="status">{copyNotice}</span> : null
+
   return <section className={styles.catalog} aria-label={t('usage_stats.models_catalog_title')}>
     <h2 className={styles.title}>{t('usage_stats.models_catalog_title')}</h2>
     <FilterPillBar
@@ -105,6 +108,6 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
         {provider !== 'all' || search ? <Button variant="secondary" appearance="action" onClick={() => { selectProvider('all'); setSearch(''); searchInput.current?.focus() }}>{t('usage_stats.models_clear_filters')}</Button> : null}
       </div> : null}
     </div>
-    {copyNotice ? <span className={styles.copyNotice} role="status">{copyNotice}</span> : null}
+    {copyNoticeNode ? (typeof document !== 'undefined' ? createPortal(copyNoticeNode, document.body) : copyNoticeNode) : null}
   </section>
 })

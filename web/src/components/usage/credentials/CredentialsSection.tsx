@@ -34,6 +34,8 @@ interface CredentialsSectionProps {
   loading: boolean
   viewMode: CredentialViewMode
   onViewModeChange: (mode: CredentialViewMode) => void
+  listContentMode?: CredentialListContentMode
+  onListContentModeChange?: (mode: CredentialListContentMode) => void
   quotaRefreshing: boolean
   quotaRefreshError: string
   quotaInspectionStatus: UsageQuotaInspectionStatusResponse | null
@@ -60,13 +62,20 @@ interface CredentialsSectionProps {
   onAfterInvalidAccountAction?: () => Promise<void>
 }
 
-export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus, quotaInspectionLoading, quotaInspectionStarting, quotaInspectionError, onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
+export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus, quotaInspectionLoading, quotaInspectionStarting, quotaInspectionError, onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
   const { t } = useTranslation()
   const [inspectionOpen, setInspectionOpen] = useState(false)
   const [quotaUsageMode, setQuotaUsageMode] = useState<QuotaUsageMode>('current')
-  const [listContentMode, setListContentModeState] = useState(readCredentialListContentMode)
+  const [uncontrolledListContentMode, setUncontrolledListContentMode] = useState(readCredentialListContentMode)
+  const listContentMode = controlledListContentMode ?? uncontrolledListContentMode
   const setListContentMode = (mode: CredentialListContentMode) => {
-    setListContentModeState(mode)
+    if (controlledListContentMode === undefined) {
+      setUncontrolledListContentMode(mode)
+    }
+    if (onListContentModeChange) {
+      onListContentModeChange(mode)
+      return
+    }
     persistCredentialListContentMode(mode)
   }
   const canRefresh = rows.some((row) => !isRowRefreshing(row) && !row.identity.is_deleted) && !quotaRefreshing

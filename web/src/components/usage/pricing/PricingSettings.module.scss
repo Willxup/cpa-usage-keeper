@@ -1,4 +1,7 @@
+@use '../../../styles/mixins' as *;
+
 .settings {
+  @include section-enter(1);
   container: pricing-list / inline-size;
   display: flex;
   flex-direction: column;

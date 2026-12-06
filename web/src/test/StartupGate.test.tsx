@@ -59,6 +59,96 @@ describe('StartupGate', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2500) })
   }
 
+  it.each([
+    ['/cpa/analysis?embed=cpamc', 'cpamc'],
+    ['/cpa/analysis', null],
+  ] as const)(
+    'renders a silent checking shell while the initial probe is pending (%s) and mounts business directly on ready',
+    async (url, expectedEmbed) => {
+      window.history.replaceState(null, '', url)
+      const pending = deferred<ReturnType<typeof state>>()
+      startup.getStartupStatus.mockImplementationOnce(() => pending.promise)
+
+      let startupMounted = false
+      const observer = new MutationObserver(() => {
+        if (container.querySelector('[data-keeper-page="startup"]')) startupMounted = true
+      })
+      observer.observe(container, { childList: true, subtree: true })
+
+      try {
+        await render()
+        const frame = container.querySelector('.app-frame')
+        expect(frame?.getAttribute('data-embed') ?? null).toBe(expectedEmbed)
+        expect(container.querySelector('main.app-main > .app-checking[aria-busy="true"]')).not.toBeNull()
+        expect(container.querySelector('footer.app-footer')).not.toBeNull()
+        expect(container.querySelector('[data-keeper-page="startup"]')).toBeNull()
+        expect(container.querySelector('[data-business]')).toBeNull()
+
+        await act(async () => pending.resolve(state('ready')))
+        expect(container.querySelector('[data-business]')).not.toBeNull()
+        expect(container.querySelector('.app-checking')).toBeNull()
+        expect(container.querySelector('[data-keeper-page="startup"]')).toBeNull()
+        expect(startupMounted).toBe(false)
+      } finally {
+        observer.disconnect()
+      }
+    },
+  )
+
+  it.each(['opening', 'migrating', 'failed'] as const)(
+    'transitions from the silent checking shell to the startup page when the initial probe resolves to %s',
+    async (phase) => {
+      const pending = deferred<ReturnType<typeof state>>()
+      startup.getStartupStatus.mockImplementationOnce(() => pending.promise)
+
+      await render()
+      expect(container.querySelector('.app-checking[aria-busy="true"]')).not.toBeNull()
+      expect(container.querySelector('[data-keeper-page="startup"]')).toBeNull()
+      expect(container.querySelector('[data-business]')).toBeNull()
+
+      await act(async () => pending.resolve(state(phase)))
+      expect(container.querySelector('[data-keeper-page="startup"]')).not.toBeNull()
+      expect(container.querySelector('[data-phase]')?.getAttribute('data-phase')).toBe(phase)
+      expect(container.querySelector('.app-checking')).toBeNull()
+      expect(container.querySelector('[data-business]')).toBeNull()
+    },
+  )
+
+  it('transitions from the silent checking shell to the startup page on initial error and stays there across retries and polling', async () => {
+    const initial = deferred<ReturnType<typeof state>>()
+    const polled = deferred<ReturnType<typeof state>>()
+    const retried = deferred<ReturnType<typeof state>>()
+    startup.getStartupStatus
+      .mockImplementationOnce(() => initial.promise)
+      .mockImplementationOnce(() => polled.promise)
+      .mockImplementationOnce(() => retried.promise)
+
+    await render()
+    expect(container.querySelector('.app-checking[aria-busy="true"]')).not.toBeNull()
+    expect(container.querySelector('[data-keeper-page="startup"]')).toBeNull()
+    expect(container.querySelector('[data-business]')).toBeNull()
+
+    await act(async () => initial.reject(new Error('offline')))
+    expect(container.querySelector('[data-keeper-page="startup"]')).not.toBeNull()
+    expect(container.querySelector('.app-checking')).toBeNull()
+    expect(container.textContent).toContain('Connection interrupted')
+
+    // 2.5s 轮询请求在途时保持启动页挂载，不回退到静默占位壳。
+    await nextPoll()
+    expect(startup.getStartupStatus).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-keeper-page="startup"]')).not.toBeNull()
+    expect(container.querySelector('.app-checking')).toBeNull()
+
+    // 点击重试请求在途时同样保持启动页挂载。
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-keeper-page="startup"] button.btn')!.click())
+    expect(startup.getStartupStatus).toHaveBeenCalledTimes(3)
+    expect(container.querySelector('[data-keeper-page="startup"]')).not.toBeNull()
+    expect(container.querySelector('.app-checking')).toBeNull()
+
+    await act(async () => retried.resolve(state('ready')))
+    expect(container.querySelector('[data-business]')).not.toBeNull()
+  })
+
   it('keeps business unmounted through opening, migration and failure, then enters ready', async () => {
     startup.getStartupStatus
       .mockResolvedValueOnce(state('opening'))

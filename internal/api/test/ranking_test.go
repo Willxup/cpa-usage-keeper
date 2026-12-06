@@ -46,7 +46,9 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 		case "/v1/leaderboards/usage/week":
 			boardCalls.Add(1)
 			io.WriteString(w, board)
-		case "/v1/leaderboards/overall/week":
+		case "/v1/leaderboards/cost/today":
+			io.WriteString(w, `{"board":"cost","period":"today","entries":[{"client_id":"55","metric":"89.10"}]}`)
+		case "/v1/leaderboards/cache/week":
 			w.WriteHeader(503)
 			io.WriteString(w, `{"error":{"code":"leaderboard_unavailable"}}`)
 		case "/avatars/catalog.json":
@@ -93,6 +95,9 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 		if res.Code != 200 || res.Body.String() != board {
 			t.Fatal("nonpublic board data", res.Code, res.Body.String())
 		}
+		if costRes := serveAPIGet(router, root+"/leaderboards/cost/today", cookies...); costRes.Code != 200 || !strings.Contains(costRes.Body.String(), `"board":"cost"`) {
+			t.Fatal("cost board proxy failed", costRes.Code, costRes.Body.String())
+		}
 		res = serveAPIGet(router, root+"/avatars/catalog", cookies...)
 		if res.Code != 200 || res.Header().Get("ETag") != `"catalog"` {
 			t.Fatal("catalog", res.Code)
@@ -116,9 +121,12 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 			t.Fatal("conditional get", res.Code)
 		}
 	}
-	res := serveAPIGet(router, root+"/leaderboards/overall/week", viewer)
+	res := serveAPIGet(router, root+"/leaderboards/cache/week", viewer)
 	if res.Code != 503 || !strings.Contains(res.Body.String(), `"code":"leaderboard_unavailable"`) {
 		t.Fatal(res.Code, res.Body.String())
+	}
+	if invalidRes := serveAPIGet(router, root+"/leaderboards/overall/today", viewer); invalidRes.Code != 400 || !strings.Contains(invalidRes.Body.String(), `"code":"invalid_request"`) {
+		t.Fatal("removed overall board accepted", invalidRes.Code, invalidRes.Body.String())
 	}
 	if serveAPIGet(router, root+"/status", viewer).Code != 403 {
 		t.Fatal("viewer read management status")

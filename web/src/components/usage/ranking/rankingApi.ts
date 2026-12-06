@@ -1,6 +1,6 @@
 import { ApiError, apiFetch, apiPath } from '@/lib/api';
 
-export const boards = ['overall', 'usage', 'cache', 'success', 'ttft'] as const;
+export const boards = ['usage', 'cost', 'cache', 'success', 'ttft'] as const;
 export const periods = ['today', 'yesterday', 'week', 'month'] as const;
 export type Board = typeof boards[number];
 export type Period = typeof periods[number];
@@ -23,14 +23,6 @@ export interface Entry {
   avatar_url?: string | null;
   reporting_clients?: string[];
   metric: string;
-  details?: {
-    total_tokens: string;
-    request_count: string;
-    success_rate: string;
-    cache_read_rate: string | null;
-    ttft_mean_ms: string | null;
-    latency_mean_ms: string | null;
-  };
 }
 
 const GITHUB_AVATAR_ORIGIN = 'https://avatars.githubusercontent.com';

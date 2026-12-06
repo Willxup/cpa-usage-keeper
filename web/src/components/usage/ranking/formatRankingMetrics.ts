@@ -1,10 +1,36 @@
 const units = ['', 'K', 'M', 'B'];
+const currencyUnits = [
+  { base: 100000000n, suffix: 'M' },
+  { base: 100000000000n, suffix: 'B' },
+] as const;
 
-export function formatRankingCount(value: string | null | undefined) {
-  if (value == null || !/^\d+$/.test(value)) return { text: '—', exact: '' };
+export function parseRankingCents(value: string | null | undefined): bigint | null {
+  if (value == null || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const [wholeRaw, fraction = ''] = value.split('.');
+  return BigInt(wholeRaw) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2));
+}
+
+export function formatRankingCurrency(value: string | null | undefined): string {
+  const cents = parseRankingCents(value);
+  if (cents === null) return '—';
+  const whole = cents / 100n;
+  if (whole < 1000000n) {
+    return `$${whole.toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`;
+  }
+  // 百万美元及以上在整数美分域四舍五入缩放，避免大数转 Number 丢失低位。
+  let index = cents >= currencyUnits[1].base ? 1 : 0;
+  let scaled = (cents * 100n + currencyUnits[index].base / 2n) / currencyUnits[index].base;
+  if (scaled >= 100000n && index < currencyUnits.length - 1) {
+    index++;
+    scaled = (cents * 100n + currencyUnits[index].base / 2n) / currencyUnits[index].base;
+  }
+  return `$${scaled / 100n}.${String(scaled % 100n).padStart(2, '0')} ${currencyUnits[index].suffix}`;
+}
+
+export function formatRankingCount(value: string | null | undefined): string {
+  if (value == null || !/^\d+$/.test(value)) return '—';
   const n = BigInt(value);
-  const exact = n.toLocaleString('en-US');
-  if (n < 1000n) return { text: n.toString(), exact };
+  if (n < 1000n) return n.toString();
   // 所有缩放和进位都在整数域完成，不损失 int64 的低位。
   let scale = 1000n;
   let unit = 1;
@@ -14,7 +40,7 @@ export function formatRankingCount(value: string | null | undefined) {
     unit++;
     hundredths = (n * 100n + scale / 2n) / scale;
   }
-  return { text: `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')} ${units[unit]}`, exact };
+  return `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')} ${units[unit]}`;
 }
 
 export function formatRankingDuration(value: string | null | undefined): string {

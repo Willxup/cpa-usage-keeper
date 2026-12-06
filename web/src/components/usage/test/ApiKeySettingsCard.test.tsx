@@ -2,7 +2,7 @@ import React from 'react';
 import '@/i18n';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ApiKeySettingsCard, copyApiKeyToClipboard, getApiKeySettingsVisibleKey } from '../ApiKeySettingsCard';
+import { ApiKeySettingsCard, copyApiKeyToClipboard } from '../ApiKeySettingsCard';
 import type { CpaApiKeySettingsItem } from '@/lib/types';
 
 const apiKeys: CpaApiKeySettingsItem[] = [
@@ -38,11 +38,6 @@ describe('ApiKeySettingsCard', () => {
     expect(html).not.toContain('<input');
     expect(html).not.toContain('9007199254740993');
     expect(html).not.toContain('Local ID');
-  });
-
-  it('uses each native card reveal state to choose masked or raw keys', () => {
-    expect(getApiKeySettingsVisibleKey(apiKeys[0], false)).toBe('sk-*********123456');
-    expect(getApiKeySettingsVisibleKey(apiKeys[0], true)).toBe('sk-alpha123456');
   });
 
   it('renders third-party aliases and safe source text with only the shared edit action', () => {

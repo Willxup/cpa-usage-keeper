@@ -246,6 +246,7 @@
 }
 
 .loginCard {
+  @include section-enter;
   width: 100%;
   min-height: 0;
   box-sizing: border-box;

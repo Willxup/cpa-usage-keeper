@@ -1,7 +1,7 @@
 @use '@/styles/variables' as *;
 @use '@/styles/mixins' as *;
 
-$spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+$spring-ease: $ease-spring;
 
 .section {
   display: grid;
@@ -73,22 +73,26 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   object-fit: cover;
 }
 
-// 本实例胶囊与实时绿光呼吸点
+// 本实例无框胶囊与实时绿光呼吸点
 .instanceBadge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 21px;
+  height: 20px;
   padding: 0 8px 0 7px;
+  border: 0;
   border-radius: $radius-full;
-  border: 1px solid rgba(16, 185, 129, 0.32);
-  background: rgba(16, 185, 129, 0.1);
+  background: rgba(16, 185, 129, 0.12);
   color: var(--success-badge-text);
   font-size: 10.5px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+:global([data-theme='dark']) .instanceBadge {
+  background: rgba(16, 185, 129, 0.18);
 }
 
 .liveDot {
@@ -129,7 +133,7 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 // -----------------------------------------------------------------------------
-// Keeper Podium Stage — 统一通透卡片画布 + 悬浮顶角柔光领奖台 + 无框微遥测
+// Keeper Podium Stage — 统一通透卡片画布 + 悬浮顶角柔光领奖台
 // -----------------------------------------------------------------------------
 .podiumStage {
   position: relative;
@@ -312,19 +316,90 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
 .podiumMetaRow {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
 }
 
-.podiumMetricHint {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+// 上报客户端纯图标组（无底座、无边框、无背景）
+.clientBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.identityClients {
+  margin-left: -2px;
+}
+
+.clientMarkItem {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.clientMark {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2.5px;
+  flex-shrink: 0;
+
+  @media (pointer: coarse) {
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+    }
+  }
+
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.clientMarkSvg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.clientMarkRaster {
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+}
+
+.clientMarkOmcInk {
+  fill: #1e1e20;
+}
+
+.clientMarkOmcAccent {
+  fill: #1c6ba3;
+}
+
+:global([data-theme='dark']) .clientMarkOmcInk {
+  fill: #e3e3e4;
+}
+
+:global([data-theme='dark']) .clientMarkOmcAccent {
+  fill: #00a2fb;
 }
 
 .podiumCrest {
@@ -645,82 +720,8 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
-// 底部无分割线通透微遥测条（由上方进度条自然分区，消除卡片内多余横竖线）
-.telemetryStrip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  padding-top: 4px;
-  margin-top: 0;
-  border-top: 0;
-  min-width: 0;
-}
-
-.telemetryPill {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 3px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.telemetryHead {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.telemetryDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.dotViolet {
-  background: #8b5cf6;
-}
-
-.dotEmerald {
-  background: #10b981;
-}
-
-.dotCyan {
-  background: #0ea5e9;
-}
-
-.telemetryLabel {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.telemetryVal {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 // -----------------------------------------------------------------------------
-// Kinetic Proportion-Bar Leaderboard — 透明表头 + 普通文本细分列 + 比例条/延迟标尺
+// Kinetic Proportion-Bar Leaderboard — 透明表头 + 比例条/延迟标尺
 // -----------------------------------------------------------------------------
 .tableWrapper {
   max-width: 100%;
@@ -1180,6 +1181,10 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
     th:last-child {
       padding-right: 14px;
     }
+  }
+
+  .identity {
+    gap: 8px;
   }
 
   .metricMeterWrap,

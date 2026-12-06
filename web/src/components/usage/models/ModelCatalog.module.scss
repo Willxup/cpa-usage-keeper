@@ -1,4 +1,7 @@
+@use '../../../styles/mixins' as *;
+
 .catalog {
+  @include section-enter(0);
   display: flex;
   flex-direction: column;
   gap: 18px;

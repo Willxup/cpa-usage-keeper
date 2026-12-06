@@ -21,13 +21,15 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 			t.Error("public request carried a credential")
 		}
 		switch r.URL.Path {
-		case "/v1/leaderboards/overall/month":
+		case "/v1/leaderboards/usage/month":
 			if boards.Add(1) == 1 {
 				w.WriteHeader(503)
 				io.WriteString(w, `{"error":{"code":"leaderboard_unavailable"}}`)
 			} else {
 				io.WriteString(w, `{"entries":[]}`)
 			}
+		case "/v1/leaderboards/cost/today":
+			io.WriteString(w, `{"board":"cost","period":"today","entries":[{"metric":"1234.56"}]}`)
 		case "/avatars/catalog.json":
 			catalogs.Add(1)
 			io.WriteString(w, `{"avatars":[{"path":"images/001.webp"}]}`)
@@ -45,16 +47,25 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 	now := time.Now()
 	s := ranking.NewService(nil, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
 	ctx := t.Context()
-	if _, err := s.GetLeaderboard(ctx, "overall", "all", false); !errors.Is(err, ranking.ErrInvalidRequest) {
+	if _, err := s.GetLeaderboard(ctx, "usage", "all", false); !errors.Is(err, ranking.ErrInvalidRequest) {
 		t.Fatal("invalid period accepted")
 	}
-	if _, err := s.GetLeaderboard(ctx, "overall", "month", false); err == nil {
+	if _, err := s.GetLeaderboard(ctx, "unknown", "today", false); !errors.Is(err, ranking.ErrInvalidRequest) {
+		t.Fatal("invalid board accepted")
+	}
+	if _, err := s.GetLeaderboard(ctx, "overall", "today", false); !errors.Is(err, ranking.ErrInvalidRequest) {
+		t.Fatal("removed overall board accepted")
+	}
+	if costRes, err := s.GetLeaderboard(ctx, "cost", "today", false); err != nil || string(costRes.Body) != `{"board":"cost","period":"today","entries":[{"metric":"1234.56"}]}` {
+		t.Fatal("cost board rejected", err)
+	}
+	if _, err := s.GetLeaderboard(ctx, "usage", "month", false); err == nil {
 		t.Fatal("503 lost")
 	}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if _, err := s.GetLeaderboard(ctx, "overall", "month", false); err != nil {
+			if _, err := s.GetLeaderboard(ctx, "usage", "month", false); err != nil {
 				t.Error(err)
 			}
 		})
@@ -63,15 +74,15 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 	if boards.Load() != 2 {
 		t.Fatal("cache did not coalesce requests")
 	}
-	if _, err := s.GetLeaderboard(ctx, "overall", "month", true); err != nil || boards.Load() != 2 {
+	if _, err := s.GetLeaderboard(ctx, "usage", "month", true); err != nil || boards.Load() != 2 {
 		t.Fatal("rapid refresh bypassed cooldown")
 	}
 	now = now.Add(4 * time.Second)
-	if _, err := s.GetLeaderboard(ctx, "overall", "month", true); err != nil || boards.Load() != 3 {
+	if _, err := s.GetLeaderboard(ctx, "usage", "month", true); err != nil || boards.Load() != 3 {
 		t.Fatal("manual refresh served stale board")
 	}
 	now = now.Add(31 * time.Second)
-	if _, err := s.GetLeaderboard(ctx, "overall", "month", false); err != nil || boards.Load() != 4 {
+	if _, err := s.GetLeaderboard(ctx, "usage", "month", false); err != nil || boards.Load() != 4 {
 		t.Fatal("stale board served")
 	}
 	for _, path := range []string{"../private", "images/missing.webp"} {
@@ -99,7 +110,7 @@ func TestCancelSharedBoardWaiter(t *testing.T) {
 	s := ranking.NewService(nil, nil, ranking.Options{BaseURL: srv.URL})
 	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan error, 1)
-	go func() { _, err := s.GetLeaderboard(ctx, "overall", "today", false); result <- err }()
+	go func() { _, err := s.GetLeaderboard(ctx, "usage", "today", false); result <- err }()
 	<-started
 	cancel()
 	err := <-result
@@ -107,7 +118,7 @@ func TestCancelSharedBoardWaiter(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := s.GetLeaderboard(t.Context(), "overall", "today", false); err != nil || calls.Load() != 1 {
+	if _, err := s.GetLeaderboard(t.Context(), "usage", "today", false); err != nil || calls.Load() != 1 {
 		t.Fatal("shared fetch lost", err)
 	}
 }

@@ -60,6 +60,7 @@ type OptionalProviders struct {
 	ErrorEvents            service.ErrorEventProvider
 	Quota                  QuotaProvider
 	CPAAPIKeys             service.CPAAPIKeyProvider
+	HideAPIKeyPlaintext    bool
 	Credentials            service.CredentialsManagementProvider
 	CredentialStatus       service.CredentialStatusProvider
 	CredentialPriority     service.CredentialPriorityProvider
@@ -116,6 +117,7 @@ func NewRouter(
 	var errorEventProvider service.ErrorEventProvider
 	var quotaProvider QuotaProvider
 	var cpaAPIKeyProvider service.CPAAPIKeyProvider
+	var hideAPIKeyPlaintext bool
 	var credentialsProvider service.CredentialsManagementProvider
 	var credentialStatusProvider service.CredentialStatusProvider
 	var credentialPriorityProvider service.CredentialPriorityProvider
@@ -132,6 +134,7 @@ func NewRouter(
 		errorEventProvider = optionalProviders[0].ErrorEvents
 		quotaProvider = optionalProviders[0].Quota
 		cpaAPIKeyProvider = optionalProviders[0].CPAAPIKeys
+		hideAPIKeyPlaintext = optionalProviders[0].HideAPIKeyPlaintext
 		credentialsProvider = optionalProviders[0].Credentials
 		credentialStatusProvider = optionalProviders[0].CredentialStatus
 		credentialPriorityProvider = optionalProviders[0].CredentialPriority
@@ -170,7 +173,7 @@ func NewRouter(
 	registerCredentialStatusRoutes(adminProtected, credentialStatusProvider)
 	registerCredentialPriorityRoutes(adminProtected, credentialPriorityProvider)
 	registerAuthSessionManagementRoutes(adminProtected, authHandler)
-	registerCPAAPIKeyRoutes(adminProtected, cpaAPIKeyProvider, usageProvider)
+	registerCPAAPIKeyRoutes(adminProtected, cpaAPIKeyProvider, usageProvider, hideAPIKeyPlaintext)
 	registerPricingRoutes(adminProtected, pricingProvider)
 	registerModelsRoutes(adminProtected, modelsProvider)
 	registerQuotaRoutes(adminProtected, quotaProvider)

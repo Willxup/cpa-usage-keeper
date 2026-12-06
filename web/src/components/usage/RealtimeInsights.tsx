@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/chartjs';
 import { Chart, Doughnut } from './charts/UsageChart';
@@ -7,6 +7,7 @@ import type { RealtimeCacheLevelPoint, RealtimeInsights, RealtimeWindowSummary }
 import { Card, ChartSurface } from '@/components/ui';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import { buildUsageChartTooltipStyle, getUsageChartTheme, toUsageChartGradientFill, USAGE_CHART_REALTIME_COLORS as REALTIME_COLORS } from '@/utils/usage/chartConfig';
+import { CountUpText } from './FirstRevealMotion';
 import usageStyles from './OverviewRealtime.module.scss';
 import styles from './RealtimeInsights.module.scss';
 
@@ -84,13 +85,45 @@ function mixedOptions(isDark: boolean, isMobile: boolean, axisTitle: string, rat
   };
 }
 
-export function RealtimeWindowCards({ summary: s, window }: { summary: RealtimeWindowSummary; window: string }) {
+const formatRealtimeInteger = (value: number): string => Math.round(value).toLocaleString();
+const formatRealtimePercent = (value: number): string => `${value.toFixed(2)}%`;
+
+export function RealtimeWindowCards({
+  summary: s,
+  window,
+  firstReveal = false,
+}: {
+  summary: RealtimeWindowSummary;
+  window: string;
+  firstReveal?: boolean;
+}) {
   const { t } = useTranslation();
-  const cards = [
-    { label: 'requests', value: s.requests.toLocaleString(), color: WINDOW_CARD_COLORS.requests },
-    { label: 'tokens', value: formatCompactNumber(s.total_tokens), color: WINDOW_CARD_COLORS.tokens },
-    { label: 'cache_reach', value: percent(ratio(s.cached_requests, s.token_requests), 2), color: WINDOW_CARD_COLORS.cacheReach },
-    { label: 'cost', value: s.cost === null ? '—' : formatUsd(s.cost), color: WINDOW_CARD_COLORS.cost },
+  const cacheReachRatio = ratio(s.cached_requests, s.token_requests);
+  const cards: Array<{ label: string; value: ReactNode; color: string }> = [
+    {
+      label: 'requests',
+      value: <CountUpText active={firstReveal} integer value={s.requests} format={formatRealtimeInteger} />,
+      color: WINDOW_CARD_COLORS.requests,
+    },
+    {
+      label: 'tokens',
+      value: <CountUpText active={firstReveal} integer value={s.total_tokens} format={formatCompactNumber} />,
+      color: WINDOW_CARD_COLORS.tokens,
+    },
+    {
+      label: 'cache_reach',
+      value: cacheReachRatio === null
+        ? '—'
+        : <CountUpText active={firstReveal} value={cacheReachRatio} format={formatRealtimePercent} />,
+      color: WINDOW_CARD_COLORS.cacheReach,
+    },
+    {
+      label: 'cost',
+      value: s.cost === null
+        ? '—'
+        : <CountUpText active={firstReveal} value={s.cost} format={formatUsd} />,
+      color: WINDOW_CARD_COLORS.cost,
+    },
   ];
   return <div className={styles.summaryGrid} data-realtime-summary>
     {cards.map(card => <div key={card.label} className={`${usageStyles.statCard} ${styles.summaryCard}`} style={{'--accent':card.color, '--accent-soft':`${card.color}18`, '--accent-border':`${card.color}55`} as CSSProperties}>

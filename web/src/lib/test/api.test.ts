@@ -731,8 +731,8 @@ describe('fetchUsageEvents', () => {
     expect(init).toMatchObject({ credentials: 'include', signal, cache: 'no-store' });
   });
 
-  it('loads CPA API key settings from the admin-only raw key endpoint', async () => {
-    const fetchMock = mockJSON({ items: [{ id: '9007199254740993', apiKey: 'sk-alpha123456', keyAlias: '', displayKey: 'sk-*********123456', label: 'sk-*********123456', lastSyncedAt: null }] });
+  it('loads CPA API key settings from the admin-only settings endpoint', async () => {
+    const fetchMock = mockJSON({ hideApiKeyPlaintext: false, items: [{ id: '9007199254740993', apiKey: 'sk-alpha123456', keyAlias: '', displayKey: 'sk-*********123456', label: 'sk-*********123456', lastSyncedAt: null }] });
     const signal = new AbortController().signal;
 
     const response = await fetchCpaApiKeySettings(signal);
@@ -740,6 +740,7 @@ describe('fetchUsageEvents', () => {
     const [url, init] = fetchMock.mock.calls[0];
     const parsed = new URL(String(url), 'http://localhost');
 
+    expect(response.hideApiKeyPlaintext).toBe(false);
     expect(response.items[0].apiKey).toBe('sk-alpha123456');
     expect(response.items[0].id).toBe('9007199254740993');
     expect(parsed.pathname).toBe('/api/v1/usage/api-keys/settings');

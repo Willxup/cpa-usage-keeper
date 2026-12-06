@@ -6,6 +6,7 @@ import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import type { UsageIdentityTypeCount } from '@/lib/types'
 import { buildCredentialProviderFilterOptions, type CredentialProviderFilterKey, type CredentialProviderFilterScope } from './credentialProviderFilters'
 import { credentialBrandOverride } from './credentialBrand'
+import styles from './CredentialSections.module.scss'
 
 interface CredentialProviderFilterBarProps {
   scope: CredentialProviderFilterScope
@@ -36,6 +37,7 @@ export function CredentialProviderFilterBar({ scope, typeCounts, value, onChange
 
   return (
     <FilterPillBar
+      className={styles.credentialFilterBarEnter}
       ariaLabel={t('usage_stats.credentials_filter_aria_label')}
       options={filterOptions}
       value={value}
