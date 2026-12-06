@@ -21,14 +21,20 @@ export function createRankingProxy(fetcher: RankingFetch, clock: () => number) {
   const load = async (key: string, upstreamPath: string, ttl: number, refresh: boolean, signal?: AbortSignal | null) => {
     const hit = cache.get(key)
     if (hit && !refresh && clock() - hit.at < ttl) return jsonResponse(hit.body)
-    let upstream: Response
+    // 限时覆盖连接和响应体读取；调用方主动取消时保留 AbortError。
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), 20_000)
+    const requestSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal
+    let upstream: Response, body: string
     try {
-      upstream = await fetcher(RANKING_SERVICE_URL + upstreamPath, { signal: signal ?? undefined, headers: { Accept: 'application/json' } })
-    } catch (error) {
-      if (signal?.aborted) throw error
+      upstream = await fetcher(RANKING_SERVICE_URL + upstreamPath, { signal: requestSignal, headers: { Accept: 'application/json' } })
+      body = await upstream.text()
+    } catch {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
       return rankingError(502, 'ranking_unavailable')
+    } finally {
+      clearTimeout(timer)
     }
-    const body = await upstream.text()
     if (upstream.status !== 200) {
       let code = ''
       try { code = String((JSON.parse(body) as { error?: { code?: unknown } })?.error?.code ?? '') } catch { /* 网关 HTML 等非 JSON 错误体 */ }

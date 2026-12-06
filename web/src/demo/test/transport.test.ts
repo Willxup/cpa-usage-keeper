@@ -62,6 +62,57 @@ describe('in-memory demo transport', () => {
     await expect(d.request(api + '/ranking/leaderboards/usage/yesterday', { signal: inFlight.signal })).rejects.toMatchObject({ name: 'AbortError' })
     d.close()
   })
+  it('times out a stalled ranking fetch at 20 seconds and propagates caller cancellation', async () => {
+    vi.useFakeTimers()
+    const d = createDemoTransport(Date.now, {
+      rankingFetch: (_, init) => new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      }),
+    })
+    await login(d)
+    const path = api + '/ranking/leaderboards/usage/week'
+    const settled = vi.fn()
+    const pending = d.request(path).then(res => { settled(); return res })
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toHaveBeenCalledOnce()
+    const response = await pending
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: { code: 'ranking_unavailable' } })
+
+    const caller = new AbortController()
+    const cancelled = d.request(path, { signal: caller.signal })
+    caller.abort()
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    expect(vi.getTimerCount()).toBe(0)
+    d.close()
+  })
+
+  it('times out a stalled ranking response body at 20 seconds', async () => {
+    vi.useFakeTimers()
+    const d = createDemoTransport(Date.now, {
+      rankingFetch: async (_, init) => new Response(new ReadableStream({
+        start(controller) {
+          // 已收到响应头和部分正文，只有请求超时才中断剩余数据的读取。
+          controller.enqueue(new TextEncoder().encode('{"rows":'))
+          init!.signal!.addEventListener('abort', () => controller.error(init!.signal!.reason), { once: true })
+        },
+      })),
+    })
+    await login(d)
+    const settled = vi.fn()
+    const pending = d.request(api + '/ranking/leaderboards/usage/week').then(res => { settled(); return res })
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toHaveBeenCalledOnce()
+    const response = await pending
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: { code: 'ranking_unavailable' } })
+    d.close()
+  })
+
   it('reports the exact deployed version without enabling update checks', async () => {
     vi.stubEnv('VITE_DEMO_VERSION', 'v2.9.3')
     const d = createDemoTransport()
