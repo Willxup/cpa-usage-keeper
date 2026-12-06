@@ -10,7 +10,7 @@ import type {
   CredentialsManagementResponse, DeletePricingModelResponse, ErrorEventsResponse,
   ModelPricingConfig, PricingBasePrices, PricingErrorResponse, PricingModelOptionsResponse,
   PricingModelsResponse, PricingRecalculationOptions, PricingRecalculationTask,
-  PricingSyncApplyResponse, PricingSyncFetchResponse, QuotaAutoRefreshSettings,
+  PricingSyncApplyResponse, PricingSyncFetchResponse, QuotaAutoRefreshSchedule, QuotaAutoRefreshSettings,
   SavePricingModelResponse, StartPricingRecalculationResponse, StatusResponse,
   UpdateCheckResponse, UsageEventModelFilterOptionsResponse,
   UsageEventSourceFilterOptionsResponse, UsageIdentitiesPageResponse,
@@ -66,8 +66,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
   const keyAliases = new Map<string, string>((discoveredKeyIds.length ? discoveredKeyIds : ['key-1', 'key-2', 'key-3']).map(id => [id, '']))
   const apiKeySecret = (id: string) => id === 'key-1' ? DEMO_API_KEY : `demo-${id}`
   let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', revision = 1, taskSeq = 0, task: PricingRecalculationTask | null = null, inspectionComplete = false
-  let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoLast = clock()
-  const streams = new Set<() => void>(), quotaValues = new Map(demoIdentities.map(item => [item.id, item.usedPercent])), deletedCycles = new Set<string>()
+  let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoDueAt = 0
+  const streams = new Set<() => void>(), deletedCycles = new Set<string>()
+  const fiveHours = 5 * 3600000, week = 7 * 86400000
+  const quotaWindows = new Map<string, { end: number; used: number; previousUsed?: number }>()
   const codexResetCredits = new Map(demoIdentities.filter(item => item.type === 'codex').map(item => [item.id, item.disabled || item.quotaErrorStatus ? 0 : 2]))
   const keyItem = (id: string): CpaApiKeyDisplayItem => ({ sourceType: 'native', accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
@@ -100,32 +102,58 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       last_aggregated_usage_event_id: rows.at(-1)?.id || '', first_used_at: all[0]?.timestamp, last_used_at: all.at(-1)?.timestamp, stats_updated_at: iso(end), credential_health,
       created_at: all[0]?.timestamp || iso(sessionStart), updated_at: iso(end), ...(state.resetAt ? { stats_reset_at: iso(state.resetAt) } : {}) }
   }
+  const quotaWindow = (id: string, width: number, at: number) => {
+    const key = `${id}:${width}`
+    let window = quotaWindows.get(key)
+    if (!window) {
+      const definition = demoIdentityById.get(id)!
+      const offset = definition.resetMinutes * 60000 + (width === week ? 3 * 86400000 : 0)
+      window = { end: sessionStart + offset, used: definition.usedPercent }
+      quotaWindows.set(key, window)
+    }
+    if (at >= window.end) {
+      const cycles = Math.floor((at - window.end) / width) + 1
+      // 历史只展示上一周期。跳过多个 5h 周期时，中间没有刷新的周期用量为零。
+      window.previousUsed = width === fiveHours && cycles > 1 ? 0 : window.used
+      window.end += cycles * width
+      if (width === fiveHours) window.used = 0
+    }
+    return window
+  }
+  const refreshQuota = (id: string, at: number) => {
+    for (const width of [fiveHours, week]) {
+      const window = quotaWindow(id, width, at)
+      window.used = Math.min(100, window.used + 3)
+    }
+  }
+  const secondaryUsed = (used: number) => used > 0 ? Math.min(97, used + 5) : 0
+  const day = 86400000
+  const refreshInterval = ({ unit, value }: QuotaAutoRefreshSchedule) =>
+    unit === 'week' ? week : { minute: 60000, hour: 3600000, day }[unit] * value
+  const firstRefreshDue = (schedule: QuotaAutoRefreshSchedule, now: number) => {
+    if (schedule.unit === 'minute' || schedule.unit === 'hour') return now + refreshInterval(schedule)
+    // UTC 零点含当前时刻；周计划的值表示目标星期，日计划的间隔从首次触发后起算。
+    const midnight = Math.ceil(now / day) * day
+    if (schedule.unit === 'day') return midnight
+    const daysUntil = (schedule.value % 7 - new Date(midnight).getUTCDay() + 7) % 7
+    return midnight + daysUntil * day
+  }
   // 与请求回放一样按需推进模拟定时刷新，跳过已禁用/已删除/失效身份。
   const advanceQuotaRefresh = () => {
     const schedule = autoRefresh.schedule
     if (!autoRefresh.enabled || !schedule) return
-    const unitMs = { minute: 60000, hour: 3600000, day: 86400000, week: 604800000 }[schedule.unit]
-    const interval = unitMs * schedule.value, steps = Math.floor((clock() - autoLast) / interval)
-    if (steps <= 0) return
-    for (const [id, state] of identities) {
-      const def = demoIdentityById.get(id)
-      if (state.deleted || state.disabled || def?.authType !== 1 || def.quotaErrorStatus) continue
-      quotaValues.set(id, ((quotaValues.get(id) ?? 25) + steps * 3) % 90)
+    const now = clock(), interval = refreshInterval(schedule)
+    while (autoDueAt <= now) {
+      for (const [id, state] of identities) {
+        const def = demoIdentityById.get(id)
+        if (state.deleted || state.disabled || def?.authType !== 1 || def.quotaErrorStatus) continue
+        refreshQuota(id, autoDueAt)
+      }
+      autoDueAt += interval
     }
-    autoLast += steps * interval
   }
   const isCodexWeeklyOnly = (plan?: string) => plan === 'pro-20x' || plan === 'pro-5x'
   const isClaudeWeeklyOnly = (plan?: string) => plan === 'max-20x'
-  const cycleEnd = (id: string, width: number) => {
-    const resetOffsetMs = (demoIdentityById.get(id)?.resetMinutes ?? 120) * 60000
-    const first = sessionStart + (width === 18000000 ? resetOffsetMs : 3 * 86400000 + resetOffsetMs)
-    return first + Math.max(0, Math.ceil((clock() - first) / width)) * width
-  }
-  const used = (id: string, secondary: boolean) => {
-    const primary = quotaValues.get(id) ?? 0
-    if (primary <= 0) return 0
-    return secondary ? Math.min(97, primary + 5) : Math.min(100, primary)
-  }
   const windowUsage = (id: string, resetAtMs: number, windowSeconds: number, modelFilter?: (model: string) => boolean) => {
     const now = clock(), startMs = resetAtMs - windowSeconds * 1000, endMs = Math.min(now, resetAtMs)
     let tokens = 0, cost = 0
@@ -140,10 +168,11 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
   const quota = (id: string): UsageQuotaCheckResponse => {
     const definition = demoIdentityById.get(id)
     const now = clock()
-    const reset5h = cycleEnd(id, 18000000), resetWeekly = cycleEnd(id, 604800000)
+    const { end: reset5h, used: used5h } = quotaWindow(id, fiveHours, now)
+    const { end: resetWeekly, used: primaryWeekly } = quotaWindow(id, week, now)
     const resetAfter5h = Math.max(0, Math.round((reset5h - now) / 1000))
     const resetAfterWeekly = Math.max(0, Math.round((resetWeekly - now) / 1000))
-    const used5h = used(id, false), usedWeekly = used(id, true)
+    const usedWeekly = secondaryUsed(primaryWeekly)
     const subscription = definition?.plan ? { provider: definition.provider, plan: definition.plan } : undefined
     if (definition?.type === 'antigravity') {
       const frac = (pctUsed: number) => Number(((100 - pctUsed) / 100).toFixed(4))
@@ -163,7 +192,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     }
     if (definition?.type === 'claude') {
       const rows: UsageQuotaRow[] = isClaudeWeeklyOnly(definition.plan)
-        ? [{ key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: used5h, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) }]
+        ? [{ key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: primaryWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) }]
         : [
             { key: 'five_hour', label: '5h', scope: 'window', usedPercent: used5h, window: { seconds: 18000 }, resetAt: iso(reset5h), ...windowUsage(id, reset5h, 18000) },
             { key: 'seven_day', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, window: { seconds: 604800 }, resetAt: iso(resetWeekly), ...windowUsage(id, resetWeekly, 604800) },
@@ -172,7 +201,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     }
     const weeklyOnlyCodex = definition?.type === 'codex' && isCodexWeeklyOnly(definition.plan)
     const rows: UsageQuotaRow[] = weeklyOnlyCodex
-      ? [{ key: 'rate_limit.primary_window', label: 'Weekly', scope: 'window', usedPercent: used5h, allowed: used5h < 100, limitReached: used5h >= 100, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) }]
+      ? [{ key: 'rate_limit.primary_window', label: 'Weekly', scope: 'window', usedPercent: primaryWeekly, allowed: primaryWeekly < 100, limitReached: primaryWeekly >= 100, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) }]
       : [
           { key: 'rate_limit.primary_window', label: '5h', scope: 'window', usedPercent: used5h, allowed: used5h < 100, limitReached: used5h >= 100, window: { seconds: 18000 }, resetAt: iso(reset5h), resetAfterSeconds: resetAfter5h, ...windowUsage(id, reset5h, 18000) },
           { key: 'rate_limit.secondary_window', label: 'Weekly', scope: 'window', usedPercent: usedWeekly, allowed: usedWeekly < 100, limitReached: usedWeekly >= 100, window: { seconds: 604800 }, resetAt: iso(resetWeekly), resetAfterSeconds: resetAfterWeekly, ...windowUsage(id, resetWeekly, 604800) },
@@ -235,7 +264,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     window_seconds: number
     roleCode: number
     modelFilter?: (model: string) => boolean
-    currentUsed: () => number
+    usedPercent: (used: number) => number
   }
   const historySpecs = (id: string): HistoryWindowSpec[] => {
     const definition = demoIdentityById.get(id)
@@ -243,25 +272,25 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       const isGemini = (model: string) => model.startsWith('gemini-')
       const isClaudeGpt = (model: string) => model.startsWith('claude-') || model.startsWith('gpt-')
       return [
-        { window_role: 'gemini_5h', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'five_hour', window_seconds: 18000, roleCode: 1, modelFilter: isGemini, currentUsed: () => used(id, false) },
-        { window_role: 'gemini_weekly', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, modelFilter: isGemini, currentUsed: () => used(id, true) },
-        { window_role: 'claude_gpt_5h', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'five_hour', window_seconds: 18000, roleCode: 5, modelFilter: isClaudeGpt, currentUsed: () => 0 },
-        { window_role: 'claude_gpt_weekly', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'weekly', window_seconds: 604800, roleCode: 7, modelFilter: isClaudeGpt, currentUsed: () => 0 },
+        { window_role: 'gemini_5h', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'five_hour', window_seconds: 18000, roleCode: 1, modelFilter: isGemini, usedPercent: used => used },
+        { window_role: 'gemini_weekly', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, modelFilter: isGemini, usedPercent: secondaryUsed },
+        { window_role: 'claude_gpt_5h', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'five_hour', window_seconds: 18000, roleCode: 5, modelFilter: isClaudeGpt, usedPercent: () => 0 },
+        { window_role: 'claude_gpt_weekly', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'weekly', window_seconds: 604800, roleCode: 7, modelFilter: isClaudeGpt, usedPercent: () => 0 },
       ]
     }
     if (definition?.type === 'codex' && isCodexWeeklyOnly(definition.plan)) {
-      return [{ window_role: 'primary', window_kind: 'weekly', window_seconds: 604800, roleCode: 1, currentUsed: () => used(id, false) }]
+      return [{ window_role: 'primary', window_kind: 'weekly', window_seconds: 604800, roleCode: 1, usedPercent: used => used }]
     }
     if (definition?.type === 'claude' && isClaudeWeeklyOnly(definition.plan)) {
-      return [{ window_role: 'secondary', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, currentUsed: () => used(id, false) }]
+      return [{ window_role: 'secondary', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, usedPercent: used => used }]
     }
     return [
-      { window_role: 'primary', window_kind: 'five_hour', window_seconds: 18000, roleCode: 1, currentUsed: () => used(id, false) },
-      { window_role: 'secondary', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, currentUsed: () => used(id, true) },
+      { window_role: 'primary', window_kind: 'five_hour', window_seconds: 18000, roleCode: 1, usedPercent: used => used },
+      { window_role: 'secondary', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, usedPercent: secondaryUsed },
     ]
   }
   const history = (id: string, roleName: string | null): CodexQuotaHistoryResponse => {
-    const specs = historySpecs(id).map(spec => ({ ...spec, resetAt: cycleEnd(id, spec.window_seconds * 1000) }))
+    const specs = historySpecs(id).map(spec => ({ ...spec, cycle: quotaWindow(id, spec.window_seconds * 1000, clock()) }))
     // 固定窗口宽度下，绝对结束时间确定起止区间；个位区分同一账号同时重置的窗口角色。
     const cycleId = (roleCode: number, end: number) => end * 10 + roleCode
     const toWindow = (spec: typeof specs[number]) => ({
@@ -270,7 +299,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       ...(spec.group_label ? { group_label: spec.group_label } : {}),
       window_kind: spec.window_kind,
       window_seconds: spec.window_seconds,
-      has_current_cycle: !deletedCycles.has(`${id}:${cycleId(spec.roleCode, spec.resetAt)}`),
+      has_current_cycle: !deletedCycles.has(`${id}:${cycleId(spec.roleCode, spec.cycle.end)}`),
       last_observed_at: iso(clock()),
     })
     const windows = specs.map(toWindow)
@@ -279,7 +308,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     if (!selectedSpec || !selected) return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
     const width = selectedSpec.window_seconds * 1000
     const cycles = ([0, 1] as const).map(index => {
-      const end = selectedSpec.resetAt - index * width, start = end - width, observedEnd = Math.min(end, clock())
+      const end = selectedSpec.cycle.end - index * width, start = end - width, observedEnd = Math.min(end, clock())
       const rows = data.all().filter(e => e.identityId === id && e.time >= start && e.time <= observedEnd && (!selectedSpec.modelFilter || selectedSpec.modelFilter(e.model)))
       const usageOf = (items: DemoEvent[]) => {
         const count = (f: (e: DemoEvent) => number) => items.reduce((n, e) => n + f(e), 0)
@@ -288,10 +317,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           cache_read_tokens: count(e => e.tokens.cache_read_tokens), cache_creation_tokens: count(e => e.tokens.cache_creation_tokens), total_tokens: count(e => e.tokens.total_tokens),
           total_cost_usd: decimal(count(e => e.cost_usd ?? 0)), cost_available: items.every(e => e.cost_available) }
       }
-      // 无流量或仅存在无 Token 失败请求时不虚构额度消耗。
-      const hasTokenUsage = rows.some(row => row.tokens.total_tokens > 0)
-      const consumed = hasTokenUsage ? (index ? 82 : selectedSpec.currentUsed()) : 0
       const timestamps = [...new Set(rows.filter(row => row.tokens.total_tokens > 0).map(row => row.time))]
+      // 会话内采用窗口末次模拟用量；仅会话前的历史按流量生成示例百分点。
+      const observed = index ? selectedSpec.cycle.previousUsed : selectedSpec.cycle.used
+      const consumed = observed === undefined ? (timestamps.length ? 82 : 0) : selectedSpec.usedPercent(observed)
       const observations = Math.min(14, consumed, timestamps.length)
       const steps = Array.from({ length: observations }, () => 1)
       const crossPoints = steps.map((_, i) => i).filter(i => i % 3 !== 0)
@@ -627,7 +656,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           if (!found) { rejected.push({ authIndex: id, error: 'not_found' }); continue }
           if (found.definition.authType !== 1) { rejected.push({ authIndex: id, error: 'not_credential' }); continue }
           if (!found.state.disabled && !found.definition.quotaErrorStatus) {
-            quotaValues.set(id, ((quotaValues.get(id) ?? 25) + 3) % 90)
+            refreshQuota(id, clock())
           }
           tasks.push({ authIndex: id })
         }
@@ -644,7 +673,9 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const available = codexResetCredits.get(id) ?? 0
         if (available <= 0) return error('quota_reset_failed', 400)
         codexResetCredits.set(id, available - 1)
-        quotaValues.set(id, 0)
+        const now = clock()
+        quotaWindow(id, fiveHours, now).used = 0
+        quotaWindow(id, week, now).used = 0
         return json({ authIndex: id, windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+))?$/.exec(path)
@@ -692,7 +723,9 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (path === '/quota/auto-refresh/settings' && method === 'PUT') {
         const settings = body as unknown as QuotaAutoRefreshSettings, schedule = settings.schedule
         if (typeof settings.enabled !== 'boolean' || (settings.enabled && (!schedule || !['minute', 'hour', 'day', 'week'].includes(schedule.unit) || !Number.isSafeInteger(schedule.value) || schedule.value < 1))) return error('Invalid auto-refresh schedule', 400)
-        autoRefresh = settings; autoLast = clock(); return json(autoRefresh satisfies QuotaAutoRefreshSettings)
+        autoRefresh = settings
+        if (settings.enabled && schedule) autoDueAt = firstRefreshDue(schedule, clock())
+        return json(autoRefresh satisfies QuotaAutoRefreshSettings)
       }
       if (path === '/update/check' && method === 'GET') return json({ currentVersion: version, latestVersion: version, updateAvailable: false, canCompare: true, message: '' } satisfies UpdateCheckResponse)
       if (path === '/models' && method === 'GET') return json({ object: 'list', data: distinct(original.map(e => e.model)).map(id => ({ id, object: 'model', owned_by: 'demo' })) } satisfies { object: string; data: AvailableModel[] })

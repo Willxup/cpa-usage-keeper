@@ -10,7 +10,7 @@ import { getStartupStatus } from '@/lib/startup'
 import * as apiClient from '@/lib/api'
 import * as rankingApi from '@/components/usage/ranking/rankingApi'
 import { fakeRankingService } from './rankingFake'
-import type { ModelPricingConfig } from '@/lib/types'
+import type { ModelPricingConfig, UsageQuotaRow } from '@/lib/types'
 
 const base = '/api/v1'
 const repoRoot = path.resolve(import.meta.dirname, '../../../..')
@@ -390,6 +390,94 @@ describe('demo endpoint contracts', () => {
     expect((await apiClient.fetchKeyAnalysis({ range: '7d' })).timezone).toBe('UTC')
     expect((await apiClient.fetchKeyAnalysisLatency({ range: '7d' })).points.length).toBeGreaterThan(0)
     clientDemo.close()
+  })
+
+  it.each(['manual', 'scheduled'])('caps Antigravity Ultra consumption on %s refresh', async mode => {
+    let now = Date.parse('2026-12-04T12:00:00Z')
+    const d = createDemoTransport(() => now)
+    const req = (path: string, init?: RequestInit) => d.request(base + path, init)
+    await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
+    const ids = { auth_indexes: ['antigravity-ultra'] }
+    const remaining = async () => {
+      const cached = await (await req('/quota/cache', write('POST', ids))).json()
+      return cached.items[0].quota.quota[0].remainingFraction
+    }
+    if (mode === 'scheduled') await req('/quota/auto-refresh/settings', write('PUT', { enabled: true, schedule: { unit: 'minute', value: 1 } }))
+    expect(await remaining()).toBeCloseTo(0.09)
+    for (const expected of [0.06, 0.03, 0, 0]) {
+      if (mode === 'manual') await req('/quota/refresh', write('POST', ids))
+      else now += 60000
+      expect(await remaining()).toBeCloseTo(expected)
+    }
+    d.close()
+  })
+
+  it.each([
+    ['antigravity-ultra', 'gemini_5h', 0], ['codex-plus', 'primary', 74], ['claude-pro', 'primary', 42],
+  ] as const)('keeps %s card and history usage in the same five-hour cycle', async (id, role, finalRemaining) => {
+    let now = Date.parse('2026-12-04T12:00:00Z')
+    const d = createDemoTransport(() => now)
+    const req = (path: string, init?: RequestInit) => d.request(base + path, init)
+    await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
+    const ids = { auth_indexes: [id] }
+    const refresh = () => req('/quota/refresh', write('POST', ids))
+    const card = async () => (await (await req('/quota/cache', write('POST', ids))).json()).items[0].quota.quota
+    const remaining = (row: UsageQuotaRow) => row.usedPercent === undefined ? Math.round(row.remainingFraction! * 100) : 100 - row.usedPercent
+    const history = async () => (await (await req(`/quota/history/${id}?window_role=${role}`)).json()).cycles
+    await refresh()
+    await refresh()
+    await refresh()
+    const [fiveHour, weekly] = await card()
+    const [previous] = await history()
+    expect(remaining(fiveHour)).toBe(finalRemaining)
+    expect(previous.last_remaining_percent).toBe(finalRemaining)
+
+    now = Date.parse(fiveHour.resetAt)
+    const [newFiveHour, sameWeek] = await card()
+    expect(remaining(newFiveHour)).toBe(100)
+    expect(remaining(sameWeek)).toBe(remaining(weekly))
+    expect(await history()).toMatchObject([
+      { status: 'current', last_remaining_percent: 100 },
+      { id: previous.id, status: 'completed', last_remaining_percent: finalRemaining },
+    ])
+    await refresh()
+    expect(remaining((await card())[0])).toBe(97)
+    expect((await history())[0].last_remaining_percent).toBe(97)
+    d.close()
+  })
+
+  it.each([
+    ['day', 1, '2026-12-05', 1], ['day', 3, '2026-12-05', 3],
+    ['week', 6, '2026-12-05', 7], ['week', 7, '2026-12-06', 7],
+  ] as const)('schedules %s %i at UTC midnight and counts each later due date', async (unit, value, firstDay, intervalDays) => {
+    let now = Date.parse('2026-12-04T23:58:00Z')
+    const d = createDemoTransport(() => now), req = (path: string, init?: RequestInit) => d.request(base + path, init)
+    await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
+    const used = async () => (await (await req('/quota/refresh/codex-pro20')).json()).quota.quota[0].usedPercent
+    const initial = await used()
+    await req('/quota/auto-refresh/settings', write('PUT', { enabled: true, schedule: { unit, value } }))
+    expect(await used()).toBe(initial)
+    now = Date.parse(firstDay + 'T00:00:00Z') - 1
+    expect(await used()).toBe(initial)
+    now++
+    expect(await used()).toBe(initial + 3)
+    now += intervalDays * 86400000 - 1
+    expect(await used()).toBe(initial + 3)
+    now += intervalDays * 86400000 + 1
+    expect(await used()).toBe(initial + 9)
+    d.close()
+  })
+
+  it('assigns overdue minute refreshes to the cycles in which they fell', async () => {
+    let now = Date.parse('2026-12-04T12:00:00Z')
+    const d = createDemoTransport(() => now), req = (path: string, init?: RequestInit) => d.request(base + path, init)
+    await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
+    await req('/quota/auto-refresh/settings', write('PUT', { enabled: true, schedule: { unit: 'minute', value: 3 } }))
+    // 12:03 和 12:06 属于旧窗口，12:09 属于 12:08 重置后的新窗口。
+    now += 10 * 60000
+    const history = await (await req('/quota/history/antigravity-ultra?window_role=gemini_5h')).json()
+    expect(history.cycles.map((cycle: { last_remaining_percent: number }) => cycle.last_remaining_percent)).toEqual([97, 3])
+    d.close()
   })
 
   it('advances configured quota refresh only for active enabled credentials on the in-memory clock', async () => {
