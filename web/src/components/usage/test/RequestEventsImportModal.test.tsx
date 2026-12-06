@@ -227,32 +227,33 @@ describe('RequestEventsImportModal', () => {
     expect(api.fetchUsageIdentities).toHaveBeenCalledWith(expect.any(AbortSignal))
     expect(api.fetchCpaApiKeys).toHaveBeenCalledWith(expect.any(AbortSignal))
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('记录会归到所选的凭证和 API 密钥下')
-    expect(document.querySelector('[data-import-identity]')?.getAttribute('placeholder')).toBe('请选择凭证')
-    expect(document.querySelector('[data-import-api-key]')?.getAttribute('placeholder')).toBe('请选择 API 密钥')
+    expect(document.querySelector('[data-import-identity]')?.textContent).toBe('请选择凭证')
+    expect(document.querySelector('[data-import-api-key]')?.textContent).toBe('请选择 API 密钥')
+    const popoverSearch = () => document.querySelector<HTMLInputElement>('[data-select-dropdown] input[role="combobox"]')!
 
-    const identityInput = document.querySelector<HTMLInputElement>('[data-import-identity]')!
-    expect(identityInput.closest('label')).toBeNull()
-    await act(async () => identityInput.click())
+    const identityTrigger = document.querySelector<HTMLButtonElement>('[data-import-identity]')!
+    expect(identityTrigger.closest('label')).toBeNull()
+    await act(async () => identityTrigger.click())
     const allIdentityOptions = Array.from(document.querySelectorAll('[role="option"]'), (node) => node.textContent)
     expect(allIdentityOptions).toEqual([
       'Codex Team (OAuth)',
       'Claude Gateway (API Key)',
     ])
 
-    await act(async () => setInputValue(identityInput, 'Gateway'))
+    await act(async () => setInputValue(popoverSearch(), 'Gateway'))
     const filteredIdentities = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'))
     expect(filteredIdentities.map((node) => node.textContent)).toEqual(['Claude Gateway (API Key)'])
     await act(async () => filteredIdentities[0].click())
 
-    const apiKeyInput = document.querySelector<HTMLInputElement>('[data-import-api-key]')!
-    expect(apiKeyInput.closest('label')).toBeNull()
-    await act(async () => apiKeyInput.click())
+    const apiKeyTrigger = document.querySelector<HTMLButtonElement>('[data-import-api-key]')!
+    expect(apiKeyTrigger.closest('label')).toBeNull()
+    await act(async () => apiKeyTrigger.click())
     // 第三方身份不支持导入，不出现在 API 密钥选项中。
     expect(Array.from(document.querySelectorAll('[role="option"]'), (node) => node.textContent)).toEqual([
       'Production Key',
       'Staging Key',
     ])
-    await act(async () => setInputValue(apiKeyInput, 'Staging'))
+    await act(async () => setInputValue(popoverSearch(), 'Staging'))
     const filteredKeys = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'))
     expect(filteredKeys.map((node) => node.textContent)).toEqual(['Staging Key'])
     await act(async () => filteredKeys[0].click())

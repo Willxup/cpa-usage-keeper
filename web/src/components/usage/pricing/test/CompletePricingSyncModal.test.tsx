@@ -97,8 +97,10 @@ describe('CompletePricingSyncModal', () => {
     expect(requests).toHaveLength(0)
     const source = document.querySelector<HTMLButtonElement>('[data-sync-source]')!
     expect(source.closest('label')).toBeNull()
-    const sourceLabel = document.getElementById(source.getAttribute('aria-labelledby')!)!
+    const [sourceLabelId, sourceValueId] = (source.getAttribute('aria-labelledby') ?? '').split(' ')
+    const sourceLabel = document.getElementById(sourceLabelId)!
     expect(sourceLabel.textContent).toBe('usage_stats.pricing_settings_sync_source')
+    expect(document.getElementById(sourceValueId)?.textContent).toBe('Models.dev')
     await act(async () => source.click())
     const sourceListbox = document.querySelector<HTMLElement>('[role="listbox"]')
     expect(sourceListbox).not.toBeNull()

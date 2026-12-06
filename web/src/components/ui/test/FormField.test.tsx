@@ -57,7 +57,9 @@ describe('FormField', () => {
     expect(container.querySelector('label')).toBeNull();
     const title = container.querySelector<HTMLElement>(`.${fieldStyles.label}`)!;
     const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
-    expect(trigger.getAttribute('aria-labelledby')).toBe(title.id);
+    const labelledByIds = (trigger.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean);
+    expect(labelledByIds[0]).toBe(title.id);
+    expect(labelledByIds.map((id) => document.getElementById(id)?.textContent)).toEqual(['Model', 'Alpha']);
     expect(trigger.getAttribute('aria-invalid')).toBe('true');
 
     const errorEl = document.getElementById(trigger.getAttribute('aria-describedby')!)!;
@@ -124,8 +126,8 @@ describe('FormField', () => {
     expect(group.getAttribute('aria-labelledby')).toBe(title.id);
     const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]');
     expect(buttons).toHaveLength(2);
-    expect(buttons[0].getAttribute('aria-label')).toBe('Start hour');
-    expect(buttons[1].getAttribute('aria-label')).toBe('Start minute');
+    expect(buttons[0].getAttribute('aria-label')).toBe('Start hour: 09');
+    expect(buttons[1].getAttribute('aria-label')).toBe('Start minute: 30');
     expect(document.getElementById(buttons[0].getAttribute('aria-describedby')!)?.textContent).toBe('24-hour clock');
   });
 });
