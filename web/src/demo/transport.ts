@@ -1,6 +1,6 @@
 import { decodeLiveCursor, DemoData, encodeLiveCursor, LIVE_MAX_CURSOR_AGE_MS, liveScopeKey, type Bounds, type DemoEvent } from './data'
 import { demoIdentities, demoIdentityById } from './catalog'
-import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent } from './pricing'
+import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent, pricingRuleFields } from './pricing'
 import { createRankingProxy, demoRankingStatus, type RankingFetch } from './ranking'
 import { DEMO_TIMEZONE } from './timezone'
 import type {
@@ -46,6 +46,13 @@ const validPrices = (value: unknown): value is PricingBasePrices => {
   const prices = value as Record<string, unknown>
   return ['input', 'output', 'cache_read', 'cache_write'].every(key => typeof prices[key] === 'number' && Number.isFinite(prices[key]) && (prices[key] as number) >= 0)
 }
+
+const hour = 3600000
+const recalculationBounds = (now: number) => ({
+  // 以受理时刻为准：向上取 30 天前的整点，最晚整点必须早于当前时刻。
+  earliest: Math.ceil((now - 30 * 86400000) / hour) * hour,
+  latest: Math.floor((now - 1) / hour) * hour,
+})
 
 export interface DemoTransportOptions {
   // 测试注入的排行服务请求函数；浏览器中默认使用全局 fetch。
@@ -732,15 +739,39 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (path === '/models' && method === 'GET') return json({ object: 'list', data: distinct(original.map(e => e.model)).map(id => ({ id, object: 'model', owned_by: 'demo' })) } satisfies { object: string; data: AvailableModel[] })
       if (path === '/pricing/models' && method === 'GET') return json({ models: [...prices.values()], config_revision: revision } satisfies PricingModelsResponse)
       if (path === '/pricing/model-options' && method === 'GET') return json({ models: distinct(data.all().filter(e => !e.failed).map(e => e.model)).sort() } satisfies PricingModelOptionsResponse)
-      if (path === '/pricing/models' && method === 'PUT') { const config = body as unknown as ModelPricingConfig; if (!config.model || !validPrices(config.base_prices) || !Array.isArray(config.branches) || !Array.isArray(config.conditional_multipliers)) return error('Invalid pricing model', 400); prices.set(config.model, config); return json({ model: config.model, config_revision: ++revision } satisfies SavePricingModelResponse) }
+      if (path === '/pricing/models' && method === 'PUT') {
+        const config = body as unknown as ModelPricingConfig
+        if (!config.model || !validPrices(config.base_prices) || !Array.isArray(config.branches) || !Array.isArray(config.conditional_multipliers)) return error('Invalid pricing model', 400)
+        for (const [index, rule] of config.conditional_multipliers.entries()) {
+          const invalid = (field: string, code: string) => json({ code: 'invalid_pricing', message: 'Invalid model pricing',
+            fields: [{ path: `conditional_multipliers[${index}].${field}`, code }] } satisfies PricingErrorResponse, 400)
+          const key = typeof rule?.key === 'string' ? rule.key.trim().toLowerCase() : ''
+          if (!pricingRuleFields.has(key)) return invalid('key', rule?.key == null ? 'required' : 'invalid')
+          if (rule.value != null && typeof rule.value !== 'string') return invalid('value', 'invalid')
+          const value = rule.value?.trim()
+          if (!value) return invalid('value', 'required')
+          if (!Number.isFinite(rule.multiplier) || rule.multiplier < 0) return invalid('multiplier', rule.multiplier == null ? 'required' : 'invalid')
+          config.conditional_multipliers[index] = { key, value, multiplier: rule.multiplier }
+        }
+        prices.set(config.model, config)
+        return json({ model: config.model, config_revision: ++revision } satisfies SavePricingModelResponse)
+      }
       if (path === '/pricing/models' && method === 'DELETE') { const model = p.get('model') || ''; if (!prices.delete(model)) return error('Model not found', 404); return json({ config_revision: ++revision } satisfies DeletePricingModelResponse) }
       if (path === '/pricing/recalculations/options' && method === 'GET') {
-        const latest = Math.floor((clock() - 1) / 3600000) * 3600000
-        const earliest = latest - 30 * 86400000
+        const { earliest, latest } = recalculationBounds(clock())
         return json({ timezone: DEMO_TIMEZONE, earliest_start: iso(earliest), latest_start: iso(latest), step_seconds: 3600, max_days: 30, config_revision: revision } satisfies PricingRecalculationOptions)
       }
       if (path === '/pricing/recalculations/current' && method === 'GET') return json(task satisfies PricingRecalculationTask | null)
       if (path === '/pricing/recalculations' && method === 'POST') {
+        const rawStart = body.start_at
+        if (rawStart == null) return json({ code: 'invalid_request', message: 'Start hour is required', fields: [{ path: 'start_at', code: 'required' }] } satisfies PricingErrorResponse, 400)
+        const start = typeof rawStart === 'string' ? Date.parse(rawStart) : NaN
+        if (!Number.isFinite(start)) return json({ code: 'invalid_request', message: 'Invalid pricing recalculation request' } satisfies PricingErrorResponse, 400)
+        const { earliest, latest } = recalculationBounds(clock())
+        // Date.parse 截断毫秒之后的小数，仍需拒绝这些非整点。
+        if (start % hour !== 0 || /\.\d*[1-9]/.test(String(rawStart)) || start < earliest || start > latest) {
+          return json({ code: 'invalid_request', message: 'Invalid pricing recalculation start', fields: [{ path: 'start_at', code: 'invalid' }] } satisfies PricingErrorResponse, 400)
+        }
         if (Number(body.config_revision) !== revision) {
           return json({
             error: 'Pricing configuration changed',
@@ -749,7 +780,6 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
             fields: [{ path: 'config_revision', code: 'invalid' }],
           } satisfies PricingErrorResponse & { error: string }, 409)
         }
-        const start = Date.parse(String(body.start_at)); if (!Number.isFinite(start)) return error('Invalid start', 400)
         const rows = data.all().filter(e => e.time >= start)
         for (const row of rows) { const config = prices.get(row.model); if (!config) { row.cost_available = !row.tokens.input_tokens && !row.tokens.output_tokens && !row.tokens.cache_read_tokens && !row.tokens.cache_creation_tokens; row.cost_usd = 0; continue }
           row.cost_usd = priceEvent(row, config)

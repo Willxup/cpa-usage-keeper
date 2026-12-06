@@ -131,6 +131,28 @@ describe('demo joint profile and pricing', () => {
     demo.close()
   })
 
+  it('normalizes supported multiplier rules and rejects invalid fields before saving', async () => {
+    const { demo, req, get } = await open(() => nowAtNoon)
+    const initial = await get('/pricing/models'), model = initial.models[0]
+    const save = (rules: unknown[]) => req('/pricing/models', write('PUT', { ...model, conditional_multipliers: rules }))
+    const rule = { key: ' SERVICE_TIER ', value: ' Priority ', multiplier: 0 }
+    for (const [invalid, field, code] of [
+      [{ ...rule, key: 'effective_service_tier' }, 'key', 'invalid'],
+      [{ ...rule, value: '  ' }, 'value', 'required'],
+      [{ ...rule, multiplier: -1 }, 'multiplier', 'invalid'],
+      [{ ...rule, multiplier: null }, 'multiplier', 'required'],
+    ] as const) {
+      const response = await save([rule, invalid])
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ code: 'invalid_pricing', message: 'Invalid model pricing',
+        fields: [{ path: `conditional_multipliers[1].${field}`, code }] })
+    }
+    expect(await get('/pricing/models')).toEqual(initial)
+    expect((await save([rule])).status).toBe(200)
+    expect((await get('/pricing/models')).models[0].conditional_multipliers).toEqual([{ key: 'service_tier', value: 'Priority', multiplier: 0 }])
+    demo.close()
+  })
+
   it('prices historical and replay events from configurations and only recalculates old events explicitly', async () => {
     let now = nowAtNoon
     const { demo, req, get } = await open(() => now)
@@ -160,7 +182,7 @@ describe('demo joint profile and pricing', () => {
     expect(replay.length).toBeGreaterThan(0)
     for (const event of replay) expect(event.cost_usd).toBe(priceEvent(event, config))
     expect(historical.cost_usd).toBe(oldCost)
-    expect((await req('/pricing/recalculations', write('POST', { start_at: '2025-01-01T00:00:00Z', config_revision: saved.config_revision }))).status).toBe(200)
+    expect((await req('/pricing/recalculations', write('POST', { start_at: '2026-11-13T01:00:00Z', config_revision: saved.config_revision }))).status).toBe(200)
     expect(historical.cost_usd).toBe(priceEvent(historical, config))
     expect(historical.cost_usd).toBeCloseTo(expected(historical, 0.3, 0.6, 0.003), 10)
     expect(historical.cost_usd).not.toBe(oldCost)

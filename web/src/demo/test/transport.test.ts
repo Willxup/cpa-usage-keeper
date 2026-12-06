@@ -402,8 +402,17 @@ describe('in-memory demo transport', () => {
     expect(recalcOpts.timezone).toBe('UTC')
     expect(recalcOpts.latest_start).toBe('2026-11-13T12:00:00.000Z')
     expect(Date.parse(recalcOpts.latest_start)).toBeLessThan(now)
-    expect(new Date(recalcOpts.earliest_start).getUTCMinutes()).toBe(0)
+    expect(recalcOpts.earliest_start).toBe('2026-10-14T13:00:00.000Z')
     expect(new Date(recalcOpts.latest_start).getUTCMinutes()).toBe(0)
+
+    const start = (start_at: string) => d.request(api + '/pricing/recalculations', payload('POST', { start_at, config_revision: recalcOpts.config_revision }))
+    for (const invalid of ['2026-10-14T12:00:00Z', '2026-11-13T11:59:59Z', '2026-11-13T12:00:00.000001Z', '2026-11-13T13:00:00Z']) {
+      const response = await start(invalid)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ code: 'invalid_request', message: 'Invalid pricing recalculation start', fields: [{ path: 'start_at', code: 'invalid' }] })
+    }
+    expect(await get('/pricing/recalculations/current')).toBeNull()
+    expect((await (await start(recalcOpts.earliest_start)).json()).started).toBe(true)
 
     const staleResp = await d.request(api + '/pricing/recalculations', payload('POST', { start_at: recalcOpts.latest_start, config_revision: recalcOpts.config_revision + 99 }))
     expect(staleResp.status).toBe(409)

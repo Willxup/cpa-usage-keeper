@@ -4,6 +4,13 @@ import { weekdayAndMinute } from './timezone'
 // 计价仅依赖事件字段，不依赖查询数据池，保持生成和重算共用同一纯函数。
 type PriceableEvent = UsageEvent & { time: number; keyId: string; identityId: string }
 
+// 保存校验和实际计价共用正式规则字段到事件属性的映射。
+export const pricingRuleFields = new Map<string, keyof PriceableEvent>([
+  ['api_group_key', 'keyId'], ['model', 'model'], ['auth_index', 'identityId'],
+  ['model_alias', 'model_alias'], ['service_tier', 'service_tier'], ['response_service_tier', 'response_service_tier'],
+  ['reasoning_effort', 'reasoning_effort'], ['endpoint', 'endpoint'], ['executor_type', 'executor_type'],
+])
+
 export const DEEPSEEK_FLASH = 'deepseek-v4.1-flash'
 
 // 生成与同步边界保留合理小数位，避免二进制运算尾数进入响应。
@@ -43,9 +50,9 @@ function matches(branch: PricingPriceBranch, event: PriceableEvent): boolean {
 export function priceEvent(event: PriceableEvent, config: ModelPricingConfig): number {
   const price = config.branches.find(branch => matches(branch, event))?.prices ?? config.base_prices
   const t = event.tokens
-  const dimensions: Record<string, string> = { api_group_key: event.keyId, model: event.model, auth_index: event.identityId,
-    model_alias: event.model_alias ?? '', service_tier: event.service_tier ?? '', response_service_tier: event.response_service_tier ?? '',
-    reasoning_effort: event.reasoning_effort ?? '', endpoint: event.endpoint ?? '', executor_type: event.executor_type ?? '' }
-  const multiplier = config.conditional_multipliers.reduce((n, rule) => dimensions[rule.key.trim().toLowerCase()] === rule.value.trim() ? n * rule.multiplier : n, config.model_multiplier)
+  const multiplier = config.conditional_multipliers.reduce((n, rule) => {
+    const field = pricingRuleFields.get(rule.key.trim().toLowerCase())
+    return field && (event[field] ?? '') === rule.value.trim() ? n * rule.multiplier : n
+  }, config.model_multiplier)
   return decimal((Math.max(0, t.input_tokens - t.cache_read_tokens - t.cache_creation_tokens) * price.input + t.output_tokens * price.output + t.cache_read_tokens * price.cache_read + t.cache_creation_tokens * price.cache_write) * multiplier / 1000000)
 }
