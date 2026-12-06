@@ -1,4 +1,4 @@
-// 仅为演示构造的身份；模型 ID 的官方来源与可用性限制见本目录 README。
+// 仅为演示构造的身份；模型 ID 取自各厂商官方文档，不代表任何账号可用，见本目录 README。
 export interface DemoIdentity {
   id: string
   type: string
