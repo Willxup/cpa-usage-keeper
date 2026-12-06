@@ -439,15 +439,26 @@ export class DemoData {
     const window = params.get('window') === '60m' ? '60m' : params.get('window') === '30m' ? '30m' : '15m'
     const seconds = window === '60m' ? 120 : window === '30m' ? 60 : 30, end = this.clock(), start = end - parseInt(window) * 60000
     const { keyOnly, key } = this.resolveViewerKey(params, viewerKey)
-    const rows = this.all().filter(e => e.time >= start && e.time <= end && (!key || e.keyId === key))
+    const minutes = window === '60m' ? 10 : window === '30m' ? 5 : 3
+    const span = seconds * second
+    const warmup = minutes * 60 / seconds - 1
+    const readStart = start - warmup * span
+    // 左侧补 N−1 个桶，仅参与最初几个可见点的滑动计算。
+    const buckets = Array.from({ length: 30 + warmup }, () => [] as DemoEvent[])
+    for (const event of this.all()) {
+      if (event.time < readStart || event.time > end || (key && event.keyId !== key)) continue
+      const index = Math.min(buckets.length - 1, Math.floor((event.time - readStart) / span))
+      buckets[index].push(event)
+    }
+    const visible = buckets.slice(warmup)
+    const rows = visible.flat()
     // 请求和结果保留失败事件；Token、缓存和费用只累计有正 Token 的成功请求。
     const hasTokens = (e: DemoEvent) => !e.failed && e.tokens.total_tokens > 0
     const tokenTotals = (events: DemoEvent[]) => totals(events.filter(hasTokens))
     const tokenRows = rows.filter(hasTokens), t = totals(tokenRows)
-    const buckets = Array.from({ length: 30 }, (_, i) => {
-      const time = start + i * seconds * second
-      const events = rows.filter(e => e.time >= time && (i === 29 ? e.time <= end : e.time < time + seconds * second))
-      return { time, rows: events, tokens: tokenTotals(events) }
+    const rolling = visible.map((_, i) => {
+      const events = buckets.slice(i, i + warmup + 1).flat()
+      return { bucket: iso(start + i * span), requests: events.length, tokens: tokenTotals(events) }
     })
     const top = (rs: DemoEvent[], keyFn: (e: DemoEvent) => string) => {
       const items = this.groups(rs, keyFn, tokenTotals).filter(g => g.total_tokens > 0).map(g => ({
@@ -472,10 +483,10 @@ export class DemoData {
       insights: { summary: { requests: rows.length, failures: rows.filter(e => e.failed).length, token_requests: tokenRows.length, cached_requests: tokenRows.filter(e => e.tokens.cache_read_tokens > 0).length,
         total_tokens: t.total_tokens, input_tokens: t.input_tokens, output_tokens: t.output_tokens, reasoning_tokens: t.reasoning_tokens,
         cache_read_tokens: t.cache_read_tokens, cache_creation_tokens: t.cache_creation_tokens, cost: t.cost_available ? t.cost_usd : null },
-        outcomes: buckets.map(b => ({ bucket: iso(b.time), requests: b.rows.length, failures: b.rows.filter(e => e.failed).length })) },
-      token_velocity: buckets.map(({ time, tokens }) => ({ bucket: iso(time), tokens: tokens.total_tokens, tokens_per_minute: tokens.total_tokens * 60 / seconds, cost: tokens.cost_available ? tokens.cost_usd : undefined })),
-      request_level: buckets.map(b => ({ bucket: iso(b.time), requests: b.rows.length, requests_per_minute: b.rows.length * 60 / seconds })),
-      cache_level: buckets.map(({ time, tokens }) => ({ bucket: iso(time), input_tokens: tokens.input_tokens, cache_read_tokens: tokens.cache_read_tokens, cache_creation_tokens: tokens.cache_creation_tokens, cache_read_rate: tokens.input_tokens ? tokens.cache_read_tokens / tokens.input_tokens * 100 : null })),
+        outcomes: visible.map((events, i) => ({ bucket: rolling[i].bucket, requests: events.length, failures: events.filter(e => e.failed).length })) },
+      token_velocity: rolling.map(({ bucket, tokens }) => ({ bucket, tokens: tokens.total_tokens, tokens_per_minute: tokens.total_tokens / minutes, cost: tokens.cost_available ? tokens.cost_usd : undefined })),
+      request_level: rolling.map(({ bucket, requests }) => ({ bucket, requests, requests_per_minute: requests / minutes })),
+      cache_level: rolling.map(({ bucket, tokens }) => ({ bucket, input_tokens: tokens.input_tokens, cache_read_tokens: tokens.cache_read_tokens, cache_creation_tokens: tokens.cache_creation_tokens, cache_read_rate: tokens.input_tokens ? tokens.cache_read_tokens / tokens.input_tokens * 100 : null })),
       model_speed: { available: true, start: iso(start), mid: iso((start + end) / 2), end: iso(end), series: this.groups(rows, e => e.model, tokenTotals).map(g => ({ model: g.id, total_tokens: g.total_tokens,
         speed_sample_count: g.group.filter(e => (e.speed_tps ?? 0) > 0).length, first_half: speed(g.group.filter(e => e.time < (start + end) / 2)), second_half: speed(g.group.filter(e => e.time >= (start + end) / 2)) })) },
       latency_scatter: latency, current_usage: { models: top(rows, e => e.model), api_keys: keyOnly ? [] : top(rows, e => e.keyId), credentials: keyOnly ? [] : top(rows.filter(e => e.authType === 1), e => e.identityId), ai_providers: keyOnly ? [] : top(rows.filter(e => e.authType === 2), e => e.identityId) } } satisfies OverviewRealtimeBlock

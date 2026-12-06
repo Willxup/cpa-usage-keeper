@@ -140,11 +140,27 @@ describe('demo aggregation', () => {
     })
     expect(realtime.insights.outcomes.at(-1)).toMatchObject({ requests: 3, failures: 1 })
     expect(realtime.request_level.at(-1)?.requests).toBe(3)
-    expect(realtime.token_velocity.at(-1)).toMatchObject({ tokens: ok.total_tokens, tokens_per_minute: 2 * ok.total_tokens, cost })
+    expect(realtime.token_velocity.at(-1)).toMatchObject({ tokens: ok.total_tokens, tokens_per_minute: ok.total_tokens / 3, cost })
     expect(realtime.cache_level.at(-1)).toMatchObject({ input_tokens: ok.input_tokens, cache_read_tokens: ok.cache_read_tokens, cache_read_rate: ok.cache_read_tokens / ok.input_tokens * 100 })
     expect(realtime.current_usage.models[0]).toMatchObject({ requests: 3, tokens: ok.total_tokens, share: 100, cost })
     expect(realtime.latency_scatter?.points).toEqual([{ ttft_ms: ok.ttft_ms, latency_ms: ok.latency_ms }])
     expect(realtime.model_speed?.series[0]).toMatchObject({ total_tokens: ok.total_tokens, speed_sample_count: 2 })
+  })
+
+  it.each([[15, 3, 30], [30, 5, 60], [60, 10, 120]])('uses warmup buckets only in the %im rolling curves', (window, minutes, span) => {
+    const visible = { ...sample(window * 60, 1), input_tokens: 200, cache_read_tokens: 20, total_tokens: 300 }
+    const warmup = { ...visible, age_seconds: visible.age_seconds + minutes * 60 - span, input_tokens: 800, cache_read_tokens: 480, total_tokens: 900 }
+    const data = new DemoData(() => now, undefined, [
+      visible, warmup, { ...warmup, age_seconds: warmup.age_seconds + 1 }, { ...warmup, key: 'another-key' },
+    ])
+    const realtime = data.realtime(new URLSearchParams(`window=${window}m`), visible.key)
+    expect(realtime.insights.summary).toMatchObject({ requests: 1, total_tokens: 300 })
+    expect(realtime.insights.outcomes[0].requests).toBe(1)
+    expect(realtime.request_level[0]).toMatchObject({ requests: 2, requests_per_minute: 2 / minutes })
+    expect(realtime.token_velocity[0]).toMatchObject({ tokens: 1200, tokens_per_minute: 1200 / minutes })
+    expect(realtime.cache_level[0]).toMatchObject({ input_tokens: 1000, cache_read_tokens: 500, cache_creation_tokens: 20, cache_read_rate: 50 })
+    expect(realtime.token_velocity[1].tokens).toBe(300)
+    expect(realtime.request_level[minutes * 60 / span].requests).toBe(0)
   })
 
   it.each([true, false])('normalizes each dimension and combines realtime rows after the fifth (priced: %s)', priced => {
