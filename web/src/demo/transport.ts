@@ -482,6 +482,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       return ranking.leaderboard(decodeURIComponent(leaderboardMatch[1]), decodeURIComponent(leaderboardMatch[2]), p.get('refresh') === '1', signal)
     }
     if (path === '/ranking/avatars/catalog' && method === 'GET') return ranking.catalog(signal)
+    if (path.startsWith('/ranking/avatars/') && method === 'GET') return ranking.image(path.slice('/ranking/avatars/'.length), signal)
     const keyOnly = role === 'api_key_viewer'
     if (keyOnly && !path.startsWith('/key-')) return error('Forbidden', 403)
     if (!keyOnly && path.startsWith('/key-')) return error('Forbidden', 403)

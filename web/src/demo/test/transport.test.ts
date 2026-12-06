@@ -62,6 +62,23 @@ describe('in-memory demo transport', () => {
     await expect(d.request(api + '/ranking/leaderboards/usage/yesterday', { signal: inFlight.signal })).rejects.toMatchObject({ name: 'AbortError' })
     d.close()
   })
+  it.each(['admin', 'key viewer'])('serves only catalog avatar images to the %s', async role => {
+    const service = fakeRankingService()
+    const d = createDemoTransport(Date.now, { rankingFetch: service.fetch })
+    if (role === 'admin') await login(d)
+    else await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: DEMO_API_KEY }))
+    const avatars = api + '/ranking/avatars/'
+    const image = await d.request(avatars + 'images/001.webp')
+    expect(image.status).toBe(200)
+    expect(image.headers.get('Content-Type')).toBe('image/webp')
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(Uint8Array.of(0, 128, 255))
+    const missing = await d.request(avatars + 'images/missing.webp')
+    expect(missing.status).toBe(404)
+    expect(await missing.json()).toEqual({ error: { code: 'avatar_not_found' } })
+    expect(service.calls.map(url => new URL(url).pathname)).toEqual(['/avatars/catalog.json', '/avatars/images/001.webp'])
+    d.close()
+  })
+
   it('times out a stalled ranking fetch at 20 seconds and propagates caller cancellation', async () => {
     vi.useFakeTimers()
     const d = createDemoTransport(Date.now, {

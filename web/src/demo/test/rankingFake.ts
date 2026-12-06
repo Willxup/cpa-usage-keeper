@@ -14,6 +14,7 @@ export function fakeRankingService() {
       })
     }
     if (url.pathname === '/avatars/catalog.json') return Response.json({ default_avatar_id: 1, avatars: [{ avatar_id: 1, path: 'images/001.webp' }] })
+    if (url.pathname === '/avatars/images/001.webp') return new Response(Uint8Array.of(0, 128, 255), { headers: { 'Content-Type': 'image/webp' } })
     return Response.json({ error: { code: 'not_found' } }, { status: 404 })
   }
   return { fetch, calls }
