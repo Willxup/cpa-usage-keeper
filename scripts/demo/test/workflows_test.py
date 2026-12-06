@@ -11,7 +11,7 @@ class DemoWorkflowTest(unittest.TestCase):
         text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
         self.assertIn('uses: ./.github/workflows/release-policy.yml', text)
         self.assertIn('needs: [binaries, demo-policy]', text)
-        self.assertIn("needs.demo-policy.outputs.latest == 'true'", text)
+        self.assertIn("if: ${{ !cancelled() && needs.demo-policy.outputs.latest == 'true'", text)
         self.assertIn("!startsWith(github.ref_name, 'v1.')", text)
         self.assertNotIn("startsWith(github.ref_name, 'v2.')", text)
         self.assertIn('tag: ${{ github.ref_name }}', text)
