@@ -147,6 +147,31 @@ describe('demo aggregation', () => {
     expect(realtime.model_speed?.series[0]).toMatchObject({ total_tokens: ok.total_tokens, speed_sample_count: 2 })
   })
 
+  it.each([true, false])('normalizes each dimension and combines realtime rows after the fifth (priced: %s)', priced => {
+    const models = ['g', 'f', 'e', 'd', 'c', 'b', 'a']
+    const samples = models.map((model, i) => ({
+      ...sample(1, 1), model, total_tokens: i < 2 ? 50 : 100,
+      identity: i < 2 ? 'deepseek-api' : 'codex-pro20', auth_type: i < 2 ? 2 : 1,
+    }))
+    const data = new DemoData(() => now, model => priced || model !== 'g' ? defaultPrice(model, 0) : undefined,
+      [...samples, { ...samples[0], failed: true }, { ...samples[0], model: 'empty', total_tokens: 0 }])
+    const analysis = data.analysis(new URLSearchParams('range=today'))
+    expect(analysis.credentials_composition?.[0].percent).toBe(100)
+    expect(analysis.ai_provider_composition?.[0].percent).toBe(100)
+
+    const usage = data.realtime(new URLSearchParams()).current_usage
+    expect(usage.credentials[0].share).toBe(100)
+    expect(usage.ai_providers[0].share).toBe(100)
+    expect(usage.models.map(item => item.key)).toEqual(['a', 'b', 'c', 'd', 'e', '__realtime_others__'])
+    const other = usage.models[5]
+    expect(other).toMatchObject({ label: 'Other', tokens: 100, input_tokens: 2002, cache_read_tokens: 1800, requests: 3 })
+    expect(other.share).toBeCloseTo(100 / 6)
+    if (priced) {
+      const otherCost = data.all().filter(e => !e.failed && ['f', 'g'].includes(e.model)).reduce((n, e) => n + e.cost_usd!, 0)
+      expect(other.cost).toBeCloseTo(otherCost, 12)
+    } else expect(other.cost).toBeNull()
+  })
+
   it('includes raw input_tokens and cache_read_tokens in realtime usage rankings', () => {
     const data = makeData()
     const realtime = data.realtime(new URLSearchParams('window=15m'))

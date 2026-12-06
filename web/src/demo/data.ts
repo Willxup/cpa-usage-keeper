@@ -375,7 +375,12 @@ export class DemoData {
     const bounds = this.bounds(params)
     const { keyOnly } = this.resolveViewerKey(params, viewerKey)
     const rows = this.filterEvents(all, bounds, params, viewerKey), t = totals(rows), b = this.buckets(params, rows, now, bounds)
-    const composition = (rs: DemoEvent[], key: (e: DemoEvent) => string) => this.groups(rs, key).map(({ id, group: _group, ...metrics }) => ({ key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, percent: t.total_tokens ? metrics.total_tokens / t.total_tokens * 100 : 0 }))
+    const composition = (rs: DemoEvent[], key: (e: DemoEvent) => string) => {
+      const groups = this.groups(rs, key)
+      const total = groups.reduce((n, g) => n + g.total_tokens, 0)
+      return groups.map(({ id, group: _group, ...metrics }) => ({ key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id,
+        ...metrics, percent: total > 0 ? metrics.total_tokens / total * 100 : 0 }))
+    }
     const models = this.groups(rows, e => e.model), keys = this.groups(rows, e => e.keyId)
     const cells = keys.flatMap(k => this.groups(k.group, e => e.model).map(({ id, group: _group, ...metrics }) => ({ api_key: k.id, model: id, ...metrics, intensity: t.total_tokens ? metrics.total_tokens / t.total_tokens : 0 })))
     return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', range_start: iso(bounds.start), range_end: iso(bounds.end),
@@ -441,11 +446,24 @@ export class DemoData {
       const events = rows.filter(e => e.time >= time && (i === 29 ? e.time <= end : e.time < time + seconds * second))
       return { time, rows: events, tokens: tokenTotals(events) }
     })
-    const top = (rs: DemoEvent[], keyFn: (e: DemoEvent) => string) => this.groups(rs, keyFn, tokenTotals).map(g => ({
-      key: g.id, label: this.keyLabels.get(g.id) || this.identityLabels.get(g.id) || g.id,
-      tokens: g.total_tokens, input_tokens: g.input_tokens, cache_read_tokens: g.cache_read_tokens, requests: g.group.length,
-      cost: g.cost_available ? g.cost_usd : null, share: t.total_tokens ? g.total_tokens / t.total_tokens * 100 : 0,
-    }))
+    const top = (rs: DemoEvent[], keyFn: (e: DemoEvent) => string) => {
+      const items = this.groups(rs, keyFn, tokenTotals).filter(g => g.total_tokens > 0).map(g => ({
+        key: g.id, label: this.keyLabels.get(g.id) || this.identityLabels.get(g.id) || g.id,
+        tokens: g.total_tokens, input_tokens: g.input_tokens, cache_read_tokens: g.cache_read_tokens,
+        requests: g.group.length, cost: g.cost_available ? g.cost_usd : null,
+      })).sort((a, b) => b.tokens - a.tokens || (a.key < b.key ? -1 : 1))
+      const total = items.reduce((n, item) => n + item.tokens, 0)
+      // 余项合并原始指标，任一项未计价时保留未知费用。
+      if (items.length > 5) {
+        const other = items.splice(5)
+        items.push({ key: '__realtime_others__', label: 'Other',
+          tokens: other.reduce((n, x) => n + x.tokens, 0), input_tokens: other.reduce((n, x) => n + x.input_tokens, 0),
+          cache_read_tokens: other.reduce((n, x) => n + x.cache_read_tokens, 0), requests: other.reduce((n, x) => n + x.requests, 0),
+          cost: other.reduce<number | null>((n, x) => n === null || x.cost === null ? null : n + x.cost, 0),
+        })
+      }
+      return items.map(item => ({ ...item, share: item.tokens / total * 100 }))
+    }
     const latency = this.latency(rows)
     return { window, timezone: DEMO_TIMEZONE, bucket_seconds: seconds, window_start: iso(start), window_end: iso(end),
       insights: { summary: { requests: rows.length, failures: rows.filter(e => e.failed).length, token_requests: tokenRows.length, cached_requests: tokenRows.filter(e => e.tokens.cache_read_tokens > 0).length,
