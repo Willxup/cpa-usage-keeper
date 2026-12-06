@@ -1,6 +1,7 @@
+$modal-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
 .modalBody {
   min-height: 0;
-  padding-bottom: 20px;
 }
 
 .modalFooter {
@@ -11,10 +12,27 @@
   width: auto;
 }
 
+.viewport {
+  overflow-x: clip;
+  will-change: height;
+}
+
 .body {
-  padding: 24px 24px 0;
+  padding: 24px 24px 20px;
   color: var(--text-primary);
   font-size: var(--keeper-body-font-size);
+}
+
+.stepPanel {
+  min-width: 0;
+
+  &[data-direction='forward'] {
+    animation: import-step-forward 260ms $modal-motion-ease backwards;
+  }
+
+  &[data-direction='backward'] {
+    animation: import-step-backward 260ms $modal-motion-ease backwards;
+  }
 }
 
 .introHeader {
@@ -203,6 +221,10 @@
   margin-top: 12px;
 }
 
+.noticeEnter {
+  animation: import-fade-in 180ms ease backwards;
+}
+
 .syncNoticeContent {
   display: flex;
   align-items: flex-start;
@@ -249,33 +271,67 @@
   }
 }
 
-// 跳过的行默认折叠，沿用价格重算弹窗「已保存价格」的折叠样式。
+// 跳过的行默认折叠，使用受控 grid-template-rows 双向平滑过渡，避免原生 details 瞬时弹跳。
 .skippedRows {
   padding: 14px 0;
   border-bottom: 1px solid var(--border-color);
+}
 
-  summary {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    font-weight: 600;
-    list-style: none;
+.skippedRowsTrigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--keeper-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--keeper-focus-ring);
   }
 
-  summary::-webkit-details-marker {
-    display: none;
-  }
-
-  summary > svg {
+  > svg {
     margin-left: auto;
     color: var(--text-secondary);
-    transition: transform 180ms ease;
+    transition: transform 220ms $modal-motion-ease;
   }
+}
 
-  &[open] > summary > svg {
-    transform: rotate(180deg);
-  }
+.skippedRowsOpen .skippedRowsTrigger > svg {
+  transform: rotate(180deg);
+}
+
+.skippedRowsPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 240ms $modal-motion-ease,
+    opacity 180ms ease,
+    visibility 0s linear 240ms;
+}
+
+.skippedRowsOpen .skippedRowsPanel {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 240ms $modal-motion-ease,
+    opacity 180ms ease 40ms,
+    visibility 0s linear 0s;
+}
+
+.skippedRowsPanelInner {
+  min-height: 0;
+  overflow: hidden;
 }
 
 .skippedRowList {
@@ -331,6 +387,42 @@
   width: 100%;
   margin: 0;
   padding: 0;
+
+  &[data-direction='forward'],
+  &[data-direction='backward'] {
+    animation: import-fade-in 200ms ease backwards;
+  }
+}
+
+@keyframes import-step-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes import-step-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes import-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @media (max-width: 399px) {
@@ -351,7 +443,7 @@
   .footerButton,
   .templateButton,
   .fileActionButton,
-  .skippedRows summary {
+  .skippedRowsTrigger {
     min-height: var(--keeper-touch-target-min);
   }
 }
@@ -359,7 +451,17 @@
 @media (prefers-reduced-motion: reduce) {
   .dropzone,
   .selectedFileCard,
-  .skippedRows summary > svg {
+  .skippedRowsTrigger > svg,
+  .skippedRowsPanel,
+  .skippedRowsOpen .skippedRowsPanel {
     transition: none;
+  }
+
+  .stepPanel[data-direction='forward'],
+  .stepPanel[data-direction='backward'],
+  .footer[data-direction='forward'],
+  .footer[data-direction='backward'],
+  .noticeEnter {
+    animation: none;
   }
 }

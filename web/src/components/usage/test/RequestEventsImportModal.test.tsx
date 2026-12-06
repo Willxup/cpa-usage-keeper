@@ -21,6 +21,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import {
   RequestEventsImportModal,
   USAGE_EVENT_IMPORT_MAX_FILE_SIZE_BYTES,
+  USAGE_EVENT_IMPORT_SEARCH_THRESHOLD,
+  USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS,
   USAGE_EVENT_IMPORT_TEMPLATE_FILENAME,
   buildUsageEventImportTemplateCSV,
 } from '../RequestEventsImportModal'
@@ -131,7 +133,7 @@ describe('RequestEventsImportModal', () => {
 
   // 导入必须选择凭证与 API 密钥，按可见文本选择对应选项。
   const selectOption = async (selector: string, label: string) => {
-    await act(async () => document.querySelector<HTMLInputElement>(selector)!.click())
+    await act(async () => document.querySelector<HTMLButtonElement>(selector)!.click())
     const option = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((node) => node.textContent === label)!
     await act(async () => option.click())
   }
@@ -178,14 +180,19 @@ describe('RequestEventsImportModal', () => {
     await selectOption('[data-import-api-key]', 'Production Key')
     expect(submitButton().disabled).toBe(false)
 
-    // 移除后重新选择同名文件仍正常触发 onChange 并恢复可用。
-    await act(async () => document.querySelector<HTMLButtonElement>('[data-import-file-remove]')!.click())
+    // 移除后重新选择同名文件仍正常触发 onChange 并恢复可用，且卸载原按钮时焦点始终留在弹窗内。
+    const removeButton = document.querySelector<HTMLButtonElement>('[data-import-file-remove]')!
+    removeButton.focus()
+    await act(async () => removeButton.click())
     expect(fileInput.value).toBe('')
-    expect(document.querySelector('[data-import-dropzone]')).not.toBeNull()
+    const dropzone = document.querySelector<HTMLButtonElement>('[data-import-dropzone]')!
+    expect(dropzone).not.toBeNull()
+    expect(document.activeElement).toBe(dropzone)
     expect(submitButton().disabled).toBe(true)
 
     await act(async () => selectInputFile(fileInput, validFile))
     expect(document.querySelector('[data-import-selected-file]')?.textContent).toContain('events.csv')
+    expect(document.activeElement).toBe(document.querySelector('[data-import-file-reselect]'))
     expect(submitButton().disabled).toBe(false)
   })
 
@@ -227,36 +234,41 @@ describe('RequestEventsImportModal', () => {
     expect(api.fetchUsageIdentities).toHaveBeenCalledWith(expect.any(AbortSignal))
     expect(api.fetchCpaApiKeys).toHaveBeenCalledWith(expect.any(AbortSignal))
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('记录会归到所选的凭证和 API 密钥下')
-    expect(document.querySelector('[data-import-identity]')?.textContent).toBe('请选择凭证')
-    expect(document.querySelector('[data-import-api-key]')?.textContent).toBe('请选择 API 密钥')
-    const popoverSearch = () => document.querySelector<HTMLInputElement>('[data-select-dropdown] input[role="combobox"]')!
 
     const identityTrigger = document.querySelector<HTMLButtonElement>('[data-import-identity]')!
+    expect(identityTrigger.tagName).toBe('BUTTON')
+    expect(identityTrigger.textContent).toBe('请选择凭证')
     expect(identityTrigger.closest('label')).toBeNull()
     await act(async () => identityTrigger.click())
+    // 选项不超过阈值时不展示多余搜索框，且可再次点击收起。
+    expect(document.querySelector('input[role="combobox"]')).toBeNull()
     const allIdentityOptions = Array.from(document.querySelectorAll('[role="option"]'), (node) => node.textContent)
     expect(allIdentityOptions).toEqual([
       'Codex Team (OAuth)',
       'Claude Gateway (API Key)',
     ])
-
-    await act(async () => setInputValue(popoverSearch(), 'Gateway'))
-    const filteredIdentities = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'))
-    expect(filteredIdentities.map((node) => node.textContent)).toEqual(['Claude Gateway (API Key)'])
-    await act(async () => filteredIdentities[0].click())
+    await act(async () => document.querySelectorAll<HTMLButtonElement>('[role="option"]')[1].click())
+    expect(identityTrigger.textContent).toBe('Claude Gateway (API Key)')
+    // 收起态按钮通过 aria-labelledby 同时关联字段标题与当前值文本，便于读屏确认已选目标。
+    const identityLabelTexts = (identityTrigger.getAttribute('aria-labelledby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent)
+    expect(identityLabelTexts).toEqual(['凭证', 'Claude Gateway (API Key)'])
 
     const apiKeyTrigger = document.querySelector<HTMLButtonElement>('[data-import-api-key]')!
+    expect(apiKeyTrigger.tagName).toBe('BUTTON')
+    expect(apiKeyTrigger.textContent).toBe('请选择 API 密钥')
     expect(apiKeyTrigger.closest('label')).toBeNull()
     await act(async () => apiKeyTrigger.click())
+    expect(document.querySelector('input[role="combobox"]')).toBeNull()
     // 第三方身份不支持导入，不出现在 API 密钥选项中。
     expect(Array.from(document.querySelectorAll('[role="option"]'), (node) => node.textContent)).toEqual([
       'Production Key',
       'Staging Key',
     ])
-    await act(async () => setInputValue(popoverSearch(), 'Staging'))
-    const filteredKeys = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'))
-    expect(filteredKeys.map((node) => node.textContent)).toEqual(['Staging Key'])
-    await act(async () => filteredKeys[0].click())
+    await act(async () => document.querySelectorAll<HTMLButtonElement>('[role="option"]')[1].click())
+    expect(apiKeyTrigger.textContent).toBe('Staging Key')
 
     const file = new File(['timestamp,model,input_tokens,output_tokens\n'], 'batch.csv', { type: 'text/csv' })
     await act(async () => selectInputFile(document.querySelector<HTMLInputElement>('[data-import-file-input]')!, file))
@@ -268,75 +280,166 @@ describe('RequestEventsImportModal', () => {
     )
   })
 
-  it('locks all closing paths while submitting, then renders totals, the sync notice, and collapsed skipped rows', async () => {
-    let resolveImport!: (value: UsageEventsImportResponse) => void
-    api.importUsageEvents.mockReturnValueOnce(new Promise<UsageEventsImportResponse>((resolve) => {
-      resolveImport = resolve
-    }))
+  it('shows in-dropdown search with dedicated placeholders when options exceed the threshold, and auto-preselects a single option', async () => {
+    const manyIdentities = Array.from({ length: USAGE_EVENT_IMPORT_SEARCH_THRESHOLD + 1 }, (_, index) =>
+      buildIdentity({
+        id: String(index + 1),
+        displayName: index === USAGE_EVENT_IMPORT_SEARCH_THRESHOLD ? 'Claude Gateway' : `Codex Node ${index + 1}`,
+        auth_type: index === USAGE_EVENT_IMPORT_SEARCH_THRESHOLD ? 2 : 1,
+      }),
+    )
+    const manyKeys = Array.from({ length: USAGE_EVENT_IMPORT_SEARCH_THRESHOLD + 1 }, (_, index) =>
+      buildApiKey(String(100 + index), index === USAGE_EVENT_IMPORT_SEARCH_THRESHOLD ? 'Staging Key' : `Key ${index + 1}`),
+    )
+    api.fetchUsageIdentities.mockResolvedValueOnce({ identities: manyIdentities })
+    api.fetchCpaApiKeys.mockResolvedValueOnce({ items: manyKeys })
 
     await renderModal()
-    await selectTarget()
-    const file = new File(['timestamp,model,input_tokens,output_tokens\n'], 'import.xlsx')
-    await act(async () => selectInputFile(document.querySelector<HTMLInputElement>('[data-import-file-input]')!, file))
-    await act(async () => {
-      document.querySelector<HTMLButtonElement>('[data-import-submit]')!.click()
-    })
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-import-identity]')!.click())
+    const idSearch = document.querySelector<HTMLInputElement>('input[role="combobox"]')!
+    expect(idSearch.placeholder).toBe('搜索凭证')
+    await act(async () => setInputValue(idSearch, 'Gateway'))
+    expect(Array.from(document.querySelectorAll('[role="option"]'), (node) => node.textContent)).toEqual(['Claude Gateway (API Key)'])
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click())
 
-    // 提交期间锁定 Esc、遮罩点击、取消钮并隐藏右上角关闭按钮。
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
-    expect(dialog.querySelector('.modal-close-floating')).toBeNull()
-    expect(dialog.querySelector<HTMLButtonElement>('[data-import-cancel]')?.disabled).toBe(true)
-    expect(dialog.querySelector<HTMLButtonElement>('[data-import-submit]')?.disabled).toBe(true)
-    expect(dialog.querySelector('[data-import-submitting-notice]')).not.toBeNull()
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-import-api-key]')!.click())
+    const keySearch = document.querySelector<HTMLInputElement>('input[role="combobox"]')!
+    expect(keySearch.placeholder).toBe('搜索 API 密钥')
+    await act(async () => setInputValue(keySearch, 'Staging'))
+    expect(Array.from(document.querySelectorAll('[role="option"]'), (node) => node.textContent)).toEqual(['Staging Key'])
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click())
 
-    await act(async () => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-      document.querySelector('.modal-overlay')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    })
-    expect(onClose).not.toHaveBeenCalled()
+    // 仅有一条活跃凭证与原生密钥时自动预选。
+    await renderModal(false)
+    api.fetchUsageIdentities.mockResolvedValueOnce({ identities: [identitiesFixture[0], identitiesFixture[2]] })
+    api.fetchCpaApiKeys.mockResolvedValueOnce({ items: [apiKeysFixture[0], apiKeysFixture[2]] })
+    await renderModal(true)
+    expect(document.querySelector<HTMLButtonElement>('[data-import-identity]')?.textContent).toBe('Codex Team (OAuth)')
+    expect(document.querySelector<HTMLButtonElement>('[data-import-api-key]')?.textContent).toBe('Production Key')
+  })
 
-    const response: UsageEventsImportResponse = {
-      total_rows: 100,
-      imported_count: 96,
-      skipped_count: 4,
-      skipped_rows: [
-        { row: 2, reason: 'duplicate' },
-        { row: 5, reason: 'future_time' },
-        { row: 8, reason: 'invalid_tokens' },
-        { row: 9, reason: 'duplicate' },
-      ],
+  it('locks all closing paths while submitting, delays the submitting hint, and animates transitions and collapsed skipped rows', async () => {
+    vi.useFakeTimers()
+    try {
+      let resolveImport!: (value: UsageEventsImportResponse) => void
+      api.importUsageEvents.mockReturnValueOnce(new Promise<UsageEventsImportResponse>((resolve) => {
+        resolveImport = resolve
+      }))
+
+      await renderModal()
+      await selectTarget()
+      const file = new File(['timestamp,model,input_tokens,output_tokens\n'], 'import.xlsx')
+      await act(async () => selectInputFile(document.querySelector<HTMLInputElement>('[data-import-file-input]')!, file))
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-import-submit]')!.click()
+      })
+
+      // 提交期间立即锁定 Esc、遮罩点击、取消钮并隐藏右上角关闭按钮；提示延迟出现以免小文件闪烁弹跳。
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+      expect(dialog.querySelector('.modal-close-floating')).toBeNull()
+      expect(dialog.querySelector<HTMLButtonElement>('[data-import-cancel]')?.disabled).toBe(true)
+      expect(dialog.querySelector<HTMLButtonElement>('[data-import-submit]')?.disabled).toBe(true)
+      expect(dialog.querySelector('[data-import-submitting-notice]')).toBeNull()
+
+      await act(async () => {
+        vi.advanceTimersByTime(USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS)
+      })
+      expect(dialog.querySelector('[data-import-submitting-notice]')).not.toBeNull()
+
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        document.querySelector('.modal-overlay')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      })
+      expect(onClose).not.toHaveBeenCalled()
+
+      const viewport = dialog.querySelector<HTMLElement>('[data-import-viewport]')!
+      const inner = viewport.firstElementChild as HTMLElement
+      vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 560,
+        bottom: 420,
+        width: 560,
+        height: 420,
+        toJSON: () => ({}),
+      } as DOMRect)
+      Object.defineProperty(inner, 'offsetHeight', { configurable: true, get: () => 280 })
+
+      const response: UsageEventsImportResponse = {
+        total_rows: 100,
+        imported_count: 96,
+        skipped_count: 4,
+        skipped_rows: [
+          { row: 2, reason: 'duplicate' },
+          { row: 5, reason: 'future_time' },
+          { row: 8, reason: 'invalid_tokens' },
+          { row: 9, reason: 'duplicate' },
+        ],
+      }
+      await act(async () => resolveImport(response))
+
+      // 慢上传结束时 showSubmittingNotice 与结果态同批更新，不应二次渲染提前清掉正在进行的高度补间。
+      expect(viewport.style.height).toBe('280px')
+      expect(viewport.style.transition).toContain('height 280ms')
+      expect(onImported).toHaveBeenCalledExactlyOnceWith(response)
+      expect(dialog.querySelector<HTMLButtonElement>('.modal-close-floating')?.disabled).toBe(false)
+      expect(dialog.querySelector('[data-import-viewport] [data-direction]')?.getAttribute('data-direction')).toBe('forward')
+      expect(dialog.querySelector('[data-import-result-summary]')?.getAttribute('data-variant')).toBe('success')
+      expect(dialog.querySelector('[data-import-result-summary]')?.textContent).toBe('导入完成')
+      expect(dialog.textContent).toContain('总条数100')
+      expect(dialog.textContent).toContain('已导入96')
+      expect(dialog.textContent).toContain('已跳过4')
+
+      const syncNotice = dialog.querySelector('[data-import-sync-notice]')
+      expect(syncNotice?.textContent).toContain('关闭后即可在列表中查看')
+      for (const technicalTerm of ['水位', '游标', '聚合器', '热表', '归档表', '缓存', 'SSE', 'execution_id', 'api_key']) {
+        expect(dialog.textContent).not.toContain(technicalTerm)
+      }
+
+      // 跳过的行默认折叠，点击触发按钮平滑切换展开/收起；全部列出时不显示「另有」提示。
+      const skippedRows = dialog.querySelector<HTMLElement>('[data-import-skipped-rows]')!
+      const trigger = skippedRows.querySelector<HTMLButtonElement>('[data-import-skipped-rows-trigger]')!
+      const panel = document.getElementById(trigger.getAttribute('aria-controls')!)!
+      expect(skippedRows.getAttribute('data-open')).toBeNull()
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(panel.getAttribute('aria-hidden')).toBe('true')
+      expect(trigger.textContent).toBe('查看跳过的行')
+      expect(Array.from(skippedRows.querySelectorAll('li'), (node) => node.textContent)).toEqual([
+        '第 2 行已存在',
+        '第 5 行时间晚于现在',
+        '第 8 行Token 数不正确',
+        '第 9 行已存在',
+      ])
+      expect(skippedRows.textContent).not.toContain('未列出')
+
+      await act(async () => trigger.click())
+      // 展开跳过明细会主动释放尚未结束的视口高度锁，避免裁切 grid-template-rows 展开动画。
+      expect(viewport.style.height).toBe('')
+      expect(skippedRows.getAttribute('data-open')).toBe('true')
+      expect(trigger.getAttribute('aria-expanded')).toBe('true')
+      expect(panel.getAttribute('aria-hidden')).toBe('false')
+
+      await act(async () => trigger.click())
+      expect(skippedRows.getAttribute('data-open')).toBeNull()
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(panel.getAttribute('aria-hidden')).toBe('true')
+
+      const anotherButton = dialog.querySelector<HTMLButtonElement>('[data-import-another]')!
+      anotherButton.focus()
+      await act(async () => anotherButton.click())
+      expect(dialog.querySelector('[data-import-dropzone]')).not.toBeNull()
+      expect(dialog.querySelector('[data-import-result-summary]')).toBeNull()
+      expect(dialog.querySelector('[data-import-viewport] [data-direction]')?.getAttribute('data-direction')).toBe('backward')
+      expect(dialog.contains(document.activeElement)).toBe(true)
+      // 连续导入保留上次选中的凭证与 API 密钥，但因文件已清空提交按钮仍保持禁用。
+      expect(dialog.querySelector<HTMLButtonElement>('[data-import-identity]')?.textContent).toBe('Codex Team (OAuth)')
+      expect(dialog.querySelector<HTMLButtonElement>('[data-import-api-key]')?.textContent).toBe('Production Key')
+      expect(dialog.querySelector<HTMLButtonElement>('[data-import-submit]')?.disabled).toBe(true)
+    } finally {
+      vi.useRealTimers()
     }
-    await act(async () => resolveImport(response))
-
-    expect(onImported).toHaveBeenCalledExactlyOnceWith(response)
-    expect(dialog.querySelector<HTMLButtonElement>('.modal-close-floating')?.disabled).toBe(false)
-    expect(dialog.querySelector('[data-import-result-summary]')?.getAttribute('data-variant')).toBe('success')
-    expect(dialog.querySelector('[data-import-result-summary]')?.textContent).toBe('导入完成')
-    expect(dialog.textContent).toContain('总条数100')
-    expect(dialog.textContent).toContain('已导入96')
-    expect(dialog.textContent).toContain('已跳过4')
-
-    const syncNotice = dialog.querySelector('[data-import-sync-notice]')
-    expect(syncNotice?.textContent).toContain('关闭后即可在列表中查看')
-    for (const technicalTerm of ['水位', '游标', '聚合器', '热表', '归档表', '缓存', 'SSE', 'execution_id', 'api_key']) {
-      expect(dialog.textContent).not.toContain(technicalTerm)
-    }
-
-    // 跳过的行默认折叠，展开后按行号列出原因；全部列出时不显示「另有」提示。
-    const skippedRows = dialog.querySelector<HTMLDetailsElement>('[data-import-skipped-rows]')!
-    expect(skippedRows.open).toBe(false)
-    expect(skippedRows.querySelector('summary')?.textContent).toBe('查看跳过的行')
-    expect(Array.from(skippedRows.querySelectorAll('li'), (node) => node.textContent)).toEqual([
-      '第 2 行已存在',
-      '第 5 行时间晚于现在',
-      '第 8 行Token 数不正确',
-      '第 9 行已存在',
-    ])
-    expect(skippedRows.textContent).not.toContain('未列出')
-
-    await act(async () => dialog.querySelector<HTMLButtonElement>('[data-import-another]')!.click())
-    expect(dialog.querySelector('[data-import-dropzone]')).not.toBeNull()
-    expect(dialog.querySelector('[data-import-result-summary]')).toBeNull()
   })
 
   it('omits the background sync notice when imported_count is zero', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
@@ -12,6 +12,15 @@ import styles from './RequestEventsImportModal.module.scss'
 
 export const USAGE_EVENT_IMPORT_MAX_FILE_SIZE_BYTES = 32 * 1024 * 1024
 export const USAGE_EVENT_IMPORT_TEMPLATE_FILENAME = 'usage-events-import-template.csv'
+// 小文件导入通常在数十毫秒内返回，延迟展示提交提示避免弹窗先撑高一帧再骤缩。
+export const USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS = 220
+// 仅在候选项较多时展示弹层内搜索框，避免只有几条凭证或密钥时出现多余输入区。
+export const USAGE_EVENT_IMPORT_SEARCH_THRESHOLD = 8
+
+type ModalStepDirection = 'none' | 'forward' | 'backward'
+
+const HEIGHT_TRANSITION_MS = 280
+const HEIGHT_TRANSITION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 const ALLOWED_IMPORT_FILE_EXTENSION = /\.(csv|xlsx)$/i
 
@@ -134,7 +143,13 @@ export function RequestEventsImportModal({
   onAuthRequired,
 }: RequestEventsImportModalProps) {
   const { t } = useTranslation()
+  const skippedRowsPanelId = useId()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const innerRef = useRef<HTMLDivElement | null>(null)
+  const prevHeightRef = useRef(0)
+  const wasOpenRef = useRef(false)
+  const prevHasSelectedFileRef = useRef(false)
   const optionsControllerRef = useRef<AbortController | null>(null)
   const submitControllerRef = useRef<AbortController | null>(null)
 
@@ -148,8 +163,23 @@ export function RequestEventsImportModal({
   const [optionsLoading, setOptionsLoading] = useState(false)
   const [optionsLoadFailed, setOptionsLoadFailed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [showSubmittingNotice, setShowSubmittingNotice] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [result, setResult] = useState<UsageEventsImportResponse | null>(null)
+  const [stepDirection, setStepDirection] = useState<ModalStepDirection>('none')
+  const [skippedRowsOpen, setSkippedRowsOpen] = useState(false)
+
+  const clearViewportHeight = useCallback(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    viewport.style.height = ''
+    viewport.style.transition = ''
+    viewport.style.overflow = ''
+  }, [])
+
+  const captureViewportHeight = useCallback(() => {
+    prevHeightRef.current = viewportRef.current?.getBoundingClientRect().height ?? 0
+  }, [])
 
   const clearFileInputValue = useCallback(() => {
     if (fileInputRef.current) {
@@ -157,15 +187,18 @@ export function RequestEventsImportModal({
     }
   }, [])
 
-  const resetDraft = useCallback(() => {
+  const resetDraft = useCallback((options?: { preserveTarget?: boolean }) => {
     clearFileInputValue()
     setSelectedFile(null)
     setFileError('')
     setIsDragging(false)
-    setIdentityId('')
-    setApiKeyId('')
+    if (!options?.preserveTarget) {
+      setIdentityId('')
+      setApiKeyId('')
+    }
     setSubmitError('')
     setResult(null)
+    setSkippedRowsOpen(false)
   }, [clearFileInputValue])
 
   // 每次打开弹窗重置上次草稿并按需拉取活跃凭证与 API 密钥选项；关闭立即中止旧请求。
@@ -173,11 +206,17 @@ export function RequestEventsImportModal({
     if (!open) {
       optionsControllerRef.current?.abort()
       optionsControllerRef.current = null
+      prevHeightRef.current = 0
+      setStepDirection('none')
+      setShowSubmittingNotice(false)
       setOptionsLoading(false)
       resetDraft()
       return
     }
 
+    prevHeightRef.current = 0
+    setStepDirection('none')
+    setShowSubmittingNotice(false)
     resetDraft()
     optionsControllerRef.current?.abort()
     const controller = new AbortController()
@@ -195,7 +234,11 @@ export function RequestEventsImportModal({
       let failed = false
 
       if (identitiesOutcome.status === 'fulfilled') {
-        setIdentities((identitiesOutcome.value.identities ?? []).filter((item) => !item.is_deleted))
+        const activeIdentities = (identitiesOutcome.value.identities ?? []).filter((item) => !item.is_deleted)
+        setIdentities(activeIdentities)
+        if (activeIdentities.length === 1) {
+          setIdentityId((current) => current || activeIdentities[0].id)
+        }
       } else {
         failed = true
         setIdentities([])
@@ -206,9 +249,13 @@ export function RequestEventsImportModal({
 
       if (apiKeysOutcome.status === 'fulfilled') {
         // 第三方（插件）身份不支持导入，默认 Key 只提供原生密钥。
-        setApiKeyOptions((apiKeysOutcome.value.items ?? [])
+        const nativeKeys = (apiKeysOutcome.value.items ?? [])
           .filter((item) => item.sourceType !== 'plugin')
-          .map((item) => ({ id: item.id, label: item.label })))
+          .map((item) => ({ id: item.id, label: item.label }))
+        setApiKeyOptions(nativeKeys)
+        if (nativeKeys.length === 1) {
+          setApiKeyId((current) => current || nativeKeys[0].id)
+        }
       } else {
         failed = true
         setApiKeyOptions([])
@@ -219,6 +266,9 @@ export function RequestEventsImportModal({
 
       if (authRequired) {
         onAuthRequired?.()
+      }
+      if (failed) {
+        captureViewportHeight()
       }
       setOptionsLoadFailed(failed)
       setOptionsLoading(false)
@@ -231,12 +281,110 @@ export function RequestEventsImportModal({
         optionsControllerRef.current = null
       }
     }
-  }, [onAuthRequired, open, resetDraft])
+  }, [captureViewportHeight, onAuthRequired, open, resetDraft])
+
+  useEffect(() => {
+    if (!submitting) {
+      setShowSubmittingNotice(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      captureViewportHeight()
+      setShowSubmittingNotice(true)
+    }, USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [captureViewportHeight, submitting])
 
   useEffect(() => () => {
     submitControllerRef.current?.abort()
     submitControllerRef.current = null
   }, [])
+
+  const viewKey = result ? 'result' : 'form'
+
+  // 视图切换、文件卡片替换或提示显隐时，用 FLIP 高度补间平滑过渡视口高度，避免弹窗生硬弹跳。
+  useLayoutEffect(() => {
+    if (!open) return
+    const viewport = viewportRef.current
+    const nextHeight = innerRef.current?.offsetHeight ?? 0
+    const prevHeight = prevHeightRef.current
+    prevHeightRef.current = 0
+
+    const prefersReducedMotion = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    if (
+      prefersReducedMotion
+      || !viewport
+      || prevHeight <= 0
+      || nextHeight <= 0
+      || Math.abs(prevHeight - nextHeight) <= 1
+    ) {
+      clearViewportHeight()
+      return
+    }
+
+    viewport.style.overflow = 'hidden'
+    viewport.style.transition = 'none'
+    viewport.style.height = `${prevHeight}px`
+    void viewport.offsetHeight
+    viewport.style.transition = `height ${HEIGHT_TRANSITION_MS}ms ${HEIGHT_TRANSITION_EASING}`
+    viewport.style.height = `${nextHeight}px`
+
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.target === viewport && event.propertyName === 'height') {
+        clearViewportHeight()
+      }
+    }
+    viewport.addEventListener('transitionend', onTransitionEnd)
+    const fallbackTimer = window.setTimeout(clearViewportHeight, HEIGHT_TRANSITION_MS + 60)
+
+    return () => {
+      viewport.removeEventListener('transitionend', onTransitionEnd)
+      window.clearTimeout(fallbackTimer)
+      clearViewportHeight()
+    }
+  }, [clearViewportHeight, fileError, open, optionsLoadFailed, selectedFile, showSubmittingNotice, submitError, viewKey])
+
+  // 准备态与结果态互切会卸载当前按钮；若焦点落回 body，与 Modal 打开时一致归位到弹窗内第一个可用按钮（通常是右上角关闭按钮）。
+  useLayoutEffect(() => {
+    if (!open) {
+      wasOpenRef.current = false
+      return
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true
+      return
+    }
+    const modalBody = viewportRef.current?.closest<HTMLElement>('.modal-body')
+    if (modalBody && modalBody.scrollTop > 0) {
+      modalBody.scrollTop = 0
+    }
+    const dialog = viewportRef.current?.closest<HTMLElement>('[role="dialog"]')
+    if (!dialog || dialog.contains(document.activeElement)) return
+    const target = dialog.querySelector<HTMLElement>('button:not(:disabled)')
+    ;(target ?? dialog).focus()
+  }, [open, viewKey])
+
+  const hasSelectedFile = selectedFile !== null
+  // 表单态内选文件或移除文件会卸载原按钮；若焦点落回 body，归位到替换后的文件操作按钮，避免 Tab 逃逸弹窗。
+  useLayoutEffect(() => {
+    if (!open || viewKey !== 'form') {
+      prevHasSelectedFileRef.current = hasSelectedFile
+      return
+    }
+    const previous = prevHasSelectedFileRef.current
+    prevHasSelectedFileRef.current = hasSelectedFile
+    if (previous === hasSelectedFile) return
+    const dialog = viewportRef.current?.closest<HTMLElement>('[role="dialog"]')
+    if (!dialog || dialog.contains(document.activeElement)) return
+    const selector = hasSelectedFile
+      ? '[data-import-file-reselect]:not(:disabled)'
+      : '[data-import-dropzone]:not(:disabled)'
+    const target = dialog.querySelector<HTMLElement>(selector)
+    ;(target ?? dialog).focus({ preventScroll: true })
+  }, [hasSelectedFile, open, viewKey])
 
   const validateImportFile = useCallback((file: File): string => {
     if (!ALLOWED_IMPORT_FILE_EXTENSION.test(file.name.trim())) {
@@ -252,10 +400,11 @@ export function RequestEventsImportModal({
   }, [t])
 
   const applySelectedFile = useCallback((file: File) => {
+    captureViewportHeight()
     setSelectedFile(file)
     setFileError(validateImportFile(file))
     setSubmitError('')
-  }, [validateImportFile])
+  }, [captureViewportHeight, validateImportFile])
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null
@@ -273,10 +422,25 @@ export function RequestEventsImportModal({
 
   const handleRemoveFile = () => {
     if (submitting) return
+    captureViewportHeight()
     clearFileInputValue()
     setSelectedFile(null)
     setFileError('')
     setSubmitError('')
+  }
+
+  const handleImportAnother = () => {
+    captureViewportHeight()
+    setStepDirection('backward')
+    // 连续导入多份文件时保留上次选中的凭证与 API 密钥，减少重复选择。
+    resetDraft({ preserveTarget: true })
+  }
+
+  const handleToggleSkippedRows = () => {
+    // 展开明细走 CSS grid-template-rows 过渡；若步骤高度补间尚未结束，先释放高度锁避免裁切。
+    prevHeightRef.current = 0
+    clearViewportHeight()
+    setSkippedRowsOpen((current) => !current)
   }
 
   const handleDragOver = (event: DragEvent<HTMLElement>) => {
@@ -319,6 +483,9 @@ export function RequestEventsImportModal({
     const controller = new AbortController()
     submitControllerRef.current = controller
     setSubmitting(true)
+    if (submitError) {
+      captureViewportHeight()
+    }
     setSubmitError('')
     try {
       const response = await importUsageEvents({
@@ -327,6 +494,9 @@ export function RequestEventsImportModal({
         apiKeyId,
       }, controller.signal)
       if (controller.signal.aborted) return
+      captureViewportHeight()
+      setStepDirection('forward')
+      setSkippedRowsOpen(false)
       setResult(response)
       onImported?.(response)
     } catch (error) {
@@ -334,11 +504,14 @@ export function RequestEventsImportModal({
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.()
       }
+      captureViewportHeight()
       setSubmitError(resolveImportErrorMessage(error, t))
     } finally {
       if (submitControllerRef.current === controller) {
         submitControllerRef.current = null
       }
+      // 与结果/错误状态在同一批提交内关闭慢上传提示，避免 useEffect 二次渲染提前中止高度补间。
+      setShowSubmittingNotice(false)
       setSubmitting(false)
     }
   }
@@ -385,14 +558,14 @@ export function RequestEventsImportModal({
       onClose={handleClose}
       footer={
         result ? (
-          <div className={styles.footer}>
+          <div key="result" className={styles.footer} data-direction={stepDirection}>
             <Button
               type="button"
               variant="secondary"
               appearance="action"
               className={styles.footerButton}
               data-import-another="true"
-              onClick={resetDraft}
+              onClick={handleImportAnother}
             >
               {t('usage_stats.request_events_import_another')}
             </Button>
@@ -407,7 +580,7 @@ export function RequestEventsImportModal({
             </Button>
           </div>
         ) : (
-          <div className={styles.footer}>
+          <div key="form" className={styles.footer} data-direction={stepDirection}>
             <Button
               type="button"
               variant="secondary"
@@ -436,68 +609,89 @@ export function RequestEventsImportModal({
         )
       }
     >
-      <div className={styles.body}>
-        {result ? (
-          <>
-            <InlineNotice
-              variant={result.incomplete ? 'warning' : result.imported_count > 0 ? 'success' : 'info'}
-              role="status"
-              data-import-result-summary="true"
-              data-import-incomplete={result.incomplete || undefined}
-            >
-              {t(result.incomplete
-                ? 'usage_stats.request_events_import_result_incomplete'
-                : 'usage_stats.request_events_import_result_summary')}
-            </InlineNotice>
+      <div ref={viewportRef} className={styles.viewport} data-import-viewport="true">
+        <div ref={innerRef} className={styles.body}>
+          <div key={viewKey} className={styles.stepPanel} data-direction={stepDirection}>
+            {result ? (
+              <>
+                <InlineNotice
+                  variant={result.incomplete ? 'warning' : result.imported_count > 0 ? 'success' : 'info'}
+                  role="status"
+                  data-import-result-summary="true"
+                  data-import-incomplete={result.incomplete || undefined}
+                >
+                  {t(result.incomplete
+                    ? 'usage_stats.request_events_import_result_incomplete'
+                    : 'usage_stats.request_events_import_result_summary')}
+                </InlineNotice>
 
-            <dl className={styles.resultMetrics}>
-              <div className={styles.resultMetric}>
-                <dt>{t('usage_stats.request_events_import_metric_total')}</dt>
-                <dd>{result.total_rows}</dd>
-              </div>
-              <div className={styles.resultMetric}>
-                <dt>{t('usage_stats.request_events_import_metric_imported')}</dt>
-                <dd className={result.imported_count > 0 ? styles.resultMetricImported : undefined}>{result.imported_count}</dd>
-              </div>
-              <div className={styles.resultMetric}>
-                <dt>{t('usage_stats.request_events_import_metric_skipped')}</dt>
-                <dd>{result.skipped_count}</dd>
-              </div>
-            </dl>
+                <dl className={styles.resultMetrics}>
+                  <div className={styles.resultMetric}>
+                    <dt>{t('usage_stats.request_events_import_metric_total')}</dt>
+                    <dd>{result.total_rows}</dd>
+                  </div>
+                  <div className={styles.resultMetric}>
+                    <dt>{t('usage_stats.request_events_import_metric_imported')}</dt>
+                    <dd className={result.imported_count > 0 ? styles.resultMetricImported : undefined}>{result.imported_count}</dd>
+                  </div>
+                  <div className={styles.resultMetric}>
+                    <dt>{t('usage_stats.request_events_import_metric_skipped')}</dt>
+                    <dd>{result.skipped_count}</dd>
+                  </div>
+                </dl>
 
-            {/* 跳过的行默认折叠，按文件行号列出原因；超出列出上限的部分只提示数量。 */}
-            {result.skipped_rows.length > 0 ? (
-              <details className={styles.skippedRows} data-import-skipped-rows="true">
-                <summary>
-                  {t('usage_stats.request_events_import_skipped_rows_title')}
-                  <IconChevronDown size={16} aria-hidden="true" />
-                </summary>
-                <ul className={styles.skippedRowList}>
-                  {result.skipped_rows.map((item) => (
-                    <li key={item.row} className={styles.skippedRow}>
-                      <span className={styles.skippedRowNumber}>
-                        {t('usage_stats.request_events_import_skipped_row_number', { row: item.row })}
-                      </span>
-                      <span>{getSkipReasonLabel(item.reason)}</span>
-                    </li>
-                  ))}
-                </ul>
-                {result.skipped_count > result.skipped_rows.length ? (
-                  <p className={styles.skippedRowsMore}>
-                    {t('usage_stats.request_events_import_skipped_rows_more', { count: result.skipped_count - result.skipped_rows.length })}
+                {/* 跳过的行默认折叠，使用受控 grid-template-rows 过渡避免原生 details 展开/收起时整框弹跳。 */}
+                {result.skipped_rows.length > 0 ? (
+                  <div
+                    className={`${styles.skippedRows} ${skippedRowsOpen ? styles.skippedRowsOpen : ''}`.trim()}
+                    data-import-skipped-rows="true"
+                    data-open={skippedRowsOpen || undefined}
+                  >
+                    <button
+                      type="button"
+                      className={styles.skippedRowsTrigger}
+                      aria-expanded={skippedRowsOpen}
+                      aria-controls={skippedRowsPanelId}
+                      data-import-skipped-rows-trigger="true"
+                      onClick={handleToggleSkippedRows}
+                    >
+                      <span>{t('usage_stats.request_events_import_skipped_rows_title')}</span>
+                      <IconChevronDown size={16} aria-hidden="true" />
+                    </button>
+                    <div
+                      id={skippedRowsPanelId}
+                      className={styles.skippedRowsPanel}
+                      aria-hidden={!skippedRowsOpen}
+                    >
+                      <div className={styles.skippedRowsPanelInner}>
+                        <ul className={styles.skippedRowList}>
+                          {result.skipped_rows.map((item) => (
+                            <li key={item.row} className={styles.skippedRow}>
+                              <span className={styles.skippedRowNumber}>
+                                {t('usage_stats.request_events_import_skipped_row_number', { row: item.row })}
+                              </span>
+                              <span>{getSkipReasonLabel(item.reason)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {result.skipped_count > result.skipped_rows.length ? (
+                          <p className={styles.skippedRowsMore}>
+                            {t('usage_stats.request_events_import_skipped_rows_more', { count: result.skipped_count - result.skipped_rows.length })}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
+                {result.imported_count > 0 ? (
+                  <p className={styles.syncNotice} data-import-sync-notice="true">
+                    <IconInfo size={16} aria-hidden="true" />
+                    <span>{t('usage_stats.request_events_import_sync_notice')}</span>
                   </p>
                 ) : null}
-              </details>
-            ) : null}
-
-            {result.imported_count > 0 ? (
-              <p className={styles.syncNotice} data-import-sync-notice="true">
-                <IconInfo size={16} aria-hidden="true" />
-                <span>{t('usage_stats.request_events_import_sync_notice')}</span>
-              </p>
-            ) : null}
-          </>
-        ) : (
+              </>
+            ) : (
           <>
             <div className={styles.introHeader}>
               <p className={styles.intro}>{t('usage_stats.request_events_import_intro')}</p>
@@ -603,7 +797,7 @@ export function RequestEventsImportModal({
             )}
 
             {fileError ? (
-              <InlineNotice variant="danger" role="alert" className={styles.notice} data-import-file-error="true">
+              <InlineNotice variant="danger" role="alert" className={`${styles.notice} ${styles.noticeEnter}`} data-import-file-error="true">
                 {fileError}
               </InlineNotice>
             ) : null}
@@ -615,17 +809,17 @@ export function RequestEventsImportModal({
                 labelClassName={styles.fieldLabel}
               >
                 <Select
+                  size="lg"
                   value={optionsLoading ? '' : identityId}
                   options={identitySelectOptions}
                   placeholder={optionsLoading ? t('common.loading') : t('usage_stats.request_events_import_identity_placeholder')}
+                  emptyText={t('usage_stats.request_events_import_identity_empty')}
                   disabled={submitting || optionsLoading}
                   dataAttributes={{ 'data-import-identity': true }}
-                  search={{
-                    placeholder: optionsLoading
-                      ? t('common.loading')
-                      : t('usage_stats.request_events_import_identity_placeholder'),
+                  search={identitySelectOptions.length > USAGE_EVENT_IMPORT_SEARCH_THRESHOLD ? {
+                    placeholder: t('usage_stats.request_events_import_identity_search'),
                     noResultsText: t('usage_stats.request_events_import_identity_empty'),
-                  }}
+                  } : undefined}
                   onChange={setIdentityId}
                 />
               </FormField>
@@ -636,30 +830,30 @@ export function RequestEventsImportModal({
                 labelClassName={styles.fieldLabel}
               >
                 <Select
+                  size="lg"
                   value={optionsLoading ? '' : apiKeyId}
                   options={apiKeySelectOptions}
                   placeholder={optionsLoading ? t('common.loading') : t('usage_stats.request_events_import_api_key_placeholder')}
+                  emptyText={t('usage_stats.request_events_import_api_key_empty')}
                   disabled={submitting || optionsLoading}
                   dataAttributes={{ 'data-import-api-key': true }}
-                  search={{
-                    placeholder: optionsLoading
-                      ? t('common.loading')
-                      : t('usage_stats.request_events_import_api_key_placeholder'),
+                  search={apiKeySelectOptions.length > USAGE_EVENT_IMPORT_SEARCH_THRESHOLD ? {
+                    placeholder: t('usage_stats.request_events_import_api_key_search'),
                     noResultsText: t('usage_stats.request_events_import_api_key_empty'),
-                  }}
+                  } : undefined}
                   onChange={setApiKeyId}
                 />
               </FormField>
             </div>
 
             {optionsLoadFailed ? (
-              <InlineNotice variant="warning" role="status" className={styles.notice}>
+              <InlineNotice variant="warning" role="status" className={`${styles.notice} ${styles.noticeEnter}`}>
                 {t('usage_stats.request_events_import_options_load_failed')}
               </InlineNotice>
             ) : null}
 
-            {submitting ? (
-              <InlineNotice variant="info" role="status" className={styles.notice} data-import-submitting-notice="true">
+            {showSubmittingNotice ? (
+              <InlineNotice variant="info" role="status" className={`${styles.notice} ${styles.noticeEnter}`} data-import-submitting-notice="true">
                 <span className={styles.syncNoticeContent}>
                   <IconInfo size={16} aria-hidden="true" />
                   <span>{t('usage_stats.request_events_import_submitting_hint')}</span>
@@ -668,12 +862,14 @@ export function RequestEventsImportModal({
             ) : null}
 
             {submitError ? (
-              <InlineNotice variant="danger" role="alert" className={styles.notice} data-import-submit-error="true">
+              <InlineNotice variant="danger" role="alert" className={`${styles.notice} ${styles.noticeEnter}`} data-import-submit-error="true">
                 {submitError}
               </InlineNotice>
             ) : null}
           </>
-        )}
+            )}
+          </div>
+        </div>
       </div>
     </Modal>
   )
