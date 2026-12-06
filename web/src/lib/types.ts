@@ -397,6 +397,30 @@ export interface UsageEventSourceFilterOptionsResponse {
   sources: UsageSourceFilterOption[]
 }
 
+export type UsageEventImportSkipReason =
+  | 'missing_required'
+  | 'invalid_time'
+  | 'future_time'
+  | 'invalid_tokens'
+  | 'invalid_field'
+  | 'duplicate'
+
+// 被跳过的文件行，行号与表格软件中看到的一致。
+export interface UsageEventImportSkippedRow {
+  row: number
+  reason: UsageEventImportSkipReason
+}
+
+export interface UsageEventsImportResponse {
+  total_rows: number
+  imported_count: number
+  skipped_count: number
+  // 按行号升序最多列出前 100 行，其余只计入 skipped_count。
+  skipped_rows: UsageEventImportSkippedRow[]
+  // 已有部分记录写入后，后续写入失败；重新导入同一文件时已写入记录会按重复跳过。
+  incomplete?: boolean
+}
+
 export type UsageIdentityAuthType = 1 | 2
 
 export type UsageIdentityModelsRange = 'today' | '7d' | '30d'
