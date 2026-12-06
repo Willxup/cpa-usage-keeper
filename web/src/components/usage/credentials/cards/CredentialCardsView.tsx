@@ -90,6 +90,7 @@ export function CredentialCardsView({ rows, timeZone, clockOffset, quotaUsageMod
                   {resetCredits > 0 && (
                     <QuotaResetAction
                       authIndex={row.identity.identity}
+                      timeZone={timeZone}
                       resetCredits={resetCredits}
                       disabled={!canResetQuota}
                       loading={row.quotaResetting === true}

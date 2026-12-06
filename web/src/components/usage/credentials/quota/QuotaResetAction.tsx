@@ -4,6 +4,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconGaugeReset } from '@/components/ui/icons'
 import { fetchClaudeResetGrants, fetchUsageQuotaResetCredits } from '@/lib/api'
 import type { ClaudeResetGrantsResponse, UsageQuotaResetCreditsResponse, UsageQuotaResetResponse } from '@/lib/types'
+import { getIntlTimeZone } from '@/utils/usage/timeLabels'
 import styles from './CredentialQuota.module.scss'
 import shared from '../CredentialSections.module.scss'
 
@@ -15,6 +16,7 @@ const RESET_CREDITS_POPOVER_MAX_HEIGHT = 360
 
 export function QuotaResetAction({
   authIndex,
+  timeZone,
   resetCredits,
   disabled,
   loading,
@@ -25,6 +27,7 @@ export function QuotaResetAction({
   onConfirm,
 }: {
   authIndex: string
+  timeZone: string | undefined
   resetCredits: number
   disabled: boolean
   loading: boolean
@@ -267,13 +270,21 @@ export function QuotaResetAction({
                 {resetCreditsDetails.credits.map((credit, index) => (
                   <div key={credit.id || `${credit.expiresAt}-${index}`} className={styles.credentialQuotaResetExpiryRow}>
                     <span>{t('usage_stats.credentials_quota_reset_expiry_item', { index: index + 1 })}</span>
-                    <strong>{formatResetCreditExpiry(credit.expiresAt)}</strong>
+                    <strong>{formatResetCreditExpiry(credit.expiresAt, timeZone)}</strong>
                   </div>
                 ))}
               </div>
             )}
             {!resetCreditsLoading && provider === 'claude' && (
-              <ClaudeResetDetails details={claudeDetails ? { ...claudeDetails, selectedGrantId: selectedClaudeGrantId } : null} failed={resetCreditsFailed} message={claudeMessage} disabled={busy || !!claudeMessage} groupName={`${tooltipId}-grants`} onSelect={(grantId) => { if (!submittingRef.current && !loading) setSelectedClaudeGrantId(grantId) }} />
+              <ClaudeResetDetails
+                details={claudeDetails ? { ...claudeDetails, selectedGrantId: selectedClaudeGrantId } : null}
+                timeZone={timeZone}
+                failed={resetCreditsFailed}
+                message={claudeMessage}
+                disabled={busy || !!claudeMessage}
+                groupName={`${tooltipId}-grants`}
+                onSelect={(grantId) => { if (!submittingRef.current && !loading) setSelectedClaudeGrantId(grantId) }}
+              />
             )}
             {!resetCreditsLoading && provider !== 'claude' && resetCreditsExplicitlyUnavailable && (
               <p className={styles.credentialQuotaResetExpiryStatus}>{t('usage_stats.credentials_quota_reset_expiry_empty')}</p>
@@ -298,7 +309,15 @@ export function QuotaResetAction({
   )
 }
 
-function ClaudeResetDetails({ details, failed, message, disabled, groupName, onSelect }: { details: ClaudeResetGrantsResponse | null; failed: boolean; message: string; disabled: boolean; groupName: string; onSelect: (grantId: string) => void }) {
+function ClaudeResetDetails({ details, timeZone, failed, message, disabled, groupName, onSelect }: {
+  details: ClaudeResetGrantsResponse | null
+  timeZone: string | undefined
+  failed: boolean
+  message: string
+  disabled: boolean
+  groupName: string
+  onSelect: (grantId: string) => void
+}) {
   const { t } = useTranslation()
   const status = details?.status
   const grant = status?.grants.find((item) => item.id === details?.selectedGrantId)
@@ -323,7 +342,7 @@ function ClaudeResetDetails({ details, failed, message, disabled, groupName, onS
             <p className={styles.credentialQuotaResetExpiryStatus}>{scope(item.clears)}</p>
             <div className={styles.credentialQuotaResetGrantLine}>
               <span>{t('usage_stats.claude_reset_expires')}</span>
-              <strong>{item.endsAt ? formatResetCreditExpiry(item.endsAt) : t('usage_stats.claude_reset_no_expiry')}</strong>
+              <strong>{item.endsAt ? formatResetCreditExpiry(item.endsAt, timeZone) : t('usage_stats.claude_reset_no_expiry')}</strong>
             </div>
           </label>
         )
@@ -335,22 +354,26 @@ function ClaudeResetDetails({ details, failed, message, disabled, groupName, onS
   )
 }
 
-const RESET_CREDIT_TIME_FORMATTER = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-})
-
-export function formatResetCreditExpiry(value: string): string {
+function formatResetCreditExpiry(value: string, timeZone: string | undefined): string {
+  const resolvedTimeZone = getIntlTimeZone(timeZone)
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
+  if (!resolvedTimeZone || Number.isNaN(date.getTime())) {
     return value
   }
-  return RESET_CREDIT_TIME_FORMATTER.format(date).replace(',', '')
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: resolvedTimeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+      timeZoneName: 'longOffset',
+    }).format(date).replace(',', '')
+  } catch {
+    return value
+  }
 }
 

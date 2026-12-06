@@ -33,14 +33,14 @@ describe('Claude reset grants in the shared Keeper action', () => {
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks() })
   const button = () => container.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-busy]')!
   async function render(read: (auth: string, signal?: AbortSignal) => Promise<ClaudeResetGrantsResponse>, confirm: (grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void> = async () => undefined, count = 3) {
-    await act(async () => { root.render(<QuotaResetAction authIndex="claude" provider="claude" resetCredits={count} disabled={false} loading={false} fetchClaudeGrants={read} onConfirm={confirm} />) })
+    await act(async () => { root.render(<QuotaResetAction authIndex="claude" timeZone="America/Santiago" provider="claude" resetCredits={count} disabled={false} loading={false} fetchClaudeGrants={read} onConfirm={confirm} />) })
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click())
   }
-  it('shows multi-use grants, GMT+8 expiry and only the selected reset scope', async () => {
+  it('shows multi-use grants, expiry in the Keeper timezone and only the selected reset scope', async () => {
     const confirm = vi.fn()
     await render(async () => status(), confirm)
     expect(container.textContent).toContain('claude_reset_grant_count:{"left":2}')
-    expect(container.textContent).toContain('2026-10-20 08:00:00')
+    expect(container.textContent).toContain('2026-10-19 21:00:00 GMT-03:00')
     expect(container.textContent).toContain('claude_reset_no_expiry')
     expect(container.textContent).toContain('five_hour')
     expect(container.querySelector('[data-claude-grant="spring"]')?.textContent).not.toContain('seven_day')

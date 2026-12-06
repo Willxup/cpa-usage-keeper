@@ -53,7 +53,8 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   including zero, are anchored to the cache observation. Passed resets mark the
   snapshot stale. Viewer timestamps use browser local time. Cards, the quota list
   and the detail drawer use upstream reset tooltips in Keeper's selected timezone
-  when the browser recognizes it.
+  when the browser recognizes it. Codex and Claude manual-reset expiry displays
+  also use Keeper's timezone. Drop the formatter patch when upstream does the same.
 - Freshness follows the existing quota scheduler's next due time plus two
   minutes of queue grace. Without an enabled configured schedule, data is
   not classified against a refresh deadline; the UI shows its update age without

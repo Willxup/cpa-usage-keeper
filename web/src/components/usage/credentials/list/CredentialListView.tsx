@@ -104,6 +104,7 @@ export function CredentialListView({ rows, timeZone, clockOffset, quotaUsageMode
                     <QuotaResetAction
                       variant="list"
                       authIndex={row.identity.identity}
+                      timeZone={timeZone}
                       resetCredits={resetCredits}
                       disabled={!canResetQuota}
                       loading={row.quotaResetting === true}
