@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDemoTransport, DEMO_API_KEY, DEMO_PASSWORD } from '../transport'
+import { demoIdentityById } from '../catalog'
 import { zonedParts } from '../timezone'
 import { fakeRankingService } from './rankingFake'
 
@@ -358,6 +359,8 @@ describe('in-memory demo transport', () => {
     expect(appendFrame).toContain('event: append')
     const appendPayload = JSON.parse(appendFrame.split('data: ')[1].trim())
     expect(appendPayload.events).toHaveLength(1)
+    const appended = appendPayload.events[0]
+    expect(appended.source_type).toBe(demoIdentityById.get(appended.auth_index)!.type)
     expect(typeof appendPayload.live_cursor).toBe('string')
     expect(appendPayload.live_cursor).not.toBe(baseline.live_cursor)
     controller.abort()
@@ -521,9 +524,10 @@ describe('in-memory demo transport', () => {
 
     const exported = await get('/usage/events/export?range=today&format=json')
     const deletedExportRow = exported.events.find((e: { auth_index: string }) => e.auth_index === 'codex-plus')
-    expect(deletedExportRow.is_identity_deleted).toBe(true)
+    expect(deletedExportRow).toMatchObject({ is_identity_deleted: true, source_type: '' })
     const deletedEventRow = (await get('/usage/events?range=today&source=codex-plus&page_size=1')).events[0]
     expect(deletedEventRow.isDelete).toBe(true)
+    expect(deletedEventRow).not.toHaveProperty('source_type')
     d.close()
   })
 

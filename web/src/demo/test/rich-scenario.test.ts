@@ -102,9 +102,10 @@ describe('rich demo scenarios', () => {
 
     const todayPage = (await get('/usage/events?range=today&page_size=20')).events as UsageEvent[]
     const exportedRows = (await get('/usage/events/export?range=today&format=json')).events as Array<Record<string, unknown>>
+    for (const event of todayPage) expect(event.source_type).toBe(demoIdentities.find(item => item.id === event.auth_index)!.type)
     const sampleEvent = todayPage[0]
     const exported = exportedRows.find(row => row.id === sampleEvent.id)!
-    for (const field of ['client_ip', 'x_forwarded_for', 'user_agent', 'reasoning_effort', 'service_tier', 'executor_type', 'response_model', 'endpoint'] as const) {
+    for (const field of ['source_type', 'client_ip', 'x_forwarded_for', 'user_agent', 'reasoning_effort', 'service_tier', 'executor_type', 'response_model', 'endpoint'] as const) {
       expect(exported[field]).toBe(sampleEvent[field])
     }
     expect((await get('/status')).cpa_request_log_access_enabled).toBe(false)

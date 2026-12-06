@@ -125,7 +125,7 @@ export class DemoData {
     const event: DemoEvent = {
       id: String(id), request_id: `demo-request-${id}`, timestamp: iso(time), time, keyId: s.key, identityId: s.identity,
       authType: s.auth_type, api_key: this.keyLabels.get(s.key) || s.key, model: s.model, source: this.identityLabels.get(s.identity) || s.identity, source_raw: s.identity,
-      source_type: s.auth_type === 2 ? 'ai-provider' : 'credential', auth_index: s.identity, isDelete: this.deletedIdentities.has(s.identity), failed: s.failed,
+      source_type: type, auth_index: s.identity, isDelete: this.deletedIdentities.has(s.identity), failed: s.failed,
       status_code: definition?.quotaErrorStatus ?? (s.failed ? 429 : 200), stream: true, latency_ms: s.latency_ms, ...(s.ttft_ms > 0 ? { ttft_ms: s.ttft_ms } : {}),
       reasoning_effort: efforts[id % efforts.length], service_tier: serviceTier,
       effective_service_tier: tier, response_service_tier: tier, executor_type: executor,
@@ -159,7 +159,10 @@ export class DemoData {
   markIdentityDeleted(id: string) {
     this.deletedIdentities.add(id)
     this.disabledIdentities.add(id)
-    for (const event of this.events) if (event.identityId === id) event.isDelete = true
+    for (const event of this.events) if (event.identityId === id) {
+      event.isDelete = true
+      delete event.source_type
+    }
   }
   private pickReplaySample(step: number): Sample | undefined {
     const length = this.replay.length
