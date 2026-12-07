@@ -10,9 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published stable release tag to deploy (v2+, v1 unsupported)
-        required: true
+        description: Published stable release tag (v2+), or leave blank to deploy latest main
+        required: false
         type: string
+        default: ''
       confirm_rollback:
         description: Confirm an intentional rollback when the tag is not the newest stable release
         required: true
@@ -39,6 +40,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Validate published stable v2+ tag
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -48,10 +50,10 @@ jobs:
           [[ "$TAG" =~ ^v([2-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'A stable vMAJOR.MINOR.PATCH tag with major >= 2 is required; v1 does not support the static demo.' >&2; exit 1; }
           gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '. | select(.draft == false and .prerelease == false) | .tag_name' | grep -Fx -- "$TAG"
 
-      - name: Checkout exact tag
+      - name: Checkout deployment source
         uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || 'refs/heads/main' }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -61,8 +63,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${TAG}^{commit}")"
-          jq -e '.scripts["build:demo"]' web/package.json >/dev/null || { echo "${TAG} does not include static demo support." >&2; exit 1; }
+          if [[ -n "$TAG" ]]; then
+            test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${TAG}^{commit}")"
+          fi
+          jq -e '.scripts["build:demo"]' web/package.json >/dev/null || { echo "${TAG:-main} does not include static demo support." >&2; exit 1; }
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -73,7 +77,7 @@ jobs:
 
       - name: Install and build
         env:
-          VITE_DEMO_VERSION: ${{ inputs.tag }}
+          VITE_DEMO_VERSION: ${{ inputs.tag || 'main' }}
         run: |
           npm --prefix web ci
           npm --prefix web run build:demo
@@ -85,6 +89,7 @@ jobs:
           path: web/dist-demo
 
       - name: Check newest release or explicit rollback immediately before deployment
+        if: ${{ inputs.tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}

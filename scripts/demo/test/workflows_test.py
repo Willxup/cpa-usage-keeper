@@ -18,11 +18,17 @@ class DemoWorkflowTest(unittest.TestCase):
 
     def test_deployment_accepts_v2_plus_semver_and_rejects_v1_or_prereleases(self):
         text = (ROOT / '.github/workflows/demo.yml').read_text(encoding='utf-8')
+        call_inputs, dispatch_inputs = text.split('  workflow_dispatch:', 1)
+        self.assertIn('required: true', call_inputs)
+        self.assertIn('required: false', dispatch_inputs.split('      confirm_rollback:', 1)[0])
         for expected in ('workflow_call:', 'workflow_dispatch:', 'confirm_rollback:', 'runs-on: ubuntu-24.04', 'contents: read', 'pages: write', 'id-token: write',
-                         'group: keeper-demo-pages', 'cancel-in-progress: false', 'ref: refs/tags/${{ inputs.tag }}',
+                         'group: keeper-demo-pages', 'cancel-in-progress: false',
                          '.scripts["build:demo"]', '.draft == false and .prerelease == false', 'AUTOMATIC:', 'CONFIRM_ROLLBACK:',
                          'actions/upload-pages-artifact@', 'actions/deploy-pages@', 'name: github-pages'):
             self.assertIn(expected, text)
+        self.assertIn("ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || 'refs/heads/main' }}", text)
+        self.assertIn("Validate published stable v2+ tag\n        if: ${{ github.event_name != 'workflow_dispatch' || inputs.tag != '' }}", text)
+        self.assertIn("Check newest release or explicit rollback immediately before deployment\n        if: ${{ inputs.tag != '' }}", text)
         self.assertLess(text.index('Check newest release or explicit rollback immediately before deployment'), text.index('actions/deploy-pages@'))
         self.assertIn('sort -V | tail -n 1', text)
 
