@@ -24,7 +24,7 @@ const sampleEvent: UsageEvent = {
   },
 }
 
-describe('RequestEventsDetailsCard import action and scroll reset', () => {
+describe('RequestEventsDetailsCard toolbar actions and scroll reset', () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -58,6 +58,25 @@ describe('RequestEventsDetailsCard import action and scroll reset', () => {
 
     await act(async () => container.querySelector<HTMLButtonElement>('[data-request-events-import-trigger]')!.click())
     expect(onImportOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps both disabled transfer buttons visible without opening the import dialog or export menu', async () => {
+    const onImportOpen = vi.fn(), onExport = vi.fn()
+    await act(async () => {
+      root.render(<RequestEventsTestCard events={[sampleEvent]} onImportOpen={onImportOpen} onExport={onExport} importExportDisabled />)
+    })
+
+    const importButton = container.querySelector<HTMLButtonElement>('[data-request-events-import-trigger]')!
+    const exportButton = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+    expect(importButton.disabled).toBe(true)
+    expect(exportButton.disabled).toBe(true)
+    await act(async () => {
+      importButton.click()
+      exportButton.click()
+    })
+    expect(onImportOpen).not.toHaveBeenCalled()
+    expect(onExport).not.toHaveBeenCalled()
+    expect(container.querySelector('[role="menu"]')).toBeNull()
   })
 
   it('resets table scroll position to top and notifies onTablePositionChange(true) when scrollResetVersion increments', async () => {

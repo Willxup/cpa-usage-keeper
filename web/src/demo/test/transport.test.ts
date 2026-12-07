@@ -210,16 +210,15 @@ describe('in-memory demo transport', () => {
     expect(custom.usage).toEqual(today.usage)
     const empty = await get('/usage/overview?range=custom&unit=day&start=2000-01-01&end=2000-01-02')
     expect(empty.usage.total_requests).toBe(0)
-    const exported = await get('/usage/events/export?range=7d&format=json')
-    const events: Array<{ model: string; auth_index: string; cpa_api_key_id: string; result: string; total_tokens: number }> = exported.events
-    expect(exported.total_count).toBe(week.usage.total_requests)
-    expect(events.reduce((n, e) => n + e.total_tokens, 0)).toBe(week.usage.total_tokens)
+    const events = d.data.query(new URLSearchParams({ range: '7d' }))
+    expect(events.length).toBe(week.usage.total_requests)
+    expect(events.reduce((n, e) => n + e.tokens.total_tokens, 0)).toBe(week.usage.total_tokens)
     const analysis = await get('/usage/analysis?range=7d')
     expect(analysis.token_usage.reduce((n: number, e: { requests: number }) => n + e.requests, 0)).toBe(events.length)
-    const one = events[0]
-    const query = new URLSearchParams({ range: '7d', model: one.model, source: one.auth_index, api_key_id: one.cpa_api_key_id, result: one.result, page_size: '1' })
+    const one = events.at(-1)!
+    const query = new URLSearchParams({ range: '7d', model: one.model, source: one.identityId, api_key_id: one.keyId, result: one.failed ? 'failed' : 'success', page_size: '1' })
     const first = await get('/usage/events?' + query)
-    expect(first.total_count).toBe(events.filter(e => e.model === one.model && e.auth_index === one.auth_index && e.cpa_api_key_id === one.cpa_api_key_id && e.result === one.result).length)
+    expect(first.total_count).toBe(events.filter(e => e.model === one.model && e.identityId === one.identityId && e.keyId === one.keyId && e.failed === one.failed).length)
     expect(first.events).toHaveLength(1)
     query.set('page', '2')
     const second = await get('/usage/events?' + query)
@@ -493,7 +492,7 @@ describe('in-memory demo transport', () => {
     await login(d)
     const get = async (path: string) => (await d.request(api + path)).json()
 
-    // 6. 禁用和删除真正阻断实时回放，并同步筛选器、404 与历史导出
+    // 6. 禁用和删除真正阻断实时回放，并同步筛选器、404 与历史记录
     const initialSources = (await get('/usage/events/filters/sources')).sources.map((s: { value: string }) => s.value)
     expect(initialSources).not.toContain('codex-paused')
     expect(initialSources).toContain('codex-pro20')
@@ -531,9 +530,6 @@ describe('in-memory demo transport', () => {
     expect(refreshAfterDelete.tasks.map((t: { authIndex: string }) => t.authIndex)).toEqual(['claude-max20'])
     expect(refreshAfterDelete.rejected).toEqual([{ authIndex: 'codex-plus', error: 'not_found' }])
 
-    const exported = await get('/usage/events/export?range=today&format=json')
-    const deletedExportRow = exported.events.find((e: { auth_index: string }) => e.auth_index === 'codex-plus')
-    expect(deletedExportRow).toMatchObject({ is_identity_deleted: true, source_type: '' })
     const deletedEventRow = (await get('/usage/events?range=today&source=codex-plus&page_size=1')).events[0]
     expect(deletedEventRow.isDelete).toBe(true)
     expect(deletedEventRow).not.toHaveProperty('source_type')
@@ -599,8 +595,7 @@ describe('in-memory demo transport', () => {
     expect((await get('/pricing/models')).models[0].base_prices.input).toBe(model.base_prices.input)
     const events = await get('/usage/events?range=today&page_size=1'), eventId = events.events[0].id
     expect((await d.request(api + `/usage/events/${eventId}/request-log`)).status).toBe(501)
-    const download = await get(`/usage/events/export?range=today&format=json`)
-    expect(JSON.stringify(download)).not.toContain('raw_message')
+    expect(JSON.stringify(events)).not.toContain('raw_message')
     now += 1000
     const reset = await d.request(api + `/usage/identities/${id}/stats/reset`, { method: 'POST' })
     expect((await reset.json()).total_requests).toBe(0)

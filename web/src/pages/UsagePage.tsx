@@ -2266,6 +2266,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onResultFilterChange={handleEventsResultFilterChange}
                   onImportOpen={handleEventsImportOpen}
                   onExport={handleEventsExport}
+                  importExportDisabled={import.meta.env.MODE === 'demo'}
                   onLoadMore={loadMoreEvents}
                   onVisibleColumnIdsChange={setEventsVisibleColumnIds}
                   onColumnOrderChange={setEventsColumnOrder}

@@ -101,12 +101,11 @@ describe('rich demo scenarios', () => {
     expect(allEvents.some(row => row.model === 'gpt-6.1-sol' && row.effective_service_tier === 'ultrafast')).toBe(true)
 
     const todayPage = (await get('/usage/events?range=today&page_size=20')).events as UsageEvent[]
-    const exportedRows = (await get('/usage/events/export?range=today&format=json')).events as Array<Record<string, unknown>>
     for (const event of todayPage) expect(event.source_type).toBe(demoIdentities.find(item => item.id === event.auth_index)!.type)
     const sampleEvent = todayPage[0]
-    const exported = exportedRows.find(row => row.id === sampleEvent.id)!
+    const generated = allEvents.find(row => row.id === sampleEvent.id)!
     for (const field of ['source_type', 'client_ip', 'x_forwarded_for', 'user_agent', 'reasoning_effort', 'service_tier', 'executor_type', 'response_model', 'endpoint'] as const) {
-      expect(exported[field]).toBe(sampleEvent[field])
+      expect(sampleEvent[field]).toBe(generated[field])
     }
     expect((await get('/status')).cpa_request_log_access_enabled).toBe(false)
     demo.close()
@@ -120,12 +119,12 @@ describe('rich demo scenarios', () => {
     expect(demo.data.all().every(event => event.time <= now)).toBe(true)
     for (const range of ['today', 'yesterday']) {
       const overview = await get('/usage/overview?range=' + range)
-      const exported = await get(`/usage/events/export?range=${range}&format=json`)
-      const sum = exported.events.reduce((total: number, row: { total_tokens: number }) => total + row.total_tokens, 0)
+      const events = demo.data.query(new URLSearchParams({ range }))
+      const sum = events.reduce((total, row) => total + row.tokens.total_tokens, 0)
       expect(sum).toBeGreaterThan(500000000)
       expect(overview.usage.total_tokens).toBe(sum)
-      expect(overview.usage.total_requests).toBe(exported.total_count)
-      expect(exported.events.every((row: { input_tokens: number; output_tokens: number; total_tokens: number; cache_read_tokens: number; cache_creation_tokens: number; reasoning_tokens: number }) => row.total_tokens === row.input_tokens + row.output_tokens && row.cache_read_tokens + row.cache_creation_tokens <= row.input_tokens && row.reasoning_tokens <= row.output_tokens)).toBe(true)
+      expect(overview.usage.total_requests).toBe(events.length)
+      expect(events.every(({ tokens }) => tokens.total_tokens === tokens.input_tokens + tokens.output_tokens && tokens.cache_read_tokens + tokens.cache_creation_tokens <= tokens.input_tokens && tokens.reasoning_tokens <= tokens.output_tokens)).toBe(true)
     }
     demo.close()
   })

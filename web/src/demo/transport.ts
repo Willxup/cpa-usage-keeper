@@ -517,19 +517,6 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           .map(i => ({ value: i.id, label: i.displayName || i.id, displayName: i.displayName || i.id }))
         return json({ sources } satisfies UsageEventSourceFilterOptionsResponse)
       }
-      if (method === 'GET' && path === '/usage/events/export') {
-        const rows = data.query(p).slice().reverse().map(e => ({ id: e.id, timestamp: e.timestamp, api_key: e.api_key || '', cpa_api_key_id: e.keyId,
-          source: e.source, source_type: e.source_type || '', auth_index: e.identityId, is_identity_deleted: identities.get(e.identityId)?.deleted ?? false,
-          model: e.model, model_alias: e.model_alias || '', response_model: e.response_model || '', reasoning_effort: e.reasoning_effort || '', service_tier: e.service_tier || '',
-          effective_service_tier: e.effective_service_tier || '', response_service_tier: e.response_service_tier || '', executor_type: e.executor_type || '',
-          result: e.failed ? 'failed' : 'success', status_code: e.status_code, stream: e.stream, endpoint: e.endpoint || '', ttft_ms: e.ttft_ms, latency_ms: e.latency_ms,
-          speed_tps: e.speed_tps, client_ip: e.client_ip ?? null, x_forwarded_for: e.x_forwarded_for ?? null, user_agent: e.user_agent ?? null, ...e.tokens,
-          cache_read_rate: e.tokens.input_tokens ? e.tokens.cache_read_tokens / e.tokens.input_tokens * 100 : null, cost_usd: e.cost_usd ?? 0 }))
-        const format = p.get('format') === 'csv' ? 'csv' : 'json'
-        const columns = ['id', 'timestamp', 'api_key', 'cpa_api_key_id', 'source', 'source_type', 'auth_index', 'is_identity_deleted', 'model', 'model_alias', 'response_model', 'reasoning_effort', 'service_tier', 'effective_service_tier', 'response_service_tier', 'executor_type', 'result', 'status_code', 'stream', 'endpoint', 'ttft_ms', 'latency_ms', 'speed_tps', 'client_ip', 'x_forwarded_for', 'user_agent', 'input_tokens', 'output_tokens', 'reasoning_tokens', 'cache_read_tokens', 'cache_creation_tokens', 'cache_read_rate', 'total_tokens', 'cost_usd'] as const
-        const text = format === 'json' ? JSON.stringify({ events: rows, total_count: rows.length }, null, 2) : [columns, ...rows.map(e => columns.map(key => e[key]))].map(line => line.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
-        return new Response(text, { headers: { 'Content-Type': format === 'json' ? 'application/json' : 'text/csv', 'Content-Disposition': `attachment; filename="usage-events.${format}"` } })
-      }
       if (method === 'GET' && path === '/usage/identities') return json({ identities: [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted) } satisfies UsageIdentitiesResponse)
       if (method === 'GET' && path === '/usage/identities/page') {
         let rows = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted)

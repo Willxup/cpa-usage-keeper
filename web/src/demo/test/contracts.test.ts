@@ -134,9 +134,6 @@ describe('demo endpoint contracts', () => {
     expect(await (await req(`/usage/identities/${invalid.auth_index}`)).json()).toMatchObject({ disabled: true })
     expect(await (await req(`/usage/identities/${id}`)).json()).toMatchObject({ disabled: true })
     expect(await (await req(`/usage/identities/${provider}`)).json()).toMatchObject({ priority: 8 })
-    const download = await req('/usage/events/export?range=7d&format=csv')
-    expect(download.headers.get('content-disposition')).toContain('usage-events.csv')
-    expect(await download.text()).toContain('total_tokens')
     expect((await (await req('/status')).json()).cpa_request_log_access_enabled).toBe(false)
     expect((await req(`/usage/events/${event.id}/request-log`)).status).toBe(501)
     expect((await req(`/usage/events/${event.id}/request-log/download-token`, { method: 'POST' })).status).toBe(501)
@@ -168,6 +165,8 @@ describe('demo endpoint contracts', () => {
 
     const controlledUnsupported = new Map<string, () => [string, RequestInit?]>([
       ['POST /auth/oidc/login', () => ['/auth/oidc/login', write('POST', { return_to: '/' })]],
+      ['POST /usage/events/import', () => ['/usage/events/import', { method: 'POST' }]],
+      ['GET /usage/events/export', () => ['/usage/events/export?range=7d&format=json']],
       ['GET /usage/events/:param/request-log', () => ['/usage/events/1/request-log']],
       ['POST /usage/events/:param/request-log/download-token', () => ['/usage/events/1/request-log/download-token', { method: 'POST' }]],
     ])
@@ -187,7 +186,6 @@ describe('demo endpoint contracts', () => {
       ['GET /usage/events/live', () => ['/usage/events/live?range=today&page_size=10']],
       ['GET /usage/events', () => ['/usage/events?range=7d&page_size=10']],
       ['GET /usage/identities/:param/errors', () => ['/usage/identities/codex-expired/errors?page_size=10']],
-      ['GET /usage/events/export', () => ['/usage/events/export?range=7d&format=json']],
       ['GET /usage/identities', () => ['/usage/identities']],
       ['GET /usage/identities/:param', () => ['/usage/identities/codex-pro20']],
       ['GET /usage/identities/:param/models', () => ['/usage/identities/codex-pro20/models?range=7d']],
@@ -329,7 +327,6 @@ describe('demo endpoint contracts', () => {
     expect((await apiClient.fetchUsageEvents({ range: '7d' }, undefined, { pageSize: 20 })).events.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageEventModelFilterOptions()).models.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageEventSourceFilterOptions()).sources.length).toBeGreaterThan(0)
-    expect((await apiClient.exportUsageEvents({ range: '7d' }, 'csv')).filename).toContain('.csv')
     expect((await apiClient.fetchUsageIdentities()).identities.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageIdentitiesPage(undefined, { authType: 1 })).identities.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageIdentity('codex-pro20')).id).toBe('codex-pro20')

@@ -98,9 +98,9 @@ describe('demo joint profile and pricing', () => {
     expect(identities.find((item: { id: string }) => item.id === 'antigravity-ultra')).toMatchObject({ type: 'antigravity', provider: 'antigravity', subscription: { plan: 'ultra' } })
     expect(identities.find((item: { id: string }) => item.id === 'antigravity-pro')).toMatchObject({ type: 'antigravity', provider: 'antigravity', subscription: { plan: 'pro' } })
     expect(identities.some((item: { id: string }) => item.id === 'antigravity-free')).toBe(false)
-    const events = (await get('/usage/events/export?range=7d&format=json')).events
-    expect(events.some((event: { model: string }) => event.model === DEEPSEEK_FLASH)).toBe(true)
-    expect(events.every((event: { model: string; response_model: string }) => event.model !== 'deepseek-flash' && event.response_model !== 'deepseek-flash')).toBe(true)
+    const events = demo.data.query(new URLSearchParams({ range: '7d' }))
+    expect(events.some(event => event.model === DEEPSEEK_FLASH)).toBe(true)
+    expect(events.every(event => event.model !== 'deepseek-flash' && event.response_model !== 'deepseek-flash')).toBe(true)
     expect((await get('/models')).data.map((item: { id: string }) => item.id)).toContain(DEEPSEEK_FLASH)
     expect((await get('/pricing/model-options')).models).toContain(DEEPSEEK_FLASH)
     for (const path of ['/status', '/usage/overview?range=today', '/usage/overview/comparisons?range=today', '/usage/overview/realtime?window=15m', '/usage/activity?window=week', '/usage/analysis?range=7d', '/pricing/recalculations/options']) {
