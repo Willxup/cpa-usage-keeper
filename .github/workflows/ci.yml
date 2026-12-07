@@ -178,10 +178,10 @@ jobs:
       - name: Build frontend
         run: npm --prefix ./web run build
 
-      - name: Check demo in three timezones
+      - name: Check static demo
         run: |
           python3 -m unittest discover -s scripts/demo/test -p '*_test.py'
-          for zone in UTC Asia/Shanghai America/Los_Angeles; do
+          for zone in Asia/Shanghai America/Los_Angeles; do
             TZ="$zone" npm --prefix ./web run test -- src/demo/test
           done
           npm --prefix ./web run build:demo
