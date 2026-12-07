@@ -684,6 +684,9 @@ func TestUsageEventsExportCSVReturnsFilteredRowsWithoutPagination(t *testing.T) 
 		ExecutorType:         "responses",
 		Endpoint:             "POST /v1/responses",
 		AuthType:             "apikey",
+		RequestID:            "req-export-52",
+		ExecutionID:          "exec-export-52",
+		SessionID:            "sess-export-52",
 		Provider:             "Provider Fallback",
 		AuthIndex:            "authidx-export-main",
 		Failed:               true,
@@ -745,17 +748,17 @@ func TestUsageEventsExportCSVReturnsFilteredRowsWithoutPagination(t *testing.T) 
 	if !contains(body, "cache_read_tokens,cache_creation_tokens,cache_read_rate") || !contains(body, ",3,4,30,") || contains(body, "cached_tokens") {
 		t.Fatalf("expected canonical cache token fields in csv export, got %s", body)
 	}
-	if !regexp.MustCompile(`(?m)^id,timestamp,api_key,cpa_api_key_id,source,source_type,auth_index,is_identity_deleted,model,model_alias,response_model,reasoning_effort,`).MatchString(body) {
-		t.Fatalf("expected response_model to follow model_alias in csv header, got %s", body)
+	if !regexp.MustCompile(`(?m)^id,timestamp,api_key,api_key_alias,cpa_api_key_id,source,source_type,auth_index,is_identity_deleted,model,model_alias,response_model,reasoning_effort,`).MatchString(body) {
+		t.Fatalf("expected api_key_alias after api_key and response_model after model_alias in csv header, got %s", body)
 	}
 	if !contains(body, "speed_tps,client_ip,x_forwarded_for,user_agent,input_tokens") || !contains(body, ",30.5,192.0.2.10,\"203.0.113.5, 198.51.100.8\",test-client/1.0,10,") {
 		t.Fatalf("expected client metadata after speed in csv export, got %s", body)
 	}
-	if !contains(body, "service_tier,effective_service_tier,response_service_tier,executor_type") || !contains(body, ",auto,CustomTier,default,responses,") {
+	if !contains(body, "service_tier,effective_service_tier,response_service_tier,executor_type,provider,result") || !contains(body, ",auto,CustomTier,default,responses,Provider Fallback,failed,") {
 		t.Fatalf("expected separate client, outbound and response service tiers in csv export, got %s", body)
 	}
-	if !contains(body, "result,status_code,stream,endpoint") || !contains(body, "failed,429,false,POST /v1/responses") {
-		t.Fatalf("expected status_code and stream in csv export, got %s", body)
+	if !contains(body, "result,status_code,stream,endpoint,request_id,execution_id,session_id") || !contains(body, "failed,429,false,POST /v1/responses,req-export-52,exec-export-52,sess-export-52") {
+		t.Fatalf("expected status_code, stream and trace ids in csv export, got %s", body)
 	}
 	if contains(body, "is_deleted") {
 		t.Fatalf("expected export to use is_identity_deleted instead of is_deleted, got %s", body)
@@ -763,7 +766,10 @@ func TestUsageEventsExportCSVReturnsFilteredRowsWithoutPagination(t *testing.T) 
 	if contains(body, "cost_available") || contains(body, "pricing_style") {
 		t.Fatalf("expected csv export to omit cost availability metadata, got %s", body)
 	}
-	if !contains(body, "Export Key") || !contains(body, ",7,") || !contains(body, "authidx-export-main") || !contains(body, "sonnet-export") || !contains(body, "actual-export-model") || !contains(body, "responses") || !contains(body, "failed") {
+	if contains(body, "sk-export123456") {
+		t.Fatalf("expected csv export to redact raw api key, got %s", body)
+	}
+	if !contains(body, ",sk-*********123456,Export Key,7,") || !contains(body, "authidx-export-main") || !contains(body, "sonnet-export") || !contains(body, "actual-export-model") || !contains(body, "responses") || !contains(body, "failed") {
 		t.Fatalf("expected exported row values, got %s", body)
 	}
 }
@@ -772,12 +778,22 @@ func TestUsageEventsExportCSVFormatsUntrustedMetadataAsText(t *testing.T) {
 	provider := &usageEventsStub{exportEvents: []servicedto.UsageEventRecord{{
 		ID:                   54,
 		Timestamp:            time.Date(2026, 7, 29, 9, 0, 0, 0, time.UTC),
+		APIGroupKey:          "sk-formula-123456",
 		EffectiveServiceTier: "=1+1",
+		RequestID:            "=req",
+		ExecutionID:          "+exec",
+		SessionID:            "-sess",
 		ClientIP:             new("=1+1"),
 		XForwardedFor:        new("+SUM(1,1)"),
 		UserAgent:            new("@HYPERLINK(\"https://example.invalid\")"),
 	}}}
-	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "")
+	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{
+		CPAAPIKeys: &authCPAAPIKeyStub{row: entities.CPAAPIKey{
+			ID:       8,
+			APIKey:   "sk-formula-123456",
+			KeyAlias: "@Alias",
+		}},
+	})
 	resp := serveAPIGet(router, "/api/v1/usage/events/export?range=24h&format=csv")
 
 	if resp.Code != http.StatusOK {
@@ -795,7 +811,11 @@ func TestUsageEventsExportCSVFormatsUntrustedMetadataAsText(t *testing.T) {
 		columnIndexes[column] = index
 	}
 	for column, want := range map[string]string{
+		"api_key_alias":          "'@Alias",
 		"effective_service_tier": "'=1+1",
+		"request_id":             "'=req",
+		"execution_id":           "'+exec",
+		"session_id":             "'-sess",
 		"client_ip":              "'=1+1",
 		"x_forwarded_for":        "'+SUM(1,1)",
 		"user_agent":             "'@HYPERLINK(\"https://example.invalid\")",
@@ -891,8 +911,12 @@ func TestUsageEventsExportJSONIncludesAllExportFields(t *testing.T) {
 		XForwardedFor:        new("203.0.113.6"),
 		UserAgent:            new("json-client/1.0"),
 		ExecutorType:         "chat_completions",
+		Provider:             "openai-compatibility",
 		Endpoint:             "GET /v1/responses",
 		AuthType:             "oauth",
+		RequestID:            "req-json-53",
+		ExecutionID:          "exec-json-53",
+		SessionID:            "sess-json-53",
 		Source:               "claude-code",
 		AuthIndex:            "credential-export",
 		Failed:               false,
@@ -928,8 +952,9 @@ func TestUsageEventsExportJSONIncludesAllExportFields(t *testing.T) {
 	}
 	for _, fragment := range []string{
 		`"total_count":1`, `"auth_index":"credential-export"`, `"model_alias":"gpt-json-alias"`,
-		`"executor_type":"chat_completions"`, `"endpoint":"GET /v1/responses"`, `"is_identity_deleted":true`,
-		`"api_key":"Team <Ops> & Co"`, `"cpa_api_key_id":"9"`, `"source_type":""`,
+		`"executor_type":"chat_completions"`, `"provider":"openai-compatibility"`, `"endpoint":"GET /v1/responses"`, `"is_identity_deleted":true`,
+		`"api_key":"sk-*********export"`, `"api_key_alias":"Team <Ops> & Co"`, `"cpa_api_key_id":"9"`, `"source_type":""`,
+		`"request_id":"req-json-53"`, `"execution_id":"exec-json-53"`, `"session_id":"sess-json-53"`,
 		`"reasoning_effort":""`, `"ttft_ms":null`, `"speed_tps":10`,
 		`"service_tier":"auto"`, `"effective_service_tier":"ultrafast"`, `"response_service_tier":"default"`, `"client_ip":"192.0.2.11"`,
 		`"x_forwarded_for":"203.0.113.6"`, `"user_agent":"json-client/1.0"`, `"cache_read_tokens":3`,
@@ -943,6 +968,7 @@ func TestUsageEventsExportJSONIncludesAllExportFields(t *testing.T) {
 		`"page"`, `"page_size"`, `\u003c`,
 		`\u0026`, `\u003e`, `"cached_tokens"`,
 		`"is_deleted"`, `"cost_available"`, `"pricing_style"`,
+		`sk-json-export`,
 	} {
 		if contains(body, fragment) {
 			t.Fatalf("unexpected JSON field/value %s in %s", fragment, body)

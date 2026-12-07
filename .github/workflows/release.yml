@@ -23,13 +23,13 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/docker-publish.yml
+    uses: ./.github/workflows/release-docker.yml
 
   binaries:
     needs: ci
     permissions:
       contents: write
-    uses: ./.github/workflows/binary-release.yml
+    uses: ./.github/workflows/release-binaries.yml
     secrets:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 

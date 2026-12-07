@@ -75,6 +75,8 @@ type UsageEventRecord struct {
 	Endpoint             string
 	AuthType             string
 	RequestID            string
+	ExecutionID          string
+	SessionID            string
 	Provider             string
 	Source               string
 	AuthIndex            string

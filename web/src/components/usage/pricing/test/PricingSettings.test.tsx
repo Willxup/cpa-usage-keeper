@@ -644,10 +644,11 @@ describe('PricingSettings', () => {
       [styleTrigger, 'usage_stats.model_price_style'],
     ] as const) {
       expect(trigger.closest('label')).toBeNull()
-      const labelId = trigger.getAttribute('aria-labelledby')
+      const [labelId, valueId] = (trigger.getAttribute('aria-labelledby') ?? '').split(' ')
       expect(labelId).toBeTruthy()
-      const labelEl = document.getElementById(labelId!)!
+      const labelEl = document.getElementById(labelId)!
       expect(labelEl.textContent).toBe(expectedLabel)
+      expect(document.getElementById(valueId)?.textContent).toBe(trigger.textContent)
       expect(labelEl.tagName).not.toBe('LABEL')
 
       await act(async () => trigger.click())
