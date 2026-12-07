@@ -38,46 +38,65 @@ func DecodeRedisUsageMessageWithHeaders(message string, fetchedAt time.Time) (en
 
 // queuedUsageDetail 对应 CPA Redis 队列中的单条 usage JSON payload。
 type queuedUsageDetail struct {
-	Timestamp            time.Time       `json:"timestamp"`
-	LatencyMS            int64           `json:"latency_ms"`
-	TTFTMS               *int64          `json:"ttft_ms"`
-	Source               string          `json:"source"`
-	AuthIndex            string          `json:"auth_index"`
-	ClientIP             *string         `json:"client_ip"`
-	ResolvedClientIP     *string         `json:"resolved_client_ip"`
-	XForwardedFor        *string         `json:"x_forwarded_for"`
-	UserAgent            *string         `json:"user_agent"`
-	Tokens               dto.TokenStats  `json:"tokens"`
-	Failed               bool            `json:"failed"`
-	Generate             *bool           `json:"generate"`
-	Provider             string          `json:"provider"`
-	Model                string          `json:"model"`
-	Alias                *string         `json:"alias"`
-	ResponseModel        string          `json:"response_model"`
-	ReasoningEffort      string          `json:"reasoning_effort"`
-	ServiceTier          string          `json:"service_tier"`
-	EffectiveServiceTier string          `json:"effective_service_tier"`
-	ResponseServiceTier  string          `json:"response_service_tier"`
-	ExecutorType         string          `json:"executor_type"`
-	Endpoint             string          `json:"endpoint"`
-	AuthType             string          `json:"auth_type"`
-	APIKey               string          `json:"api_key"`
-	IsNativeKey          *bool           `json:"is_native_key"`
-	AccessProvider       *string         `json:"access_provider"`
-	RequestID            string          `json:"request_id"`
-	ExecutionID          *string         `json:"execution_id"`
-	TraceID              *string         `json:"trace_id"`
-	SessionID            string          `json:"session_id"`
-	ParentSessionID      string          `json:"parent_session_id"`
-	NodeKind             *string         `json:"node_kind"`
-	IsFork               *bool           `json:"is_fork"`
-	IsCompaction         *bool           `json:"is_compaction"`
-	Stream               *bool           `json:"stream"`
-	Fail                 redisUsageFail  `json:"fail"`
-	ResponseHeaders      json.RawMessage `json:"response_headers"`
+	Timestamp            time.Time         `json:"timestamp"`
+	LatencyMS            int64             `json:"latency_ms"`
+	TTFTMS               *int64            `json:"ttft_ms"`
+	Source               string            `json:"source"`
+	AuthIndex            string            `json:"auth_index"`
+	ClientIP             *string           `json:"client_ip"`
+	ResolvedClientIP     *string           `json:"resolved_client_ip"`
+	XForwardedFor        *string           `json:"x_forwarded_for"`
+	UserAgent            *string           `json:"user_agent"`
+	Tokens               queuedUsageTokens `json:"tokens"`
+	Failed               bool              `json:"failed"`
+	Generate             *bool             `json:"generate"`
+	Provider             string            `json:"provider"`
+	Model                string            `json:"model"`
+	Alias                *string           `json:"alias"`
+	ResponseModel        string            `json:"response_model"`
+	ReasoningEffort      string            `json:"reasoning_effort"`
+	ServiceTier          string            `json:"service_tier"`
+	EffectiveServiceTier string            `json:"effective_service_tier"`
+	ResponseServiceTier  string            `json:"response_service_tier"`
+	ExecutorType         string            `json:"executor_type"`
+	Endpoint             string            `json:"endpoint"`
+	AuthType             string            `json:"auth_type"`
+	APIKey               string            `json:"api_key"`
+	IsNativeKey          *bool             `json:"is_native_key"`
+	AccessProvider       *string           `json:"access_provider"`
+	RequestID            string            `json:"request_id"`
+	ExecutionID          *string           `json:"execution_id"`
+	TraceID              *string           `json:"trace_id"`
+	SessionID            string            `json:"session_id"`
+	ParentSessionID      string            `json:"parent_session_id"`
+	NodeKind             *string           `json:"node_kind"`
+	IsFork               *bool             `json:"is_fork"`
+	IsCompaction         *bool             `json:"is_compaction"`
+	Stream               *bool             `json:"stream"`
+	Fail                 redisUsageFail    `json:"fail"`
+	ResponseHeaders      json.RawMessage   `json:"response_headers"`
 	// 保留原始 JSON，让不可用的可选 accounting 回退旧流程，而不把整条 usage 判成解码失败。
 	AccountingVersion json.RawMessage `json:"accounting_version"`
 	TokenBreakdown    json.RawMessage `json:"token_breakdown"`
+}
+
+// queuedUsageTokens 单独保留可选 TTL 字段的原始值，避免类型错误拒收整条 usage。
+type queuedUsageTokens struct {
+	dto.TokenStats
+	CacheCreation5m json.RawMessage `json:"cache_creation_5m_tokens"`
+	CacheCreation1h json.RawMessage `json:"cache_creation_1h_tokens"`
+}
+
+func decodeOptionalCacheTokens(raw json.RawMessage) *int64 {
+	if rawJSONMessageIsEmptyOrNull(raw) {
+		return nil
+	}
+	var value int64
+	if err := json.Unmarshal(raw, &value); err != nil {
+		// 无法解码的可选桶视为缺失，其他桶与剩余总量仍按正常规则计价。
+		return nil
+	}
+	return &value
 }
 
 type redisUsageFail struct {
@@ -156,52 +175,56 @@ func (d queuedUsageDetail) toUsageEvent(fetchedAt time.Time) entities.UsageEvent
 	if eventKey == "" {
 		eventKey = *d.ExecutionID
 	}
+	cache5m := decodeOptionalCacheTokens(d.Tokens.CacheCreation5m)
+	cache1h := decodeOptionalCacheTokens(d.Tokens.CacheCreation1h)
 	return entities.UsageEvent{
-		EventKey:             eventKey,
-		APIGroupKey:          apiGroupKey,
-		IsNativeKey:          d.IsNativeKey,
-		AccessProvider:       d.AccessProvider,
-		Provider:             strings.TrimSpace(d.Provider),
-		Endpoint:             strings.TrimSpace(d.Endpoint),
-		AuthType:             normalizeRedisAuthType(d.AuthType),
-		RequestID:            requestID,
-		ExecutionID:          d.ExecutionID,
-		TraceID:              d.TraceID,
-		SessionID:            strings.TrimSpace(d.SessionID),
-		ParentSessionID:      trimRedisOptionalString(&d.ParentSessionID),
-		NodeKind:             d.NodeKind,
-		IsFork:               d.IsFork,
-		IsCompaction:         d.IsCompaction,
-		ClientIP:             d.clientIP(),
-		XForwardedFor:        d.XForwardedFor,
-		UserAgent:            d.UserAgent,
-		Model:                model,
-		ModelAlias:           trimRedisOptionalString(d.Alias),
-		ResponseModel:        strings.TrimSpace(d.ResponseModel),
-		ReasoningEffort:      strings.TrimSpace(d.ReasoningEffort),
-		ServiceTier:          strings.TrimSpace(d.ServiceTier),
-		EffectiveServiceTier: strings.TrimSpace(d.EffectiveServiceTier),
-		ResponseServiceTier:  strings.TrimSpace(d.ResponseServiceTier),
-		ExecutorType:         strings.TrimSpace(d.ExecutorType),
-		Timestamp:            timestamp,
-		Source:               source,
-		AuthIndex:            authIndex,
-		Failed:               d.Failed,
-		StatusCode:           d.Fail.StatusCode,
-		Generate:             normalizeRedisGenerate(d.Generate, d.Failed, d.ExecutorType, d.Tokens),
-		Stream:               d.Stream,
-		LatencyMS:            max(d.LatencyMS, 0),
-		TTFTMS:               d.TTFTMS,
-		InputTokens:          d.Tokens.InputTokens,
-		OutputTokens:         d.Tokens.OutputTokens,
-		ReasoningTokens:      d.Tokens.ReasoningTokens,
-		CachedTokens:         d.Tokens.CachedTokens,
-		CacheReadTokens:      d.Tokens.CacheReadTokens,
-		CacheReadPresent:     d.Tokens.CacheReadPresent,
-		CacheCreationTokens:  d.Tokens.CacheCreationTokens,
-		TotalTokens:          d.Tokens.TotalTokens,
-		AccountingVersion:    d.AccountingVersion,
-		TokenBreakdown:       d.TokenBreakdown,
+		EventKey:              eventKey,
+		APIGroupKey:           apiGroupKey,
+		IsNativeKey:           d.IsNativeKey,
+		AccessProvider:        d.AccessProvider,
+		Provider:              strings.TrimSpace(d.Provider),
+		Endpoint:              strings.TrimSpace(d.Endpoint),
+		AuthType:              normalizeRedisAuthType(d.AuthType),
+		RequestID:             requestID,
+		ExecutionID:           d.ExecutionID,
+		TraceID:               d.TraceID,
+		SessionID:             strings.TrimSpace(d.SessionID),
+		ParentSessionID:       trimRedisOptionalString(&d.ParentSessionID),
+		NodeKind:              d.NodeKind,
+		IsFork:                d.IsFork,
+		IsCompaction:          d.IsCompaction,
+		ClientIP:              d.clientIP(),
+		XForwardedFor:         d.XForwardedFor,
+		UserAgent:             d.UserAgent,
+		Model:                 model,
+		ModelAlias:            trimRedisOptionalString(d.Alias),
+		ResponseModel:         strings.TrimSpace(d.ResponseModel),
+		ReasoningEffort:       strings.TrimSpace(d.ReasoningEffort),
+		ServiceTier:           strings.TrimSpace(d.ServiceTier),
+		EffectiveServiceTier:  strings.TrimSpace(d.EffectiveServiceTier),
+		ResponseServiceTier:   strings.TrimSpace(d.ResponseServiceTier),
+		ExecutorType:          strings.TrimSpace(d.ExecutorType),
+		Timestamp:             timestamp,
+		Source:                source,
+		AuthIndex:             authIndex,
+		Failed:                d.Failed,
+		StatusCode:            d.Fail.StatusCode,
+		Generate:              normalizeRedisGenerate(d.Generate, d.Failed, d.ExecutorType, d.Tokens.TokenStats),
+		Stream:                d.Stream,
+		LatencyMS:             max(d.LatencyMS, 0),
+		TTFTMS:                d.TTFTMS,
+		InputTokens:           d.Tokens.InputTokens,
+		OutputTokens:          d.Tokens.OutputTokens,
+		ReasoningTokens:       d.Tokens.ReasoningTokens,
+		CachedTokens:          d.Tokens.CachedTokens,
+		CacheReadTokens:       d.Tokens.CacheReadTokens,
+		CacheReadPresent:      d.Tokens.CacheReadPresent,
+		CacheCreationTokens:      d.Tokens.CacheCreationTokens,
+		CacheCreationShortTokens: cache5m,
+		CacheCreationLongTokens:  cache1h,
+		TotalTokens:           d.Tokens.TotalTokens,
+		AccountingVersion:     d.AccountingVersion,
+		TokenBreakdown:        d.TokenBreakdown,
 	}
 }
 
