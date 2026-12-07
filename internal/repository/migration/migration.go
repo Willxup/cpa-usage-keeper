@@ -110,6 +110,7 @@ const (
 	// migrationQuotaHistoryPersistedStats 为限额周期与百分比段增加持久化统计列，并扩展聚合水位表支持 quota_history。
 	migrationQuotaHistoryPersistedStats   = "20261125_quota_history_persisted_stats"
 	migrationAddUsageEventCacheTierTokens = "20261208_usage_event_cache_tier_tokens"
+	migrationAddTieredCacheWritePricing   = "20261208_tiered_cache_write_pricing"
 )
 
 type schemaMigration struct {
@@ -332,6 +333,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationUsageOverviewSixDimensions, run: usageOverviewSixDimensionsMigration, disableTransaction: true, destructive: true},
 		{version: migrationQuotaHistoryPersistedStats, run: addQuotaHistoryPersistedStatsMigration},
 		{version: migrationAddUsageEventCacheTierTokens, run: addUsageEventCacheTierTokensMigration},
+		{version: migrationAddTieredCacheWritePricing, run: addTieredCacheWritePricingMigration},
 	}
 }
 

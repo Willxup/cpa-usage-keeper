@@ -103,6 +103,7 @@ func TestOrderedMigrationsPreservesExecutionOrder(t *testing.T) {
 		"20261123_usage_overview_six_dimensions",
 		"20261125_quota_history_persisted_stats",
 		"20261208_usage_event_cache_tier_tokens",
+		"20261208_tiered_cache_write_pricing",
 	}
 	assertStringSlicesEqual(t, want, got)
 }
