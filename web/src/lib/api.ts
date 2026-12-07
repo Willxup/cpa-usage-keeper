@@ -207,11 +207,11 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
       headers.set(EMBED_SESSION_HEADER, embedSessionToken)
     }
   }
-  const response = await fetch(input, {
-    ...init,
-    credentials: 'include',
-    headers,
-  })
+  const transportOptions = { ...init, credentials: 'include' as const, headers }
+  // 仅 Demo 构建包含内存传输；正式产物继续直接使用原有 fetch。
+  const response = import.meta.env.MODE === 'demo'
+    ? await (await import('@/demo/transport')).demoTransport.request(input, transportOptions)
+    : await fetch(input, transportOptions)
   if (response.status === 503 && typeof window !== 'undefined') {
     try {
       const payload = await response.clone().json() as { code?: string }

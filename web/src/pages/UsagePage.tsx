@@ -2003,6 +2003,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   ) : (
     <DashboardHeader
       backToCPA={cpaManagementURL || undefined}
+      backToCPADisabled={import.meta.env.MODE === 'demo'}
       onLogout={handleRequestLogout}
       loggingOut={loggingOut}
       onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
@@ -2265,6 +2266,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onResultFilterChange={handleEventsResultFilterChange}
                   onImportOpen={handleEventsImportOpen}
                   onExport={handleEventsExport}
+                  importExportDisabled={import.meta.env.MODE === 'demo'}
                   onLoadMore={loadMoreEvents}
                   onVisibleColumnIdsChange={setEventsVisibleColumnIds}
                   onColumnOrderChange={setEventsColumnOrder}
@@ -2362,7 +2364,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               </>
             )}
 
-            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} onAuthRequired={onAuthRequired} />}
+            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} joinDisabled={import.meta.env.MODE === 'demo'} onAuthRequired={onAuthRequired} />}
             {activeTab === 'models' && (
               <div className={styles.settingsSections}>
                 <ModelCatalog ref={modelCatalogRef} catalog={modelCatalog} />

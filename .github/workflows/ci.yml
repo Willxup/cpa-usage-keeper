@@ -53,6 +53,8 @@ jobs:
               - '.github/workflows/ci.yml'
             frontend:
               - 'web/**'
+              - 'scripts/demo/**'
+              - '.github/workflows/demo.yml'
               - '.nvmrc'
               - 'README.md'
               - 'README.zh.md'
@@ -80,6 +82,8 @@ jobs:
               - '!cmd/**'
               - '!internal/**'
               - '!web/**'
+              - '!scripts/demo/**'
+              - '!.github/workflows/demo.yml'
               - '!Dockerfile'
               - '!.dockerignore'
               - '!.nvmrc'
@@ -173,6 +177,15 @@ jobs:
 
       - name: Build frontend
         run: npm --prefix ./web run build
+
+      - name: Check static demo
+        run: |
+          python3 -m unittest discover -s scripts/demo/test -p '*_test.py'
+          for zone in Asia/Shanghai America/Los_Angeles; do
+            TZ="$zone" npm --prefix ./web run test -- src/demo/test
+          done
+          npm --prefix ./web run build:demo
+          python3 scripts/demo/check.py --production web/dist --demo web/dist-demo
 
   container:
     needs: changes

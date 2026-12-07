@@ -1029,4 +1029,16 @@ describe('admin ranking', () => {
       expect(cards[2]!.querySelector('[data-ranking-podium-meta]')).toBeNull();
     }
   });
+
+  it('disables the join button without opening the modal when joinDisabled is true', async () => {
+    state = 'unregistered';
+    await act(async () => {
+      root.render(<RankingSection timezone="UTC" joinDisabled />);
+    });
+    const joinButton = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Join Leaderboard');
+    expect(joinButton).toBeDefined();
+    expect(joinButton!.disabled).toBe(true);
+    await act(async () => joinButton!.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
 });

@@ -9,10 +9,12 @@ export type { RankingHandle } from './RankingLeaderboardCard';
 export function RankingSection({
   ref,
   timezone,
+  joinDisabled = false,
   onAuthRequired,
 }: {
   ref?: Ref<RankingHandle>;
   timezone?: string;
+  joinDisabled?: boolean;
   onAuthRequired?: () => void;
 }) {
   const board = useRef<RankingHandle>(null);
@@ -30,7 +32,7 @@ export function RankingSection({
       catalog={catalog}
       onAuthRequired={onAuthRequired}
       highlightClientId={seat?.status === 'active' || seat?.status === 'disabled' ? seat.client_id : undefined}
-      action={<RankingParticipationCard status={status} catalog={catalog} timezone={timezone} refresh={refresh} onAuthRequired={onAuthRequired} />}
+      action={<RankingParticipationCard status={status} catalog={catalog} timezone={timezone} joinDisabled={joinDisabled} refresh={refresh} onAuthRequired={onAuthRequired} />}
     />
   </div>;
 }
