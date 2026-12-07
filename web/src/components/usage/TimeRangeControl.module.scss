@@ -1046,10 +1046,10 @@
 
 .mobileRangeModal {
   width: min(430px, calc(100% - 24px));
+}
 
-  :global(.modal-body) {
-    padding: 18px;
-  }
+.mobileRangeModalBody {
+  padding: 18px;
 }
 
 @media (prefers-reduced-motion: reduce) {

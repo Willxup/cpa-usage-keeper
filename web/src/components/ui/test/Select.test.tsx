@@ -306,3 +306,164 @@ it('follows its anchor when layout moves it without resizing the trigger or view
     vi.restoreAllMocks();
   }
 });
+
+describe('Select pill geometry, sizes, and variants', () => {
+  it('uses pill radius, focus-visible ring, invalid ring, subtle/ghost variants, and modal-popover z-index in styles', () => {
+    expect(selectCSS).toMatch(/\.trigger\s*\{[^}]*border-radius:\s*var\(--keeper-radius-pill\);/);
+    expect(selectCSS).toMatch(/\.trigger\s*\{[^}]*box-shadow:\s*none;/);
+    expect(selectCSS).toMatch(/\.trigger:focus-visible\s*\{[^}]*box-shadow:\s*var\(--keeper-focus-ring\);/);
+    expect(selectCSS).toMatch(/\.trigger\[aria-invalid=true\]\s*\{[^}]*border-color:\s*var\(--danger-color\);/);
+    expect(selectCSS).toMatch(/\.trigger\[aria-invalid=true\]:focus-visible[\s\S]*?box-shadow:\s*var\(--keeper-error-ring\);/);
+    expect(selectCSS).toMatch(/\.sizeSm\s*\{[^}]*height:\s*var\(--keeper-control-height-sm\);/);
+    expect(selectCSS).toMatch(/\.sizeMd\s*\{[^}]*height:\s*var\(--keeper-control-height-md\);/);
+    expect(selectCSS).toMatch(/\.sizeLg\s*\{[^}]*height:\s*var\(--keeper-control-height-lg\);/);
+    expect(selectCSS).toMatch(/\.variantSubtle\s*\{[^}]*background-color:\s*var\(--keeper-surface-subtle\);/);
+    expect(selectCSS).toMatch(/\.variantGhost\s*\{[^}]*border-color:\s*transparent;[^}]*background-color:\s*transparent;/);
+    expect(selectCSS).toMatch(/\.dropdown\s*\{[^}]*z-index:\s*var\(--keeper-z-modal-popover\);/);
+    expect(selectCSS).toMatch(/\.touchSearchInput\s*\{[^}]*height:\s*calc\(44px\s*\/\s*var\(--search-scale\)\);[^}]*font-size:\s*16px;/);
+  });
+
+  it('applies size tiers, variants, aria-invalid, and triggerClassName cleanly across button and searchable modes', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <Select
+          value="a"
+          options={[{ value: 'a', label: 'Alpha' }]}
+          onChange={vi.fn()}
+          size="sm"
+          variant="subtle"
+          triggerClassName="custom-trigger"
+          ariaInvalid
+        />,
+      ));
+      const button = container.querySelector<HTMLButtonElement>('button')!;
+      expect(button.className).toContain(styles.sizeSm);
+      expect(button.className).toContain(styles.variantSubtle);
+      expect(button.className).toContain('custom-trigger');
+      expect(button.getAttribute('aria-invalid')).toBe('true');
+
+      await act(async () => root.render(
+        <Select
+          value="a"
+          options={[{ value: 'a', label: 'Alpha' }]}
+          onChange={vi.fn()}
+          size="lg"
+          variant="ghost"
+          triggerClassName="nav-trigger"
+          search={{ placeholder: 'Find', noResultsText: 'None' }}
+        />,
+      ));
+      const combobox = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      const closedClassName = combobox.className;
+      expect(closedClassName).toContain(styles.sizeLg);
+      expect(closedClassName).toContain(styles.variantGhost);
+      expect(closedClassName).toContain(styles.searchInput);
+      expect(closedClassName).toContain('nav-trigger');
+      await act(async () => combobox.click());
+      expect(combobox.getAttribute('aria-expanded')).toBe('true');
+      expect(combobox.className).toBe(closedClassName);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('keeps touchSearchInput isolated from outer size and variant overrides', async () => {
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const media = matchMedia(query);
+      Object.defineProperty(media, 'matches', { value: query === '(pointer: coarse)' });
+      return media;
+    });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <Select
+          value="a"
+          options={[{ value: 'a', label: 'Alpha' }]}
+          onChange={vi.fn()}
+          size="lg"
+          variant="subtle"
+          triggerClassName="outer-trigger"
+          search={{ placeholder: 'Find', noResultsText: 'None' }}
+        />,
+      ));
+      const trigger = container.querySelector<HTMLButtonElement>('button')!;
+      expect(trigger.className).toContain(styles.sizeLg);
+      expect(trigger.className).toContain(styles.variantSubtle);
+      expect(trigger.className).toContain('outer-trigger');
+
+      await act(async () => trigger.click());
+      const touchInput = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      expect(touchInput.className).toContain(styles.touchSearchInput);
+      expect(touchInput.className).not.toContain(styles.sizeLg);
+      expect(touchInput.className).not.toContain(styles.variantSubtle);
+      expect(touchInput.className).not.toContain('outer-trigger');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('forwards ariaLabelledBy to the popup listbox while preserving explicit ariaLabel precedence', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <div>
+          <span id="field-heading">Pricing source</span>
+          <Select
+            value="a"
+            options={[{ value: 'a', label: 'Models.dev' }]}
+            onChange={vi.fn()}
+            ariaLabelledBy="field-heading"
+          />
+        </div>,
+      ));
+      await act(async () => container.querySelector('button')!.click());
+      const standardListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(standardListbox.getAttribute('aria-labelledby')).toBe('field-heading');
+      expect(standardListbox.getAttribute('aria-label')).toBeNull();
+
+      await act(async () => root.render(
+        <div>
+          <span id="search-heading">Model</span>
+          <Select
+            value="a"
+            options={[{ value: 'a', label: 'Alpha' }]}
+            onChange={vi.fn()}
+            ariaLabelledBy="search-heading"
+            search={{ placeholder: 'Find', noResultsText: 'None' }}
+          />
+        </div>,
+      ));
+      await act(async () => container.querySelector<HTMLInputElement>('input[role="combobox"]')!.click());
+      const searchListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(searchListbox.getAttribute('aria-labelledby')).toBe('search-heading');
+
+      await act(async () => root.render(
+        <Select
+          value="a"
+          options={[{ value: 'a', label: 'Alpha' }]}
+          onChange={vi.fn()}
+          ariaLabel="Rows per page: 10"
+          ariaLabelledBy="ignored-heading"
+        />,
+      ));
+      await act(async () => container.querySelector('button')!.click());
+      const explicitListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(explicitListbox.getAttribute('aria-label')).toBe('Rows per page: 10');
+      expect(explicitListbox.getAttribute('aria-labelledby')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});

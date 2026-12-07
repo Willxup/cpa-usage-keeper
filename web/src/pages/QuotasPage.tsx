@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyViewerShell } from '@/features/key-viewer/KeyViewerShell';
-import type { KeyViewerPath } from '@/features/key-viewer/navigation';
+import { KeyViewerShell, type KeyViewerPageProps } from '@/features/key-viewer/KeyViewerShell';
 import { ApiError, fetchQuotas } from '@/lib/api';
-import type { AuthSessionAPIKeySummary, ViewerQuotaAccount, ViewerQuotaResponse } from '@/lib/types';
+import type { ViewerQuotaAccount, ViewerQuotaResponse } from '@/lib/types';
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import { CredentialSubscriptionBadge } from '@/components/usage/credentials/CredentialSubscriptionBadge';
 import { resolveCredentialSubscriptionBadge } from '@/components/usage/credentials/credentialSubscription';
@@ -20,11 +19,7 @@ import { CredentialSectionShell } from '@/components/usage/credentials/Credentia
 import styles from './QuotasPage.module.scss';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 
-export function QuotasPage({ apiKey, onNavigate, onAuthRequired }: {
-  apiKey?: AuthSessionAPIKeySummary;
-  onNavigate: (path: KeyViewerPath) => void;
-  onAuthRequired?: () => void;
-}) {
+export function QuotasPage({ rankingEnabled, apiKey, onNavigate, onAuthRequired }: KeyViewerPageProps) {
   const { t } = useTranslation();
   const [data, setData] = useState<ViewerQuotaResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -83,7 +78,7 @@ export function QuotasPage({ apiKey, onNavigate, onAuthRequired }: {
       {accounts.length > 0 && <QuotaAccounts accounts={accounts} clockOffset={clockOffset} />}
     </div>;
 
-  return <KeyViewerShell activePage="quota" apiKey={apiKey} onNavigate={onNavigate} onAuthRequired={onAuthRequired}
+  return <KeyViewerShell activePage="quota" rankingEnabled={rankingEnabled} apiKey={apiKey} onNavigate={onNavigate} onAuthRequired={onAuthRequired}
     onRefresh={() => void refresh()} refreshing={loading} refreshDisabled={loading}>{content}</KeyViewerShell>;
 }
 

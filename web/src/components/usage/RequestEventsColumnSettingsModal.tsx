@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { SwitchControl } from '@/components/ui/SwitchControl';
 import { IconGripVertical } from '@/components/ui/icons';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './RequestEvents.module.scss';
 import {
   moveRequestEventColumnId,
   normalizeRequestEventColumnOrder,
@@ -420,6 +420,7 @@ export function RequestEventsColumnSettingsModal({
       onClose={onClose}
       width={560}
       className={styles.requestEventsColumnSettingsModal}
+      bodyClassName={styles.requestEventsColumnSettingsModalBody}
       footer={(
         <>
           <Button

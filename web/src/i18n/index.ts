@@ -1,4 +1,5 @@
 import i18n from 'i18next';
+import { rankingEn, rankingZh, rankingTw } from './ranking';
 import { initReactI18next } from 'react-i18next';
 
 const LANGUAGE_STORAGE_KEY = 'cpa-usage-keeper-language';
@@ -20,12 +21,14 @@ const getInitialLanguage = (): SupportedLanguage => {
 const resources = {
   en: {
     translation: {
+      ranking: rankingEn,
       common: {
         loading: 'Loading...',
         save: 'Save',
         apply: 'Apply',
         back: 'Back',
         cancel: 'Cancel',
+        confirm: 'Confirm',
         edit: 'Edit',
         delete: 'Delete',
         close: 'Close',
@@ -225,6 +228,7 @@ const resources = {
         tab_events: 'Request Events',
         tab_credentials: 'Credentials',
         tab_ai_provider: 'AI Provider',
+        tab_ranking: 'Ranking',
         tab_settings: 'Settings',
         tab_models: 'Models',
         models_catalog_title: 'Models',
@@ -604,6 +608,7 @@ const resources = {
         credentials_quota_history_efficiency: 'Per 1%',
         credentials_quota_history_cycle_total: '{{requests}} requests · {{tokens}} Token · {{cost}}',
         credentials_quota_history_cost_missing: 'Price unavailable',
+        credentials_quota_history_cost_incomplete: 'Some models lack pricing',
         credentials_activity_title: 'Recent activity',
         credentials_models_title: 'Model usage',
         credentials_models_range: 'Model usage range',
@@ -614,7 +619,7 @@ const resources = {
         credentials_models_share: '{{percent}}%',
         credentials_models_empty: 'No aggregated usage yet.',
         credentials_models_load_failed: 'Failed to load model usage.',
-        credentials_models_cost_incomplete: 'Pricing is incomplete. Only calculated costs are shown; zero does not mean free.',
+        credentials_models_cost_incomplete: 'Some requests lack pricing',
         credentials_models_input: 'Input',
         credentials_models_cache_read: 'Cache read',
         credentials_models_cache_write: 'Cache write',
@@ -1090,12 +1095,14 @@ const resources = {
   },
   zh: {
     translation: {
+      ranking: rankingZh,
       common: {
         loading: '加载中...',
         save: '保存',
         apply: '应用',
         back: '返回',
         cancel: '取消',
+        confirm: '确认',
         edit: '编辑',
         delete: '删除',
         close: '关闭',
@@ -1295,6 +1302,7 @@ const resources = {
         tab_events: '请求事件',
         tab_credentials: '认证文件',
         tab_ai_provider: 'AI 供应商',
+        tab_ranking: '排行',
         tab_settings: '设置',
         tab_models: '模型',
         models_catalog_title: '模型',
@@ -1674,6 +1682,7 @@ const resources = {
         credentials_quota_history_efficiency: '每 1%',
         credentials_quota_history_cycle_total: '{{requests}} 次请求 · {{tokens}} Token · {{cost}}',
         credentials_quota_history_cost_missing: '价格缺失',
+        credentials_quota_history_cost_incomplete: '部分模型未配置价格',
         credentials_activity_title: '最近运行',
         credentials_models_title: '模型用量',
         credentials_models_range: '模型用量时间范围',
@@ -1684,7 +1693,7 @@ const resources = {
         credentials_models_share: '{{percent}}%',
         credentials_models_empty: '暂无已汇总用量。',
         credentials_models_load_failed: '模型用量加载失败。',
-        credentials_models_cost_incomplete: '价格不完整，仅显示已计算费用；零金额不代表免费。',
+        credentials_models_cost_incomplete: '部分请求未配置价格',
         credentials_models_input: '输入',
         credentials_models_cache_read: '缓存读',
         credentials_models_cache_write: '缓存写',
@@ -2160,12 +2169,14 @@ const resources = {
   },
   'zh-TW': {
     translation: {
+      ranking: rankingTw,
       common: {
         loading: '載入中...',
         save: '儲存',
         apply: '套用',
         back: '返回',
         cancel: '取消',
+        confirm: '確認',
         edit: '編輯',
         delete: '刪除',
         close: '關閉',
@@ -2365,6 +2376,7 @@ const resources = {
         tab_events: '請求事件',
         tab_credentials: '認證檔案',
         tab_ai_provider: 'AI 供應商',
+        tab_ranking: '排行',
         tab_settings: '設定',
         tab_models: '模型',
         models_catalog_title: '模型',
@@ -2744,6 +2756,7 @@ const resources = {
         credentials_quota_history_efficiency: '每 1%',
         credentials_quota_history_cycle_total: '{{requests}} 次請求 · {{tokens}} Token · {{cost}}',
         credentials_quota_history_cost_missing: '價格缺失',
+        credentials_quota_history_cost_incomplete: '部分模型未配置價格',
         credentials_activity_title: '最近運行',
         credentials_models_title: '模型用量',
         credentials_models_range: '模型用量時間範圍',
@@ -2754,7 +2767,7 @@ const resources = {
         credentials_models_share: '{{percent}}%',
         credentials_models_empty: '暫無已彙總用量。',
         credentials_models_load_failed: '模型用量載入失敗。',
-        credentials_models_cost_incomplete: '價格不完整，僅顯示已計算費用；零金額不代表免費。',
+        credentials_models_cost_incomplete: '部分請求未配置價格',
         credentials_models_input: '輸入',
         credentials_models_cache_read: '快取讀',
         credentials_models_cache_write: '快取寫',

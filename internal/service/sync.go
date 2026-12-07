@@ -611,7 +611,6 @@ func logCommittedTokenProcessingEvents(items []normalizedUsageEvent) {
 			// unresolved 行尚未入库，重试期间不得提前输出或重复事件级 Token 告警。
 			continue
 		}
-		// 只为已提交的纠正、未解决冲突、溢出或真正未注册 executor 输出事件级日志。
 		logTokenProcessingEvent(item)
 	}
 }
@@ -646,11 +645,12 @@ func applyTokenProcessResult(event entities.UsageEvent, result tokenprocessor.Pr
 }
 
 func logTokenProcessingEvent(item normalizedUsageEvent) {
-	// normalized 和常规 compatibility 是高频正常路径，只进入批次计数，避免逐事件 warning 噪音。
+	// 未注册 executor 已有通过校验的 breakdown 时，路由信息只进入批次统计。
 	requiresAttention := item.result.Outcome == tokenprocessor.TokenOutcomeCorrected ||
 		item.result.Outcome == tokenprocessor.TokenOutcomeAmbiguous ||
 		item.result.Outcome == tokenprocessor.TokenOutcomeOverflow ||
-		(item.resolution != nil && item.resolution.UnknownExecutor())
+		(item.resolution != nil && item.resolution.UnknownExecutor() &&
+			item.resolution.EvidenceSource() != tokenprocessor.EvidenceTokenBreakdown)
 	if !requiresAttention {
 		return
 	}
@@ -670,7 +670,6 @@ func logTokenProcessingEvent(item normalizedUsageEvent) {
 	if item.resolution.EvidenceSource() == tokenprocessor.EvidenceIdentity && item.resolution.IdentityType() != "" {
 		fields["identity_type"] = item.resolution.IdentityType()
 	}
-	// corrected/ambiguous/overflow 与真正新 executor 都需要维护者处理，因此在事务提交后只输出一次 Warn。
 	logrus.WithFields(fields).Warn("redis usage token event requires attention")
 }
 

@@ -4,9 +4,12 @@ import { describe, expect, it } from 'vitest'
 const drawerStyles = readFileSync(new URL('../CredentialDetailDrawer.module.scss', import.meta.url), 'utf8')
 
 describe('CredentialDetailDrawer styles', () => {
-  it('keeps the drawer vertical scrollbar present while model usage changes between loading and results', () => {
-    const drawer = drawerStyles.match(/\.drawer\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
-    expect(drawer).toMatch(/:global\(\.modal-body\)\s*\{[^}]*overflow-y:\s*scroll\s*;/)
+  it('keeps the drawer vertical scrollbar present via Modal body slot without global modal or button overrides', () => {
+    const drawerBody = drawerStyles.match(/\.drawerBody\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(drawerBody).toMatch(/overflow-y:\s*scroll\s*;/)
+    expect(drawerStyles).not.toMatch(/:global\(\.modal-/)
+    expect(drawerStyles).not.toMatch(/:global\(\.btn\b/)
+    expect(drawerStyles).not.toMatch(/:global\(\.loading-spinner/)
   })
 
   it('keeps four cumulative cards on desktop and two on mobile', () => {

@@ -1,0 +1,48 @@
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.content {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.info {
+  background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-secondary));
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.warning {
+  background: var(--keeper-notice-warning-bg);
+  border-color: var(--keeper-notice-warning-border);
+  color: var(--keeper-notice-warning-text);
+}
+
+.danger {
+  background: var(--failure-badge-bg);
+  border-color: var(--failure-badge-border);
+  color: var(--failure-badge-text);
+}
+
+.success {
+  background: color-mix(in srgb, var(--success-color) 11%, var(--bg-secondary));
+  border-color: var(--success-badge-border);
+  color: var(--success-badge-text);
+}

@@ -1,6 +1,6 @@
 # LedgiFi Keeper patch
 
-Upstream base: v2.1.2 (`047ae17d6df33e643af054a47433ac7aec4179aa`).
+Upstream base: v2.2.1 (`ee142df20b04b90d5acf7749e1eff02f932e1113`).
 See [feature scope and maintenance](docs/api-key-viewer-quotas.md).
 
 Keep this patch narrow: quota freshness and a timeline alongside upstream admin

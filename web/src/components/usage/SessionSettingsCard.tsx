@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { Modal } from '@/components/ui/Modal';
 import { IconCheck, IconPencil, IconX } from '@/components/ui/icons';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { AuthManagedSessionItem } from '@/lib/types';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './SessionSettingsCard.module.scss';
 
 export interface SessionSettingsCardProps {
   sessions: AuthManagedSessionItem[];
@@ -302,26 +302,21 @@ export function SessionSettingsCard({ sessions, loading = false, revokingId = nu
           </div>
         )}
       </div>
-      {confirmationKeys && confirmingSession && (
-        <Modal
-          open={Boolean(confirmingSession)}
-          title={t(confirmationKeys.titleKey)}
-          onClose={() => setConfirmingSession(null)}
-          closeDisabled={confirmingRevoking}
-          footer={
-            <>
-              <Button type="button" variant="secondary" appearance="action" onClick={() => setConfirmingSession(null)} disabled={confirmingRevoking}>
-                {t('common.cancel')}
-              </Button>
-              <Button type="button" variant="danger" appearance="action" onClick={() => void handleConfirmLogout()} loading={confirmingRevoking}>
-                {confirmingRevoking ? t('usage_stats.session_settings_logging_out') : t(confirmationKeys.confirmKey)}
-              </Button>
-            </>
-          }
-        >
-          <p className={styles.sessionSettingsConfirmText}>{t(confirmationKeys.bodyKey, { label: confirmingLabel })}</p>
-        </Modal>
-      )}
+      <ConfirmModal
+        open={Boolean(confirmingSession && confirmationKeys)}
+        title={confirmationKeys ? t(confirmationKeys.titleKey) : ''}
+        description={confirmationKeys ? t(confirmationKeys.bodyKey, { label: confirmingLabel }) : undefined}
+        cancelText={t('common.cancel')}
+        confirmText={confirmingRevoking
+          ? t('usage_stats.session_settings_logging_out')
+          : confirmationKeys
+            ? t(confirmationKeys.confirmKey)
+            : t('common.confirm')}
+        confirmVariant="danger"
+        loading={confirmingRevoking}
+        onClose={() => setConfirmingSession(null)}
+        onConfirm={handleConfirmLogout}
+      />
     </Card>
   );
 }

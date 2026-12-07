@@ -16,9 +16,9 @@ describe('App usage-page route authorization', () => {
 
   it('requires the session quota capability for direct quota navigation', () => {
     expect(getRoleTargetPath('api_key_viewer', '/quotas')).toBe('/key-overview');
-    expect(getRoleTargetPath('api_key_viewer', '/quotas', true)).toBe('/quotas');
+    expect(getRoleTargetPath('api_key_viewer', '/quotas', false, true)).toBe('/quotas');
     expect(getRoleTargetPath('admin', '/quotas')).toBe('/');
-    expect(shouldNormalizeRolePath('api_key_viewer', '/quotas', true)).toBe(false);
+    expect(shouldNormalizeRolePath('api_key_viewer', '/quotas', false, true)).toBe(false);
     expect(shouldNormalizeRolePath('api_key_viewer', '/quotas')).toBe(true);
   });
 

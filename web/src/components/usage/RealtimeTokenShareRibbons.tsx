@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { RealtimeUsageTopItem } from '@/lib/types';
 import { calculateCacheReadRate, formatCompactNumber, formatFixedTwoDecimals, formatUsd } from '@/utils/usage';
 import { USAGE_CHART_COMPOSITION_COLORS } from '@/utils/usage/chartConfig';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewRealtime.module.scss';
 
 const OTHER_COLOR = { base: '#94a3b8', light: '#cbd5e1' };
 const LIGHT_SHARE_TEXT_COLORS = ['#235ee7', '#0f766e', '#7c3aed', '#a84d08', '#0e7490', '#be123c'] as const;

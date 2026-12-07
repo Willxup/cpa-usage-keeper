@@ -1,6 +1,7 @@
 package cpa
 
 const (
+	cpaManagementServerIDEndpoint            = "/v8/management/server/server-id"
 	cpaManagementCredentialsEndpoint         = "/v8/management/credentials"
 	cpaManagementCredentialsDownloadEndpoint = "/v8/management/credentials/download"
 	cpaManagementCredentialsStatusEndpoint   = "/v8/management/credentials/status"

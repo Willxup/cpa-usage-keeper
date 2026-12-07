@@ -63,8 +63,11 @@ it('shows quota freshness and the timeline alongside upstream Credential cards a
   expect(container.querySelector('[data-quota-reset-countdown]')?.textContent).toContain('3s');
   expect(api.fetchUsageQuotaCache).toHaveBeenCalledTimes(1);
   expect(renderHealth).toHaveBeenCalled();
+  // Let upstream's first-reveal transition settle before measuring clock-only renders.
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(container.querySelector('[data-quota-reset-countdown]')?.textContent).toContain('2s');
   renderHealth.mockClear();
-  await act(async () => vi.advanceTimersByTime(3000));
+  await act(async () => vi.advanceTimersByTime(2000));
   expect(renderHealth).not.toHaveBeenCalled();
   expect(container.querySelector('[data-quota-reset-countdown]')?.textContent).toContain('Awaiting update');
   expect(container.querySelector('[data-quota-freshness]')?.getAttribute('data-status')).toBe('stale');

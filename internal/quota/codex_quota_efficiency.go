@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
 	repositorydto "cpa-usage-keeper/internal/repository/dto"
 
@@ -42,8 +41,12 @@ type CodexQuotaHistoryResponse struct {
 
 // CodexQuotaHistoryWindow 以角色稳定表达窗口，并携带该角色最新的周期标题。
 type CodexQuotaHistoryWindow struct {
-	// WindowRole 是 primary 或 secondary。
+	// WindowRole 是共享 API 的窗口角色键（如 primary/secondary/gemini_5h/weekly）。
 	WindowRole string `json:"window_role"`
+	// GroupKey 是分池渠道的模型池键；单池渠道省略。
+	GroupKey string `json:"group_key,omitempty"`
+	// GroupLabel 是分池渠道的详情页短池名；单池渠道省略。
+	GroupLabel string `json:"group_label,omitempty"`
 	// WindowKind 是 five_hour/weekly/monthly 友好分类；未知窗口省略。
 	WindowKind *string `json:"window_kind,omitempty"`
 	// WindowSeconds 是该角色最近观察到的窗口长度，只用于前端周期标题。
@@ -79,6 +82,10 @@ type CodexQuotaHistoryCycle struct {
 	LastRemainingPercent  *int `json:"last_remaining_percent"`
 	// ObservationCount 是周期内所有百分比段的累计采样次数。
 	ObservationCount int64 `json:"observation_count"`
+	// UsageReady 表示该周期已完成至少一次后台持久化结算；false 时前端应显示占位符而非 0。
+	UsageReady bool `json:"usage_ready"`
+	// CostStale 表示显式价格重算中断导致费用未对齐；true 时隐藏金额，false 且 cost_available=false 时显示已算金额加缺价星号。
+	CostStale bool `json:"cost_stale,omitempty"`
 	// Usage 包含稳定段在内的整个周期 UsageEvent 已存费用与 Token 总量。
 	Usage CodexQuotaHistoryUsage `json:"usage"`
 	// Transitions 只列真实相邻剩余百分比变化，不补造跨档中间点。
@@ -99,6 +106,8 @@ type CodexQuotaHistoryTransition struct {
 	IntervalStartedAt time.Time `json:"interval_started_at"`
 	// IntervalEndedAt 是后一百分比首次出现时间，属于统计区间且只归前一次下降。
 	IntervalEndedAt time.Time `json:"interval_ended_at"`
+	// UsageReady 表示该下降区间已完成持久化结算；false 时不参与图表与估算。
+	UsageReady bool `json:"usage_ready"`
 	// Usage 是该观察间隔内的请求、Token 与已存费用。
 	Usage CodexQuotaHistoryUsage `json:"usage"`
 	// TokensPerPoint 是区间总 Token 除以真实下降百分点。
@@ -150,8 +159,8 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 	}
 	if request.WindowRole != nil {
 		role := strings.ToLower(strings.TrimSpace(*request.WindowRole))
-		if role != string(entities.CodexQuotaWindowRolePrimary) && role != string(entities.CodexQuotaWindowRoleSecondary) {
-			return response, fmt.Errorf("%w: window_role must be primary or secondary", ErrValidation)
+		if role == "" {
+			return response, fmt.Errorf("%w: window_role must not be empty", ErrValidation)
 		}
 		request.WindowRole = &role
 	}
@@ -164,8 +173,13 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		return response, fmt.Errorf("get codex quota history identity: %w", err)
 	}
 	provider := normalizeIdentityType(identity.Type)
-	if provider != "codex" && provider != "claude" {
-		return response, fmt.Errorf("%w: %s", ErrUnsupportedType, normalizeIdentityType(identity.Type))
+	if _, ok := repositorydto.LookupQuotaHistoryProvider(provider); !ok {
+		return response, fmt.Errorf("%w: %s", ErrUnsupportedType, provider)
+	}
+	if request.WindowRole != nil {
+		if _, ok := repositorydto.QuotaWindowSpecByRole(provider, *request.WindowRole); !ok {
+			return response, fmt.Errorf("%w: invalid window_role %q for %s", ErrValidation, *request.WindowRole, provider)
+		}
 	}
 
 	// now 在方法入口固定一次，当前周期截点和响应时间保持一致。
@@ -209,6 +223,8 @@ func codexQuotaHistoryResponseFromRepository(history repositorydto.CodexQuotaEff
 func codexQuotaHistoryWindowFromRepository(window repositorydto.CodexQuotaEfficiencyWindow) CodexQuotaHistoryWindow {
 	return CodexQuotaHistoryWindow{
 		WindowRole:      window.WindowRole,
+		GroupKey:        window.GroupKey,
+		GroupLabel:      window.GroupLabel,
 		WindowKind:      cloneCodexQuotaHistoryString(window.WindowKind),
 		WindowSeconds:   window.WindowSeconds,
 		HasCurrentCycle: window.HasCurrentCycle,
@@ -238,6 +254,8 @@ func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficien
 		FirstRemainingPercent: cloneCodexQuotaHistoryInt(cycle.FirstRemainingPercent),
 		LastRemainingPercent:  cloneCodexQuotaHistoryInt(cycle.LastRemainingPercent),
 		ObservationCount:      cycle.ObservationCount,
+		UsageReady:            cycle.UsageReady,
+		CostStale:             cycle.CostStale,
 		Usage:                 codexQuotaHistoryUsageFromRepository(cycle.Usage),
 		Transitions:           make([]CodexQuotaHistoryTransition, 0, len(cycle.Transitions)),
 	}
@@ -249,6 +267,7 @@ func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficien
 			IsDirect:              transition.IsDirect,
 			IntervalStartedAt:     transition.IntervalStartedAt,
 			IntervalEndedAt:       transition.IntervalEndedAt,
+			UsageReady:            transition.UsageReady,
 			Usage:                 codexQuotaHistoryUsageFromRepository(transition.Usage),
 			TokensPerPoint:        transition.TokensPerPoint,
 			CostPerPoint:          transition.CostPerPoint,

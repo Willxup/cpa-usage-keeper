@@ -96,13 +96,19 @@ func TestPricingModelOptionsMergeCPAAndLocalModelsOrFallBack(t *testing.T) {
 		fetcher stubModelsFetcher
 		want    []string
 	}{
-		{"merge", stubModelsFetcher{result: &response.ModelsResult{Payload: models.ModelsResponse{Data: []models.ModelInfo{{ID: "zeta-model"}, {ID: " local-model "}, {ID: "zeta-model"}}}}}, []string{"local-model", "zeta-model"}},
+		{"merge", stubModelsFetcher{result: &response.ModelsResult{Payload: models.ModelsResponse{Data: []models.ModelInfo{{ID: "zeta-model"}, {ID: " local-model "}, {ID: "cpa-listed-but-failed-locally"}, {ID: "zeta-model"}}}}}, []string{"cpa-listed-but-failed-locally", "local-model", "zeta-model"}},
 		{"CPA failure", stubModelsFetcher{err: errors.New("CPA unavailable")}, []string{"local-model"}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			db := openUsageServiceTestDatabase(t)
-			if err := db.Create(&entities.UsageEvent{EventKey: "local-model-event", Model: "local-model"}).Error; err != nil {
-				t.Fatal(err)
+			for _, event := range []entities.UsageEvent{
+				{EventKey: "local-model-event", Model: "local-model", Failed: false},
+				{EventKey: "failed-typo-model-event", Model: "typo-nonexistent-model", Failed: true},
+				{EventKey: "cpa-listed-failed-event", Model: "cpa-listed-but-failed-locally", Failed: true},
+			} {
+				if err := db.Create(&event).Error; err != nil {
+					t.Fatal(err)
+				}
 			}
 			provider := newPricingTestProvider(t, db, emptyPricingCatalogForTest(), testCase.fetcher)
 			got, err := provider.ListUsedModels(context.Background())

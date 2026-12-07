@@ -619,6 +619,7 @@ export function TimeRangeControl({
         title={ariaLabel}
         width="min(430px, calc(100% - 24px))"
         className={styles.mobileRangeModal}
+        bodyClassName={styles.mobileRangeModalBody}
       >
         <div className={styles.mobileCurrentRange}>{currentLabel}</div>
         {panel}

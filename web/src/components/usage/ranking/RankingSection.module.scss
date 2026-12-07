@@ -1,0 +1,1242 @@
+@use '@/styles/variables' as *;
+@use '@/styles/mixins' as *;
+
+$spring-ease: $ease-spring;
+
+.section {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.card {
+  // Top 1 紫红、Top 2 琥珀黄、Top 3 天蓝靛
+  --rank1-c1: #f43f5e;
+  --rank1-c2: #8b5cf6;
+  --rank1-soft: rgba(168, 85, 247, 0.14);
+
+  --rank2-c1: #f59e0b;
+  --rank2-c2: #fb923c;
+  --rank2-soft: rgba(245, 158, 11, 0.14);
+
+  --rank3-c1: #0ea5e9;
+  --rank3-c2: #6366f1;
+  --rank3-soft: rgba(14, 165, 233, 0.13);
+
+  --podium-surface: #ffffff;
+
+  min-width: 0;
+  height: auto;
+  min-height: auto;
+  overflow: visible;
+}
+
+:global([data-theme='dark']) .card {
+  --rank1-soft: rgba(167, 139, 250, 0.18);
+  --rank2-soft: rgba(245, 158, 11, 0.18);
+  --rank3-soft: rgba(56, 189, 248, 0.16);
+  --podium-surface: #252321;
+}
+
+.card :global(.keeper-card-title) {
+  white-space: nowrap;
+}
+
+.card:global(.card-flush) > :global(.card-header) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 12px;
+  border-bottom: 0;
+}
+
+.card > :global(.card-header) > :global(.keeper-card-actions) {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.meta {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+// 全部头像统一为正圆。
+.avatar {
+  display: inline-block;
+  border-radius: 50%;
+  flex: none;
+  background: var(--bg-tertiary);
+  object-fit: cover;
+}
+
+// 本实例无框胶囊与实时绿光呼吸点
+.instanceBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px 0 7px;
+  border: 0;
+  border-radius: $radius-full;
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--success-badge-text);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:global([data-theme='dark']) .instanceBadge {
+  background: rgba(16, 185, 129, 0.18);
+}
+
+.liveDot {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  flex-shrink: 0;
+  animation: rankingLivePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes rankingLivePulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.12);
+  }
+}
+
+// 榜单结果容器：第 4 名起采用与前三名（紫红/黄/蓝）完全区分的翠青绿渐变条
+.results {
+  --board-c1: #10b981;
+  --board-c2: #14b8a6;
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: opacity $transition-fast;
+}
+
+.results[aria-busy='true'] {
+  opacity: 0.62;
+}
+
+// -----------------------------------------------------------------------------
+// Keeper Podium Stage — 统一通透卡片画布 + 悬浮顶角柔光领奖台
+// -----------------------------------------------------------------------------
+.podiumStage {
+  position: relative;
+  padding: 4px var(--keeper-card-header-padding-x, 22px) 18px;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.podiumGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 14px;
+  min-width: 0;
+
+  &[data-count='1'] {
+    grid-template-columns: minmax(0, 420px);
+    justify-content: center;
+
+    .podiumCard1 {
+      grid-column: 1;
+    }
+  }
+
+  &[data-count='2'] {
+    grid-template-columns: repeat(2, minmax(0, 400px));
+    justify-content: center;
+
+    .podiumCard1 {
+      grid-column: 1;
+    }
+
+    .podiumCard2 {
+      grid-column: 2;
+    }
+  }
+}
+
+@keyframes podiumRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes podiumGaugeReveal {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(var(--podium-ratio, 0));
+  }
+}
+
+.podiumCard {
+  --podium-c1: #6366f1;
+  --podium-c2: #0ea5e9;
+  --podium-soft: rgba(99, 102, 241, 0.12);
+  --podium-step: 0;
+  --podium-ratio: 0;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 17px;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid var(--border-color);
+  background: radial-gradient(125% 140% at 10% 0%, var(--podium-soft) 0%, rgba(0, 0, 0, 0) 64%), var(--podium-surface);
+  box-shadow: var(--shadow);
+  // 使用 backwards 而非 both/forwards，入场结束后立即释放 transform 以响应 hover 上浮。
+  animation: podiumRise 0.42s $spring-ease backwards;
+  animation-delay: calc(var(--podium-step) * 45ms);
+  @include settings-card-hover-lift;
+}
+
+.podiumTone1 {
+  --podium-c1: var(--rank1-c1);
+  --podium-c2: var(--rank1-c2);
+  --podium-soft: var(--rank1-soft);
+}
+
+.podiumTone2 {
+  --podium-c1: var(--rank2-c1);
+  --podium-c2: var(--rank2-c2);
+  --podium-soft: var(--rank2-soft);
+}
+
+.podiumTone3 {
+  --podium-c1: var(--rank3-c1);
+  --podium-c2: var(--rank3-c2);
+  --podium-soft: var(--rank3-soft);
+}
+
+.podiumCard1 {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 18px 19px;
+}
+
+.podiumCard2 {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.podiumCard3 {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+// 顶部身份栏：左渐变环圆头像 + 昵称，右大气 NO.1/2/3 荣誉印章
+.podiumHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.podiumIdentitySide {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.podiumAvatarStage {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.podiumAvatarOrbit {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--podium-c1), var(--podium-c2));
+}
+
+.podiumAvatarInner {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--podium-surface);
+}
+
+.podiumTitleStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.podiumName {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.podiumCard1 .podiumName {
+  font-size: 16px;
+}
+
+.podiumMetaRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+// 上报客户端纯图标组（无底座、无边框、无背景）
+.clientBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.identityClients {
+  margin-left: -2px;
+}
+
+.clientMarkItem {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.clientMark {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2.5px;
+  flex-shrink: 0;
+
+  @media (pointer: coarse) {
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+    }
+  }
+
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.clientMarkSvg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.clientMarkRaster {
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+}
+
+.clientMarkOmcInk {
+  fill: #1e1e20;
+}
+
+.clientMarkOmcAccent {
+  fill: #1c6ba3;
+}
+
+:global([data-theme='dark']) .clientMarkOmcInk {
+  fill: #e3e3e4;
+}
+
+:global([data-theme='dark']) .clientMarkOmcAccent {
+  fill: #00a2fb;
+}
+
+.podiumCrest {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 12px 0 7px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(135deg, var(--podium-c1), var(--podium-c2));
+  color: #ffffff;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--podium-c1) 24%, transparent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.podiumCard1 .podiumCrest {
+  height: 40px;
+}
+
+.podiumEmblemBox {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.podiumCard1 .podiumEmblemBox {
+  width: 26px;
+  height: 26px;
+}
+
+.podiumEmblemIcon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.podiumCard1 .podiumEmblemIcon {
+  width: 16px;
+  height: 16px;
+}
+
+.podiumRankLabel {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1.5px;
+  line-height: 1;
+}
+
+.podiumRankPrefix {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  opacity: 0.88;
+}
+
+.podiumRankNum {
+  font-size: 17px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.podiumCard1 .podiumRankNum {
+  font-size: 18px;
+}
+
+// 中部核心大字号主指标 + 进度条 / TTFT 延迟标尺
+.podiumHeroZone {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.podiumHeroRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.podiumValue {
+  color: var(--text-primary);
+  font-size: 28px;
+  font-weight: 850;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.podiumCard1 .podiumValue {
+  font-size: 32px;
+}
+
+.podiumValueMedium {
+  font-size: 23px;
+}
+
+.podiumCard1 .podiumValueMedium {
+  font-size: 26px;
+}
+
+.podiumValueCompact {
+  font-size: 19px;
+}
+
+.podiumCard1 .podiumValueCompact {
+  font-size: 21px;
+}
+
+.podiumGaugeTrack {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: $radius-full;
+  background: var(--bg-tertiary);
+}
+
+.podiumGaugeFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: $radius-full;
+  background: linear-gradient(90deg, var(--podium-c1), var(--podium-c2));
+  transform: scaleX(var(--podium-ratio, 0));
+  transform-origin: left center;
+  animation: podiumGaugeReveal 0.52s $spring-ease backwards;
+  animation-delay: calc(var(--podium-step) * 45ms + 60ms);
+  transition: transform 0.45s $spring-ease;
+}
+
+// 首字响应榜专属：三段式延迟阈值标尺 + 游标圆点 + 相对差值标签
+.ttftDeltaFastest {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: $radius-full;
+  background: var(--success-badge-bg);
+  color: var(--success-badge-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ttftDeltaDiff {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: $radius-full;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:global([data-theme='white']) .ttftDeltaDiff,
+:global([data-theme='dark']) .ttftDeltaDiff {
+  background: var(--bg-tertiary);
+}
+
+.ttftPodiumRulerWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+@keyframes ttftPinReveal {
+  from {
+    opacity: 0;
+    left: 3%;
+  }
+  to {
+    opacity: 1;
+    left: var(--ttft-pos, 3%);
+  }
+}
+
+.ttftRuler {
+  --ttft-pos: 3%;
+  --ttft-pin-color: #10b981;
+
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  height: 6px;
+
+  &[data-zone='fast'] {
+    --ttft-pin-color: #10b981;
+
+    .ttftSegFast {
+      opacity: 0.78;
+    }
+  }
+
+  &[data-zone='moderate'] {
+    --ttft-pin-color: #0ea5e9;
+
+    .ttftSegModerate {
+      opacity: 0.78;
+    }
+  }
+
+  &[data-zone='slow'] {
+    --ttft-pin-color: #f59e0b;
+
+    .ttftSegSlow {
+      opacity: 0.78;
+    }
+  }
+}
+
+.ttftSeg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: $radius-full;
+  opacity: 0.24;
+  transition: opacity 0.25s ease;
+}
+
+.ttftSegFast {
+  background: #10b981;
+}
+
+.ttftSegModerate {
+  background: #0ea5e9;
+}
+
+.ttftSegSlow {
+  background: #f59e0b;
+}
+
+.ttftPin {
+  position: absolute;
+  left: var(--ttft-pos, 3%);
+  top: 50%;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2.5px solid var(--ttft-pin-color);
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  transform: translate(-50%, -50%);
+  animation: ttftPinReveal 0.46s $spring-ease backwards;
+  transition: left 0.45s $spring-ease, border-color 0.25s ease;
+}
+
+:global([data-theme='dark']) .ttftPin {
+  background: #1d1b18;
+}
+
+.ttftRulerCompact {
+  width: 98px;
+  height: 5px;
+  gap: 2px;
+
+  .ttftPin {
+    width: 8.5px;
+    height: 8.5px;
+    border-width: 2px;
+  }
+}
+
+.ttftScaleTicks {
+  position: relative;
+  height: 11px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+
+  span {
+    position: absolute;
+    top: 0;
+  }
+
+  span:nth-child(1) {
+    left: 0;
+  }
+
+  span:nth-child(2) {
+    left: 33.3333%;
+    transform: translateX(-50%);
+  }
+
+  span:nth-child(3) {
+    left: 66.6667%;
+    transform: translateX(-50%);
+  }
+
+  span:nth-child(4) {
+    right: 0;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Kinetic Proportion-Bar Leaderboard — 透明表头 + 比例条/延迟标尺
+// -----------------------------------------------------------------------------
+.tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0 0 var(--keeper-card-radius, 24px) var(--keeper-card-radius, 24px);
+}
+
+@keyframes rankingRowCascade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes metricFillReveal {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(var(--metric-ratio, 0));
+  }
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+
+  td,
+  th {
+    padding: 11px 14px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  // 对齐 RequestEventsDetailsCard：表头无灰底色带，仅保留克制清晰的表头底部分割线
+  th {
+    background: transparent;
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 82%, transparent);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  td {
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 48%, transparent);
+    color: var(--text-primary);
+    transition: background-color 0.16s ease;
+  }
+
+  td:first-child,
+  th:first-child {
+    text-align: center;
+    width: 68px;
+    padding-left: var(--keeper-card-header-padding-x, 22px);
+  }
+
+  td:nth-child(2),
+  th:nth-child(2) {
+    text-align: left;
+  }
+
+  td:last-child,
+  th:last-child {
+    padding-right: var(--keeper-card-header-padding-x, 22px);
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+}
+
+.tableRow {
+  --row-index: 0;
+  --bar-c1: var(--board-c1);
+  --bar-c2: var(--board-c2);
+
+  animation: rankingRowCascade 0.34s $spring-ease backwards;
+  animation-delay: calc(var(--row-index) * 20ms);
+
+  &:hover {
+    td {
+      background: var(--bg-hover);
+    }
+
+    .rowAvatarFrame {
+      transform: scale(1.07);
+      border-color: var(--border-hover);
+    }
+
+    .metricFill {
+      opacity: 1;
+    }
+  }
+}
+
+.rowTop1 {
+  --bar-c1: var(--rank1-c1);
+  --bar-c2: var(--rank1-c2);
+}
+
+.rowTop2 {
+  --bar-c1: var(--rank2-c1);
+  --bar-c2: var(--rank2-c2);
+}
+
+.rowTop3 {
+  --bar-c1: var(--rank3-c1);
+  --bar-c2: var(--rank3-c2);
+}
+
+.local {
+  td {
+    background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-primary));
+  }
+
+  td:first-child {
+    box-shadow: inset 3px 0 0 var(--primary-color);
+  }
+
+  &:hover td {
+    background: var(--bg-hover);
+  }
+}
+
+:global([data-theme='dark']) .local {
+  td {
+    background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
+  }
+
+  &:hover td {
+    background: var(--bg-hover);
+  }
+}
+
+.identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.rowAvatarFrame {
+  display: inline-grid;
+  place-items: center;
+  padding: 1.5px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: var(--floating-surface);
+  flex-shrink: 0;
+  transition: transform 0.24s $spring-ease, border-color 0.2s ease;
+}
+
+.participantName {
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+// 主指标列：等宽数值 + 渐变比例条 / TTFT 迷你标尺
+.primaryMetricCell {
+  --metric-ratio: 0;
+
+  min-width: 128px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.metricMeterWrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 98px;
+}
+
+.metricValue {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.metricTrack {
+  position: relative;
+  display: block;
+  width: 98px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: $radius-full;
+  background: var(--bg-tertiary);
+}
+
+.metricFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: $radius-full;
+  background: linear-gradient(90deg, var(--bar-c1), var(--bar-c2));
+  opacity: 0.92;
+  transform: scaleX(var(--metric-ratio, 0));
+  transform-origin: left center;
+  animation: metricFillReveal 0.48s $spring-ease backwards;
+  animation-delay: calc(var(--row-index, 0) * 20ms + 40ms);
+  transition: transform 0.45s $spring-ease, opacity 0.2s ease;
+}
+
+// 前三名圆章与普通名次
+.rankBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 850;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow);
+}
+
+.rankBadge1 {
+  background: linear-gradient(135deg, var(--rank1-c1), var(--rank1-c2));
+}
+
+.rankBadge2 {
+  background: linear-gradient(135deg, var(--rank2-c1), var(--rank2-c2));
+}
+
+.rankBadge3 {
+  background: linear-gradient(135deg, var(--rank3-c1), var(--rank3-c2));
+}
+
+.rankPlain {
+  display: inline-block;
+  min-width: 20px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.busy {
+  display: grid;
+  place-items: center;
+  padding: $spacing-xl;
+}
+
+.emptyState {
+  margin: 8px var(--keeper-card-header-padding-x, 22px) 0;
+}
+
+.cardErrorNotice {
+  margin: 16px var(--keeper-card-header-padding-x, 22px);
+}
+
+.sourceFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 14px var(--keeper-card-header-padding-x, 22px) 16px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.sourcePrefix {
+  display: inline-block;
+  color: var(--text-tertiary);
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  line-height: 1;
+  user-select: none;
+  // 裁剪字体上下行框与降部留白，并对底重柱状图标做 0.5px 视觉重心微调
+  text-box: trim-both cap alphabetic;
+  transform: translateY(0.5px);
+
+  @supports not (text-box: trim-both cap alphabetic) {
+    transform: translateY(1px);
+  }
+}
+
+// 负右边距抵消末尾图标透明热区留白，使右侧图标视觉边缘与表格末列对齐
+.sourceIconGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: -5px;
+}
+
+.sourceIconLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: color $transition-fast, box-shadow $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--text-primary);
+
+    .sourceIconBrand {
+      opacity: 1;
+      transform: translateY(-1px) scale(1.25);
+      filter: drop-shadow(0 2px 6px rgba(236, 98, 61, 0.26));
+    }
+
+    .sourceIconGithub {
+      opacity: 1;
+      transform: translateY(-1px) scale(1.25);
+      filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.16));
+    }
+  }
+
+  &:active {
+    .sourceIconBrand,
+    .sourceIconGithub {
+      transform: scale(1.08);
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--keeper-focus-ring);
+  }
+}
+
+.sourceIconBrand,
+.sourceIconGithub {
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.86;
+  transform-origin: center;
+  transition: transform 0.22s $spring-ease, opacity 0.18s ease, filter 0.22s ease;
+}
+
+.sourceIconBrand {
+  width: 18px;
+  height: 18px;
+  transform: translateY(-0.5px);
+}
+
+.sourceIconGithub {
+  width: 15.5px;
+  height: 15.5px;
+}
+
+@media (max-width: 960px) {
+  .podiumGrid,
+  .podiumGrid[data-count='1'],
+  .podiumGrid[data-count='2'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .podiumCard1,
+  .podiumCard2,
+  .podiumCard3,
+  .podiumGrid[data-count='1'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard2 {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .podiumCard1 {
+    order: 1;
+  }
+
+  .podiumCard2 {
+    order: 2;
+  }
+
+  .podiumCard3 {
+    order: 3;
+  }
+}
+
+@include mobile {
+  .emptyState {
+    margin: 6px 16px 0;
+  }
+
+  .card:global(.card-flush) > :global(.card-header) {
+    padding: 16px 16px 10px;
+    border-bottom: 0;
+    gap: 10px 12px;
+  }
+
+  .card > :global(.card-header) > :global(.keeper-card-actions) {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .podiumStage {
+    padding: 2px 16px 14px;
+  }
+
+  .podiumGrid,
+  .podiumGrid[data-count='1'],
+  .podiumGrid[data-count='2'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .podiumCard1,
+  .podiumCard2,
+  .podiumCard3,
+  .podiumGrid[data-count='1'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard1,
+  .podiumGrid[data-count='2'] .podiumCard2 {
+    grid-column: 1;
+    grid-row: auto;
+    padding: 14px 15px;
+  }
+
+  .podiumCard1 {
+    order: 1;
+  }
+
+  .podiumCard2 {
+    order: 2;
+  }
+
+  .podiumCard3 {
+    order: 3;
+  }
+
+  .podiumValue,
+  .podiumCard1 .podiumValue {
+    font-size: 22px;
+  }
+
+  .table {
+    td:first-child,
+    th:first-child {
+      padding-left: 14px;
+      width: 52px;
+    }
+
+    td:last-child,
+    th:last-child {
+      padding-right: 14px;
+    }
+  }
+
+  .identity {
+    gap: 8px;
+  }
+
+  .metricMeterWrap,
+  .metricTrack,
+  .ttftRulerCompact {
+    min-width: 76px;
+    width: 76px;
+  }
+
+  .cardErrorNotice {
+    margin: 14px 16px;
+  }
+
+  .sourceFooter {
+    padding: 12px 16px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .results,
+  .podiumGaugeFill,
+  .ttftSeg,
+  .ttftPin,
+  .tableRow,
+  .table td,
+  .rowAvatarFrame,
+  .metricFill,
+  .sourceIconLink,
+  .sourceIconBrand,
+  .sourceIconGithub {
+    animation: none;
+    transition: none;
+  }
+
+  .podiumCard {
+    animation: none;
+  }
+
+  .liveDot {
+    animation: none;
+  }
+
+  .tableRow:hover .rowAvatarFrame,
+  .sourceIconLink:hover .sourceIconGithub,
+  .sourceIconLink:focus-visible .sourceIconGithub,
+  .sourceIconLink:active .sourceIconGithub {
+    transform: none;
+  }
+
+  .sourceIconLink:hover .sourceIconBrand,
+  .sourceIconLink:focus-visible .sourceIconBrand,
+  .sourceIconLink:active .sourceIconBrand {
+    transform: translateY(-0.5px);
+  }
+}

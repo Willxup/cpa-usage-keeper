@@ -14,8 +14,8 @@ import (
 
 const completeClaudeBreakdown = `{"schema_version":2,"quality":"complete","total_tokens":470,"input":{"total_tokens":450,"uncached_tokens":100,"cache_read_tokens":300,"cache_write_tokens":50},"output":{"total_tokens":20,"non_reasoning_tokens":15,"reasoning_tokens":5},"unclassified_tokens":0}`
 
-func breakdownInboxMessage(executor, accountingVersion, breakdown string) string {
-	return fmt.Sprintf(`{"timestamp":"2026-10-23T08:00:00Z","model":"breakdown-model","provider":"plugin-provider","auth_type":"apikey","auth_index":"plugin-auth","executor_type":%q,"execution_id":"breakdown-execution","request_id":"breakdown-event","accounting_version":%s,"token_breakdown":%s,"tokens":{"input_tokens":100,"output_tokens":20,"reasoning_tokens":5,"cached_tokens":300,"cache_read_tokens":300,"cache_read_tokens_present":true,"cache_creation_tokens":50,"total_tokens":470}}`, executor, accountingVersion, breakdown)
+func breakdownInboxMessage(eventKey, executor string, inputTokens int, accountingVersion, breakdown string) string {
+	return fmt.Sprintf(`{"timestamp":"2026-10-23T08:00:00Z","model":"breakdown-model","provider":"plugin-provider","auth_type":"apikey","auth_index":"plugin-auth","executor_type":%q,"execution_id":"breakdown-execution","request_id":%q,"accounting_version":%s,"token_breakdown":%s,"tokens":{"input_tokens":%d,"output_tokens":20,"reasoning_tokens":5,"cached_tokens":300,"cache_read_tokens":300,"cache_read_tokens_present":true,"cache_creation_tokens":50,"total_tokens":470}}`, executor, eventKey, accountingVersion, breakdown, inputTokens)
 }
 
 func TestUnknownExecutorBreakdownNormalizesBeforePricingAndAggregation(t *testing.T) {
@@ -31,7 +31,7 @@ func TestUnknownExecutorBreakdownNormalizesBeforePricingAndAggregation(t *testin
 				t.Fatal(err)
 			}
 			lookups := registerTokenIdentityTypeLookupCallback(t, db, nil)
-			seedRedisInboxMessagesForTest(t, db, breakdownInboxMessage(executor, "2", completeClaudeBreakdown))
+			seedRedisInboxMessagesForTest(t, db, breakdownInboxMessage("breakdown-event", executor, 100, "2", completeClaudeBreakdown))
 			cache := &recordingRecentUsageAppender{allowed: true}
 			notifier := &recordingUsageAggregationNotifier{}
 			result, err := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{
@@ -92,7 +92,8 @@ func TestUnavailableBreakdownKeepsIdentityAndStrictFallback(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				seedRedisInboxMessagesForTest(t, db, breakdownInboxMessage("executorAdapter", test.version, test.breakdown))
+				seedRedisInboxMessagesForTest(t, db, breakdownInboxMessage("breakdown-event", "executorAdapter", 100, test.version, test.breakdown))
+				logs := captureTokenProcessorLogs(t)
 				result, err := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{PricingCatalog: emptyPricingCatalogForTest()}).ProcessRedisUsageInbox(context.Background())
 				if err != nil || result == nil || result.InsertedEvents != 1 {
 					t.Fatalf("unavailable optional accounting must not reject the event: result=%+v err=%v", result, err)
@@ -104,6 +105,11 @@ func TestUnavailableBreakdownKeepsIdentityAndStrictFallback(t *testing.T) {
 				}
 				if event.InputTokens != wantInput || event.OutputTokens != 20 || event.TotalTokens != 470 {
 					t.Fatalf("legacy fallback changed: %+v", event)
+				}
+				entries := decodeTokenProcessorLogEntries(t, logs.String())
+				warnings := findAllTokenProcessorLogEntries(entries, "redis usage token event requires attention")
+				if len(warnings) != 1 || warnings[0].EventKey != event.EventKey || warnings[0].Level != "warning" {
+					t.Fatalf("expected one warning for unregistered executor using fallback, got %+v", warnings)
 				}
 			})
 		}

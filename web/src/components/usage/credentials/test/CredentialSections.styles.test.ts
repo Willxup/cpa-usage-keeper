@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const credentialStyles = readFileSync(new URL('../CredentialSections.module.scss', import.meta.url), 'utf8')
+const paginationStyles = readFileSync(new URL('../../../ui/PaginationBar.module.scss', import.meta.url), 'utf8')
+const portalTooltipStyles = readFileSync(new URL('../../../ui/PortalTooltip.module.scss', import.meta.url), 'utf8')
 const quotaStyles = readFileSync(new URL('../quota/CredentialQuota.module.scss', import.meta.url), 'utf8')
 const healthStyles = readFileSync(new URL('../CredentialHealthPanel.module.scss', import.meta.url), 'utf8')
 const inspectionStyles = readFileSync(new URL('../inspection/QuotaInspection.module.scss', import.meta.url), 'utf8')
@@ -71,8 +73,8 @@ describe('Credential section layout and accessibility', () => {
   })
 
   it('keeps expiry tooltips above scrolling content without intercepting pointers', () => {
-    expect(credentialStyles).toMatch(/\.credentialExpiryTooltip\s*\{[\s\S]*?position:\s*fixed;/)
-    expect(credentialStyles).toMatch(/\.credentialExpiryTooltip\s*\{[\s\S]*?pointer-events:\s*none;/)
+    expect(portalTooltipStyles).toMatch(/\.tooltip\s*\{[\s\S]*?position:\s*fixed;/)
+    expect(portalTooltipStyles).toMatch(/\.tooltip\s*\{[\s\S]*?pointer-events:\s*none;/)
     expect(credentialStyles).toMatch(/\.credentialExpiryTooltip\s*\{[\s\S]*?white-space:\s*nowrap;/)
     expect(cssBlock('.credentialExpiryTooltip')).not.toContain('overflow-wrap:')
   })
@@ -83,13 +85,21 @@ describe('Credential section layout and accessibility', () => {
   })
 
   it('keeps Credentials quota reset popovers visible outside the section card', () => {
+    const popoverRule = scssRule(quotaStyles, '.credentialQuotaResetPopover')
     expect(quotaStyles).toMatch(/\.credentialQuotaResetAction\s*\{[\s\S]*?position:\s*relative;/)
     expect(quotaStyles).toMatch(/\.credentialQuotaResetPopover\s*\{[\s\S]*?position:\s*fixed;/)
     expect(quotaStyles).toMatch(/\.credentialQuotaResetPopover\s*\{[\s\S]*?max-height:\s*calc\(100vh - 24px\);/)
     expect(quotaStyles).toMatch(/\.credentialQuotaResetPopover\s*\{[\s\S]*?overflow-y:\s*auto;/)
+    expect(popoverRule).toContain('z-index: var(--keeper-z-modal-popover);')
+    expect(popoverRule).toContain('border-radius: var(--keeper-subcard-radius);')
+    expect(popoverRule).toContain('background: var(--floating-surface, var(--bg-primary));')
+    expect(popoverRule).toContain('box-shadow: var(--floating-shadow);')
+    expect(popoverRule).toMatch(/prefers-reduced-motion:\s*reduce[\s\S]*?animation:\s*none !important;/)
     expect(quotaStyles).toMatch(/\.credentialQuotaResetExpiryList\s*\{[\s\S]*?max-height:\s*min\(40vh, 220px\);/)
     expect(quotaStyles).toMatch(/\.credentialQuotaResetExpiryList\s*\{[\s\S]*?overflow-y:\s*auto;/)
     expect(quotaStyles).toMatch(/\.credentialQuotaResetActions\s*\{[\s\S]*?flex-shrink:\s*0;/)
+    expect(quotaStyles).not.toContain('.credentialQuotaResetCancelButton')
+    expect(quotaStyles).not.toContain('.credentialQuotaResetConfirmButton')
     expect(quotaStyles).toMatch(/\.credentialQuotaResetTooltip\s*\{[\s\S]*?position:\s*absolute;/)
     expect(quotaStyles).toMatch(/\.credentialQuotaResetAction:hover \.credentialQuotaResetTooltip[\s\S]*?opacity:\s*1;/)
     expect(quotaStyles).not.toContain('.credentialQuotaResetAction:focus-within .credentialQuotaResetTooltip')
@@ -105,11 +115,11 @@ describe('Credential section layout and accessibility', () => {
     expect(credentialStyles).toMatch(/\.credentialRequestBreakdown\s*\{[\s\S]*?white-space:\s*nowrap;/)
   })
 
-  it('sizes sorting by its content', () => {
-    expect(scssRule(credentialStyles, '.credentialPaginationSortControl')).toContain('display: inline-grid')
-    expect(scssRule(credentialStyles, '.credentialPaginationSortSizer', 1)).toContain('visibility: hidden')
-    expect(scssRule(credentialStyles, '.credentialPaginationSortSizer', 1)).toContain('white-space: nowrap')
-    expect(scssRule(credentialStyles, '.credentialPaginationSortSelect', 1)).toContain('width: 100%')
+  it('sizes sorting by its content via shared PaginationBar', () => {
+    expect(scssRule(paginationStyles, '.sortControl')).toContain('display: inline-grid')
+    expect(scssRule(paginationStyles, '.sortSizer', 1)).toContain('visibility: hidden')
+    expect(scssRule(paginationStyles, '.sortSizer', 1)).toContain('white-space: nowrap')
+    expect(scssRule(paginationStyles, '.sortSelect', 1)).toContain('width: 100%')
   })
 
   it('collapses disabled schedules and keeps their form inside the viewport', () => {
@@ -123,5 +133,13 @@ describe('Credential section layout and accessibility', () => {
     expect(credentialStyles).toMatch(/prefers-reduced-motion:\s*reduce\),\s*\(update:\s*slow\)[\s\S]*?\.credentialPlanBadgeFlow[\s\S]*?\.credentialPlanBadgeCorona[\s\S]*?animation:\s*none/)
     expect(credentialStyles).toMatch(/prefers-reduced-motion:\s*reduce\),\s*\(update:\s*slow\)[\s\S]*?\.credentialPlanBadgeEnterprise::before[\s\S]*?animation:\s*none/)
     expect(credentialStyles).not.toMatch(/prefers-reduced-motion:[\s\S]*?\.credentialPlanBadgeFree::before/)
+  })
+
+  it('uses Select props instead of trigger-piercing rules for pagination and schedule selects', () => {
+    expect(scssRule(paginationStyles, '.select')).not.toContain(':global(button)')
+    expect(credentialStyles).not.toContain('.credentialPaginationSelect')
+    expect(credentialStyles).not.toMatch(/:global\(\.(hint|error-box)\)/)
+    expect(inspectionStyles).not.toContain('.credentialInspectionPageSizeSelect')
+    expect(scssRule(settingsStyles, '.credentialAutoRefreshWeekdaySelect')).not.toContain('> button')
   })
 })

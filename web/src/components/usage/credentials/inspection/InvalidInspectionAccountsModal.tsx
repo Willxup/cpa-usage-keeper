@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { Modal } from '@/components/ui/Modal'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { deleteCredentials, setCredentialsDisabled } from '@/lib/api'
 import styles from './QuotaInspection.module.scss'
 import shared from '../CredentialSections.module.scss'
@@ -45,31 +44,18 @@ export function InvalidInspectionAccountsModal({ session, onClose, onRefreshStat
   }
   const actionLabel = action === 'delete' ? t('usage_stats.credentials_inspection_delete_action') : t('usage_stats.credentials_inspection_disable_action')
   return (
-    <Modal
+    <ConfirmModal
       open
       title={t('usage_stats.credentials_inspection_invalid_accounts_title', { action: actionLabel })}
-      onClose={onCancel}
+      cancelText={t('common.cancel')}
+      confirmText={t('usage_stats.credentials_inspection_invalid_accounts_confirm', { action: actionLabel })}
+      confirmVariant={action === 'delete' ? 'danger' : 'primary'}
+      confirmDisabled={selectedFileNames.length === 0}
+      loading={submitting}
       width={600}
       className={styles.credentialInvalidAccountModal}
-      closeDisabled={submitting}
-      footer={(
-        <div className={styles.credentialInvalidAccountFooter}>
-          <Button type="button" variant="secondary" appearance="action" onClick={onCancel} disabled={submitting}>
-            {t('common.cancel')}
-          </Button>
-          <Button
-            type="button"
-            variant={action === 'delete' ? 'danger' : 'primary'}
-            appearance="action"
-            onClick={() => void onConfirm()}
-            disabled={submitting || selectedFileNames.length === 0}
-            loading={submitting}
-            aria-busy={submitting}
-          >
-            {t('usage_stats.credentials_inspection_invalid_accounts_confirm', { action: actionLabel })}
-          </Button>
-        </div>
-      )}
+      onClose={onCancel}
+      onConfirm={onConfirm}
     >
       <div className={styles.credentialInvalidAccountPanel}>
         <p>{t(action === 'delete' ? 'usage_stats.credentials_inspection_delete_invalid_confirm' : 'usage_stats.credentials_inspection_disable_invalid_confirm')}</p>
@@ -100,7 +86,6 @@ export function InvalidInspectionAccountsModal({ session, onClose, onRefreshStat
           ))}
         </div>
       </div>
-    </Modal>
+    </ConfirmModal>
   )
 }
-

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FormField } from '@/components/ui/FormField'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Modal } from '@/components/ui/Modal'
+import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { Select } from '@/components/ui/Select'
 import { SwitchControl } from '@/components/ui/SwitchControl'
 import { fetchQuotaAutoRefreshSettings, updateQuotaAutoRefreshSettings } from '@/lib/api'
@@ -256,23 +258,27 @@ export function QuotaAutoRefreshSettingsForm({
         </div>
         <div className={scheduleAreaClassName} aria-hidden={!enabled}>
           <div className={styles.credentialAutoRefreshScheduleGrid}>
-            <div className={styles.credentialAutoRefreshUnitSwitcher} role="group" aria-label={t('usage_stats.credentials_auto_refresh_unit')}>
-              {AUTO_REFRESH_SCHEDULE_UNITS.map((nextUnit) => (
-                <button
-                  key={nextUnit}
-                  type="button"
-                  className={nextUnit === unit ? styles.credentialAutoRefreshUnitButtonActive : undefined}
-                  onClick={() => onUnitChange(nextUnit)}
-                  aria-pressed={nextUnit === unit}
-                  disabled={scheduleControlsDisabled}
-                >
-                  {t(`usage_stats.credentials_auto_refresh_unit_${nextUnit}`)}
-                </button>
-              ))}
-            </div>
+            <PillSwitcher
+              variant="text"
+              ariaLabel={t('usage_stats.credentials_auto_refresh_unit')}
+              className={styles.credentialAutoRefreshUnitSwitcher}
+              optionClassName={styles.credentialAutoRefreshUnitButton}
+              activeOptionClassName={styles.credentialAutoRefreshUnitButtonActive}
+              value={unit}
+              onChange={onUnitChange}
+              options={AUTO_REFRESH_SCHEDULE_UNITS.map((nextUnit) => ({
+                value: nextUnit,
+                label: t(`usage_stats.credentials_auto_refresh_unit_${nextUnit}`),
+                disabled: scheduleControlsDisabled,
+              }))}
+            />
             {unit === 'week' ? (
-              <label className={styles.credentialAutoRefreshIntervalField}>
-                <span className={styles.credentialAutoRefreshIntervalLabel}>{t('usage_stats.credentials_auto_refresh_weekday')}</span>
+              <FormField
+                as="div"
+                className={styles.credentialAutoRefreshIntervalField}
+                label={t('usage_stats.credentials_auto_refresh_weekday')}
+                labelClassName={styles.credentialAutoRefreshIntervalLabel}
+              >
                 <Select
                   value={value}
                   options={[
@@ -284,7 +290,7 @@ export function QuotaAutoRefreshSettingsForm({
                   ariaLabel={`${t('usage_stats.credentials_auto_refresh_weekday')}: ${t(value ? `usage_stats.credentials_auto_refresh_weekday_${value}` : 'usage_stats.credentials_auto_refresh_select')}`}
                   className={styles.credentialAutoRefreshWeekdaySelect}
                 />
-              </label>
+              </FormField>
             ) : (
               <label className={styles.credentialAutoRefreshIntervalField}>
                 <span className={styles.credentialAutoRefreshIntervalLabel}>{t('usage_stats.credentials_auto_refresh_value')}</span>

@@ -12,6 +12,12 @@
   padding: 0;
 }
 
+html {
+  scrollbar-gutter: stable;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
 html,
 body {
   height: 100%;

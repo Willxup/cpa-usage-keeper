@@ -1,10 +1,12 @@
-.summaryGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--keeper-section-gap, 16px); }
+@use '../../styles/mixins' as *;
+
+.summaryGrid { @include section-enter(0); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--keeper-section-gap, 16px); }
 .summaryGrid > .summaryCard { min-height: 0; display: flex; flex-direction: column; gap: 11px; min-width: 0; }
 .summaryLabel { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 .window { font-size: 10px; padding: 2px 6px; border: 1px solid var(--border-color); border-radius: 5px; }
 .summaryCard > strong { color: var(--text-primary); font-weight: 800; font-size: clamp(24px, 2.2vw, 32px); line-height: 1.2; font-variant-numeric: tabular-nums; }
 .summaryDetail { font-size: 11px; color: var(--text-secondary); line-height: 1.6; }
-.diagnosticsGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--keeper-section-gap, 16px); grid-column: 1 / -1; }
+.diagnosticsGrid { @include section-enter(2); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--keeper-section-gap, 16px); grid-column: 1 / -1; }
 .diagnosticsGrid > div { min-width: 0; }
 .chartSurface { min-width: 0; padding: 14px; border: 1px solid var(--border-color); border-radius: var(--keeper-card-radius); background: var(--bg-secondary); }
 .cacheChart { height: 100%; box-sizing: border-box; }

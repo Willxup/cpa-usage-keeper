@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isReducedMotionPreferred, useCredentialFirstReveal } from '../../FirstRevealMotion'
 import { IconInfo } from '@/components/ui/icons'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
 import quotaCostIcon from '@/assets/icons/quota-cost.svg'
@@ -8,7 +9,7 @@ import styles from './CredentialQuota.module.scss'
 import { capitalize } from '../credentialMetrics'
 import type { CredentialRow, DisplayQuota } from '../credentialViewModels'
 import { useQuotaClock } from '../../quotas/useQuotaClock'
-import { ANTIGRAVITY_ARGON_GROUP_KEY, credentialQuotaPanelItems, formatQuotaErrorDisplay, formatQuotaResetDuration, formatQuotaResetLabel, formatQuotaWindowUsageAriaLabel, formatQuotaBillingUsageAriaLabel, formatQuotaBillingUsageText, quotaWindowUsageForMode, type AntigravityQuotaGroupItem } from './quotaPresentation'
+import { credentialQuotaPanelItems, formatQuotaErrorDisplay, formatQuotaResetDuration, formatQuotaResetLabel, formatQuotaWindowUsageAriaLabel, formatQuotaBillingUsageAriaLabel, formatQuotaBillingUsageText, quotaWindowUsageForMode, type AntigravityQuotaGroupItem } from './quotaPresentation'
 
 export type QuotaUsageMode = 'current' | 'estimated'
 
@@ -56,7 +57,7 @@ function AntigravityQuotaGroup({ group, quotaUsageMode, timeZone, now, compact =
   return (
     <div className={styles.credentialQuotaGroupBlock} data-quota-group={group.groupKey}>
       <div className={styles.credentialQuotaGroupHeader}>
-        <QuotaGroupLabel label={group.groupLabel} description={group.groupKey === ANTIGRAVITY_ARGON_GROUP_KEY ? undefined : group.groupDescription} />
+        <QuotaGroupLabel label={group.groupLabel} description={group.groupDescription} />
       </div>
       <div className={styles.credentialQuotaGroupBars}>
         {group.quotas.map((quota, index) => (
@@ -69,6 +70,12 @@ function AntigravityQuotaGroup({ group, quotaUsageMode, timeZone, now, compact =
 
 function QuotaBar({ quota, quotaUsageMode, timeZone, now, showGroupMetadata = true, tooltipAlignRight = false, tooltipEnabled = true, fullWidth = false }: { quota: DisplayQuota; now: number; quotaUsageMode: QuotaUsageMode; timeZone?: string; showGroupMetadata?: boolean; tooltipAlignRight?: boolean; tooltipEnabled?: boolean; fullWidth?: boolean }) {
   const { t } = useTranslation()
+  const { quotaFirstReveal } = useCredentialFirstReveal()
+  const hasBar = !(quota.usageBreakdown?.length && quota.barPercent === null)
+  // 挂载时处于首显窗口的进度条自行锁定并播完动画，避免 680ms 闸门关闭时截断晚到行。
+  const [enterAnimating, setEnterAnimating] = useState(
+    () => quotaFirstReveal && hasBar && !isReducedMotionPreferred(),
+  )
   // 条宽使用剩余额度百分比，颜色跟随剩余风险状态从绿到黄到红。
   const percent = quota.barPercent ?? 0
   const width = `${Math.max(0, Math.min(100, percent))}%`
@@ -97,8 +104,12 @@ function QuotaBar({ quota, quotaUsageMode, timeZone, now, showGroupMetadata = tr
           </span>
         )}
       </div>
-      {!(quota.usageBreakdown?.length && quota.barPercent === null) && <div className={styles.credentialQuotaTrack} data-quota-bar="true">
-        <span className={`${styles.credentialQuotaFill} ${styles[`credentialQuotaFill${capitalize(quota.status)}`]}`.trim()} style={{ width }} />
+      {hasBar && <div className={styles.credentialQuotaTrack} data-quota-bar="true">
+        <span
+          className={`${styles.credentialQuotaFill} ${enterAnimating ? styles.credentialQuotaFillEnter : ''} ${styles[`credentialQuotaFill${capitalize(quota.status)}`]}`.trim()}
+          style={{ width }}
+          onAnimationEnd={() => setEnterAnimating(false)}
+        />
       </div>}
       <div className={styles.credentialQuotaMeta}>
         {showGroupMetadata && quota.scope === 'quota_group' && quota.groupLabel && (

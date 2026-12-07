@@ -1,7 +1,7 @@
 # Cached quota visualization
 
-LedgiFi patch base: upstream v2.1.2,
-`047ae17d6df33e643af054a47433ac7aec4179aa` (November 25, 2026).
+LedgiFi patch base: upstream v2.2.1,
+`ee142df20b04b90d5acf7749e1eff02f932e1113` (December 4, 2026).
 The safe endpoint adapts only the quota portion of reference commit
 `4504d36718bfb02bd75cdf81c6a6b8b582877e5b` from
 `bjoern-sobolewski/cpa-usage-keeper`; PR #597 was closed and unmerged.
@@ -88,8 +88,8 @@ The existing memory-only cache clears on restart.
 
 ## Build and local setup
 
-Use Go 1.26.10+, a C compiler/SQLite prerequisites and Node 24.22.1+
-(the repository pins its Node version in `.nvmrc`):
+Use Go 1.26.11+, a C compiler with SQLite prerequisites, and Node 24.23.0
+(the version pinned in `.nvmrc`):
 
 ```sh
 npm --prefix web ci
@@ -142,8 +142,8 @@ Before deployment:
 V2 stores request costs at ingestion time. Editing prices no longer changes past
 costs automatically; historical recalculation is explicit. Migration rebuilds
 historical totals from retained details, so totals may decrease where older
-request details were already deleted. Local and Community Ranking and their
-ranking-specific stored data are removed. OIDC remains optional and defaults off.
+request details were already deleted. The v2.0 migration removes the legacy
+Local and Community Ranking data. OIDC remains optional and defaults off.
 
 To roll back, stop v2, preserve its failed/migrated data and restore a **copy** of
 the verified pre-upgrade v1 backup as `app.db` in a separate data directory. Start
@@ -159,7 +159,7 @@ and the repository README for the upstream migration behavior.
 Source and public image live under `ledgifi/cpa-usage-keeper`. Keep upstream
 history and a small maintained patch on `main`; the `upstream` remote tracks
 `Willxup/cpa-usage-keeper`. Release tags use `v<upstream>-ledgifi.<revision>`
-(for this base, `v2.1.2-ledgifi.1`). Use the existing Dockerfile and
+(for this base, `v2.2.1-ledgifi.1`). Use the existing Dockerfile and
 upstream release workflow, targeting only `linux/amd64` for the internal Unraid
 host. The shared release policy accepts the LedgiFi revision suffix and still
 requires the tagged v2 commit to be on `origin/main`. The release workflow runs
@@ -169,9 +169,8 @@ disabled in this fork's GitHub settings. No additional packaging system is neede
 
 Pin the Unraid Keeper template to the release image digest, keeping its existing
 private environment, persistent data, network and Tailscale identity. Enable
-`API_KEY_VIEWER_QUOTA_ENABLED=true` in that private environment. Ranking and its
-old environment flag have been removed by upstream v2. Remove
-`API_KEY_VIEWER_LOCAL_RANKING_ENABLED` from private configuration. Record the
+`API_KEY_VIEWER_QUOTA_ENABLED=true` in that private environment. Remove the legacy
+`API_KEY_VIEWER_LOCAL_RANKING_ENABLED` flag. Record the
 source commit, tag, digest, previous image and protected backup location in the
 private operations repository. This source upgrade does not deploy or configure
 the proxy; verify its v8 compatibility before deploying Keeper v2.
@@ -180,8 +179,9 @@ the proxy; verify its v8 compatibility before deploying Keeper v2.
 
 Keep presentation changes in `web/src/components/usage/quotas/`. The existing
 Credentials views use `quotas/credentialQuotaPresentation.tsx` as their display
-adapter;
-`QuotasPage.tsx` reads only the safe endpoint. Backend integration is the default-off
+adapter.
+`QuotasPage.tsx` uses the upstream Key Viewer shell and reads only the safe endpoint.
+The quota capability is independent of the upstream Ranking capability. Backend integration is the default-off
 config/session capability, route registration, `internal/api/key_quota.go`, and
 freshness metadata added to the existing admin cache response. Scheduler deadline
 calculation is reused. The admin cache handler adds metadata through
@@ -201,7 +201,7 @@ missing percentages and explicit zero resets; other normalization is unchanged.
   `web/src/components/usage/quotas/`. The card and quota list layouts use
   `quotas/credentialQuotaPresentation.tsx` to add freshness above the upstream
   quota panel. The same adapter renders the timeline beside either layout. The
-  detail drawer keeps its upstream Overview and tooltip lifecycle. Pass the
+  detail drawer keeps its upstream Overview, Quota History and tooltip lifecycle. Pass the
   server clock to the quota panel for live countdowns. Keep normalized view-model
   fields in `credentialViewModels.ts`.
 - Keep viewer selection, sanitization and DTO projection in
@@ -234,7 +234,25 @@ CPA v8.0.12 minimum. The viewer allows the new canonical Codex plan names and
 still accepts the earlier `pro-5x` value. See the
 [v2.1.2 release notes](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.1.2).
 
-Keep future merges focused on these integration points:
+### v2.2 upgrade notes
+
+Keeper backs up SQLite on first startup before merging the Overview rollups and
+preserves historical totals. Quota History backfills in the background from the
+last 90 days of requests and now includes Antigravity and xAI. Before upgrading,
+keep a verified stopped database snapshot and the previous image digest. Verify
+Overview totals when Keeper reports ready and check Quota History after its
+backfill. Request Events uses HTTP for initial results and paging and a separate
+stream for live updates. The CPA minimum remains v8.0.12.
+See the [v2.2.0 release notes](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.2.0).
+
+The upstream community Ranking page is visible by default and participation
+requires an administrator to opt in. To hide the page for both roles and stop
+background sync, set `RANKING_ENABLED=false`. The independent
+`HIDE_API_KEY_PLAINTEXT=true` setting masks keys in admin API Key Settings after
+restart. SQLite and unencrypted backups can still contain the original keys.
+See the [v2.2.1 release notes](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.2.1).
+
+Keep future merges focused on these integration points.
 
 | Upstream integration | Feature-owned implementation | Recheck on sync |
 | --- | --- | --- |
@@ -242,7 +260,7 @@ Keep future merges focused on these integration points:
 | Admin cache response and viewer route registration | `internal/api/quota_display.go`, `internal/api/key_quota.go` | Cached metadata stays additive; active-key authorization, default-off capability and DTO allowlist remain enforced. |
 | Quota cache and normalization | `PeekCachedQuota`, presence checks, scheduler-based freshness | Retire each safeguard only when upstream supplies equivalent behavior and its existing regression tests pass against that behavior. |
 
-In v2.1.2, upstream cache reads still prune task state and zero-valued normalized
+In v2.2.1, upstream cache reads still prune task state and zero-valued normalized
 Claude/Codex percentages still lose presence. Both local safeguards remain
 necessary. Keep upstream collection, provider parsing, pricing, storage and
 authentication lifecycle intact; prefer current upstream props and hooks over
@@ -258,8 +276,8 @@ key sources or changes active-key eligibility.
    current APIs, names and lifecycle, then reconnect the small integration hooks
    above. Remove custom code that upstream now supplies.
 3. Review the complete customization against the target tag. While the merge is
-   staged, use `git diff --cached --stat v2.1.2` and
-   `git diff --cached v2.1.2`; after committing, use `git diff v2.1.2 HEAD`.
+   staged, use `git diff --cached --stat v2.2.1` and
+   `git diff --cached v2.2.1`; after committing, use `git diff v2.2.1 HEAD`.
    Substitute the reviewed tag on later upgrades. Every remaining difference
    should serve quota presentation, safe viewer access, its regression coverage,
    maintenance documentation or the existing fork publishing adjustments.

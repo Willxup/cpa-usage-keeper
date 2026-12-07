@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Modal } from '@/components/ui/Modal'
-import { Select } from '@/components/ui/Select'
+import { PaginationBar } from '@/components/ui/PaginationBar'
 import { IconSearch, IconSettings, IconShield, IconTrash2 } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import type { UsageQuotaInspectionResult, UsageQuotaInspectionStatusResponse } from '@/lib/types'
@@ -228,24 +228,20 @@ export function QuotaInspectionModal({
               <div className={styles.credentialInspectionResultsTable}>
                 {resultPageData.results.map((result) => <InspectionResultRow key={result.auth_index} result={result} />)}
               </div>
-              <div className={styles.credentialInspectionResultsFooter}>
-                <label className={styles.credentialInspectionPageSizeControl}>
-                  <span>{t('usage_stats.rows_per_page')}</span>
-                  <Select
-                    value={String(resultPageData.pageSize)}
-                    options={INSPECTION_RESULT_PAGE_SIZE_OPTIONS.map((option) => ({ value: String(option), label: String(option) }))}
-                    onChange={(next) => handleResultPageSizeChange(Number(next))}
-                    ariaLabel={`${t('usage_stats.rows_per_page')}: ${resultPageData.pageSize}`}
-                    className={styles.credentialInspectionPageSizeSelect}
-                    fullWidth={false}
-                  />
-                </label>
-                <div className={styles.credentialInspectionPagination}>
-                  <button type="button" onClick={() => setResultPage(resultPageData.page - 1)} disabled={resultPageData.page <= 1}>{t('usage_stats.previous_page')}</button>
-                  <span>{resultPageData.page} / {resultPageData.totalPages}</span>
-                  <button type="button" onClick={() => setResultPage(resultPageData.page + 1)} disabled={resultPageData.page >= resultPageData.totalPages}>{t('usage_stats.next_page')}</button>
-                </div>
-              </div>
+              <PaginationBar
+                variant="inline"
+                className={styles.credentialInspectionResultsFooter}
+                page={resultPageData.page}
+                total={resultPageData.total}
+                totalPages={resultPageData.totalPages}
+                pageSize={resultPageData.pageSize}
+                pageSizeOptions={INSPECTION_RESULT_PAGE_SIZE_OPTIONS}
+                previousLabel={t('usage_stats.previous_page')}
+                nextLabel={t('usage_stats.next_page')}
+                rowsPerPageLabel={t('usage_stats.rows_per_page')}
+                onPageChange={setResultPage}
+                onPageSizeChange={handleResultPageSizeChange}
+              />
             </>
           )}
         </div>

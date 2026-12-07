@@ -104,7 +104,7 @@
 .filter { display: flex; align-items: center; gap: 8px; }
 .filter [data-dashboard-filter-caption] { flex: 0 0 auto; font-size: 10px; color: var(--toolbar-muted); font-weight: 500; white-space: nowrap; }
 // 只修饰顶部控件的触发区域；Select/TimeRangeControl 的 portal 弹层仍由原组件管理。
-.filter > div > button, .filter [data-time-range-trigger] {
+.filter .filterTrigger, .filter [data-time-range-trigger] {
   justify-content: center;
   width: max-content;
   max-width: 100%;
@@ -120,13 +120,11 @@
   font: inherit;
   font-size: 12px;
   font-weight: 400;
-  &:hover, &[aria-expanded='true'] { border-color: transparent; background: var(--toolbar-hover); box-shadow: none; }
+  &:hover:not(:disabled), &[aria-expanded='true'] { border-color: transparent; background: var(--toolbar-hover); box-shadow: none; }
   &:focus { box-shadow: none; outline: none; }
-  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; box-shadow: none; }
 }
-// 匹配 Select 的 hover:not(:disabled) 优先级，仅覆盖工具栏触发按钮的悬停边框。
-.filter > div > button:hover:not(:disabled) { border-color: transparent; }
-.filter > div > button > span:first-of-type { display: inline-flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; overflow: visible; }
+.filter .filterTrigger > span:first-of-type { display: inline-flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; overflow: visible; }
 .filter [data-time-range-trigger] > svg:last-child { width: 14px; height: 14px; color: var(--toolbar-muted); }
 .filter [data-dashboard-filter-value], .filter [data-time-range-value] { flex: 0 1 auto; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.4; font-weight: 600; color: var(--text-primary); }
 
@@ -166,7 +164,7 @@
 
 // 测量副本不参与排版、不接受输入，也不会重新执行子组件的副作用。
 .host .dock.measure { position: absolute; left: 0; top: 0; display: flex; width: max-content; max-width: none; visibility: hidden; pointer-events: none; }
-.measure .tabs, .measure .filters, .measure .filter, .measure .filter > div, .measure [data-time-range-shell], .measure [data-time-range-trigger], .measure .filter > div > button, .measure .pageTrigger { width: max-content; max-width: none; flex: 0 0 auto; }
+.measure .tabs, .measure .filters, .measure .filter, .measure .filter > div, .measure [data-time-range-shell], .measure [data-time-range-trigger], .measure .filter .filterTrigger, .measure .pageTrigger { width: max-content; max-width: none; flex: 0 0 auto; }
 .host .measure .filters { display: flex; border: 0; padding: 0; }
 .measure .currentPage, .measure [data-dashboard-filter-value], .measure [data-time-range-value] { white-space: nowrap; }
 

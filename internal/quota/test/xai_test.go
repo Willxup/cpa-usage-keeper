@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -64,9 +66,13 @@ func TestXAIProviderCallsBillingRequest(t *testing.T) {
 			t.Fatalf("unexpected request %d: %+v", index+1, request)
 		}
 		seenURLs[request.URL] = true
+		version := request.Header["x-grok-client-version"]
+		userAgentFields := strings.Fields(request.Header["User-Agent"])
 		if request.Header["Authorization"] != "Bearer $TOKEN$" ||
 			request.Header["x-xai-token-auth"] != "xai-grok-cli" ||
-			request.Header["x-grok-client-version"] != "0.2.93" {
+			version == "" ||
+			!slices.Contains(userAgentFields, "grok-pager/"+version) ||
+			!slices.Contains(userAgentFields, "grok-shell/"+version) {
 			t.Fatalf("unexpected request %d headers: %+v", index+1, request.Header)
 		}
 		if _, ok := request.Header["x-userid"]; ok {

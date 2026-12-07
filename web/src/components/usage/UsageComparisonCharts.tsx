@@ -10,7 +10,7 @@ import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import { buildUsageChartTooltipStyle, getUsageChartTheme } from '@/utils/usage/chartConfig';
 import { buildComparisonView, formatComparisonBucket, type ComparisonRow } from './usageComparisonData';
 import styles from './UsageComparisonCharts.module.scss';
-import usageStyles from '@/pages/UsagePage.module.scss';
+import usageStyles from './OverviewActivity.module.scss';
 
 const EMPTY: UsageComparisonItem[] = [];
 const EMPTY_BUCKETS: string[] = [];
@@ -28,10 +28,11 @@ interface ChartProps {
   keyViewer?: boolean;
   isDark?: boolean;
   isMobile?: boolean;
+  enterReady?: boolean;
 }
 
 // 主页面与 Key Viewer 共用单卡片，维度边界仍由服务端权限和这里的可选项共同限制。
-export function UsageComparisonCharts({ comparisons, loading, keyViewer = false, isDark = false, isMobile = false }: ChartProps) {
+export function UsageComparisonCharts({ comparisons, loading, keyViewer = false, isDark = false, isMobile = false, enterReady = true }: ChartProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const [selected, setSelected] = useState<UsageDimension>('models');
@@ -47,7 +48,11 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
     })),
     [dimensions, t],
   );
-  return <section className={usageStyles.recentActivitySection} aria-labelledby={headingId}>
+  return <section
+    className={`${usageStyles.recentActivitySection} ${enterReady ? usageStyles.overviewEnterStep2 : usageStyles.overviewEnterPending}`}
+    data-section-enter={enterReady ? 'ready' : 'pending'}
+    aria-labelledby={headingId}
+  >
     <SectionToolbar
       title={t('usage_stats.comparison_title')}
       headingId={headingId}
@@ -58,9 +63,7 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
       actions={(
         <PillSwitcher
           ariaLabel={t('usage_stats.comparison_title')}
-          className={`${usageStyles.recentActivityWindowSwitcher} ${styles.dimensions}`}
-          optionClassName={usageStyles.recentActivityWindowButton}
-          activeOptionClassName={usageStyles.recentActivityWindowButtonActive}
+          className={styles.dimensions}
           value={dimension}
           options={dimensionOptions}
           onChange={setSelected}
