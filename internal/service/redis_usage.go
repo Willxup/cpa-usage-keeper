@@ -80,11 +80,13 @@ type queuedUsageDetail struct {
 	TokenBreakdown    json.RawMessage `json:"token_breakdown"`
 }
 
-// queuedUsageTokens 单独保留可选 TTL 字段的原始值，避免类型错误拒收整条 usage。
+// queuedUsageTokens 单独保留可选缓存写入分档字段的原始值，避免类型错误拒收整条 usage。
 type queuedUsageTokens struct {
 	dto.TokenStats
-	CacheCreation5m json.RawMessage `json:"cache_creation_5m_tokens"`
-	CacheCreation1h json.RawMessage `json:"cache_creation_1h_tokens"`
+	CacheCreation5m  json.RawMessage `json:"cache_creation_5m_tokens"`
+	CacheCreation30m json.RawMessage `json:"cache_creation_30m_tokens"`
+	CacheCreation1h  json.RawMessage `json:"cache_creation_1h_tokens"`
+	CacheCreation12h json.RawMessage `json:"cache_creation_12h_tokens"`
 }
 
 func decodeOptionalCacheTokens(raw json.RawMessage) *int64 {
@@ -97,6 +99,35 @@ func decodeOptionalCacheTokens(raw json.RawMessage) *int64 {
 		return nil
 	}
 	return &value
+}
+
+func resolveOptionalTierTokens(a, b *int64) (*int64, bool) {
+	if a == nil {
+		return b, false
+	}
+	if b == nil {
+		return a, false
+	}
+	if *a != *b {
+		return nil, true
+	}
+	return a, false
+}
+
+func decodeOptionalCacheTierTokens(tokens queuedUsageTokens) (*int64, *int64) {
+	short, shortConflict := resolveOptionalTierTokens(
+		decodeOptionalCacheTokens(tokens.CacheCreation5m),
+		decodeOptionalCacheTokens(tokens.CacheCreation30m),
+	)
+	long, longConflict := resolveOptionalTierTokens(
+		decodeOptionalCacheTokens(tokens.CacheCreation1h),
+		decodeOptionalCacheTokens(tokens.CacheCreation12h),
+	)
+	if shortConflict || longConflict {
+		// 同档出现两套协议的非空不等值时视为跨协议冲突，双档均置空以回退默认档。
+		return nil, nil
+	}
+	return short, long
 }
 
 type redisUsageFail struct {
@@ -175,8 +206,7 @@ func (d queuedUsageDetail) toUsageEvent(fetchedAt time.Time) entities.UsageEvent
 	if eventKey == "" {
 		eventKey = *d.ExecutionID
 	}
-	cache5m := decodeOptionalCacheTokens(d.Tokens.CacheCreation5m)
-	cache1h := decodeOptionalCacheTokens(d.Tokens.CacheCreation1h)
+	cacheShort, cacheLong := decodeOptionalCacheTierTokens(d.Tokens)
 	return entities.UsageEvent{
 		EventKey:              eventKey,
 		APIGroupKey:           apiGroupKey,
@@ -220,8 +250,8 @@ func (d queuedUsageDetail) toUsageEvent(fetchedAt time.Time) entities.UsageEvent
 		CacheReadTokens:       d.Tokens.CacheReadTokens,
 		CacheReadPresent:      d.Tokens.CacheReadPresent,
 		CacheCreationTokens:      d.Tokens.CacheCreationTokens,
-		CacheCreationShortTokens: cache5m,
-		CacheCreationLongTokens:  cache1h,
+		CacheCreationShortTokens: cacheShort,
+		CacheCreationLongTokens:  cacheLong,
 		TotalTokens:           d.Tokens.TotalTokens,
 		AccountingVersion:     d.AccountingVersion,
 		TokenBreakdown:        d.TokenBreakdown,
