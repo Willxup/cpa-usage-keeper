@@ -630,10 +630,10 @@ func TestCalculateUsageTokenCostDoesNotDoubleChargeReasoningTokens(t *testing.T)
 		CacheReadPricePer1M:  1,
 	}
 
-	cost := helper.CalculateUsageTokenCost(input, pricing)
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(input, pricing)
 
-	if math.Abs(cost-46.4) > 0.000000001 {
-		t.Fatalf("expected reasoning tokens not to be added to completion cost, got %f", cost)
+	if !ok || math.Abs(cost-46.4) > 0.000000001 {
+		t.Fatalf("expected reasoning tokens not to be added to completion cost (available=%v), got %f", ok, cost)
 	}
 }
 

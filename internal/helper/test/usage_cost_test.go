@@ -15,6 +15,14 @@ func assertCostClose(t *testing.T, got, want float64) {
 	}
 }
 
+func assertAvailableCostClose(t *testing.T, cost float64, ok bool, want float64) {
+	t.Helper()
+	if !ok {
+		t.Fatalf("expected cost to be available, got cost=%.8f", cost)
+	}
+	assertCostClose(t, cost, want)
+}
+
 func TestCalculateUsageTokenCostChargesFourTokenSegments(t *testing.T) {
 	for _, pricingStyle := range []string{entities.ModelPricingStyleOpenAI, entities.ModelPricingStyleClaude} {
 		t.Run(pricingStyle, func(t *testing.T) {
@@ -25,13 +33,13 @@ func TestCalculateUsageTokenCostChargesFourTokenSegments(t *testing.T) {
 				CacheReadPricePer1M:  0.3,
 				CacheWritePricePer1M: 3.75,
 			}
-			cost := helper.CalculateUsageTokenCost(helper.UsageTokenCostInput{
+			cost, ok := helper.CalculateUsageTokenCostWithAvailability(helper.UsageTokenCostInput{
 				InputTokens:         1_000_000,
 				OutputTokens:        500_000,
 				CacheReadTokens:     200_000,
 				CacheCreationTokens: 100_000,
 			}, pricing)
-			assertCostClose(t, cost, 0.7*3+0.2*0.3+0.1*3.75+0.5*15)
+			assertAvailableCostClose(t, cost, ok, 0.7*3+0.2*0.3+0.1*3.75+0.5*15)
 		})
 	}
 }
@@ -42,11 +50,11 @@ func TestCalculateUsageTokenCostKeepsZeroWriteCost(t *testing.T) {
 		CacheReadPricePer1M:  0.3,
 		CacheWritePricePer1M: 3.75,
 	}
-	cost := helper.CalculateUsageTokenCost(helper.UsageTokenCostInput{
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(helper.UsageTokenCostInput{
 		InputTokens:     1_000_000,
 		CacheReadTokens: 200_000,
 	}, pricing)
-	assertCostClose(t, cost, 0.8*3+0.2*0.3)
+	assertAvailableCostClose(t, cost, ok, 0.8*3+0.2*0.3)
 }
 
 func TestCalculateUsageTokenCostClampsNormalInputAtZero(t *testing.T) {
@@ -55,21 +63,21 @@ func TestCalculateUsageTokenCostClampsNormalInputAtZero(t *testing.T) {
 		CacheReadPricePer1M:  0.3,
 		CacheWritePricePer1M: 3.75,
 	}
-	cost := helper.CalculateUsageTokenCost(helper.UsageTokenCostInput{
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(helper.UsageTokenCostInput{
 		InputTokens:         100_000,
 		CacheReadTokens:     80_000,
 		CacheCreationTokens: 40_000,
 	}, pricing)
-	assertCostClose(t, cost, 0.08*0.3+0.04*3.75)
+	assertAvailableCostClose(t, cost, ok, 0.08*0.3+0.04*3.75)
 }
 
 func TestCalculateUsageTokenCostDoesNotUnderflowWithHugeCacheTokens(t *testing.T) {
 	pricing := entities.ModelPriceSetting{PromptPricePer1M: 3}
-	cost := helper.CalculateUsageTokenCost(helper.UsageTokenCostInput{
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(helper.UsageTokenCostInput{
 		InputTokens: 1, CacheReadTokens: math.MaxInt64, CacheCreationTokens: math.MaxInt64,
 	}, pricing)
-	if cost != 0 {
-		t.Fatalf("cache subtraction underflowed into billable input: %v", cost)
+	if !ok || cost != 0 {
+		t.Fatalf("cache subtraction underflowed into billable input or unavailable: cost=%v ok=%v", cost, ok)
 	}
 }
 
@@ -82,18 +90,18 @@ func TestCalculateUsageTokenCostAppliesMultiplierToEverySegment(t *testing.T) {
 		CacheWritePricePer1M: 12.5,
 		PriceMultiplier:      &multiplier,
 	}
-	cost := helper.CalculateUsageTokenCost(helper.UsageTokenCostInput{
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(helper.UsageTokenCostInput{
 		InputTokens:         1_300_000,
 		OutputTokens:        500_000,
 		CacheReadTokens:     200_000,
 		CacheCreationTokens: 100_000,
 	}, pricing)
-	assertCostClose(t, cost, (1.0*10+0.2*1+0.1*12.5+0.5*20)*1.5)
+	assertAvailableCostClose(t, cost, ok, (1.0*10+0.2*1+0.1*12.5+0.5*20)*1.5)
 }
 
 func TestCalculateUsageTokenCostReturnsFiniteZeroBeforeOverflowWhenMultiplierIsZero(t *testing.T) {
 	zero := 0.0
-	cost := helper.CalculateUsageTokenCost(helper.UsageTokenCostInput{
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(helper.UsageTokenCostInput{
 		InputTokens:         math.MaxInt64,
 		OutputTokens:        math.MaxInt64,
 		CacheReadTokens:     math.MaxInt64,
@@ -106,8 +114,8 @@ func TestCalculateUsageTokenCostReturnsFiniteZeroBeforeOverflowWhenMultiplierIsZ
 		PriceMultiplier:      &zero,
 	})
 
-	if cost != 0 {
-		t.Fatalf("cost = %v, want finite zero", cost)
+	if !ok || cost != 0 {
+		t.Fatalf("cost = %v (ok=%v), want available finite zero", cost, ok)
 	}
 }
 
@@ -118,14 +126,14 @@ func TestCalculateUsageTokenCostClampsNegativeTokens(t *testing.T) {
 		CacheReadPricePer1M:  0.3,
 		CacheWritePricePer1M: 3.75,
 	}
-	cost := helper.CalculateUsageTokenCost(helper.UsageTokenCostInput{
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(helper.UsageTokenCostInput{
 		InputTokens:         -1,
 		OutputTokens:        -1,
 		CacheReadTokens:     -1,
 		CacheCreationTokens: -1,
 	}, pricing)
 
-	assertCostClose(t, cost, 0)
+	assertAvailableCostClose(t, cost, ok, 0)
 }
 
 func TestUsageTokenInputRequiresPricingUsesCanonicalTokenFields(t *testing.T) {

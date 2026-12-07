@@ -20,15 +20,9 @@ func UsageTokenInputRequiresPricing(input UsageTokenCostInput) bool {
 	return input.InputTokens > 0 || input.OutputTokens > 0 || input.CacheReadTokens > 0 || input.CacheCreationTokens > 0
 }
 
-// CalculateUsageTokenCost 按四类 Token 单价计算事件总费用（USD），再应用模型倍率。
+// CalculateUsageTokenCostWithAvailability 按四类 Token 单价计算事件总费用（USD）并报告所需单价是否存在，再应用模型倍率。
 // 输入已经归一化；这里只沿用负数截零及缓存扣除，不重新合并 Claude 输入。
-// 返回未按展示精度舍入的 float64；配置有限值检查由保存入口负责，零倍率直接返回免费。
-func CalculateUsageTokenCost(input UsageTokenCostInput, pricing entities.ModelPriceSetting) float64 {
-	cost, _ := CalculateUsageTokenCostWithAvailability(input, pricing)
-	return cost
-}
-
-// CalculateUsageTokenCostWithAvailability 在同一公式入口报告所需单价是否存在。
+// 返回未按展示精度舍入的 float64；配置有限值检查由保存入口负责，零倍率直接返回免费且可用。
 func CalculateUsageTokenCostWithAvailability(input UsageTokenCostInput, pricing entities.ModelPriceSetting) (float64, bool) {
 	input = clampUsageTokenCostInput(input)
 	multiplier := modelPriceMultiplier(pricing)
