@@ -145,3 +145,64 @@ func TestUsageTokenInputRequiresPricingUsesCanonicalTokenFields(t *testing.T) {
 		})
 	}
 }
+
+func TestCalculateUsageTokenCostWithAvailabilityDispatchesByDefaultTier(t *testing.T) {
+	shortTokens, longTokens := int64(250_000), int64(750_000)
+	shortTier, longTier := entities.CacheWriteTierShort, entities.CacheWriteTierLong
+	longPrice := 25.0
+	input := helper.UsageTokenCostInput{
+		InputTokens:              1_000_000,
+		CacheCreationTokens:      1_000_000,
+		CacheCreationShortTokens: &shortTokens,
+		CacheCreationLongTokens:  &longTokens,
+	}
+
+	// OpenAI 开启分层时按 30m/12h（short/long）分别计价。
+	openaiTiered := entities.ModelPriceSetting{
+		PricingStyle:             entities.ModelPricingStyleOpenAI,
+		CacheWritePricePer1M:     12.5,
+		CacheWriteLongPricePer1M: &longPrice,
+		CacheWriteDefaultTier:    &shortTier,
+	}
+	cost, ok := helper.CalculateUsageTokenCostWithAvailability(input, openaiTiered)
+	if !ok {
+		t.Fatal("expected openai tiered cost available")
+	}
+	assertCostClose(t, cost, 0.25*12.5+0.75*25.0)
+
+	// Claude 关闭分层（CacheWriteDefaultTier == nil）时忽略分桶与残留长档价，且缺长档价也不报错。
+	claudeFlatWithResidual := entities.ModelPriceSetting{
+		PricingStyle:             entities.ModelPricingStyleClaude,
+		CacheWritePricePer1M:     3.75,
+		CacheWriteLongPricePer1M: &longPrice,
+		CacheWriteDefaultTier:    nil,
+	}
+	cost, ok = helper.CalculateUsageTokenCostWithAvailability(input, claudeFlatWithResidual)
+	if !ok {
+		t.Fatal("expected flat claude cost available")
+	}
+	assertCostClose(t, cost, 3.75)
+
+	claudeFlatMissingLong := entities.ModelPriceSetting{
+		PricingStyle:             entities.ModelPricingStyleClaude,
+		CacheWritePricePer1M:     3.75,
+		CacheWriteLongPricePer1M: nil,
+		CacheWriteDefaultTier:    nil,
+	}
+	cost, ok = helper.CalculateUsageTokenCostWithAvailability(input, claudeFlatMissingLong)
+	if !ok {
+		t.Fatal("expected flat claude with nil long price available")
+	}
+	assertCostClose(t, cost, 3.75)
+
+	// 开启分层但所需长档价格缺失时报告不可用。
+	openaiMissingLong := entities.ModelPriceSetting{
+		PricingStyle:          entities.ModelPricingStyleOpenAI,
+		CacheWritePricePer1M:  12.5,
+		CacheWriteDefaultTier: &longTier,
+	}
+	cost, ok = helper.CalculateUsageTokenCostWithAvailability(input, openaiMissingLong)
+	if ok || cost != 0 {
+		t.Fatalf("expected unavailable cost for missing long price, got %v/%v", cost, ok)
+	}
+}
