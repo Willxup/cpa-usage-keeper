@@ -50,6 +50,43 @@ func TestPricingSyncFetchHTTPUsesNormalizedMetadata(t *testing.T) {
 	}
 }
 
+func TestPricingSyncHTTPPreservesClaude5mWhenSourceHasNoQuote(t *testing.T) {
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = pricingSyncHTTPTransport(func(*http.Request) (*http.Response, error) {
+		// 模拟可信来源缺少写入报价。
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"anthropic":{"id":"anthropic","name":"Anthropic","models":{"claude-opus-4-7-thinking":{"id":"claude-opus-4-7-thinking","family":"claude-opus","cost":{"input":5,"output":25}}}}}`))}, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+	db := openAPITestDatabase(t)
+	model := "claude-opus-4-7-thinking"
+	if err := db.Create(&entities.UsageEvent{EventKey: "used", Model: model}).Error; err != nil {
+		t.Fatal(err)
+	}
+	provider := newAPIPricingProvider(t, db, pricing.NewCatalog(pricing.EmptySnapshot()))
+	config := pricing.ModelPricingConfig{Model: model, PricingStyle: "claude", BasePrices: pricing.BasePrices{Input: 1, CacheWrite: 7}, ModelMultiplier: 1,
+		ConditionalMultipliers: []pricing.RuleConfig{}, Branches: []pricing.PriceBranch{}}
+	if _, err := provider.SavePricingModel(context.Background(), config); err != nil {
+		t.Fatal(err)
+	}
+	router := keeperapi.NewRouter(nil, nil, nil, provider, keeperapi.AuthConfig{}, nil, "")
+	fetched := httptest.NewRecorder()
+	router.ServeHTTP(fetched, newPricingRequest(http.MethodGet, "/api/v1/pricing/sync/fetch?source=models-dev", ""))
+	var response servicedto.PricingSyncFetchResponse
+	if err := json.Unmarshal(fetched.Body.Bytes(), &response); fetched.Code != http.StatusOK || err != nil || len(response.Matches) != 1 || !response.Matches[0].CacheWriteUnquoted || response.Matches[0].BasePrices.CacheWrite != 7 {
+		t.Fatalf("missing quote response: %d %s err=%v", fetched.Code, fetched.Body.String(), err)
+	}
+	config.BasePrices.CacheWrite = 9
+	if _, err := provider.SavePricingModel(context.Background(), config); err != nil {
+		t.Fatal(err)
+	}
+	applied := httptest.NewRecorder()
+	router.ServeHTTP(applied, newPricingRequest(http.MethodPost, "/api/v1/pricing/sync/apply", `{"source":"models-dev","items":[{"model":"claude-opus-4-7-thinking","pricing_style":"claude","base_prices":{"input":5,"output":25,"cache_read":0,"cache_write":7},"cache_write_unquoted":true}]}`))
+	var result servicedto.PricingSyncApplyResponse
+	if err := json.Unmarshal(applied.Body.Bytes(), &result); applied.Code != http.StatusOK || err != nil || len(result.Models) != 1 || result.Models[0].BasePrices.CacheWrite != 9 {
+		t.Fatalf("missing quote overwrote current 5m price: %d %s err=%v", applied.Code, applied.Body.String(), err)
+	}
+}
+
 func TestPricingSyncApplyHTTPPreservesExistingConfigurationAndStoredEvent(t *testing.T) {
 	db := openAPITestDatabase(t)
 	provider := newAPIPricingProvider(t, db, pricing.NewCatalog(pricing.EmptySnapshot()))

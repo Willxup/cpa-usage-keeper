@@ -35,10 +35,15 @@ func (s *pricingService) FetchPricingSync(ctx context.Context, source string) (s
 	response := servicedto.PricingSyncFetchResponse{
 		Source: source, Matches: make([]servicedto.PricingSyncFetchMatch, 0, len(matches)), UnmatchedModels: unmatched,
 	}
+	snapshot := s.catalog.Snapshot()
 	for _, match := range matches {
+		// 旧客户端不会回传来源状态，预览先回填存量模型已有 cache_write，避免把缺报价显示为免费。
+		if current, ok := snapshot.PricingModelConfig(match.Model); ok && match.CacheWriteUnquoted {
+			match.BasePrices.CacheWrite = current.BasePrices.CacheWrite
+		}
 		response.Matches = append(response.Matches, servicedto.PricingSyncFetchMatch{
 			Model: match.Model, MatchedModel: match.MatchedModel, Provider: match.SourceProviderName,
-			PricingStyle: match.PricingStyle, BasePrices: match.BasePrices,
+			PricingStyle: match.PricingStyle, BasePrices: match.BasePrices, CacheWriteUnquoted: match.CacheWriteUnquoted,
 		})
 	}
 	return response, nil
@@ -82,9 +87,23 @@ func (s *pricingService) ApplyPricingSync(ctx context.Context, request servicedt
 				config = pricing.ModelPricingConfig{Model: name, ModelMultiplier: 1,
 					ConditionalMultipliers: []pricing.RuleConfig{}, Branches: []pricing.PriceBranch{}}
 			}
+			// 来源风格仍需校验；已有模型的实际计价风格不由同步覆盖。
+			if item.PricingStyle != entities.ModelPricingStyleClaude && item.PricingStyle != entities.ModelPricingStyleOpenAI {
+				return pricingSyncItemInputError(index, &pricing.ValidationError{Path: "pricing_style", Code: "invalid", Reason: "pricing_style must be openai or claude"})
+			}
+			if !exists {
+				config.PricingStyle = item.PricingStyle
+			}
+			if !validMetadataPrice(item.BasePrices.CacheWrite) {
+				return pricingSyncItemInputError(index, &pricing.ValidationError{Path: "base_prices.cache_write", Code: "invalid", Reason: "cache write price must be a finite non-negative number"})
+			}
+			previousWrite, previousLong := config.BasePrices.CacheWrite, config.BasePrices.CacheWriteLong
 			config.BasePrices = item.BasePrices
-			// 来源风格必须合法，但已有模型的风格仍以事务内旧值为准。
-			config.PricingStyle = item.PricingStyle
+			// 来源缺通用 cache_write 且审核中未编辑时，在事务内保留存量模型最新写入价，而不是把缺失转成免费。
+			if exists && item.CacheWriteUnquoted {
+				config.BasePrices.CacheWrite = previousWrite
+			}
+			config.BasePrices.CacheWriteLong = previousLong
 			if _, err := pricing.CompilePricingSnapshot([]pricing.ModelPricingConfig{config}, time.Local); err != nil {
 				return pricingSyncItemInputError(index, err)
 			}
@@ -101,10 +120,11 @@ func (s *pricingService) ApplyPricingSync(ctx context.Context, request servicedt
 				}
 				continue
 			}
-			if err := tx.Clauses(dbresolver.Write).Model(&entities.ModelPriceSetting{}).Where("model = ?", name).Updates(map[string]any{
+			updates := map[string]any{
 				"prompt_price_per1_m": item.BasePrices.Input, "completion_price_per1_m": item.BasePrices.Output,
-				"cache_read_price_per1_m": item.BasePrices.CacheRead, "cache_creation_price_per1_m": item.BasePrices.CacheWrite,
-			}).Error; err != nil {
+				"cache_read_price_per1_m": item.BasePrices.CacheRead, "cache_creation_price_per1_m": config.BasePrices.CacheWrite,
+			}
+			if err := tx.Clauses(dbresolver.Write).Model(&entities.ModelPriceSetting{}).Where("model = ?", name).Updates(updates).Error; err != nil {
 				return err
 			}
 		}
