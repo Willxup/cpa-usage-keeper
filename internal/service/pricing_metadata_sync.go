@@ -534,7 +534,8 @@ func buildPricingSyncMatch(model string, metadataModel pricingmetadata.Model, pr
 	if metadataModel.Cost.CacheWrite != nil {
 		cacheWrite = *metadataModel.Cost.CacheWrite
 	}
-	if !validMetadataPrice(cacheRead) || !validMetadataPrice(cacheWrite) {
+	if !validMetadataPrice(cacheRead) || !validMetadataPrice(cacheWrite) ||
+		metadataModel.Cost.CacheWriteLong != nil && !validMetadataPrice(*metadataModel.Cost.CacheWriteLong) {
 		return pricingSyncMatchedPrice{}, false
 	}
 
@@ -548,7 +549,7 @@ func buildPricingSyncMatch(model string, metadataModel pricingmetadata.Model, pr
 	}
 	return pricingSyncMatchedPrice{
 		Model: model, MatchedModel: matchedModel, SourceProviderName: providerName, PricingStyle: pricingStyle,
-		BasePrices:         pricing.BasePrices{Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite},
+		BasePrices:         pricing.BasePrices{Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite, CacheWriteLong: metadataModel.Cost.CacheWriteLong},
 		CacheWriteUnquoted: metadataModel.Cost.CacheWrite == nil,
 	}, true
 }

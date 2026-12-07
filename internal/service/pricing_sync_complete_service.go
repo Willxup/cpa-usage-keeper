@@ -97,13 +97,29 @@ func (s *pricingService) ApplyPricingSync(ctx context.Context, request servicedt
 			if !validMetadataPrice(item.BasePrices.CacheWrite) {
 				return pricingSyncItemInputError(index, &pricing.ValidationError{Path: "base_prices.cache_write", Code: "invalid", Reason: "cache write price must be a finite non-negative number"})
 			}
+			if item.BasePrices.CacheWriteLong != nil && !validMetadataPrice(*item.BasePrices.CacheWriteLong) {
+				return pricingSyncItemInputError(index, &pricing.ValidationError{Path: "base_prices.cache_write_long", Code: "invalid", Reason: "cache write long price must be a finite non-negative number"})
+			}
 			previousWrite, previousLong := config.BasePrices.CacheWrite, config.BasePrices.CacheWriteLong
 			config.BasePrices = item.BasePrices
 			// 来源缺通用 cache_write 且审核中未编辑时，在事务内保留存量模型最新写入价，而不是把缺失转成免费。
 			if exists && item.CacheWriteUnquoted {
 				config.BasePrices.CacheWrite = previousWrite
 			}
-			config.BasePrices.CacheWriteLong = previousLong
+			// 提交项带非空长档报价时更新长档价，并在未开启分层时自动开启为 short（已有 long 则保留）。
+			// 来源无长档报价时，存量模型保留原长档价与原默认档位；新建模型按风格默认（Claude short，OpenAI nil）。
+			if item.BasePrices.CacheWriteLong != nil {
+				if config.CacheWriteDefaultTier == nil {
+					shortTier := entities.CacheWriteTierShort
+					config.CacheWriteDefaultTier = &shortTier
+				}
+			} else {
+				config.BasePrices.CacheWriteLong = previousLong
+				if !exists && config.PricingStyle == entities.ModelPricingStyleClaude {
+					shortTier := entities.CacheWriteTierShort
+					config.CacheWriteDefaultTier = &shortTier
+				}
+			}
 			if _, err := pricing.CompilePricingSnapshot([]pricing.ModelPricingConfig{config}, time.Local); err != nil {
 				return pricingSyncItemInputError(index, err)
 			}
@@ -113,6 +129,8 @@ func (s *pricingService) ApplyPricingSync(ctx context.Context, request servicedt
 					Model: name, PricingStyle: item.PricingStyle,
 					PromptPricePer1M: item.BasePrices.Input, CompletionPricePer1M: item.BasePrices.Output,
 					CacheReadPricePer1M: item.BasePrices.CacheRead, CacheWritePricePer1M: item.BasePrices.CacheWrite,
+					CacheWriteLongPricePer1M: config.BasePrices.CacheWriteLong, SetCacheWriteLongPrice: true,
+					CacheWriteDefaultTier: config.CacheWriteDefaultTier, SetCacheWriteDefaultTier: true,
 					PriceMultiplier: &one, BranchesJSON: &emptyBranches,
 				})
 				if err != nil {
@@ -123,6 +141,12 @@ func (s *pricingService) ApplyPricingSync(ctx context.Context, request servicedt
 			updates := map[string]any{
 				"prompt_price_per1_m": item.BasePrices.Input, "completion_price_per1_m": item.BasePrices.Output,
 				"cache_read_price_per1_m": item.BasePrices.CacheRead, "cache_creation_price_per1_m": config.BasePrices.CacheWrite,
+			}
+			if item.BasePrices.CacheWriteLong != nil {
+				updates["cache_creation_long_price_per1_m"] = *item.BasePrices.CacheWriteLong
+				if config.CacheWriteDefaultTier != nil {
+					updates["cache_write_default_tier"] = *config.CacheWriteDefaultTier
+				}
 			}
 			if err := tx.Clauses(dbresolver.Write).Model(&entities.ModelPriceSetting{}).Where("model = ?", name).Updates(updates).Error; err != nil {
 				return err

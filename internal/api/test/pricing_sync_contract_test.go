@@ -288,3 +288,58 @@ func TestPricingSyncNewRoutesKeepAdminBoundaryAndRequiredSource(t *testing.T) {
 		}
 	}
 }
+
+func TestPricingSyncApplyHTTPOpenAILongZeroEnablesShortTierAndPersists(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing *pricing.ModelPricingConfig
+		model    string
+	}{
+		{name: "new openai model", model: "openai/tiered-zero"},
+		{
+			name:  "existing flat openai model",
+			model: "openai/flat-existing",
+			existing: &pricing.ModelPricingConfig{
+				Model:                  "openai/flat-existing",
+				PricingStyle:           "openai",
+				BasePrices:             pricing.BasePrices{Input: 1, Output: 2, CacheRead: 0.5, CacheWrite: 3},
+				ModelMultiplier:        1,
+				ConditionalMultipliers: []pricing.RuleConfig{},
+				Branches:               []pricing.PriceBranch{},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openAPITestDatabase(t)
+			provider := newAPIPricingProvider(t, db, pricing.NewCatalog(pricing.EmptySnapshot()))
+			if tc.existing != nil {
+				if _, err := provider.SavePricingModel(context.Background(), *tc.existing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			router := keeperapi.NewRouter(nil, nil, nil, provider, keeperapi.AuthConfig{}, nil, "")
+			body := `{"source":"litellm","items":[{"model":"` + tc.model + `","pricing_style":"openai","base_prices":{"input":10,"output":30,"cache_read":1,"cache_write":12.5,"cache_write_long":0}}]}`
+			applied := httptest.NewRecorder()
+			router.ServeHTTP(applied, newPricingRequest(http.MethodPost, "/api/v1/pricing/sync/apply", body))
+			var result servicedto.PricingSyncApplyResponse
+			if applied.Code != http.StatusOK || json.Unmarshal(applied.Body.Bytes(), &result) != nil || len(result.Models) != 1 {
+				t.Fatalf("apply long zero status %d: %s", applied.Code, applied.Body.String())
+			}
+			got := result.Models[0]
+			if got.BasePrices.CacheWriteLong == nil || *got.BasePrices.CacheWriteLong != 0 || got.CacheWriteDefaultTier == nil || *got.CacheWriteDefaultTier != "short" {
+				t.Fatalf("apply response lost explicit long zero or auto-enabled short tier: %s", applied.Body.String())
+			}
+
+			listed := httptest.NewRecorder()
+			router.ServeHTTP(listed, newPricingRequest(http.MethodGet, "/api/v1/pricing/models", ""))
+			var models servicedto.PricingModelsResponse
+			if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &models) != nil || len(models.Models) != 1 {
+				t.Fatalf("read back pricing models status %d: %s", listed.Code, listed.Body.String())
+			}
+			persisted := models.Models[0]
+			if persisted.BasePrices.CacheWriteLong == nil || *persisted.BasePrices.CacheWriteLong != 0 || persisted.CacheWriteDefaultTier == nil || *persisted.CacheWriteDefaultTier != "short" {
+				t.Fatalf("GET /api/v1/pricing/models lost explicit long zero or short tier: %s", listed.Body.String())
+			}
+		})
+	}
+}
