@@ -109,6 +109,12 @@ describe('quotaRefreshDisplayError', () => {
 })
 
 describe('buildQuotaRefreshSubmissionUpdate', () => {
+  it('handles a null task list when the provider is rejected', () => {
+    const update = buildQuotaRefreshSubmissionUpdate({ tasks: null, rejected: [{ authIndex: 'zcode-auth', error: 'unsupported_type' }], accepted: 0, skipped: 1, limit: 1 }, 'row')
+    expect(update.pendingTasks).toEqual([])
+    expect(update.stateUpdates['zcode-auth'].refreshStatus).toBe('failed')
+  })
+
   it('keeps duplicate refresh rejections in the polling queue', () => {
     const update = buildQuotaRefreshSubmissionUpdate({
       tasks: [{ authIndex: 'auth-1' }],
