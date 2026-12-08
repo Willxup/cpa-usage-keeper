@@ -128,6 +128,7 @@
 
 .priceField {
   display: grid;
+  align-content: start;
   gap: 5px;
   min-width: 0;
   color: var(--text-secondary);
@@ -138,6 +139,18 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
+}
+
+// 统一分层同步行标题最小高度，避免带徽标的缓存写入列把同行输入框下推。
+.tieredPriceGrid .priceLabel {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.tieredPriceGrid .priceLabel > span {
+  min-width: 0;
 }
 
 .syncInvalid {

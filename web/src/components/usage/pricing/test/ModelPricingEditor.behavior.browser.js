@@ -77,6 +77,25 @@ async function createPage(browser, viewport = { width: 1400, height: 1000 }, opt
   return { page, errors }
 }
 
+async function maxGridRowControlTopDiff(page, selector) {
+  return page.locator(selector).evaluate((gridEl) => {
+    const rows = []
+    for (const field of gridEl.children) {
+      const ctrl = field.querySelector('input, button[aria-haspopup="listbox"]')
+      if (!ctrl) continue
+      const fr = field.getBoundingClientRect()
+      const cr = ctrl.getBoundingClientRect()
+      let row = rows.find(item => Math.abs(item.top - fr.top) <= 4)
+      if (!row) {
+        row = { top: fr.top, tops: [] }
+        rows.push(row)
+      }
+      row.tops.push(cr.top)
+    }
+    return Math.max(0, ...rows.map(row => Math.max(...row.tops) - Math.min(...row.tops)))
+  })
+}
+
 async function choose(page, selector, label) {
   await page.locator(selector).click()
   await page.getByRole('option', { name: label, exact: true }).click()
@@ -375,8 +394,10 @@ for (const engine of ['chromium', 'webkit']) {
                     multHintRect,
                   }
                 })
+                const defaultRowTopDiff = await maxGridRowControlTopDiff(page, '[data-pricing-default-card] > div:first-child')
                 assert.ok(metrics.modalOverflow <= 1, `${engine} ${viewport.width}px ${lang} ${mode} ${styleLabel}: modal overflow ${metrics.modalOverflow}`)
                 assert.ok(metrics.formOverflow <= 1, `${engine} ${viewport.width}px ${lang} ${mode} ${styleLabel}: form overflow ${metrics.formOverflow}`)
+                assert.ok(defaultRowTopDiff <= 1, `${engine} ${viewport.width}px ${lang} ${mode} ${styleLabel}: default tiered grid row control top diff=${defaultRowTopDiff.toFixed(2)}px, want <= 1px`)
                 assert.equal(metrics.shortText, shortBadge, `${engine} ${lang} ${styleLabel} short badge`)
                 assert.equal(metrics.longText, longBadge, `${engine} ${lang} ${styleLabel} long badge`)
                 assert.ok(metrics.shortGap >= 5 && metrics.shortGap <= 7, `${engine} ${lang} ${styleLabel} badge gap=${metrics.shortGap}px, want ~6px`)
@@ -415,6 +436,23 @@ for (const engine of ['chromium', 'webkit']) {
                   assert.ok(metrics.branchRateItems.includes('$3 / $6'), `${engine} ${lang}: branch card should merge tiered cache write as $3 / $6, got ${JSON.stringify(metrics.branchRateItems)}`)
                 }
               }
+              if (mode === 'edit') {
+                await page.locator('[data-branch-action="edit"]').click()
+                await page.locator('[data-pricing-branch-editor]').waitFor({ state: 'visible' })
+                const branchGridMetrics = await page.evaluate(() => {
+                  const editor = document.querySelector('[data-pricing-branch-editor]')
+                  const grid = editor?.querySelector('fieldset:last-of-type > div')
+                  const modal = document.querySelector('.modal-body')
+                  return {
+                    count: grid ? grid.children.length : 0,
+                    overflow: modal ? modal.scrollWidth - modal.clientWidth : 0,
+                  }
+                })
+                const branchRowTopDiff = await maxGridRowControlTopDiff(page, '[data-pricing-branch-editor] fieldset:last-of-type > div')
+                assert.equal(branchGridMetrics.count, 5, `${engine} ${viewport.width}px ${lang}: branch tiered grid should have 5 fields`)
+                assert.ok(branchGridMetrics.overflow <= 1, `${engine} ${viewport.width}px ${lang}: branch modal overflow ${branchGridMetrics.overflow}`)
+                assert.ok(branchRowTopDiff <= 1, `${engine} ${viewport.width}px ${lang}: branch tiered grid row control top diff=${branchRowTopDiff.toFixed(2)}px, want <= 1px`)
+              }
             }
           }
           assert.deepEqual(errors, [])
@@ -450,7 +488,9 @@ for (const engine of ['chromium', 'webkit']) {
                 modelRadius: modelTrigger ? getComputedStyle(modelTrigger).borderRadius : '',
               }
             })
+            const touchDefaultRowDiff = await maxGridRowControlTopDiff(page, '[data-pricing-default-card] > div:first-child')
             assert.equal(touch.coarse, true, `${engine} ${mode}: expected pointer: coarse under hasTouch`)
+            assert.ok(touchDefaultRowDiff <= 1, `${engine} ${mode}: touch default tiered grid row control top diff=${touchDefaultRowDiff.toFixed(2)}px, want <= 1px`)
             assert.ok(touch.inputHeight >= 44, `${engine} ${mode}: touch input height=${touch.inputHeight}px, want >= 44px`)
             assert.ok(touch.styleHeight >= 44, `${engine} ${mode}: touch style select height=${touch.styleHeight}px, want >= 44px`)
             assert.ok(touch.defaultTierHeight >= 44, `${engine} ${mode}: touch default tier select height=${touch.defaultTierHeight}px, want >= 44px`)
@@ -461,6 +501,11 @@ for (const engine of ['chromium', 'webkit']) {
             if (mode === 'add') {
               assert.ok(touch.modelHeight >= 44, `${engine} add: touch model select height=${touch.modelHeight}px, want >= 44px`)
               assert.equal(touch.modelRadius, '999px', `${engine} add: touch model select radius should be 999px`)
+            } else {
+              await page.locator('[data-branch-action="edit"]').tap()
+              await page.locator('[data-pricing-branch-editor]').waitFor({ state: 'visible' })
+              const branchTouchDiff = await maxGridRowControlTopDiff(page, '[data-pricing-branch-editor] fieldset:last-of-type > div')
+              assert.ok(branchTouchDiff <= 1, `${engine} touch branch tiered grid row control top diff=${branchTouchDiff.toFixed(2)}px, want <= 1px`)
             }
           }
           assert.deepEqual(errors, [])

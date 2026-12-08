@@ -503,6 +503,20 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+// 分层网格包含 20px 时长徽标，统一字段标题行最小高度以保持同行控件上缘对齐。
+.tieredPriceGrid .fieldLabel,
+.tieredBranchPriceGrid .fieldLabel {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.tieredPriceGrid .fieldLabel > span,
+.tieredBranchPriceGrid .fieldLabel > span {
+  min-width: 0;
+}
+
 .multiplierRow {
   display: grid;
   grid-template-columns: calc((100% - 36px) / 4) minmax(0, 1fr);
