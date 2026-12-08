@@ -5,7 +5,7 @@ import type { PricingBasePrices } from '@/lib/types'
 import type { PricingBranchDraft } from './pricingBranchDraft'
 import styles from './PricingSettings.module.scss'
 
-type PriceKey = keyof PricingBasePrices
+type PriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
 const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 
 interface PricingDraftPreviewProps {

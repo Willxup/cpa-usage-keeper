@@ -1,7 +1,8 @@
 import type { PricingBasePrices, PricingContextCondition, PricingDaysCondition, PricingPeriodCondition, PricingPriceBranch } from '@/lib/types'
 
-type PriceKey = keyof PricingBasePrices
-const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+export type RequiredPriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
+export type PricingDraftPrices = Record<RequiredPriceKey, string> & { cache_write_long?: string }
+const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 
 export interface PricingBranchDraft {
   id: string
@@ -9,7 +10,7 @@ export interface PricingBranchDraft {
   days: PricingDaysCondition
   context: { type: PricingContextCondition['type']; threshold: string; min: string; max: string }
   period: { type: PricingPeriodCondition['type']; start: string; end: string }
-  prices: Record<PriceKey, string>
+  prices: PricingDraftPrices
 }
 
 export interface PricingBranchValidation {
@@ -29,7 +30,7 @@ type MinuteInterval = { start: number; end: number }
 // 编辑器显式传入原 ID 或复制后的新 ID；所有数值留作独立字符串草稿。
 export function makePricingBranchDraft(
   branch: PricingPriceBranch | null,
-  defaultPrices: Record<PriceKey, string>,
+  defaultPrices: PricingDraftPrices,
   id: string,
 ): PricingBranchDraft {
   const context = branch?.context

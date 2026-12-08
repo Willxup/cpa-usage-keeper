@@ -29,7 +29,7 @@ function ModelNameTitle({ name }: { name: string }) {
     <span>{name}</span></button><PortalTooltip tooltip={tooltip} /></>
 }
 
-type PriceKey = keyof PricingBasePrices
+type PriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
 type DraftRule = { id: number; key: string; value: string; multiplier: string }
 type FieldErrors = Record<string, string>
 

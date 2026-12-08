@@ -12,7 +12,7 @@ import type { ModelPricingConfig, PricingBasePrices, PricingSyncFetchMatch, Pric
 import { readPricingSyncSource, storePricingSyncSource } from './pricingSyncSource'
 import styles from './PricingSyncModal.module.scss'
 
-type PriceKey = keyof PricingBasePrices
+type PriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
 const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 
 interface SyncDraft {

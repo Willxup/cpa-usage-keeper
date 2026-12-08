@@ -11,7 +11,7 @@ import { validatePricingBranchDraft, type PricingBranchDraft } from './pricingBr
 import styles from './PricingSettings.module.scss'
 
 type FieldErrors = Record<string, string>
-type PriceKey = keyof PricingBasePrices
+type PriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
 
 const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 

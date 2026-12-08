@@ -7,7 +7,7 @@ import {
   type PricingBranchDraft,
 } from '../pricingBranchDraft'
 
-const defaultPrices: Record<keyof PricingBasePrices, string> = {
+const defaultPrices: Record<Exclude<keyof PricingBasePrices, 'cache_write_long'>, string> = {
   input: '0', output: '2.5', cache_read: '0.25', cache_write: '1',
 }
 
