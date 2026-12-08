@@ -1075,6 +1075,7 @@ export interface PricingSyncFetchMatch {
   provider: string
   pricing_style: PricingStyle
   base_prices: PricingBasePrices
+  cache_write_unquoted?: boolean
 }
 
 export interface PricingSyncFetchResponse {
@@ -1088,6 +1089,7 @@ export interface PricingSyncApplyItem {
   model: string
   base_prices: PricingBasePrices
   pricing_style: PricingStyle
+  cache_write_unquoted?: boolean
 }
 
 export interface PricingSyncApplyRequest {

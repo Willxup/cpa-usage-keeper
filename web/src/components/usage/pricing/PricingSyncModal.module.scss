@@ -122,6 +122,10 @@
   gap: 10px;
 }
 
+.tieredPriceGrid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .priceField {
   display: grid;
   gap: 5px;
@@ -168,8 +172,13 @@
   70% { transform: translateX(3px); }
 }
 
+@container pricing-sync (max-width: 720px) {
+  .tieredPriceGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 @container pricing-sync (max-width: 599px) {
-  .priceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .priceGrid,
+  .tieredPriceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container pricing-sync (max-width: 399px) {

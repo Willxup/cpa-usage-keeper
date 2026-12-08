@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelPricingConfig, PricingSyncFetchResponse } from '@/lib/types'
 import { CompletePricingSyncModal } from '../CompletePricingSyncModal'
+import pricingStyles from '../PricingSettings.module.scss'
 
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => undefined },
@@ -131,6 +132,63 @@ describe('CompletePricingSyncModal', () => {
     expect(onRefreshPricing).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it.each([['missing', null], ['quoted zero', 0], ['quoted long', 6]] as const)(
+    'reviews %s long cache price without replacing it with a fabricated value', async (_label, quote) => {
+      const claude: ModelPricingConfig = { ...structuredClone(saved), pricing_style: 'claude',
+        base_prices: { ...saved.base_prices, cache_write_long: 7 }, cache_write_default_tier: 'long' }
+      const fetched = preview('models-dev')
+      fetched.matches[0].base_prices.cache_write_long = quote
+      let posted: { items: Array<{ base_prices: { cache_write_long?: number } }> } | undefined
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const path = new URL(String(input), 'http://localhost').pathname
+        if (path.endsWith('/sync/fetch')) return Response.json(fetched)
+        posted = JSON.parse(String(init?.body))
+        return Response.json({ models: [claude], config_revision: 8 })
+      })
+      await act(async () => root.render(<CompletePricingSyncModal open models={[claude]} onClose={onClose}
+        onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+      await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
+      const row = document.querySelector('[data-sync-model="provider/gpt"]')!
+      expect(row.querySelector<HTMLInputElement>('[data-sync-price="cache_write_long"]')?.value).toBe(quote === null ? '' : String(quote))
+      expect(row.textContent).toContain('$7')
+      await act(async () => document.querySelector<HTMLInputElement>('[data-sync-model="new/model"] input[type="checkbox"]')!.click())
+      await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
+      expect(posted?.items).toHaveLength(1)
+      if (quote === null) expect(posted?.items[0].base_prices).not.toHaveProperty('cache_write_long')
+      else expect(posted?.items[0].base_prices.cache_write_long).toBe(quote)
+    },
+  )
+
+  it.each([['untouched', false], ['edited zero', true]] as const)(
+    'handles the actual models.dev missing 5m quote when %s', async (_label, edit) => {
+      const claude: ModelPricingConfig = { ...structuredClone(saved), model: 'claude-opus-4-7-thinking', pricing_style: 'claude',
+        base_prices: { ...saved.base_prices, cache_write: 7, cache_write_long: 8 }, cache_write_default_tier: 'long' }
+      const fetched: PricingSyncFetchResponse = { source: 'models-dev', unmatched_models: [], matches: [{
+        model: claude.model, matched_model: claude.model, provider: '302.AI', pricing_style: 'claude',
+        // 真实来源只有 input/output，服务端在预览中保留当前 5m 价并标记缺报价。
+        base_prices: { input: 5, output: 25, cache_read: 0, cache_write: 7, cache_write_long: null }, cache_write_unquoted: true,
+      }] }
+      let posted: { items: Array<{ base_prices: { cache_write: number; cache_write_long?: number }, cache_write_unquoted?: boolean }> } | undefined
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const path = new URL(String(input), 'http://localhost').pathname
+        if (path.endsWith('/sync/fetch')) return Response.json(fetched)
+        posted = JSON.parse(String(init?.body))
+        return Response.json({ models: [claude], config_revision: 8 })
+      })
+      await act(async () => root.render(<CompletePricingSyncModal open models={[claude]} onClose={onClose}
+        onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+      await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
+      const write = document.querySelector<HTMLInputElement>('[data-sync-price="cache_write"]')!
+      expect(write.value).toBe('7')
+      if (edit) await setInput(write, '0')
+      await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
+      expect(posted?.items[0].base_prices.cache_write).toBe(edit ? 0 : 7)
+      expect(posted?.items[0].base_prices).not.toHaveProperty('cache_write_long')
+      if (edit) expect(posted?.items[0]).not.toHaveProperty('cache_write_unquoted')
+      else expect(posted?.items[0].cache_write_unquoted).toBe(true)
+    },
+  )
 
   it('aborts source and close requests, ignoring responses that arrive late anyway', async () => {
     const first = deferred<Response>()
@@ -298,5 +356,73 @@ describe('CompletePricingSyncModal', () => {
     expect(document.body.textContent).toContain('usage_stats.pricing_settings_sync_result_unknown')
     expect(document.querySelectorAll('[data-sync-model]')).toHaveLength(2)
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('displays 30m/12h badges for OpenAI tiered quotes, 5m/1h for Claude, and 4 columns for flat models', async () => {
+    const existingModels: ModelPricingConfig[] = [
+      { ...structuredClone(saved), model: 'gpt-6-existing-tiered', pricing_style: 'openai', cache_write_default_tier: 'short',
+        base_prices: { input: 10, output: 30, cache_read: 1, cache_write: 12.5, cache_write_long: 25 } },
+      { ...structuredClone(saved), model: 'claude-flat', pricing_style: 'claude', cache_write_default_tier: null,
+        base_prices: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75, cache_write_long: null } },
+      { ...structuredClone(saved), model: 'gpt-4o-flat', pricing_style: 'openai', cache_write_default_tier: null,
+        base_prices: { input: 2.5, output: 10, cache_read: 1.25, cache_write: 0, cache_write_long: null } },
+    ]
+    const fetched: PricingSyncFetchResponse = {
+      source: 'litellm',
+      unmatched_models: [],
+      matches: [
+        // 1. 新建 OpenAI 带 12h 报价 -> 展示 5 列并标 30m / 12h。
+        { model: 'gpt-6-new', matched_model: 'gpt-6', provider: 'openai', pricing_style: 'openai',
+          base_prices: { input: 10, output: 30, cache_read: 1, cache_write: 12.5, cache_write_long: 25 } },
+        // 2. 存量已开启分层的 OpenAI 缺长档报价 -> 仍展示 5 列 30m / 12h，长档留空，提交省略。
+        { model: 'gpt-6-existing-tiered', matched_model: 'gpt-6', provider: 'openai', pricing_style: 'openai',
+          base_prices: { input: 10, output: 30, cache_read: 1, cache_write: 12.5, cache_write_long: null } },
+        // 3. 存量已关闭分层的 Claude 带 1h 报价 -> 展示 5 列 5m / 1h，状态为 changed。
+        { model: 'claude-flat', matched_model: 'claude-sonnet', provider: 'anthropic', pricing_style: 'claude',
+          base_prices: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75, cache_write_long: 6 } },
+        // 4. 存量未开启分层的 OpenAI 且无长档报价 -> 保持 4 列无时长徽标。
+        { model: 'gpt-4o-flat', matched_model: 'gpt-4o', provider: 'openai', pricing_style: 'openai',
+          base_prices: { input: 2.5, output: 10, cache_read: 1.25, cache_write: 0, cache_write_long: null } },
+      ],
+    }
+    let posted: { items: Array<{ model: string; base_prices: { cache_write_long?: number } }> } | undefined
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path.endsWith('/sync/fetch')) return Response.json(fetched)
+      posted = JSON.parse(String(init?.body))
+      return Response.json({ models: existingModels, config_revision: 12 })
+    })
+    await act(async () => root.render(<CompletePricingSyncModal open models={existingModels} onClose={onClose}
+      onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+    await selectOption(document.querySelector<HTMLButtonElement>('[data-sync-source]')!, 'LiteLLM')
+    await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
+
+    const badgesOf = (model: string) => [...document.querySelector(`[data-sync-model="${model}"]`)!.querySelectorAll(`.${pricingStyles.priceDurationBadge}`)]
+      .map((el) => el.textContent)
+    const inputsOf = (model: string) => [...document.querySelector(`[data-sync-model="${model}"]`)!.querySelectorAll<HTMLInputElement>('[data-sync-price]')]
+      .map((el) => el.dataset.syncPrice)
+
+    expect(inputsOf('gpt-6-new')).toEqual(['input', 'output', 'cache_read', 'cache_write', 'cache_write_long'])
+    expect(badgesOf('gpt-6-new')).toEqual(['30m', '12h'])
+    expect(document.querySelector<HTMLInputElement>('[data-sync-model="gpt-6-new"] [data-sync-price="cache_write_long"]')?.value).toBe('25')
+
+    expect(inputsOf('gpt-6-existing-tiered')).toEqual(['input', 'output', 'cache_read', 'cache_write', 'cache_write_long'])
+    expect(badgesOf('gpt-6-existing-tiered')).toEqual(['30m', '12h'])
+    expect(document.querySelector<HTMLInputElement>('[data-sync-model="gpt-6-existing-tiered"] [data-sync-price="cache_write_long"]')?.value).toBe('')
+    expect(document.querySelector('[data-sync-model="gpt-6-existing-tiered"]')?.textContent).toContain('$25')
+
+    expect(inputsOf('claude-flat')).toEqual(['input', 'output', 'cache_read', 'cache_write', 'cache_write_long'])
+    expect(badgesOf('claude-flat')).toEqual(['5m', '1h'])
+    expect(document.querySelector('[data-sync-model="claude-flat"]')?.textContent).toContain('usage_stats.pricing_settings_sync_changed')
+
+    expect(inputsOf('gpt-4o-flat')).toEqual(['input', 'output', 'cache_read', 'cache_write'])
+    expect(badgesOf('gpt-4o-flat')).toEqual([])
+
+    await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
+    expect(posted?.items).toHaveLength(4)
+    expect(posted?.items[0].base_prices.cache_write_long).toBe(25)
+    expect(posted?.items[1].base_prices).not.toHaveProperty('cache_write_long')
+    expect(posted?.items[2].base_prices.cache_write_long).toBe(6)
+    expect(posted?.items[3].base_prices).not.toHaveProperty('cache_write_long')
   })
 })
