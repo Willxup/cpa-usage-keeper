@@ -24,7 +24,6 @@ import {
   USAGE_EVENT_IMPORT_SEARCH_THRESHOLD,
   USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS,
   USAGE_EVENT_IMPORT_TEMPLATE_FILENAME,
-  buildUsageEventImportTemplateCSV,
 } from '../RequestEventsImportModal'
 
 const buildIdentity = (overrides: Partial<UsageIdentity>): UsageIdentity => ({
@@ -212,14 +211,17 @@ describe('RequestEventsImportModal', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:template-url')
     expect(downloadedName).toBe(USAGE_EVENT_IMPORT_TEMPLATE_FILENAME)
 
-    const csv = buildUsageEventImportTemplateCSV()
+    const [blob] = createObjectURL.mock.calls[0]
+    const csv = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await (blob as Blob).arrayBuffer())
     expect(csv.startsWith('\uFEFF')).toBe(true)
     const lines = csv.slice(1).trim().split(/\r?\n/)
     expect(lines).toHaveLength(2)
     expect(lines[0]).toBe(
-      'timestamp,model,input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens,reasoning_tokens,provider,endpoint,executor_type,reasoning_effort,service_tier,effective_service_tier,response_service_tier,model_alias,response_model,failed,status_code,stream,generate,latency_ms,ttft_ms,request_id,execution_id,trace_id,session_id,parent_session_id,node_kind,is_fork,is_compaction,client_ip,x_forwarded_for,user_agent',
+      'timestamp,model,input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens,cache_creation_short_tokens,cache_creation_long_tokens,reasoning_tokens,provider,endpoint,executor_type,reasoning_effort,service_tier,effective_service_tier,response_service_tier,model_alias,response_model,failed,status_code,stream,generate,latency_ms,ttft_ms,request_id,execution_id,trace_id,session_id,parent_session_id,node_kind,is_fork,is_compaction,client_ip,x_forwarded_for,user_agent',
     )
-    expect(lines[1].split(',')).toHaveLength(lines[0].split(',').length)
+    const sample = lines[1].split(',')
+    expect(sample).toHaveLength(lines[0].split(',').length)
+    expect(sample.slice(5, 8)).toEqual(['0', '', ''])
   })
 
   it('requires a credential and API key, lists active credentials and native keys only, and submits selected IDs', async () => {
