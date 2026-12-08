@@ -433,6 +433,53 @@ describe('PricingSettings', () => {
     expect(defaultInput.textContent).toBe('—')
   })
 
+  it('closes the default cache write menu on outside clicks without reopening', async () => {
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    const trigger = document.querySelector<HTMLButtonElement>('[data-pricing-field="cache_write_default_tier"]')!
+    const field = trigger.parentElement!.parentElement!
+    await act(async () => trigger.click())
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    // 原 label 的空白区域会先触发外部关闭，再转发一次按钮点击。
+    await act(async () => field.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+    await act(async () => field.click())
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(field.tagName).toBe('DIV')
+    const heading = document.getElementById(trigger.getAttribute('aria-labelledby')!)
+    expect(heading?.textContent).toBe('usage_stats.pricing_settings_cache_write_default_tier')
+    await act(async () => trigger.click())
+    await act(async () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('supports option and keyboard selection without affecting Pricing Style', async () => {
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    const trigger = document.querySelector<HTMLButtonElement>('[data-pricing-field="cache_write_default_tier"]')!
+    await selectOption(trigger, '1h')
+    expect(trigger.textContent).toContain('1h')
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })))
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })))
+    await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(trigger.textContent).toContain('5m')
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => trigger.click())
+    await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    const style = document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!
+    await act(async () => style.click())
+    expect(style.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+    expect(style.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => style.click())
+    await act(async () => style.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(style.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
   it.each(['edit', 'add'] as const)('labels tiered write inputs with style-specific duration badges and toggles cleanly when %s', async (mode) => {
     await renderSettings()
     await act(async () => button(mode === 'edit' ? 'common.edit' : 'usage_stats.pricing_settings_add').click())
