@@ -798,6 +798,8 @@ func (s *usageService) StreamUsageEvents(ctx context.Context, filter servicedto.
 			Endpoint:             row.Endpoint,
 			AuthType:             row.AuthType,
 			RequestID:            row.RequestID,
+			ExecutionID:          row.ExecutionID,
+			SessionID:            row.SessionID,
 			Provider:             row.Provider,
 			Source:               row.Source,
 			AuthIndex:            row.AuthIndex,

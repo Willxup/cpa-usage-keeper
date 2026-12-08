@@ -9,7 +9,7 @@ import { ApiError, appPath, createUsageEventRequestLogDownloadURL, exportUsageEv
 import { useScopedAPIKeyOptions } from '@/components/usage/hooks/useScopedAPIKeyOptions';
 import { useRequestEventsFeed } from '@/components/usage/useRequestEventsFeed';
 import { useModelPricingData } from '@/components/usage/hooks/useModelPricingData';
-import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionItem, CpaApiKeyOption, CpaApiKeySettingsResponse, OverviewRealtimeWindow, StatusResponse, UsageCustomRange, UsageEvent, UsageEventRequestLogResponse, UsageSourceFilterOption, UsageTimeRange, VersionResponse } from '@/lib/types';
+import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionItem, CpaApiKeyOption, CpaApiKeySettingsResponse, OverviewRealtimeWindow, StatusResponse, UsageCustomRange, UsageEvent, UsageEventRequestLogResponse, UsageEventsImportResponse, UsageSourceFilterOption, UsageTimeRange, VersionResponse } from '@/lib/types';
 import { getUsageTabPath, handleUsageTabKeyActivation, resolveInitialUsageTab, shouldHandleUsageNavigation, USAGE_TAB_OPTIONS, type UsageTab } from '@/lib/usageNavigation';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
@@ -58,6 +58,7 @@ import {
   normalizeRequestEventVisibleColumnIds,
   type RequestEventColumnId,
 } from '@/components/usage/RequestEventsDetailsCard';
+import { RequestEventsImportModal } from '@/components/usage/RequestEventsImportModal';
 import { clampCustomRangeToCurrentBounds, clampStoredUsageRangeStateToCurrentBounds, parseLegacyCustomRange, parseStoredUsageRangeState, resolveUsageRangeRecoveryTimeZone, serializeUsageRangeState, type StoredUsageRangeState } from '@/utils/usage/customRange';
 import { buildUsageRangeQuery } from '@/utils/usage/rangeQuery';
 import { getDailyAverageCardUsage, isDailyAverageRange } from '@/utils/usage/overview';
@@ -895,6 +896,9 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [eventsVisibleColumnIds, setEventsVisibleColumnIds] = useState<RequestEventColumnId[]>(initialRequestEventsPreferences.visibleColumnIds);
   const [eventsColumnOrder, setEventsColumnOrder] = useState<RequestEventColumnId[]>(initialRequestEventsPreferences.columnOrder);
   const [eventsExportingFormat, setEventsExportingFormat] = useState<UsageEventsExportFormat | null>(null);
+  const [eventsImportModalOpen, setEventsImportModalOpen] = useState(false);
+  const [eventsScrollResetVersion, setEventsScrollResetVersion] = useState(0);
+  const eventsImportedInModalRef = useRef(false);
   const [eventsFilterOptionsLoaded, setEventsFilterOptionsLoaded] = useState(false);
   const [credentialDetailSelection, setCredentialDetailSelection] = useState<CredentialDetailSelection | null>(null);
   const credentialEditFallbackRef = useRef<HTMLInputElement | null>(null);
@@ -1427,9 +1431,33 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const loadEvents = eventsFeed.refresh;
   const loadMoreEvents = eventsFeed.loadMore;
+  const setEventsAtTop = eventsFeed.setAtTop;
   const handleEventsModelFilterChange = setEventsModelFilter;
   const handleEventsSourceFilterChange = setEventsSourceFilter;
   const handleEventsResultFilterChange = setEventsResultFilter;
+
+  const handleEventsImportOpen = useCallback(() => {
+    eventsImportedInModalRef.current = false;
+    setEventsImportModalOpen(true);
+  }, []);
+
+  const handleEventsImported = useCallback((result: UsageEventsImportResponse) => {
+    if (result.imported_count > 0) {
+      eventsImportedInModalRef.current = true;
+    }
+  }, []);
+
+  const handleEventsImportClose = useCallback(() => {
+    const imported = eventsImportedInModalRef.current;
+    eventsImportedInModalRef.current = false;
+    setEventsImportModalOpen(false);
+    if (!imported) return;
+    // 本次弹窗内有新增导入记录时，关闭后立即回顶并重拉首屏与筛选项，同时恢复实时连接。
+    setEventsScrollResetVersion((current) => current + 1);
+    setEventsAtTop(true);
+    invalidateScopedApiKeys();
+    void Promise.all([loadEventFilterOptions(), loadEvents()]);
+  }, [invalidateScopedApiKeys, loadEventFilterOptions, loadEvents, setEventsAtTop]);
 
   const handleEventsExport = useCallback(async (format: UsageEventsExportFormat) => {
     if (!usageRangeQuery.valid || !apiKeyFilterReady) return;
@@ -1975,6 +2003,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   ) : (
     <DashboardHeader
       backToCPA={cpaManagementURL || undefined}
+      backToCPADisabled={import.meta.env.MODE === 'demo'}
       onLogout={handleRequestLogout}
       loggingOut={loggingOut}
       onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
@@ -2217,6 +2246,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   totalCount={eventsFeed.totalCount}
                   reading={eventsFeed.reading}
                   restoring={eventsFeed.restoring}
+                  scrollResetVersion={eventsScrollResetVersion}
                   onTablePositionChange={eventsFeed.setAtTop}
                   onStartReading={eventsFeed.startReading}
                   onReturnToTop={eventsFeed.returnToTop}
@@ -2234,7 +2264,9 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onModelFilterChange={handleEventsModelFilterChange}
                   onSourceFilterChange={handleEventsSourceFilterChange}
                   onResultFilterChange={handleEventsResultFilterChange}
+                  onImportOpen={handleEventsImportOpen}
                   onExport={handleEventsExport}
+                  importExportDisabled={import.meta.env.MODE === 'demo'}
                   onLoadMore={loadMoreEvents}
                   onVisibleColumnIdsChange={setEventsVisibleColumnIds}
                   onColumnOrderChange={setEventsColumnOrder}
@@ -2332,7 +2364,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               </>
             )}
 
-            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} onAuthRequired={onAuthRequired} />}
+            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} joinDisabled={import.meta.env.MODE === 'demo'} onAuthRequired={onAuthRequired} />}
             {activeTab === 'models' && (
               <div className={styles.settingsSections}>
                 <ModelCatalog ref={modelCatalogRef} catalog={modelCatalog} />
@@ -2389,6 +2421,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onRequestLogDownload={handleRequestLogDownload}
         requestLogDownloading={requestLogDownloading}
         onClose={handleCredentialDetailClose}
+      />
+      <RequestEventsImportModal
+        open={eventsImportModalOpen}
+        onClose={handleEventsImportClose}
+        onImported={handleEventsImported}
+        onAuthRequired={onAuthRequired}
       />
       <ConfirmModal
         open={logoutConfirmOpen}

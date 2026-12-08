@@ -1,0 +1,113 @@
+name: Deploy static demo
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published stable release tag (v2+)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag (v2+), or leave blank to deploy latest main
+        required: false
+        type: string
+        default: ''
+      confirm_rollback:
+        description: Confirm an intentional rollback when the tag is not the newest stable release
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 整个构建与部署串行，后到的人工请求可覆盖已运行的自动部署；新的发布可再次前进。
+# GitHub 最多保留一个等待任务，之后的请求会替换等待任务，不取消正在部署的任务。
+concurrency:
+  group: keeper-demo-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Validate published stable v2+ tag
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v([2-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'A stable vMAJOR.MINOR.PATCH tag with major >= 2 is required; v1 does not support the static demo.' >&2; exit 1; }
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '. | select(.draft == false and .prerelease == false) | .tag_name' | grep -Fx -- "$TAG"
+
+      - name: Checkout deployment source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || 'refs/heads/main' }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify checkout
+        env:
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$TAG" ]]; then
+            test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${TAG}^{commit}")"
+          fi
+          jq -e '.scripts["build:demo"]' web/package.json >/dev/null || { echo "${TAG:-main} does not include static demo support." >&2; exit 1; }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install and build
+        env:
+          VITE_DEMO_VERSION: ${{ inputs.tag || 'main' }}
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build:demo
+          python3 scripts/demo/check.py --demo web/dist-demo
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/dist-demo
+
+      - name: Check newest release or explicit rollback immediately before deployment
+        if: ${{ inputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          AUTOMATIC: ${{ github.event_name != 'workflow_dispatch' }}
+          CONFIRM_ROLLBACK: ${{ inputs.confirm_rollback || false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          newest="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v([2-9]|[1-9][0-9]+)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))' | sort -V | tail -n 1)"
+          test -n "$newest"
+          if [[ "$TAG" != "$newest" ]]; then
+            if [[ "$AUTOMATIC" == true || "$CONFIRM_ROLLBACK" != true ]]; then
+              echo "Refusing older automatic deployment or unconfirmed rollback; newest is ${newest}." >&2
+              exit 1
+            fi
+            echo "Confirmed manual rollback from ${newest} to ${TAG}."
+          fi
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
