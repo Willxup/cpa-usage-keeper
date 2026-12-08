@@ -248,7 +248,7 @@ for (const engine of ['chromium', 'webkit']) {
       } finally { await page.close() }
     }
     if (!focusOnly && !branchOnly) {
-      // 验证紧凑内联顶栏、999px 胶囊圆角与 36px 修长高度、标题层级、表面卡片内 3+3/4 列倍率对齐及 1400/1000/390px × 英/简/繁零横向溢出。
+      // 验证紧凑内联顶栏、999px 胶囊圆角与 36px 修长高度、标题层级、表面卡片内 3+3/4 列倍率对齐、空区块默认折叠及 1400/1000/390px × 英/简/繁零横向溢出。
       for (const viewport of [
         { width: 1400, height: 1000 },
         { width: 1000, height: 900 },
@@ -262,6 +262,27 @@ for (const engine of ['chromium', 'webkit']) {
               const fixtureKey = await page.evaluate(([m, l]) => window.mountFixture(m, l), [mode, lang])
               await page.locator(`[data-fixture-key="${fixtureKey}"]`).waitFor({ state: 'attached' })
               await page.locator('[data-pricing-top-bar]').waitFor({ state: 'visible' })
+              const initialState = await page.evaluate(() => {
+                const branches = document.querySelector('[data-pricing-branches]')
+                const conditions = document.querySelector('[data-pricing-conditions]')
+                const dialog = document.querySelector('[role="dialog"]')
+                const primaryButtons = dialog ? [...dialog.querySelectorAll('button.btn-primary')].length : 0
+                const branchAddBtn = [...(branches?.querySelectorAll('button.btn') ?? [])].at(-1)
+                const conditionAddBtn = [...(conditions?.querySelectorAll('button.btn') ?? [])].at(-1)
+                return {
+                  branchesOpen: Boolean(branches?.open),
+                  conditionsOpen: Boolean(conditions?.open),
+                  primaryButtons,
+                  branchAddSecondary: Boolean(branchAddBtn?.classList.contains('btn-secondary')),
+                  conditionAddSecondary: Boolean(conditionAddBtn?.classList.contains('btn-secondary')),
+                }
+              })
+              assert.equal(initialState.branchesOpen, mode === 'edit', `${engine} ${viewport.width}px ${lang} ${mode}: branches default open mismatch`)
+              assert.equal(initialState.conditionsOpen, false, `${engine} ${viewport.width}px ${lang} ${mode}: empty conditions should start collapsed`)
+              assert.equal(initialState.primaryButtons, 1, `${engine} ${viewport.width}px ${lang} ${mode}: dialog should have only Save as primary button`)
+              assert.equal(initialState.branchAddSecondary, true, `${engine} ${lang} ${mode}: Add Branch button should be secondary`)
+              assert.equal(initialState.conditionAddSecondary, true, `${engine} ${lang} ${mode}: Add Condition button should be secondary`)
+
               if (mode === 'add') {
                 // 先检查关闭分层（4 列）时 Model Multiplier 列宽精确对齐第 1 列。
                 const flatAlignment = await page.evaluate(() => {
@@ -397,7 +418,7 @@ for (const engine of ['chromium', 'webkit']) {
             }
           }
           assert.deepEqual(errors, [])
-          console.log(`PASS ${engine}: compact header, 999px pill & 36px slim controls, hierarchy, card alignment, 0 overflow across en/zh/zh-TW at ${viewport.width}x${viewport.height}`)
+          console.log(`PASS ${engine}: compact header, 999px pill & 36px slim controls, hierarchy, card alignment, collapsed empty sections, 0 overflow across en/zh/zh-TW at ${viewport.width}x${viewport.height}`)
         } finally { await page.close() }
       }
       // 触屏媒体查询下仍保留 >= 44px 最小触控高度与 999px 胶囊圆角。

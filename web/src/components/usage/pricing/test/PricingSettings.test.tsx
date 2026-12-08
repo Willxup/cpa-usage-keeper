@@ -1058,6 +1058,55 @@ describe('PricingSettings', () => {
     expect(document.querySelector<HTMLDetailsElement>('[data-pricing-preview]')?.open).toBe(false)
   })
 
+  it('collapses empty advanced sections by default, expands populated ones, uses secondary add buttons, and auto-expands invalid conditions', async () => {
+    vi.spyOn(HTMLFormElement.prototype, 'clientWidth', 'get').mockReturnValue(1100)
+    const pricingRef = createRef<PricingSettingsHandle>()
+    await act(async () => root.render(<PricingSettings ref={pricingRef} />))
+    // 有分支且有条件倍率的模型默认展开两块高级区域，并仅保留 Save 为唯一 primary 按钮。
+    await act(async () => button('common.edit').click())
+    expect(document.querySelector<HTMLDetailsElement>('[data-pricing-branches]')?.open).toBe(true)
+    expect(document.querySelector<HTMLDetailsElement>('[data-pricing-conditions]')?.open).toBe(true)
+    const addBranch = button('usage_stats.pricing_settings_add_branch')
+    const addCondition = button('usage_stats.pricing_settings_add_condition')
+    expect(addBranch.classList.contains('btn-secondary')).toBe(true)
+    expect(addBranch.classList.contains('btn-primary')).toBe(false)
+    expect(addCondition.classList.contains('btn-secondary')).toBe(true)
+    expect(addCondition.classList.contains('btn-primary')).toBe(false)
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    const primaryButtons = [...dialog.querySelectorAll<HTMLButtonElement>('button.btn-primary')]
+    expect(primaryButtons.map((item) => item.textContent?.trim())).toEqual(['common.save'])
+    await act(async () => button('common.cancel').click())
+
+    // 新增模式即使在宽屏桌面下也默认折叠空分支与空条件，仅展开右侧预览。
+    await act(async () => button('usage_stats.pricing_settings_add').click())
+    expect(document.querySelector<HTMLDetailsElement>('[data-pricing-preview]')?.open).toBe(true)
+    expect(document.querySelector<HTMLDetailsElement>('[data-pricing-branches]')?.open).toBe(false)
+    expect(document.querySelector<HTMLDetailsElement>('[data-pricing-conditions]')?.open).toBe(false)
+    for (const key of ['input', 'output', 'cache_read', 'cache_write']) {
+      await setInput(document.querySelector<HTMLInputElement>(`[data-pricing-field="base_prices.${key}"]`)!, '1')
+    }
+    // 展开条件后添加一条空白规则再收起，点击保存时自动展开并聚焦首个缺失字段。
+    const conditions = await openDetails('[data-pricing-conditions]')
+    await act(async () => button('usage_stats.pricing_settings_add_condition').click())
+    await act(async () => conditions.querySelector('summary')!.click())
+    expect(conditions.open).toBe(false)
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(0)
+    expect(conditions.open).toBe(true)
+    const firstKey = document.querySelector<HTMLInputElement>('[data-pricing-field="conditional_multipliers[0].key"]')!
+    expect(firstKey.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(firstKey)
+    await act(async () => button('common.cancel').click())
+
+    // 编辑无分支/无条件的已有模型时同样默认折叠。
+    configs[0].branches = []
+    configs[0].conditional_multipliers = []
+    await act(async () => pricingRef.current!.refresh())
+    await act(async () => button('common.edit').click())
+    expect(document.querySelector<HTMLDetailsElement>('[data-pricing-branches]')?.open).toBe(false)
+    expect(document.querySelector<HTMLDetailsElement>('[data-pricing-conditions]')?.open).toBe(false)
+  })
+
   it('marks changed model drafts as unsaved and clears the badge when reverted', async () => {
     await renderSettings()
     await act(async () => button('common.edit').click())

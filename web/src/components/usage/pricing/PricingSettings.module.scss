@@ -546,6 +546,11 @@
   font-size: 13px;
 }
 
+.conditionSummary:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
 .conditionSummary strong {
   font-weight: 700;
 }

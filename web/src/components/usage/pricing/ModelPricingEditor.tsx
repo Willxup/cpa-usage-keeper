@@ -180,19 +180,18 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   const [saving, setSaving] = useState(false)
   const [shakeAttempt, setShakeAttempt] = useState(0)
   const [branchSession, setBranchSession] = useState<BranchSession | null>(null)
-  const [conditionsOpen, setConditionsOpen] = useState(true)
-  const [branchesOpen, setBranchesOpen] = useState(false)
+  // 空分支与空条件默认折叠降噪，已有配置时打开即见；校验出错时仍自动展开定位。
+  const [conditionsOpen, setConditionsOpen] = useState(() => Boolean(initialConfig?.conditional_multipliers.length))
+  const [branchesOpen, setBranchesOpen] = useState(() => Boolean(initialConfig?.branches.length))
   const [previewOpen, setPreviewOpen] = useState(false)
 
   const attachForm = useCallback((node: HTMLFormElement | null) => {
     formRef.current = node
     if (!node || previewInitialized.current) return
-    // Modal 延后挂载内容，因此以实际表单节点首次出现时的宽度初始化。
+    // Modal 延后挂载内容，因此以实际表单节点首次出现时的宽度初始化预览展开状态。
     const computed = window.getComputedStyle(node)
     const availableWidth = node.clientWidth - (parseFloat(computed.paddingLeft) || 0) - (parseFloat(computed.paddingRight) || 0)
-    const wide = availableWidth >= 880
-    setBranchesOpen(wide)
-    setPreviewOpen(wide)
+    setPreviewOpen(availableWidth >= 880)
     previewInitialized.current = true
   }, [])
 
@@ -532,7 +531,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
           </article>) : null}
           <div className={styles.conditionFooter}>
             <p className={styles.hint}>{t('usage_stats.pricing_settings_branches_hint')}</p>
-            <Button type="button" appearance="action" className={`${styles.actionButton} ${styles.conditionFooterButton}`} disabled={saving || locked}
+            <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.conditionFooterButton}`} disabled={saving || locked}
               onClick={() => openBranch('add')}><IconPlus size={16} />{t('usage_stats.pricing_settings_add_branch')}</Button>
           </div>
         </div>
@@ -559,7 +558,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
         </div>)}
         <div className={styles.conditionFooter}>
         <p className={styles.hint}>{t('usage_stats.pricing_settings_conditions_hint')}</p>
-        <Button type="button" appearance="action" className={`${styles.actionButton} ${styles.conditionFooterButton}`} disabled={saving || locked}
+        <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.conditionFooterButton}`} disabled={saving || locked}
           onClick={() => setDraft((current) => ({ ...current, rules: [...current.rules, { id: nextRuleId.current++, key: '', value: '', multiplier: '1' }] }))}>
           <IconPlus size={16} />{t('usage_stats.pricing_settings_add_condition')}
         </Button>
