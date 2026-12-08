@@ -12,6 +12,7 @@ var subscriptionResolvers = map[string]subscriptionResolver{
 	"antigravity": resolveAntigravitySubscription,
 	"claude":      resolveClaudeSubscription,
 	"codex":       resolveCodexSubscription,
+	"zcode":       resolveZCodeSubscription,
 	"meta":        resolveMetaSubscription,
 }
 

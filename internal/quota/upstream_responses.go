@@ -3,6 +3,7 @@ package quota
 import (
 	"bytes"
 	"context"
+	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -138,4 +139,12 @@ func cloneUpstreamHeader(header map[string][]string) map[string][]string {
 		cloned[key] = append([]string(nil), values...)
 	}
 	return cloned
+}
+
+func (c upstreamResponseRecordingCaller) FetchZCodeQuota(ctx context.Context, authIndex string) (*pluginquota.Quota, error) {
+	reader, ok := c.ManagementClient.(zcodeQuotaReader)
+	if !ok {
+		return nil, fmt.Errorf("ZCode plugin quota reader is unavailable")
+	}
+	return reader.FetchZCodeQuota(ctx, authIndex)
 }

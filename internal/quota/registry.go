@@ -11,6 +11,7 @@ func NewDefaultProviderRegistry(caller ManagementClient, configs ProviderConfigs
 	return NewProviderRegistry(map[string]ProviderHandler{
 		"antigravity": NewAntigravityProvider(caller, configs.Antigravity, configs.AntigravitySubscriptions),
 		"codex":       NewCodexProvider(caller, configs.Codex),
+		"zcode":       NewZCodeProvider(caller),
 		"gemini-cli":  NewGeminiCLIProvider(caller, configs.GeminiCLI, configs.GeminiCLICodeAssist),
 		"claude":      NewClaudeProvider(caller, configs.ClaudeUsage, configs.ClaudeProfile),
 		"kimi":        kimi,
