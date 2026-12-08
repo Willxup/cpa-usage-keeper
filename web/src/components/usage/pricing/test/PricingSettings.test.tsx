@@ -588,6 +588,10 @@ describe('PricingSettings', () => {
   it('labels branch write prices with 5m/1h for Claude and 30m/12h for OpenAI when tiered is enabled', async () => {
     await renderSettings()
     await act(async () => button('common.edit').click())
+    // 已保存分支卡片始终维持 4 列，开启分层时第 4 项合并显示 $短档 / $长档。
+    const branchRates = document.querySelector(`.${pricingStyles.branchRates}`)!
+    expect(branchRates.children).toHaveLength(4)
+    expect(branchRates.children[3].querySelector('strong')?.textContent).toBe('$3 / —')
     await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
     for (const [path, duration] of [['prices.cache_write', '5m'], ['prices.cache_write_long', '1h']]) {
       const input = document.querySelector<HTMLInputElement>(`[data-pricing-field="${path}"]`)!
@@ -648,6 +652,7 @@ describe('PricingSettings', () => {
     configs[0].branches[0].prices.cache_write_long = null
     await renderSettings()
     await act(async () => button('common.edit').click())
+    expect(document.querySelector('[data-preview-plan="default"]')?.textContent).toContain('5m')
     const longInput = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!
     expect(longInput.value).toBe('')
     await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="cache_write_default_tier"]')!, '1h')
@@ -657,6 +662,9 @@ describe('PricingSettings', () => {
     expect(branchLong.value).toBe('')
     await setInput(branchLong, '7')
     await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector(`.${pricingStyles.branchRates}`)?.children[3].querySelector('strong')?.textContent).toBe('$3 / $7')
+    const preview = document.querySelector<HTMLElement>('[data-preview-plan="saved-branch"] [data-preview-price="cache_write_long"]')!
+    expect(preview.textContent).toBe('$9.8')
     await act(async () => button('common.save').click())
     expect(writes[0].body?.base_prices.cache_write_long).toBe(0)
     expect(writes[0].body?.cache_write_default_tier).toBe('long')

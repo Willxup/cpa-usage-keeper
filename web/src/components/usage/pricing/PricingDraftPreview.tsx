@@ -1,15 +1,18 @@
 import { IconGitBranch } from '@/components/ui/icons'
 import { useTranslation } from 'react-i18next'
 import { formatCompactTokenValue } from '@/utils/usage'
-import type { PricingBasePrices } from '@/lib/types'
-import type { PricingBranchDraft } from './pricingBranchDraft'
+import type { PricingStyle } from '@/lib/types'
+import { cacheWriteTierLabels, type CacheWriteDurationLabel } from './cacheWriteTier'
+import { PricingFieldHeading } from './PricingFieldHeading'
+import type { PricingBranchDraft, PricingDraftPrices, RequiredPriceKey } from './pricingBranchDraft'
 import styles from './PricingSettings.module.scss'
 
-type PriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
-const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 
 interface PricingDraftPreviewProps {
-  prices: Record<PriceKey, string>
+  prices: PricingDraftPrices
+  pricingStyle: PricingStyle
+  tieredEnabled: boolean
   modelMultiplier: string
   branches: PricingBranchDraft[]
   conditions: Array<{ key: string; value: string; multiplier: string }>
@@ -41,8 +44,10 @@ export function PricingBranchMatch({ branch, timezone }: { branch: PricingBranch
 }
 
 // 右侧预览与表单共用草稿，折叠状态由模型弹窗持有以便往返分支编辑。
-export function PricingDraftPreview({ prices, modelMultiplier, branches, conditions, open, onToggle, showBranchMatches = false, branchTimezone }: PricingDraftPreviewProps) {
+export function PricingDraftPreview({ prices, pricingStyle, tieredEnabled, modelMultiplier, branches, conditions, open, onToggle, showBranchMatches = false, branchTimezone }: PricingDraftPreviewProps) {
   const { t } = useTranslation()
+  const tierLabels = cacheWriteTierLabels(pricingStyle)
+  const previewKeys = tieredEnabled ? [...priceKeys, 'cache_write_long' as const] : priceKeys
   const plans = [{ id: 'default', name: t('usage_stats.pricing_settings_default_prices'), prices, branch: null as PricingBranchDraft | null },
     ...branches.map((branch) => ({ id: branch.id, name: branch.name || t('usage_stats.pricing_settings_unnamed_branch'), prices: branch.prices, branch }))]
 
@@ -61,10 +66,18 @@ export function PricingDraftPreview({ prices, modelMultiplier, branches, conditi
             {showBranchMatches && plan.branch ? <PricingBranchMatch branch={plan.branch} timezone={branchTimezone} /> : null}
             <table className={styles.previewTable}>
               <thead><tr><th>{t('usage_stats.pricing_settings_token')}</th><th>{t('usage_stats.pricing_settings_unit_price')}</th></tr></thead>
-              <tbody>{priceKeys.map((key) => <tr key={key}>
-                <td>{t(`usage_stats.pricing_settings_${key}`)}</td>
-                <td><output data-preview-price={key}>{displayedPrice(plan.prices[key], modelMultiplier)}</output></td>
-              </tr>)}</tbody>
+              <tbody>{previewKeys.map((key) => {
+                const duration: CacheWriteDurationLabel | undefined = tieredEnabled
+                  ? (key === 'cache_write' ? tierLabels.short : key === 'cache_write_long' ? tierLabels.long : undefined)
+                  : undefined
+                const label = key === 'cache_write_long'
+                  ? t('usage_stats.pricing_settings_cache_write')
+                  : t(`usage_stats.pricing_settings_${key}`)
+                return <tr key={key}>
+                  <td><PricingFieldHeading label={label} duration={duration} /></td>
+                  <td><output data-preview-price={key}>{displayedPrice(plan.prices[key] ?? '', modelMultiplier)}</output></td>
+                </tr>
+              })}</tbody>
             </table>
           </section>)}
         </div>

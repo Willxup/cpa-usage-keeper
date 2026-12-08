@@ -94,6 +94,8 @@ const makeDraft = (config: ModelPricingConfig | null, options: string[]): Editor
   }, branch.id)) ?? [],
 })
 
+const displayDraftPrice = (raw: string | undefined): string => raw?.trim() ? `$${raw.trim()}` : '—'
+
 // 表单接受有限非负数，空串不按 Number 的隐式规则转成免费。
 const finiteNonNegative = (raw: string): number | null => {
   if (!raw.trim()) return null
@@ -501,7 +503,10 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
               <PricingBranchMatch branch={branch} timezone={timezone} />
             </div>
             <div className={styles.branchRates}>{priceKeys.map((key) => <span key={key}>
-              {t(`usage_stats.pricing_settings_${key}`)}<strong>${branch.prices[key] || '—'}</strong>
+              {t(`usage_stats.pricing_settings_${key}`)}
+              <strong>{key === 'cache_write' && draft.tieredEnabled
+                ? `${displayDraftPrice(branch.prices.cache_write)} / ${displayDraftPrice(branch.prices.cache_write_long)}`
+                : displayDraftPrice(branch.prices[key])}</strong>
             </span>)}</div>
             <div className={styles.branchActions}>
               <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.branchActionButton}`} disabled={saving || locked} data-branch-action="edit"
@@ -556,7 +561,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
 
 
       </div>
-      <PricingDraftPreview prices={draft.prices} modelMultiplier={draft.modelMultiplier} branches={draft.branches}
+      <PricingDraftPreview prices={draft.prices} pricingStyle={draft.pricingStyle} tieredEnabled={draft.tieredEnabled} modelMultiplier={draft.modelMultiplier} branches={draft.branches}
         conditions={draft.rules} open={previewOpen} onToggle={setPreviewOpen} showBranchMatches branchTimezone={timezone} />
       </div>
       {requestError ? <InlineNotice tabIndex={-1} variant="danger" role="alert" data-pricing-field="request-error">{requestError}</InlineNotice> : null}
