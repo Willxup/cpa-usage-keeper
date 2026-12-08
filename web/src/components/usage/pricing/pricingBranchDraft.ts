@@ -148,11 +148,12 @@ function parsePrices(draft: PricingBranchDraft['prices'], errors: Record<string,
     }
     prices[key] = value
   }
-  if (tieredEnabled && draft.cache_write_long !== undefined) {
+  if (draft.cache_write_long !== undefined) {
     const raw = draft.cache_write_long.trim()
     const value = raw ? Number(raw) : null
     if (value !== null && (!Number.isFinite(value) || value < 0)) {
-      errors['prices.cache_write_long'] = 'invalid'
+      // 关闭分层时跳过隐藏的非法长档草稿并省略，重新开启分层时恢复校验。
+      if (tieredEnabled) errors['prices.cache_write_long'] = 'invalid'
     } else prices.cache_write_long = value
   }
   return priceKeys.some((key) => errors[`prices.${key}`]) || errors['prices.cache_write_long'] ? null : prices
@@ -210,7 +211,7 @@ export function findPricingBranchConflicts(branches: PricingPriceBranch[]): Pric
 export function validatePricingBranchDraft(
   draft: PricingBranchDraft,
   otherBranches: PricingBranchDraft[],
-  tieredEnabled = false,
+  tieredEnabled: boolean,
 ): PricingBranchValidation {
   const errors: Record<string, string> = {}
   const id = draft.id.trim()

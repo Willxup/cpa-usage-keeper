@@ -113,7 +113,7 @@ const editableErrorPaths = (path: string, ruleCount: number): string[] => {
 }
 
 // 校验本地必填与数值后生成完整保存体；权威字段支持及组合费用校验由后端执行。
-function validatedConfig(draft: EditorDraft): { config: ModelPricingConfig | null; errors: FieldErrors } {
+function validatedConfig(draft: EditorDraft, cacheWriteLongEdited: boolean): { config: ModelPricingConfig | null; errors: FieldErrors } {
   const errors: FieldErrors = {}
   if (!draft.model.trim()) errors.model = 'required'
   const prices = {} as PricingBasePrices
@@ -122,11 +122,14 @@ function validatedConfig(draft: EditorDraft): { config: ModelPricingConfig | nul
     if (value === null) errors[`base_prices.${key}`] = 'invalid'
     else prices[key] = value
   }
-  if (draft.tieredEnabled && draft.prices.cache_write_long !== undefined) {
+  // 关闭分层时隐藏长档字段：未触碰则省略以保留服务端原值，显式清空仍提交 null，
+  // 含非法草稿则跳过报错并省略，重新开启分层时恢复原草稿校验。
+  if (draft.prices.cache_write_long !== undefined && (draft.tieredEnabled || cacheWriteLongEdited)) {
     const raw = draft.prices.cache_write_long.trim()
     const value = raw ? finiteNonNegative(raw) : null
-    if (raw && value === null) errors['base_prices.cache_write_long'] = 'invalid'
-    else prices.cache_write_long = value
+    if (raw && value === null) {
+      if (draft.tieredEnabled) errors['base_prices.cache_write_long'] = 'invalid'
+    } else prices.cache_write_long = value
   }
   const multiplier = finiteNonNegative(draft.modelMultiplier)
   if (multiplier === null) errors.model_multiplier = 'invalid'
@@ -165,6 +168,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   const conditionsRef = useRef<HTMLDetailsElement | null>(null)
   const nextRuleId = useRef(initialConfig?.conditional_multipliers.length ?? 0)
   const focusPath = useRef<string | null>(null)
+  const cacheWriteLongEdited = useRef(false)
   const tierTouched = useRef(false)
   const [draft, setDraft] = useState(() => makeDraft(initialConfig, modelOptions))
   const initialDraft = useRef(JSON.stringify(draft))
@@ -234,6 +238,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   }
 
   const editPrice = (key: PriceKey, value: string) => {
+    if (key === 'cache_write_long') cacheWriteLongEdited.current = true
     setDraft((current) => ({ ...current, prices: { ...current.prices, [key]: value } }))
     clearError(`base_prices.${key}`)
   }
@@ -278,7 +283,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (saving || locked) return
-    const validated = validatedConfig(draft)
+    const validated = validatedConfig(draft, cacheWriteLongEdited.current)
     if (!validated.config) {
       setRequestError('')
       setErrors(validated.errors)

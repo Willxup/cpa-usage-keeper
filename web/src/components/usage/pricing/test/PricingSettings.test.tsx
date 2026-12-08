@@ -598,6 +598,102 @@ describe('PricingSettings', () => {
     expect(writes[1].body?.base_prices.cache_write_long).toBe(0)
   })
 
+  it.each([
+    ['clear', '', null],
+    ['zero', '0', 0],
+  ] as const)('keeps an explicit long %s when disabling tiered cache and reopening', async (_name, input, expected) => {
+    configs[0].base_prices.cache_write_long = 6
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, input)
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body?.cache_write_default_tier).toBeNull()
+    expect(writes[0].body?.base_prices.cache_write_long).toBe(expected)
+    await act(async () => button('common.edit').click())
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')?.value).toBe(input)
+  })
+
+  it('omits an untouched long price after disabling tiered cache so the stored value is preserved', async () => {
+    configs[0].base_prices.cache_write_long = 6
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body?.pricing_style).toBe('claude')
+    expect(writes[0].body?.cache_write_default_tier).toBeNull()
+    expect(writes[0].body?.base_prices).not.toHaveProperty('cache_write_long')
+  })
+
+  it.each(['add', 'edit'] as const)('omits an invalid hidden long draft when saving an %s model with tiered disabled', async (mode) => {
+    configs[0].base_prices.cache_write_long = 6
+    await renderSettings()
+    await act(async () => button(mode === 'add' ? 'usage_stats.pricing_settings_add' : 'common.edit').click())
+    const tierSwitch = document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
+    if (mode === 'add') {
+      for (const key of ['input', 'output', 'cache_read', 'cache_write']) {
+        await setInput(document.querySelector<HTMLInputElement>(`[data-pricing-field="base_prices.${key}"]`)!, '1')
+      }
+      await act(async () => tierSwitch.click())
+    }
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, '-1')
+    await act(async () => tierSwitch.click())
+    expect(document.querySelector('[data-pricing-field="base_prices.cache_write_long"]')).toBeNull()
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body?.cache_write_default_tier).toBeNull()
+    expect(writes[0].body?.base_prices).not.toHaveProperty('cache_write_long')
+  })
+
+  it.each(['add', 'edit'] as const)('restores and focuses an invalid long draft after an %s model re-enables tiered cache', async (mode) => {
+    configs[0].base_prices.cache_write_long = 6
+    await renderSettings()
+    await act(async () => button(mode === 'add' ? 'usage_stats.pricing_settings_add' : 'common.edit').click())
+    const tierSwitch = document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
+    if (mode === 'add') {
+      for (const key of ['input', 'output', 'cache_read', 'cache_write']) {
+        await setInput(document.querySelector<HTMLInputElement>(`[data-pricing-field="base_prices.${key}"]`)!, '1')
+      }
+      await act(async () => tierSwitch.click())
+    }
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, '-1')
+    await act(async () => tierSwitch.click())
+    await act(async () => tierSwitch.click())
+    const longInput = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!
+    expect(longInput.value).toBe('-1')
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(0)
+    expect(longInput.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(longInput.getAttribute('aria-describedby')!)?.textContent).toBe('usage_stats.pricing_settings_error_invalid')
+    expect(document.activeElement).toBe(longInput)
+    await setInput(longInput, '')
+    await act(async () => button('common.save').click())
+    expect(writes[0].body?.base_prices.cache_write_long).toBeNull()
+  })
+
+  it('focuses a visible required field rather than an invalid hidden long draft', async () => {
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_add').click())
+    for (const key of ['input', 'cache_read', 'cache_write']) {
+      await setInput(document.querySelector<HTMLInputElement>(`[data-pricing-field="base_prices.${key}"]`)!, '1')
+    }
+    const tierSwitch = document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
+    await act(async () => tierSwitch.click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, '-1')
+    await act(async () => tierSwitch.click())
+    await act(async () => button('common.save').click())
+    const output = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.output"]')!
+    expect(output.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(output)
+    expect(writes).toHaveLength(0)
+    await setInput(output, '1')
+    await act(async () => button('common.save').click())
+    expect(writes[0].body?.base_prices).not.toHaveProperty('cache_write_long')
+  })
+
   it('allows a blank tiered long price and rejects a negative one', async () => {
     configs[0].base_prices.cache_write_long = null
     await renderSettings()
@@ -610,6 +706,114 @@ describe('PricingSettings', () => {
     await setInput(longInput, '')
     await act(async () => button('common.save').click())
     expect(writes[0].body?.base_prices.cache_write_long).toBeNull()
+  })
+
+  it.each([
+    ['invalid', '-1', undefined], ['zero', '0', 0], ['empty', '', null], ['positive', '6.25', 6.25],
+  ] as const)('saves a flat model with a new branch inherited from a %s long draft', async (_name, raw, expected) => {
+    configs[0].base_prices.cache_write_long = 6
+    configs[0].branches = []
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, raw)
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    await openDetails('[data-pricing-branches]')
+    await act(async () => button('usage_stats.pricing_settings_add_branch').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="name"]')!, 'Weekday')
+    await act(async () => button('usage_stats.pricing_settings_days_weekday').click())
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector('[data-pricing-branch-editor]')).toBeNull()
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body?.cache_write_default_tier).toBeNull()
+    const prices = writes[0].body!.branches[0].prices
+    if (expected === undefined) {
+      expect(prices).not.toHaveProperty('cache_write_long')
+      expect(writes[0].body!.base_prices).not.toHaveProperty('cache_write_long')
+    } else {
+      expect(prices.cache_write_long).toBe(expected)
+      expect(writes[0].body!.base_prices.cache_write_long).toBe(expected)
+    }
+  })
+
+  it('re-edits and copies a flat branch with an inherited invalid hidden long draft', async () => {
+    configs[0].base_prices.cache_write_long = 6
+    configs[0].branches = []
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, '-1')
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    await openDetails('[data-pricing-branches]')
+    await act(async () => button('usage_stats.pricing_settings_add_branch').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="name"]')!, 'Weekday')
+    await act(async () => button('usage_stats.pricing_settings_days_weekday').click())
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector('[data-pricing-branch-editor]')).toBeNull()
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector('[data-pricing-branch-editor]')).toBeNull()
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="copy"]')!.click())
+    await act(async () => button('usage_stats.pricing_settings_days_weekend').click())
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector('[data-pricing-branch-editor]')).toBeNull()
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body!.branches).toHaveLength(2)
+    for (const branch of writes[0].body!.branches) expect(branch.prices).not.toHaveProperty('cache_write_long')
+  })
+
+  it('restores the parent and branch invalid drafts for tiered validation after flat branch editing', async () => {
+    configs[0].base_prices.cache_write_long = 6
+    configs[0].branches = []
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, '-1')
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    await openDetails('[data-pricing-branches]')
+    await act(async () => button('usage_stats.pricing_settings_add_branch').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="name"]')!, 'Weekday')
+    await act(async () => button('usage_stats.pricing_settings_days_weekday').click())
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector('[data-pricing-branch-editor]')).toBeNull()
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    const longInput = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!
+    expect(longInput.value).toBe('-1')
+    await act(async () => button('common.save').click())
+    expect(longInput.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(longInput)
+    expect(writes).toHaveLength(0)
+    await setInput(longInput, '6')
+    await act(async () => button('common.save').click())
+    const branchLong = document.querySelector<HTMLInputElement>('[data-pricing-field="prices.cache_write_long"]')!
+    expect(branchLong.value).toBe('-1')
+    expect(branchLong.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(branchLong)
+    await setInput(branchLong, '7')
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body!.base_prices.cache_write_long).toBe(6)
+    expect(writes[0].body!.branches[0].prices.cache_write_long).toBe(7)
+  })
+
+  it.each([6, null, 0])('keeps existing branch long=%s during flat edit and copy', async (value) => {
+    configs[0].base_prices.cache_write_long = 6
+    configs[0].branches[0].prices.cache_write_long = value
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!, '-1')
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector('[data-pricing-branch-editor]')).toBeNull()
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="copy"]')!.click())
+    await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="context.type"]')!, 'usage_stats.pricing_settings_context_lte')
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    expect(document.querySelector('[data-pricing-branch-editor]')).toBeNull()
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body!.branches).toHaveLength(2)
+    for (const branch of writes[0].body!.branches) expect(branch.prices.cache_write_long).toBe(value)
   })
 
   it('keeps a branch subdraft isolated until saved, and rejects a copied overlapping branch', async () => {
