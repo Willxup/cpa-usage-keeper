@@ -477,6 +477,22 @@
   flex: 0 0 auto;
 }
 
+.defaultPricesSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.defaultPricesCard {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+}
+
 .priceGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -488,14 +504,17 @@
 }
 
 .multiplierRow {
-  display: flex;
+  display: grid;
+  grid-template-columns: calc((100% - 36px) / 4) minmax(0, 1fr);
   align-items: end;
   gap: 12px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px dashed color-mix(in srgb, var(--border-color) 80%, transparent);
 }
 
-.multiplierRow .field {
-  width: calc((100% - 36px) / 4);
-  flex: 0 0 calc((100% - 36px) / 4);
+.tieredMultiplierRow {
+  grid-template-columns: calc((100% - 24px) / 3) minmax(0, 1fr);
 }
 
 .multiplierRow > span,
@@ -508,7 +527,9 @@
 }
 
 .multiplierRow > span {
-  padding-bottom: 9px;
+  display: flex;
+  align-items: center;
+  min-height: var(--keeper-control-height-md);
 }
 
 .conditionSection {
@@ -604,9 +625,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .multiplierRow .field {
-    width: calc((100% - 12px) / 2);
-    flex-basis: calc((100% - 12px) / 2);
+  .multiplierRow,
+  .tieredMultiplierRow {
+    grid-template-columns: calc((100% - 12px) / 2) minmax(0, 1fr);
   }
 
   .conditionRow {
@@ -664,6 +685,11 @@
   .branchRates { grid-column: 1 / -1; grid-row: 2; }
   .branchActions { grid-column: 2; grid-row: 1; gap: 3px; flex-wrap: nowrap; }
   .branchActions .branchActionButton { padding: 4px 7px; min-height: 30px; }
+}
+
+@container pricing-editor (max-width: 299px) {
+  .tieredPriceGrid, .tieredBranchPriceGrid { grid-template-columns: minmax(0, 1fr); }
+  .multiplierRow.tieredMultiplierRow .field { width: 100%; }
 }
 
 @container pricing-editor (max-width: 399px) {
@@ -725,14 +751,14 @@
 
 
   .multiplierRow {
-    align-items: flex-start;
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
 
+  .multiplierRow > span { min-height: 0; }
+
   .multiplierRow .field {
     width: calc((100% - 12px) / 2);
-    flex-basis: auto;
   }
 }
 
@@ -783,6 +809,20 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 
 .clockFields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
 
+.editorTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.editorTopBarAdd {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+
 .inlineControls {
   display: inline-flex;
   align-items: center;
@@ -792,10 +832,18 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
   min-width: 0;
 }
 
-.modelHeading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
-.modelHeading h3 { margin: 0; font-size: 13px; }
-.modelHeading .modelField { flex: 1 1 180px; max-width: 340px; }
-.modelHeading .styleField { flex-shrink: 0; }
+.editorTopBar .modelField {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 1 1 176px;
+  max-width: 340px;
+}
+.modelSelect { flex: 1; min-width: 0; }
+@container pricing-editor (max-width: 599px) {
+  .editorTopBarAdd .modelField { flex-basis: 100%; max-width: none; }
+}
+
 .modelMeta { padding-right: 12px; }
 .modelMeta span { overflow-wrap: anywhere; }
 @media (pointer: coarse) { .conditionRow > .iconDelete { margin-bottom: 0; } }
@@ -804,7 +852,6 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 .branchName > svg { flex-shrink: 0; color: var(--text-secondary); }
 .branchName > span { min-width: 0; overflow-wrap: anywhere; }
 
-.modelHeading:has(> h3) { align-items: center; }
 .modelTitleName { display: block; overflow: hidden; overflow-wrap: anywhere; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1.35; text-align: left; cursor: pointer; }
 .modelTitleName:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 

@@ -436,59 +436,67 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
       : <form id={formId} ref={attachForm} className={styles.editorBody} noValidate onSubmit={(event) => void submit(event)}>
       <div className={styles.settingsLayout}>
       <div className={styles.configColumn}>
-      <div className={styles.modelHeading}>
-      {!initialConfig ? <FormField
-        as="div"
-        id={`${formId}-model`}
-        className={styles.modelField}
-        label={t('usage_stats.pricing_settings_model')}
-        labelClassName={styles.fieldLabel}
-        error={errors.model ? t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'required' : 'invalid'}`) : undefined}
-        srOnlyError
-        data-shake={errors.model && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
-      >
-        <Select
-          value={draft.model}
-          disabled={saving || locked}
-          dataAttributes={{ 'data-pricing-field': 'model' }}
-          ariaInvalid={Boolean(errors.model)}
-          triggerClassName={errors.model && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
-          options={modelOptions.map((model) => ({ value: model, label: model }))}
-          onChange={(model) => {
-            setDraft((current) => ({ ...current, model }))
-            setErrors({}); setRequestError(''); setShakeAttempt(0); focusPath.current = null
-          }}
-        />
-      </FormField> : <h3>{t('usage_stats.pricing_settings_default_prices')}</h3>}
+      {!initialConfig ? <div className={`${styles.editorTopBar} ${styles.editorTopBarAdd}`} data-pricing-top-bar>
+        <FormField
+          as="div"
+          id={`${formId}-model`}
+          className={styles.modelField}
+          label={t('usage_stats.pricing_settings_model')}
+          labelClassName={styles.fieldLabel}
+          error={errors.model ? t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'required' : 'invalid'}`) : undefined}
+          srOnlyError
+          data-shake={errors.model && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
+        >
+          <Select
+            className={styles.modelSelect}
+            value={draft.model}
+            disabled={saving || locked}
+            dataAttributes={{ 'data-pricing-field': 'model' }}
+            ariaInvalid={Boolean(errors.model)}
+            triggerClassName={errors.model && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
+            options={modelOptions.map((model) => ({ value: model, label: model }))}
+            onChange={(model) => {
+              setDraft((current) => ({ ...current, model }))
+              setErrors({}); setRequestError(''); setShakeAttempt(0); focusPath.current = null
+            }}
+          />
+        </FormField>
         {inlineControls}
-      </div>
-      {!initialConfig ? <div className={styles.sectionHeading}><h3>{t('usage_stats.pricing_settings_default_prices')}</h3></div> : null}
-      <div className={`${styles.priceGrid} ${draft.tieredEnabled ? styles.tieredPriceGrid : ''}`}>
-        {priceKeys.map((key) => field(`base_prices.${key}`, t(`usage_stats.pricing_settings_${key}`), draft.prices[key], (value) => editPrice(key, value), 'number', key === 'cache_write' && draft.tieredEnabled ? tierLabels.short : undefined))}
-        {draft.tieredEnabled ? <>
-          {field('base_prices.cache_write_long', t('usage_stats.pricing_settings_cache_write'), draft.prices.cache_write_long ?? '', (value) => editPrice('cache_write_long', value), 'number', tierLabels.long)}
-          <FormField
-            as="div"
-            id={`${formId}-cache-write-default`}
-            className={styles.field}
-            label={t('usage_stats.pricing_settings_cache_write_default_tier')}
-            labelClassName={styles.fieldLabel}
-            error={errors.cache_write_default_tier ? t('usage_stats.pricing_settings_error_invalid') : undefined}
-            srOnlyError
-            data-shake={errors.cache_write_default_tier && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
-          >
-            <Select value={draft.defaultTier} disabled={saving || locked} dataAttributes={{ 'data-pricing-field': 'cache_write_default_tier' }}
-              ariaInvalid={Boolean(errors.cache_write_default_tier)}
-              triggerClassName={errors.cache_write_default_tier && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
-              options={[{ value: 'short', label: tierLabels.short }, { value: 'long', label: tierLabels.long }]}
-              onChange={(value) => { setDraft((current) => ({ ...current, defaultTier: value as PricingCacheWriteTier })); clearError('cache_write_default_tier') }} />
-          </FormField>
-        </> : null}
-      </div>
-      <div className={styles.multiplierRow}>
-        {field('model_multiplier', t('usage_stats.pricing_settings_model_multiplier'), draft.modelMultiplier,
-          (value) => { setDraft((current) => ({ ...current, modelMultiplier: value })); clearError('model_multiplier') }, 'number')}
-        <span>{t('usage_stats.pricing_settings_multiplier_hint')}</span>
+      </div> : null}
+      <div className={styles.defaultPricesSection}>
+        {initialConfig ? <div className={`${styles.editorTopBar} ${styles.sectionHeading}`} data-pricing-top-bar>
+          <h3>{t('usage_stats.pricing_settings_default_prices')}</h3>
+          {inlineControls}
+        </div> : <div className={styles.sectionHeading}><h3>{t('usage_stats.pricing_settings_default_prices')}</h3></div>}
+        <div className={styles.defaultPricesCard} data-pricing-default-card>
+          <div className={`${styles.priceGrid} ${draft.tieredEnabled ? styles.tieredPriceGrid : ''}`}>
+            {priceKeys.map((key) => field(`base_prices.${key}`, t(`usage_stats.pricing_settings_${key}`), draft.prices[key], (value) => editPrice(key, value), 'number', key === 'cache_write' && draft.tieredEnabled ? tierLabels.short : undefined))}
+            {draft.tieredEnabled ? <>
+              {field('base_prices.cache_write_long', t('usage_stats.pricing_settings_cache_write'), draft.prices.cache_write_long ?? '', (value) => editPrice('cache_write_long', value), 'number', tierLabels.long)}
+              <FormField
+                as="div"
+                id={`${formId}-cache-write-default`}
+                className={styles.field}
+                label={t('usage_stats.pricing_settings_cache_write_default_tier')}
+                labelClassName={styles.fieldLabel}
+                error={errors.cache_write_default_tier ? t('usage_stats.pricing_settings_error_invalid') : undefined}
+                srOnlyError
+                data-shake={errors.cache_write_default_tier && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
+              >
+                <Select value={draft.defaultTier} disabled={saving || locked} dataAttributes={{ 'data-pricing-field': 'cache_write_default_tier' }}
+                  ariaInvalid={Boolean(errors.cache_write_default_tier)}
+                  triggerClassName={errors.cache_write_default_tier && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
+                  options={[{ value: 'short', label: tierLabels.short }, { value: 'long', label: tierLabels.long }]}
+                  onChange={(value) => { setDraft((current) => ({ ...current, defaultTier: value as PricingCacheWriteTier })); clearError('cache_write_default_tier') }} />
+              </FormField>
+            </> : null}
+          </div>
+          <div className={`${styles.multiplierRow} ${draft.tieredEnabled ? styles.tieredMultiplierRow : ''}`}>
+            {field('model_multiplier', t('usage_stats.pricing_settings_model_multiplier'), draft.modelMultiplier,
+              (value) => { setDraft((current) => ({ ...current, modelMultiplier: value })); clearError('model_multiplier') }, 'number')}
+            <span>{t('usage_stats.pricing_settings_multiplier_hint')}</span>
+          </div>
+        </div>
       </div>
 
       <details className={styles.branchSection} data-pricing-branches open={branchesOpen}

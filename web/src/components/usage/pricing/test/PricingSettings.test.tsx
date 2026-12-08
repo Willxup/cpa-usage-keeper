@@ -511,7 +511,18 @@ describe('PricingSettings', () => {
   it.each(['edit', 'add'] as const)('labels tiered write inputs with style-specific duration badges and toggles cleanly when %s', async (mode) => {
     await renderSettings()
     await act(async () => button(mode === 'edit' ? 'common.edit' : 'usage_stats.pricing_settings_add').click())
-    const tierSwitch = document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
+    const topBar = document.querySelector<HTMLElement>('[data-pricing-top-bar]')!
+    expect(topBar).not.toBeNull()
+    const defaultHeading = document.querySelector<HTMLElement>(`.${pricingStyles.sectionHeading} h3`)!
+    expect(defaultHeading.textContent).toBe('usage_stats.pricing_settings_default_prices')
+    if (mode === 'edit') {
+      expect(topBar.contains(defaultHeading)).toBe(true)
+      expect(topBar.querySelector('[data-pricing-field="model"]')).toBeNull()
+    } else {
+      expect(topBar.contains(defaultHeading)).toBe(false)
+      expect(topBar.querySelector('[data-pricing-field="model"]')).not.toBeNull()
+    }
+    const tierSwitch = topBar.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
     expect(tierSwitch.type).toBe('checkbox')
     const tierLabel = tierSwitch.labels![0]
     expect(tierLabel.textContent).toBe('usage_stats.pricing_settings_tiered_cache_write')
@@ -611,6 +622,29 @@ describe('PricingSettings', () => {
         .querySelector<HTMLElement>(`.${pricingStyles.priceFieldHeading}`)!
       expect(heading.querySelector(`.${pricingStyles.priceDurationBadge}`)?.textContent).toBe(duration)
     }
+  })
+
+  it.each(['edit', 'add'] as const)('groups tiered base fields 3+3 when enabled and 4-column when disabled (%s)', async (mode) => {
+    await renderSettings()
+    await act(async () => button(mode === 'edit' ? 'common.edit' : 'usage_stats.pricing_settings_add').click())
+    const tierSwitch = document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
+    if (mode === 'add') await act(async () => tierSwitch.click())
+    const first = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.input"]')!
+    const card = first.closest<HTMLElement>('[data-pricing-default-card]')!
+    expect(card).not.toBeNull()
+    const grid = first.closest<HTMLElement>(`.${pricingStyles.priceGrid}`)!
+    const multiplierRow = card.querySelector<HTMLElement>(`.${pricingStyles.multiplierRow}`)!
+    expect(multiplierRow).not.toBeNull()
+    const fields = [...grid.children].map((child) => child.querySelector<HTMLElement>('[data-pricing-field]')?.dataset.pricingField)
+    expect(fields).toEqual(['base_prices.input', 'base_prices.output', 'base_prices.cache_read',
+      'base_prices.cache_write', 'base_prices.cache_write_long', 'cache_write_default_tier'])
+    expect(grid.classList.contains(pricingStyles.tieredPriceGrid)).toBe(true)
+    expect(multiplierRow.classList.contains(pricingStyles.tieredMultiplierRow)).toBe(true)
+    await act(async () => tierSwitch.click())
+    expect(grid.classList.contains(pricingStyles.tieredPriceGrid)).toBe(false)
+    expect(multiplierRow.classList.contains(pricingStyles.tieredMultiplierRow)).toBe(false)
+    expect([...grid.children].map((child) => child.querySelector<HTMLElement>('[data-pricing-field]')?.dataset.pricingField))
+      .toEqual(['base_prices.input', 'base_prices.output', 'base_prices.cache_read', 'base_prices.cache_write'])
   })
 
   it('groups five tiered branch prices without adding a branch default selection', async () => {
