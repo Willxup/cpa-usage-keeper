@@ -10,7 +10,8 @@ import { SearchInput } from '@/components/ui/SearchInput'
 import { IconHistory, IconPlus, IconRefreshCw, IconTrash2 } from '@/components/ui/icons'
 import type { UseModelPricingDataReturn } from '@/components/usage/hooks/useModelPricingData'
 import { ApiError } from '@/lib/api'
-import type { ModelPricingConfig, PricingBasePrices, PricingRecalculationTask } from '@/lib/types'
+import type { ModelPricingConfig, PricingRecalculationTask } from '@/lib/types'
+import type { RequiredPriceKey } from './pricingBranchDraft'
 import { CompletePricingSyncModal } from './CompletePricingSyncModal'
 import { ModelPricingEditor } from './ModelPricingEditor'
 import { PricingRecalculationModal } from './PricingRecalculationModal'
@@ -18,8 +19,8 @@ import { PricingRuleCounts } from './PricingRuleCounts'
 import { usePricingRecalculation } from './usePricingRecalculation'
 import styles from './PricingSettings.module.scss'
 
-type PriceKey = keyof PricingBasePrices
-const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+const displayPrice = (value: number | null | undefined): string => value == null ? '—' : `$${value}`
 
 export interface PricingSettingsProps {
   pricing: UseModelPricingDataReturn
@@ -175,7 +176,9 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
           <div className={styles.modelPrices}>
             {priceKeys.map((key) => <div key={key}>
               <span>{t(`usage_stats.pricing_settings_${key}`)}</span>
-              <strong>${config.base_prices[key]}</strong>
+              <strong>{key === 'cache_write' && Boolean(config.cache_write_default_tier)
+                ? `${displayPrice(config.base_prices.cache_write)} / ${displayPrice(config.base_prices.cache_write_long)}`
+                : displayPrice(config.base_prices[key])}</strong>
             </div>)}
           </div>
           <div className={styles.modelMeta}>

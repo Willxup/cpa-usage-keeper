@@ -146,6 +146,34 @@ describe('PricingSettings', () => {
     expect(container.textContent).toContain('usage_stats.pricing_settings_price_unit')
   })
 
+  it('keeps one cache write column showing paired values only when tiered cache is enabled', async () => {
+    configs = [
+      { ...structuredClone(existing), model: 'claude-null', cache_write_default_tier: 'short', base_prices: { ...existing.base_prices, cache_write: 0, cache_write_long: null } },
+      { ...structuredClone(existing), model: 'claude-zero', cache_write_default_tier: 'short', base_prices: { ...existing.base_prices, cache_write: 3.75, cache_write_long: 0 } },
+      { ...structuredClone(existing), model: 'claude-priced', cache_write_default_tier: 'long', base_prices: { ...existing.base_prices, cache_write: 3.75, cache_write_long: 6 } },
+      { ...structuredClone(existing), model: 'claude-flat', cache_write_default_tier: null, base_prices: { ...existing.base_prices, cache_write: 3.75, cache_write_long: 6 } },
+      { ...structuredClone(existing), model: 'openai-tiered', pricing_style: 'openai', cache_write_default_tier: 'short', base_prices: { ...existing.base_prices, cache_write: 12.5, cache_write_long: 25 } },
+      { ...structuredClone(existing), model: 'openai-single', pricing_style: 'openai', cache_write_default_tier: null, base_prices: { ...existing.base_prices, cache_write: 2, cache_write_long: 9 } },
+    ]
+    await renderSettings()
+    for (const [model, value] of [
+      ['claude-null', '$0 / —'],
+      ['claude-zero', '$3.75 / $0'],
+      ['claude-priced', '$3.75 / $6'],
+      ['claude-flat', '$3.75'],
+      ['openai-tiered', '$12.5 / $25'],
+      ['openai-single', '$2'],
+    ]) {
+      const card = [...container.querySelectorAll('article')].find((item) => item.querySelector('strong')?.textContent === model)!
+      expect(card).toBeDefined()
+      const prices = card.querySelector(`.${pricingStyles.modelPrices}`)!
+      expect(prices.children).toHaveLength(4)
+      const cacheWrite = prices.children[3]
+      expect(cacheWrite.querySelector('span')?.textContent).toBe('usage_stats.pricing_settings_cache_write')
+      expect(cacheWrite.querySelector('strong')?.textContent).toBe(value)
+    }
+  })
+
   it('filters the complete list locally by model name without changing the total or making requests', async () => {
     configs.push({ ...structuredClone(existing), model: 'openai/gpt-5' }, { ...structuredClone(existing), model: 'fast-alias' })
     await renderSettings()
