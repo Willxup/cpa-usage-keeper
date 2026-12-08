@@ -288,7 +288,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
     }
     const parsedBranches: PricingPriceBranch[] = []
     for (const [index, branch] of draft.branches.entries()) {
-      const checked = validatePricingBranchDraft(branch, [])
+      const checked = validatePricingBranchDraft(branch, [], draft.tieredEnabled)
       if (!checked.branch) {
         openInvalidBranch(index, checked.errors, checked.conflictBranchIds)
         return
@@ -315,7 +315,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
         if (match && Number(match[1]) < draft.branches.length) {
           const path = match[2] ?? 'context'
           const branchErrors = path === 'prices'
-            ? Object.fromEntries(priceKeys.map((key) => [`prices.${key}`, branchField.code]))
+            ? Object.fromEntries([...priceKeys, 'cache_write_long'].map((key) => [`prices.${key}`, branchField.code]))
             : { [path]: branchField.code }
           openInvalidBranch(Number(match[1]), branchErrors, branchField.branch_ids ?? [])
           return
@@ -423,7 +423,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
       </div>}>
     {branchSession ? <ModelPricingBranchEditor formId={`${formId}-branch`} key={branchSession.draft.id} initialDraft={branchSession.draft}
       otherBranches={draft.branches.filter((branch) => branch.id !== branchSession.originalId)}
-      mode={branchSession.mode} timezone={timezone} locked={locked} initialErrors={branchSession.errors}
+      pricingStyle={draft.pricingStyle} tieredEnabled={draft.tieredEnabled} mode={branchSession.mode} timezone={timezone} locked={locked} initialErrors={branchSession.errors}
       initialConflictBranchIds={branchSession.conflictIds}
       onCancel={() => setBranchSession(null)} onSave={(branchDraft) => saveBranch(branchDraft)} />
       : <form id={formId} ref={attachForm} className={styles.editorBody} noValidate onSubmit={(event) => void submit(event)}>

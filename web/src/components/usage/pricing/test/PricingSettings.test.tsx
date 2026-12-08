@@ -510,6 +510,94 @@ describe('PricingSettings', () => {
     expect(tierSwitch.checked).toBe(false)
   })
 
+  it('labels branch write prices with 5m/1h for Claude and 30m/12h for OpenAI when tiered is enabled', async () => {
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
+    for (const [path, duration] of [['prices.cache_write', '5m'], ['prices.cache_write_long', '1h']]) {
+      const input = document.querySelector<HTMLInputElement>(`[data-pricing-field="${path}"]`)!
+      const label = input.labels![0]
+      const heading = label.querySelector<HTMLElement>(`.${pricingStyles.priceFieldHeading}`)!
+      expect(label.htmlFor).toBe(input.id)
+      expect(heading.children[0].textContent).toBe('usage_stats.pricing_settings_cache_write')
+      expect(heading.querySelector(`.${pricingStyles.priceDurationBadge}`)?.textContent).toBe(duration)
+    }
+    expect(document.querySelector('[data-pricing-field="cache_write_default_tier"]')).toBeNull()
+    await act(async () => button('common.cancel').click())
+    // 切换为 OpenAI 并保持分层开启，分支编辑器展示 30m / 12h 徽标。
+    await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!, 'usage_stats.model_price_style_openai')
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
+    for (const [path, duration] of [['prices.cache_write', '30m'], ['prices.cache_write_long', '12h']]) {
+      const heading = document.querySelector<HTMLInputElement>(`[data-pricing-field="${path}"]`)!.labels![0]
+        .querySelector<HTMLElement>(`.${pricingStyles.priceFieldHeading}`)!
+      expect(heading.querySelector(`.${pricingStyles.priceDurationBadge}`)?.textContent).toBe(duration)
+    }
+  })
+
+  it('groups five tiered branch prices without adding a branch default selection', async () => {
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
+    const input = document.querySelector<HTMLInputElement>('[data-pricing-field="prices.input"]')!
+    const grid = input.closest<HTMLElement>(`.${pricingStyles.branchPriceGrid}`)!
+    expect(grid.classList.contains(pricingStyles.tieredBranchPriceGrid)).toBe(true)
+    expect([...grid.children].map((child) => child.querySelector<HTMLElement>('[data-pricing-field]')?.dataset.pricingField))
+      .toEqual(['prices.input', 'prices.output', 'prices.cache_read', 'prices.cache_write', 'prices.cache_write_long'])
+    expect(document.querySelector('[data-pricing-field="cache_write_default_tier"]')).toBeNull()
+  })
+
+  it('keeps the branch editor on four prices when tiered cache write is disabled', async () => {
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    await act(async () => document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.click())
+    // 关闭分层后，分支卡片第 4 项恢复单值显示。
+    const branchRates = document.querySelector(`.${pricingStyles.branchRates}`)!
+    expect(branchRates.children).toHaveLength(4)
+    expect(branchRates.children[3].querySelector('strong')?.textContent).toBe('$3')
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
+    const input = document.querySelector<HTMLInputElement>('[data-pricing-field="prices.input"]')!
+    const grid = input.closest<HTMLElement>(`.${pricingStyles.branchPriceGrid}`)!
+    expect(grid.classList.contains(pricingStyles.tieredBranchPriceGrid)).toBe(false)
+    expect([...grid.children].map((child) => child.querySelector<HTMLElement>('[data-pricing-field]')?.dataset.pricingField))
+      .toEqual(['prices.input', 'prices.output', 'prices.cache_read', 'prices.cache_write'])
+    const write = document.querySelector<HTMLInputElement>('[data-pricing-field="prices.cache_write"]')!
+    expect(write.labels?.[0]?.textContent).toBe('usage_stats.pricing_settings_cache_write')
+    expect(write.labels?.[0]?.querySelector(`.${pricingStyles.priceDurationBadge}`)).toBeNull()
+    expect(write.hasAttribute('aria-labelledby')).toBe(false)
+    expect(document.querySelector('[data-pricing-field="cache_write_default_tier"]')).toBeNull()
+  })
+
+  it('edits tiered short and long prices, default tier, and branch prices for Claude and OpenAI', async () => {
+    configs[0].base_prices.cache_write_long = null
+    configs[0].cache_write_default_tier = 'short'
+    configs[0].branches[0].prices.cache_write_long = null
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    const longInput = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!
+    expect(longInput.value).toBe('')
+    await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="cache_write_default_tier"]')!, '1h')
+    await setInput(longInput, '0')
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-branch-action="edit"]')!.click())
+    const branchLong = document.querySelector<HTMLInputElement>('[data-pricing-field="prices.cache_write_long"]')!
+    expect(branchLong.value).toBe('')
+    await setInput(branchLong, '7')
+    await act(async () => button('usage_stats.pricing_settings_save_branch').click())
+    await act(async () => button('common.save').click())
+    expect(writes[0].body?.base_prices.cache_write_long).toBe(0)
+    expect(writes[0].body?.cache_write_default_tier).toBe('long')
+    expect(writes[0].body?.branches[0].prices.cache_write_long).toBe(7)
+    // 重新打开后切换 OpenAI 风格并保存，仍保留分层开启与 12h 默认档位。
+    await act(async () => button('common.edit').click())
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')?.value).toBe('0')
+    await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!, 'usage_stats.model_price_style_openai')
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')?.value).toBe('0')
+    expect(document.querySelector<HTMLButtonElement>('[data-pricing-field="cache_write_default_tier"]')?.textContent).toBe('12h')
+    await act(async () => button('common.save').click())
+    expect(writes[1].body?.pricing_style).toBe('openai')
+    expect(writes[1].body?.cache_write_default_tier).toBe('long')
+    expect(writes[1].body?.base_prices.cache_write_long).toBe(0)
+  })
+
   it('allows a blank tiered long price and rejects a negative one', async () => {
     configs[0].base_prices.cache_write_long = null
     await renderSettings()

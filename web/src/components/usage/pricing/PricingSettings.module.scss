@@ -635,6 +635,10 @@
 }
 
 @container pricing-editor (min-width: 880px) {
+  .tieredBranchPriceGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .settingsLayout {
     grid-template-columns: minmax(0, 1fr) 290px;
     gap: 24px;

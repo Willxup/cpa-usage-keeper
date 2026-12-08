@@ -6,20 +6,22 @@ import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { Select } from '@/components/ui/Select'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { PricingBasePrices, PricingPriceBranch } from '@/lib/types'
-import { validatePricingBranchDraft, type PricingBranchDraft } from './pricingBranchDraft'
+import type { PricingPriceBranch, PricingStyle } from '@/lib/types'
+import { cacheWriteTierLabels, type CacheWriteDurationLabel } from './cacheWriteTier'
+import { PricingFieldHeading } from './PricingFieldHeading'
+import { validatePricingBranchDraft, type PricingBranchDraft, type RequiredPriceKey } from './pricingBranchDraft'
 import styles from './PricingSettings.module.scss'
 
 type FieldErrors = Record<string, string>
-type PriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
-
-const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 
 interface ModelPricingBranchEditorProps {
   formId: string
   initialDraft: PricingBranchDraft
   otherBranches: PricingBranchDraft[]
   mode: 'add' | 'edit' | 'copy'
+  pricingStyle: PricingStyle
+  tieredEnabled: boolean
   timezone?: string
   locked?: boolean
   initialErrors?: FieldErrors
@@ -37,8 +39,9 @@ function visibleErrorPath(path: string, draft: PricingBranchDraft): string {
 }
 
 // 分支仅编辑本地子草稿；返回或取消不会改动模型配置。
-export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, mode, timezone, locked = false, initialErrors = {}, initialConflictBranchIds = [], onCancel, onSave }: ModelPricingBranchEditorProps) {
+export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, mode, pricingStyle, tieredEnabled, timezone, locked = false, initialErrors = {}, initialConflictBranchIds = [], onCancel, onSave }: ModelPricingBranchEditorProps) {
   const { t } = useTranslation()
+  const tierLabels = cacheWriteTierLabels(pricingStyle)
   const formRef = useRef<HTMLFormElement | null>(null)
   const focusPath = useRef(Object.keys(initialErrors)[0] ?? '')
   const [draft, setDraft] = useState(initialDraft)
@@ -75,7 +78,7 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (locked) return
-    const checked = validatePricingBranchDraft(draft, otherBranches)
+    const checked = validatePricingBranchDraft(draft, otherBranches, tieredEnabled)
     if (!checked.branch) {
       setErrors(checked.errors)
       setConflictIds(checked.conflictBranchIds)
@@ -86,7 +89,7 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
     onSave(draft, checked.branch)
   }
 
-  const field = (path: string, label: string, value: string, inputType = 'text') => {
+  const field = (path: string, label: string, value: string, inputType = 'text', duration?: CacheWriteDurationLabel) => {
     const error = errors[path] ?? (path.startsWith('context.') ? errors.context : path.startsWith('period.') ? errors.period : undefined)
     const errorText = error
       ? t(`usage_stats.pricing_settings_error_${['required', 'invalid', 'conflict'].includes(error) ? error : 'invalid'}`)
@@ -140,7 +143,7 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
       as="label"
       id={fieldId}
       className={styles.field}
-      label={label}
+      label={<PricingFieldHeading label={label} duration={duration} />}
       labelClassName={styles.fieldLabel}
       error={errorText}
       srOnlyError
@@ -246,7 +249,10 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
         </fieldset>
         <fieldset className={styles.branchEditorSection}>
           <legend>{t('usage_stats.pricing_settings_branch_prices')}</legend>
-          <div className={styles.branchPriceGrid}>{priceKeys.map((key) => field(`prices.${key}`, t(`usage_stats.pricing_settings_${key}`), draft.prices[key], 'number'))}</div>
+          <div className={`${styles.branchPriceGrid} ${tieredEnabled ? styles.tieredBranchPriceGrid : ''}`}>
+            {priceKeys.map((key) => field(`prices.${key}`, t(`usage_stats.pricing_settings_${key}`), draft.prices[key], 'number', key === 'cache_write' && tieredEnabled ? tierLabels.short : undefined))}
+            {tieredEnabled ? field('prices.cache_write_long', t('usage_stats.pricing_settings_cache_write'), draft.prices.cache_write_long ?? '', 'number', tierLabels.long) : null}
+          </div>
         </fieldset>
       </div>
       <p className={styles.hint}>{t('usage_stats.pricing_settings_branch_hint')}</p>

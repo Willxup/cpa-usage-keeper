@@ -53,6 +53,7 @@ export function makePricingBranchDraft(
     prices: branch ? {
       input: String(branch.prices.input), output: String(branch.prices.output),
       cache_read: String(branch.prices.cache_read), cache_write: String(branch.prices.cache_write),
+      ...(branch.prices.cache_write_long !== undefined ? { cache_write_long: branch.prices.cache_write_long?.toString() ?? '' } : {}),
     } : { ...defaultPrices },
   }
 }
@@ -130,8 +131,8 @@ function parsePeriod(draft: PricingBranchDraft['period'], days: PricingDaysCondi
   return { type: 'window', start: draft.start, end: draft.end }
 }
 
-// 分支四项单价逐项必填且有限非负，明确的零价保留为零。
-function parsePrices(draft: PricingBranchDraft['prices'], errors: Record<string, string>): PricingBasePrices | null {
+// 分支四项单价逐项必填且有限非负，明确的零价保留为零；长档价仅在开启分层时校验。
+function parsePrices(draft: PricingBranchDraft['prices'], errors: Record<string, string>, tieredEnabled: boolean): PricingBasePrices | null {
   const prices = {} as PricingBasePrices
   for (const key of priceKeys) {
     const raw = draft[key]
@@ -147,7 +148,14 @@ function parsePrices(draft: PricingBranchDraft['prices'], errors: Record<string,
     }
     prices[key] = value
   }
-  return priceKeys.some((key) => errors[`prices.${key}`]) ? null : prices
+  if (tieredEnabled && draft.cache_write_long !== undefined) {
+    const raw = draft.cache_write_long.trim()
+    const value = raw ? Number(raw) : null
+    if (value !== null && (!Number.isFinite(value) || value < 0)) {
+      errors['prices.cache_write_long'] = 'invalid'
+    } else prices.cache_write_long = value
+  }
+  return priceKeys.some((key) => errors[`prices.${key}`]) || errors['prices.cache_write_long'] ? null : prices
 }
 
 // 将上下文条件转为闭区间，gt 从阈值加一开始匹配。
@@ -202,6 +210,7 @@ export function findPricingBranchConflicts(branches: PricingPriceBranch[]): Pric
 export function validatePricingBranchDraft(
   draft: PricingBranchDraft,
   otherBranches: PricingBranchDraft[],
+  tieredEnabled = false,
 ): PricingBranchValidation {
   const errors: Record<string, string> = {}
   const id = draft.id.trim()
@@ -212,7 +221,7 @@ export function validatePricingBranchDraft(
   const context = parseContext(draft.context, errors)
   if (!['all', 'weekday', 'weekend'].includes(draft.days)) errors.days = 'invalid'
   const period = parsePeriod(draft.period, draft.days, errors)
-  const prices = parsePrices(draft.prices, errors)
+  const prices = parsePrices(draft.prices, errors, tieredEnabled)
   if (draft.days === 'all' && context?.type === 'all' && period?.type === 'all') {
     errors.context = 'default_conflict'
     errors.period = 'default_conflict'
