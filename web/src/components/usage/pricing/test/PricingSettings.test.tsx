@@ -12,6 +12,7 @@ import { useModelCatalogData } from '../../models/useModelCatalogData'
 import { useModelPricingData } from '../../hooks/useModelPricingData'
 import { PricingSettings as PricingSettingsView, type PricingSettingsHandle, type PricingSettingsProps } from '../PricingSettings'
 import badgeStyles from '@/components/ui/Badge.module.scss'
+import pricingStyles from '../PricingSettings.module.scss'
 
 vi.mock('react-i18next', () => ({
   Trans: ({ i18nKey, values }: { i18nKey: string; values: Record<string, number> }) => `${i18nKey}:${JSON.stringify(values)}`,
@@ -35,6 +36,7 @@ const PricingSettings = forwardRef<PricingSettingsHandle, Omit<PricingSettingsPr
 
 const existing: ModelPricingConfig = {
   model: 'provider/claude-sonnet', pricing_style: 'claude',
+  cache_write_default_tier: 'short',
   base_prices: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 },
   model_multiplier: 1.4,
   conditional_multipliers: [
@@ -66,6 +68,14 @@ const button = (label: string) => {
     .find((candidate) => candidate.textContent?.trim() === label)
   expect(found, label).toBeDefined()
   return found!
+}
+
+const openDetails = async (selector: string) => {
+  const details = document.querySelector<HTMLDetailsElement>(selector)!
+  expect(details, selector).not.toBeNull()
+  if (!details.open) await act(async () => details.querySelector('summary')!.click())
+  expect(details.open).toBe(true)
+  return details
 }
 
 describe('PricingSettings', () => {
@@ -259,6 +269,7 @@ describe('PricingSettings', () => {
     for (const [field, value] of Object.entries({ input: '1.25', output: '10', cache_read: '0.125', cache_write: '0' })) {
       await setInput(dialog.querySelector<HTMLInputElement>(`[data-pricing-field="base_prices.${field}"]`)!, value)
     }
+    await openDetails('[data-pricing-conditions]')
     await act(async () => button('usage_stats.pricing_settings_add_condition').click())
     await setInput(dialog.querySelector<HTMLInputElement>('[data-pricing-field="conditional_multipliers[0].key"]')!, 'reasoning_effort')
     await setInput(dialog.querySelector<HTMLInputElement>('[data-pricing-field="conditional_multipliers[0].value"]')!, 'xhigh')
@@ -269,6 +280,7 @@ describe('PricingSettings', () => {
     expect(writes[0].body).toEqual({
       model: 'openai/gpt-5', pricing_style: 'openai',
       base_prices: { input: 1.25, output: 10, cache_read: 0.125, cache_write: 0 },
+      cache_write_default_tier: null,
       model_multiplier: 1,
       conditional_multipliers: [{ key: 'reasoning_effort', value: 'xhigh', multiplier: 1.5 }],
       branches: [],
@@ -419,6 +431,97 @@ describe('PricingSettings', () => {
     await setInput(multiplier, '1')
     await setInput(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.input"]')!, '')
     expect(defaultInput.textContent).toBe('—')
+  })
+
+  it.each(['edit', 'add'] as const)('labels tiered write inputs with style-specific duration badges and toggles cleanly when %s', async (mode) => {
+    await renderSettings()
+    await act(async () => button(mode === 'edit' ? 'common.edit' : 'usage_stats.pricing_settings_add').click())
+    const tierSwitch = document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
+    expect(tierSwitch.type).toBe('checkbox')
+    const tierLabel = tierSwitch.labels![0]
+    expect(tierLabel.textContent).toBe('usage_stats.pricing_settings_tiered_cache_write')
+    if (mode === 'add') {
+      expect(tierSwitch.checked).toBe(false)
+      await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!, 'usage_stats.model_price_style_claude')
+      expect(tierSwitch.checked).toBe(true)
+    } else {
+      expect(tierSwitch.checked).toBe(true)
+    }
+
+    for (const [path, duration] of [['base_prices.cache_write', '5m'], ['base_prices.cache_write_long', '1h']]) {
+      const input = document.querySelector<HTMLInputElement>(`[data-pricing-field="${path}"]`)!
+      const label = input.labels![0]
+      const heading = label.querySelector<HTMLElement>(`.${pricingStyles.priceFieldHeading}`)!
+      expect(label.htmlFor).toBe(input.id)
+      expect(heading.children[0].textContent).toBe('usage_stats.pricing_settings_cache_write')
+      expect(heading.querySelector(`.${pricingStyles.priceDurationBadge}`)?.textContent).toBe(duration)
+      expect(heading.textContent).toContain(duration)
+    }
+    const defaultField = document.querySelector<HTMLElement>('[data-pricing-field="cache_write_default_tier"]')!
+    expect(defaultField.closest(`.${pricingStyles.field}`)?.querySelector(`.${pricingStyles.priceDurationBadge}`)).toBeNull()
+
+    if (mode === 'edit') {
+      // 编辑模式下切换为 OpenAI 保持分层开关开启，仅实时切换徽标与默认档位文案为 30m / 12h。
+      await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!, 'usage_stats.model_price_style_openai')
+      expect(tierSwitch.checked).toBe(true)
+      for (const [path, duration] of [['base_prices.cache_write', '30m'], ['base_prices.cache_write_long', '12h']]) {
+        const heading = document.querySelector<HTMLInputElement>(`[data-pricing-field="${path}"]`)!.labels![0]
+          .querySelector<HTMLElement>(`.${pricingStyles.priceFieldHeading}`)!
+        expect(heading.querySelector(`.${pricingStyles.priceDurationBadge}`)?.textContent).toBe(duration)
+      }
+      expect(document.querySelector<HTMLButtonElement>('[data-pricing-field="cache_write_default_tier"]')?.textContent).toBe('30m')
+      await act(async () => tierSwitch.click())
+    } else {
+      // 新建且未手动拨动开关时，切回 OpenAI 自动关闭分层。
+      await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!, 'usage_stats.model_price_style_openai')
+    }
+
+    expect(tierSwitch.checked).toBe(false)
+    const write = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write"]')!
+    expect(write.labels?.[0]?.textContent).toBe('usage_stats.pricing_settings_cache_write')
+    expect(write.labels?.[0]?.querySelector(`.${pricingStyles.priceDurationBadge}`)).toBeNull()
+    expect(write.hasAttribute('aria-labelledby')).toBe(false)
+    expect(document.querySelector('[data-pricing-field="base_prices.cache_write_long"]')).toBeNull()
+    await act(async () => tierLabel.click())
+    expect(tierSwitch.checked).toBe(true)
+  })
+
+  it('stops auto-following style once the user manually toggles the tiered switch in add mode', async () => {
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_add').click())
+    const style = document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!
+    const tierSwitch = document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!
+    expect(tierSwitch.checked).toBe(false)
+    // 手动在 OpenAI 下打开开关，显示 30m / 12h，再切 Claude / OpenAI 不再改变开关状态。
+    await act(async () => tierSwitch.click())
+    expect(tierSwitch.checked).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write"]')?.labels?.[0]?.textContent).toContain('30m')
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')?.labels?.[0]?.textContent).toContain('12h')
+    await selectOption(style, 'usage_stats.model_price_style_claude')
+    expect(tierSwitch.checked).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write"]')?.labels?.[0]?.textContent).toContain('5m')
+    await selectOption(style, 'usage_stats.model_price_style_openai')
+    expect(tierSwitch.checked).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write"]')?.labels?.[0]?.textContent).toContain('30m')
+    // 手动关闭后再切 Claude，开关仍保持关闭。
+    await act(async () => tierSwitch.click())
+    expect(tierSwitch.checked).toBe(false)
+    await selectOption(style, 'usage_stats.model_price_style_claude')
+    expect(tierSwitch.checked).toBe(false)
+  })
+
+  it('allows a blank tiered long price and rejects a negative one', async () => {
+    configs[0].base_prices.cache_write_long = null
+    await renderSettings()
+    await act(async () => button('common.edit').click())
+    const longInput = document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.cache_write_long"]')!
+    await setInput(longInput, '-1')
+    await act(async () => button('common.save').click())
+    expect(longInput.getAttribute('aria-invalid')).toBe('true')
+    expect(writes).toHaveLength(0)
+    await setInput(longInput, '')
+    await act(async () => button('common.save').click())
+    expect(writes[0].body?.base_prices.cache_write_long).toBeNull()
   })
 
   it('keeps a branch subdraft isolated until saved, and rejects a copied overlapping branch', async () => {

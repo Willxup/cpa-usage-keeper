@@ -6,14 +6,17 @@ import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
+import { SwitchControl } from '@/components/ui/SwitchControl'
 import { Select } from '@/components/ui/Select'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/lib/api'
-import type { ModelPricingConfig, PricingBasePrices, PricingConditionalMultiplier, PricingPriceBranch, PricingStyle } from '@/lib/types'
+import type { ModelPricingConfig, PricingBasePrices, PricingCacheWriteTier, PricingConditionalMultiplier, PricingPriceBranch, PricingStyle } from '@/lib/types'
+import { cacheWriteTierLabels, type CacheWriteDurationLabel } from './cacheWriteTier'
 import { ModelPricingBranchEditor } from './ModelPricingBranchEditor'
+import { PricingFieldHeading } from './PricingFieldHeading'
 import { PricingBranchMatch, PricingDraftPreview } from './PricingDraftPreview'
-import { findPricingBranchConflicts, makePricingBranchDraft, validatePricingBranchDraft, type PricingBranchDraft } from './pricingBranchDraft'
+import { findPricingBranchConflicts, makePricingBranchDraft, validatePricingBranchDraft, type PricingBranchDraft, type PricingDraftPrices, type RequiredPriceKey } from './pricingBranchDraft'
 import styles from './PricingSettings.module.scss'
 
 // 标题保留两行；鼠标、键盘与触屏均可查看完整模型名称。
@@ -29,14 +32,16 @@ function ModelNameTitle({ name }: { name: string }) {
     <span>{name}</span></button><PortalTooltip tooltip={tooltip} /></>
 }
 
-type PriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
+type PriceKey = RequiredPriceKey | 'cache_write_long'
 type DraftRule = { id: number; key: string; value: string; multiplier: string }
 type FieldErrors = Record<string, string>
 
 interface EditorDraft {
   model: string
   pricingStyle: PricingStyle
-  prices: Record<PriceKey, string>
+  tieredEnabled: boolean
+  prices: PricingDraftPrices
+  defaultTier: PricingCacheWriteTier
   modelMultiplier: string
   rules: DraftRule[]
   branches: PricingBranchDraft[]
@@ -54,7 +59,7 @@ export interface ModelPricingEditorProps {
   onSave: (config: ModelPricingConfig) => Promise<unknown>
 }
 
-const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 let nextBranchSerial = 0
 
 // 分支 id 只需在配置内稳定唯一，局域网 HTTP 页面也能创建草稿。
@@ -70,12 +75,15 @@ const newBranchId = (branches: PricingBranchDraft[]): string => {
 const makeDraft = (config: ModelPricingConfig | null, options: string[]): EditorDraft => ({
   model: config?.model ?? options[0] ?? '',
   pricingStyle: config?.pricing_style ?? 'openai',
+  tieredEnabled: Boolean(config?.cache_write_default_tier),
   prices: {
     input: config?.base_prices.input.toString() ?? '',
     output: config?.base_prices.output.toString() ?? '',
     cache_read: config?.base_prices.cache_read.toString() ?? '',
     cache_write: config?.base_prices.cache_write.toString() ?? '',
+    ...(config?.base_prices.cache_write_long !== undefined ? { cache_write_long: config.base_prices.cache_write_long?.toString() ?? '' } : {}),
   },
+  defaultTier: config?.cache_write_default_tier ?? 'short',
   modelMultiplier: config?.model_multiplier.toString() ?? '1',
   rules: config?.conditional_multipliers.map((rule, id) => ({
     id, key: rule.key, value: rule.value, multiplier: rule.multiplier.toString(),
@@ -95,12 +103,12 @@ const finiteNonNegative = (raw: string): number | null => {
 
 // 组错误通常来自价格或倍率组合校验，标出组内数值输入并聚焦第一个。
 const editableErrorPaths = (path: string, ruleCount: number): string[] => {
-  if (path === 'base_prices') return priceKeys.map((key) => `base_prices.${key}`)
+  if (path === 'base_prices') return [...priceKeys, 'cache_write_long'].map((key) => `base_prices.${key}`)
   if (path === 'conditional_multipliers') return Array.from({ length: ruleCount }, (_, index) => `conditional_multipliers[${index}].multiplier`)
   const rule = /^conditional_multipliers\[(\d+)\](?:\.(key|value|multiplier))?$/.exec(path)
   if (rule) return Number(rule[1]) < ruleCount ? [`conditional_multipliers[${rule[1]}].${rule[2] ?? 'multiplier'}`] : []
-  if (path === 'model' || path === 'pricing_style' || path === 'model_multiplier' ||
-    /^base_prices\.(input|output|cache_read|cache_write)$/.test(path)) return [path]
+  if (path === 'model' || path === 'pricing_style' || path === 'model_multiplier' || path === 'cache_write_default_tier' ||
+    /^base_prices\.(input|output|cache_read|cache_write|cache_write_long)$/.test(path)) return [path]
   return []
 }
 
@@ -113,6 +121,12 @@ function validatedConfig(draft: EditorDraft): { config: ModelPricingConfig | nul
     const value = finiteNonNegative(draft.prices[key])
     if (value === null) errors[`base_prices.${key}`] = 'invalid'
     else prices[key] = value
+  }
+  if (draft.tieredEnabled && draft.prices.cache_write_long !== undefined) {
+    const raw = draft.prices.cache_write_long.trim()
+    const value = raw ? finiteNonNegative(raw) : null
+    if (raw && value === null) errors['base_prices.cache_write_long'] = 'invalid'
+    else prices.cache_write_long = value
   }
   const multiplier = finiteNonNegative(draft.modelMultiplier)
   if (multiplier === null) errors.model_multiplier = 'invalid'
@@ -134,6 +148,7 @@ function validatedConfig(draft: EditorDraft): { config: ModelPricingConfig | nul
   return {
     config: {
       model: draft.model.trim(), pricing_style: draft.pricingStyle, base_prices: prices,
+      cache_write_default_tier: draft.tieredEnabled ? draft.defaultTier : null,
       model_multiplier: multiplier, conditional_multipliers: rules,
       branches: [],
     },
@@ -150,6 +165,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   const conditionsRef = useRef<HTMLDetailsElement | null>(null)
   const nextRuleId = useRef(initialConfig?.conditional_multipliers.length ?? 0)
   const focusPath = useRef<string | null>(null)
+  const tierTouched = useRef(false)
   const [draft, setDraft] = useState(() => makeDraft(initialConfig, modelOptions))
   const initialDraft = useRef(JSON.stringify(draft))
   const dirty = JSON.stringify(draft) !== initialDraft.current
@@ -179,7 +195,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
     const path = focusPath.current
     focusPath.current = null
     if (path.startsWith('conditional_multipliers')) {
-      conditionsRef.current!.open = true
+      if (conditionsRef.current) conditionsRef.current.open = true
       setConditionsOpen(true)
     }
     const field = [...(formRef.current?.querySelectorAll<HTMLElement>('[data-pricing-field]') ?? [])]
@@ -196,6 +212,25 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
       return next
     })
     setRequestError('')
+  }
+
+  const changePricingStyle = (value: string) => {
+    const nextStyle = value as PricingStyle
+    setDraft((current) => ({
+      ...current,
+      pricingStyle: nextStyle,
+      // 仅新建且未手动操作过分层开关时按风格默认联动；手动拨过或编辑已有模型时保持开关状态不变。
+      tieredEnabled: !initialConfig && !tierTouched.current ? nextStyle === 'claude' : current.tieredEnabled,
+    }))
+    clearError('pricing_style')
+  }
+
+  const toggleTieredCacheWrite = (tieredEnabled: boolean) => {
+    if (saving || locked) return
+    tierTouched.current = true
+    setDraft((current) => ({ ...current, tieredEnabled }))
+    clearError('cache_write_default_tier')
+    clearError('base_prices.cache_write_long')
   }
 
   const editPrice = (key: PriceKey, value: string) => {
@@ -310,7 +345,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
     }
   }
 
-  const field = (path: string, label: string, value: string, onChange: (value: string) => void, type = 'text') => {
+  const field = (path: string, label: string, value: string, onChange: (value: string) => void, type = 'text', duration?: CacheWriteDurationLabel) => {
     const error = errors[path]
     const errorText = error
       ? t(`usage_stats.pricing_settings_error_${['required', 'invalid', 'duplicate', 'conflict'].includes(error) ? error : 'invalid'}`)
@@ -321,7 +356,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
       as="label"
       id={`${formId}-${path.replace(/[^a-z0-9]/gi, '-')}`}
       className={styles.field}
-      label={label}
+      label={<PricingFieldHeading label={label} duration={duration} />}
       labelClassName={styles.fieldLabel}
       error={errorText}
       srOnlyError
@@ -340,6 +375,39 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
       />
     </FormField>
   }
+
+  const tierLabels = cacheWriteTierLabels(draft.pricingStyle)
+  const inlineControls = <div className={styles.inlineControls} data-pricing-inline-controls>
+    <FormField
+      as="div"
+      id={`${formId}-pricing-style`}
+      className={styles.styleField}
+      label={t('usage_stats.model_price_style')}
+      labelClassName={styles.fieldLabel}
+      error={errors.pricing_style ? t('usage_stats.pricing_settings_error_invalid') : undefined}
+      data-shake={errors.pricing_style && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
+      srOnlyError
+    >
+      <Select
+        className={styles.styleSelect}
+        value={draft.pricingStyle}
+        disabled={saving || locked}
+        dataAttributes={{ 'data-pricing-field': 'pricing_style' }}
+        ariaInvalid={Boolean(errors.pricing_style)}
+        triggerClassName={errors.pricing_style && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
+        options={['openai', 'claude'].map((value) => ({ value, label: t(`usage_stats.model_price_style_${value}`) }))}
+        onChange={changePricingStyle}
+      />
+    </FormField>
+    <SwitchControl
+      label={t('usage_stats.pricing_settings_tiered_cache_write')}
+      labelClassName={styles.fieldLabel}
+      checked={draft.tieredEnabled}
+      disabled={saving || locked}
+      inputProps={{ 'data-pricing-field': 'cache_write_tiered' }}
+      onChange={toggleTieredCacheWrite}
+    />
+  </div>
 
   return <Modal open={open} title={<span className={styles.editorTitle}>{initialConfig ? <ModelNameTitle name={initialConfig.model} /> : t('usage_stats.pricing_settings_editor_title')}{dirty ? <span className={styles.dirtyBadge}>{t('usage_stats.pricing_settings_unsaved')}</span> : null}</span>}
     width={1120} bodyPadding="flush" bodyClassName={styles.editorModalBody} footerClassName={styles.editorModalFooter} closeDisabled={saving} onClose={onClose}
@@ -385,29 +453,30 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
           }}
         />
       </FormField> : <h3>{t('usage_stats.pricing_settings_default_prices')}</h3>}
-        <FormField
-          as="div"
-          id={`${formId}-pricing-style`}
-          className={styles.styleField}
-          label={t('usage_stats.model_price_style')}
-          labelClassName={styles.fieldLabel}
-          error={errors.pricing_style ? t('usage_stats.pricing_settings_error_invalid') : undefined}
-          srOnlyError
-        >
-          <Select
-            className={styles.styleSelect}
-            value={draft.pricingStyle}
-            disabled={saving || locked}
-            dataAttributes={{ 'data-pricing-field': 'pricing_style' }}
-            ariaInvalid={Boolean(errors.pricing_style)}
-            options={['openai', 'claude'].map((value) => ({ value, label: t(`usage_stats.model_price_style_${value}`) }))}
-            onChange={(value) => { setDraft((current) => ({ ...current, pricingStyle: value as PricingStyle })); clearError('pricing_style') }}
-          />
-        </FormField>
+        {inlineControls}
       </div>
       {!initialConfig ? <div className={styles.sectionHeading}><h3>{t('usage_stats.pricing_settings_default_prices')}</h3></div> : null}
-      <div className={styles.priceGrid}>
-        {priceKeys.map((key) => field(`base_prices.${key}`, t(`usage_stats.pricing_settings_${key}`), draft.prices[key], (value) => editPrice(key, value), 'number'))}
+      <div className={`${styles.priceGrid} ${draft.tieredEnabled ? styles.tieredPriceGrid : ''}`}>
+        {priceKeys.map((key) => field(`base_prices.${key}`, t(`usage_stats.pricing_settings_${key}`), draft.prices[key], (value) => editPrice(key, value), 'number', key === 'cache_write' && draft.tieredEnabled ? tierLabels.short : undefined))}
+        {draft.tieredEnabled ? <>
+          {field('base_prices.cache_write_long', t('usage_stats.pricing_settings_cache_write'), draft.prices.cache_write_long ?? '', (value) => editPrice('cache_write_long', value), 'number', tierLabels.long)}
+          <FormField
+            as="div"
+            id={`${formId}-cache-write-default`}
+            className={styles.field}
+            label={t('usage_stats.pricing_settings_cache_write_default_tier')}
+            labelClassName={styles.fieldLabel}
+            error={errors.cache_write_default_tier ? t('usage_stats.pricing_settings_error_invalid') : undefined}
+            srOnlyError
+            data-shake={errors.cache_write_default_tier && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
+          >
+            <Select value={draft.defaultTier} disabled={saving || locked} dataAttributes={{ 'data-pricing-field': 'cache_write_default_tier' }}
+              ariaInvalid={Boolean(errors.cache_write_default_tier)}
+              triggerClassName={errors.cache_write_default_tier && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
+              options={[{ value: 'short', label: tierLabels.short }, { value: 'long', label: tierLabels.long }]}
+              onChange={(value) => { setDraft((current) => ({ ...current, defaultTier: value as PricingCacheWriteTier })); clearError('cache_write_default_tier') }} />
+          </FormField>
+        </> : null}
       </div>
       <div className={styles.multiplierRow}>
         {field('model_multiplier', t('usage_stats.pricing_settings_model_multiplier'), draft.modelMultiplier,

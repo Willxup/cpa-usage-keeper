@@ -460,10 +460,31 @@
   font-size: 12px;
 }
 
+.priceFieldHeading {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.priceFieldHeading > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.priceDurationBadge {
+  flex: 0 0 auto;
+}
+
 .priceGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+
+.tieredPriceGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .multiplierRow {
@@ -578,7 +599,8 @@
     }
   }
 
-  .priceGrid {
+  .priceGrid,
+  .tieredPriceGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -756,6 +778,15 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 .field > div, .modelField > div { min-width: 0; }
 
 .clockFields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
+
+.inlineControls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  max-width: 100%;
+  min-width: 0;
+}
 
 .modelHeading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
 .modelHeading h3 { margin: 0; font-size: 13px; }
