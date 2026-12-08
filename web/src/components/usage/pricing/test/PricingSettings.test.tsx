@@ -473,8 +473,11 @@ describe('PricingSettings', () => {
     await act(async () => field.click())
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(field.tagName).toBe('DIV')
-    const heading = document.getElementById(trigger.getAttribute('aria-labelledby')!)
-    expect(heading?.textContent).toBe('usage_stats.pricing_settings_cache_write_default_tier')
+    const labelIds = (trigger.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)
+    expect(labelIds.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      'usage_stats.pricing_settings_cache_write_default_tier',
+      '5m',
+    ])
     await act(async () => trigger.click())
     await act(async () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
     expect(trigger.getAttribute('aria-expanded')).toBe('false')

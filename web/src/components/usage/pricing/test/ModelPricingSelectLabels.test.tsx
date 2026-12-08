@@ -40,12 +40,22 @@ const key = async (trigger: HTMLElement, value: string) => {
   await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })))
 }
 
+const labelledElements = (owner: HTMLElement) =>
+  (owner.getAttribute('aria-labelledby') ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => document.getElementById(id))
+
 // 每个标题都按可访问关联获取，然后模拟真实事件顺序及常用的键盘路径。
 const assertSelectInteraction = async (trigger: HTMLButtonElement, title: string, name = title) => {
   const titleOwner = name === title ? trigger : trigger.closest('[role="group"]')!
-  const heading = document.getElementById(titleOwner.getAttribute('aria-labelledby')!)
-  expect(heading?.textContent).toBe(title)
-  if (name !== title) expect(trigger.getAttribute('aria-label')).toBe(name)
+  const labels = labelledElements(titleOwner)
+  const [heading] = labels
+  const expectedLabels = name === title ? [title, trigger.textContent] : [title]
+  expect(labels.map((label) => label?.textContent)).toEqual(expectedLabels)
+  if (name !== title) {
+    expect(trigger.getAttribute('aria-label')).toBe(`${name}: ${trigger.textContent?.trim()}`)
+  }
   expect(trigger.closest('label')).toBeNull()
 
   await act(async () => trigger.click())
@@ -161,9 +171,10 @@ describe('pricing editor select headings', () => {
     const trigger = triggerFor(path)
     expect(trigger.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent).toBe('usage_stats.pricing_settings_error_invalid')
-    expect(document.getElementById(trigger.getAttribute('aria-labelledby')!)?.textContent).toBe(
+    expect(labelledElements(trigger).map((label) => label?.textContent)).toEqual([
       path === 'model' ? 'usage_stats.pricing_settings_model' : 'usage_stats.model_price_style',
-    )
+      trigger.textContent,
+    ])
     expect(document.activeElement).toBe(trigger)
   })
 
@@ -177,7 +188,7 @@ describe('pricing editor select headings', () => {
     const description = trigger.getAttribute('aria-describedby')!
     expect(document.getElementById(description)?.textContent).toBe('usage_stats.pricing_settings_error_invalid')
     const titleOwner = trigger.closest('[role="group"]') ?? trigger
-    expect(document.getElementById(titleOwner.getAttribute('aria-labelledby')!)).not.toBeNull()
+    expect(labelledElements(titleOwner)[0]).toBeTruthy()
     expect(document.activeElement).toBe(trigger)
     if (path.startsWith('period.') && !path.endsWith('.type')) {
       const minute = triggerFor(path, true)
