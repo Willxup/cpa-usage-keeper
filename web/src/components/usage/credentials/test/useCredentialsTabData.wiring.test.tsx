@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   refreshPages: vi.fn(),
   refreshCache: vi.fn(),
   refreshQuota: vi.fn(),
+  refreshTasksOptions: vi.fn(),
   inspection: vi.fn(),
   resetCache: vi.fn(),
   resetTasks: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('../useQuotaCache', () => ({
 }))
 vi.mock('../useQuotaRefreshTasks', async (importOriginal) => ({
   ...await importOriginal<typeof import('../useQuotaRefreshTasks')>(),
-  useQuotaRefreshTasks: () => ({ quotaStateByAuthIndex: {}, refreshQuotaForAuthIndex: mocks.refreshQuota, resetQuotaRefreshTasks: mocks.resetTasks }),
+  useQuotaRefreshTasks: (options: unknown) => { mocks.refreshTasksOptions(options); return { quotaStateByAuthIndex: {}, refreshQuotaForAuthIndex: mocks.refreshQuota, resetQuotaRefreshTasks: mocks.resetTasks } },
 }))
 vi.mock('../useQuotaInspection', () => ({
   useQuotaInspection: (options: unknown) => { mocks.inspection(options); return { resetQuotaInspection: mocks.resetInspection, refreshQuotaInspectionStatus: mocks.refreshInspection } },
@@ -59,6 +60,12 @@ describe('credential hook coordination', () => {
     act(() => root.unmount())
     container.remove()
     latest = null
+  })
+
+  it('rereads subscription metadata when a quota task completes', async () => {
+    await act(async () => root.render(<Harness enabledCredentials enabledAiProviders={false} />))
+    await act(async () => mocks.refreshTasksOptions.mock.calls.at(-1)![0].onRefreshCompleted())
+    expect(mocks.refreshPages).toHaveBeenCalledOnce()
   })
 
   it('refreshes identities and cached quota together, and refreshes quota after inspection', async () => {
