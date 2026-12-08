@@ -507,6 +507,10 @@ func TestManualRefreshSkipsUnsupportedCredentialWithoutCaching(t *testing.T) {
 	service := newQuotaRefreshService(t, db, NewProviderRegistry(nil))
 
 	response := queueManualQuotaRefresh(t, service, "auth-1")
+	if response.Tasks == nil || response.Rejected == nil {
+		t.Fatal("empty refresh lists must serialize as arrays")
+	}
+
 	if response.Accepted != 0 || response.Skipped != 1 || len(response.Tasks) != 0 || len(response.Rejected) != 0 {
 		t.Fatalf("expected unsupported credential to be skipped without rejection, got %+v", response)
 	}
