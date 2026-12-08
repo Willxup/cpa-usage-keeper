@@ -358,6 +358,52 @@ describe('CompletePricingSyncModal', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it.each([
+    [null, 'usage_stats.pricing_settings_sync_result_unknown'],
+    ['short', 'usage_stats.pricing_settings_sync_current_matches'],
+    ['long', 'usage_stats.pricing_settings_sync_current_matches'],
+  ] as const)('requires non-empty cache_write_default_tier on readback (%s) when cache_write_long is applied', async (tier, expectedKey) => {
+    const basePrices = { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75, cache_write_long: 6 }
+    const existing: ModelPricingConfig = {
+      ...structuredClone(saved),
+      model: 'claude-sonnet',
+      pricing_style: 'claude',
+      base_prices: basePrices,
+      cache_write_default_tier: tier === 'long' ? 'long' : null,
+    }
+    const fetched: PricingSyncFetchResponse = {
+      source: 'models-dev',
+      unmatched_models: [],
+      matches: [{
+        model: existing.model,
+        matched_model: existing.model,
+        provider: 'Anthropic',
+        pricing_style: 'claude',
+        base_prices: basePrices,
+      }],
+    }
+    let posted: { items: Array<{ base_prices: { cache_write_long?: number } }> } | undefined
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path.endsWith('/sync/fetch')) return Response.json(fetched)
+      if (path.endsWith('/sync/apply')) {
+        posted = JSON.parse(String(init?.body))
+        throw new TypeError('connection lost')
+      }
+      if (path.endsWith('/pricing/models')) {
+        return Response.json({ models: [{ ...existing, cache_write_default_tier: tier }], config_revision: 10 })
+      }
+      throw new Error(`unexpected ${path}`)
+    })
+    await act(async () => root.render(<CompletePricingSyncModal open models={[existing]} onClose={onClose}
+      onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+    await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
+    await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
+    expect(posted?.items[0].base_prices.cache_write_long).toBe(6)
+    expect(document.body.textContent).toContain(expectedKey)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('displays 30m/12h badges for OpenAI tiered quotes, 5m/1h for Claude, and 4 columns for flat models', async () => {
     const existingModels: ModelPricingConfig[] = [
       { ...structuredClone(saved), model: 'gpt-6-existing-tiered', pricing_style: 'openai', cache_write_default_tier: 'short',

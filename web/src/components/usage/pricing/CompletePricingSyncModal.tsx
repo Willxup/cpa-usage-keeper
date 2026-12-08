@@ -232,7 +232,9 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
         const matches = items.every((item) => {
           const saved = current.models.find((model) => model.model === item.model)
           const previouslySaved = models.some((model) => model.model === item.model)
-          return saved && samePrices(saved.base_prices, item.base_prices, Boolean(item.cache_write_unquoted && previouslySaved))
+          return saved &&
+            samePrices(saved.base_prices, item.base_prices, Boolean(item.cache_write_unquoted && previouslySaved)) &&
+            (item.base_prices.cache_write_long == null || Boolean(saved.cache_write_default_tier))
         })
         await onRefreshPricing()
         setApplyError(matches ? t('usage_stats.pricing_settings_sync_current_matches')
