@@ -72,6 +72,7 @@ type usageIdentityResponse struct {
 	Subscription               *quota.SubscriptionInfo        `json:"subscription,omitempty"`
 	ActiveStart                *time.Time                     `json:"active_start,omitempty"`
 	ActiveUntil                *time.Time                     `json:"active_until,omitempty"`
+	SubscriptionBilling        *subscriptionBillingResponse   `json:"subscription_billing"`
 	TotalRequests              int64                          `json:"total_requests"`
 	SuccessCount               int64                          `json:"success_count"`
 	FailureCount               int64                          `json:"failure_count"`
@@ -91,6 +92,19 @@ type usageIdentityResponse struct {
 	UpdatedAt                  time.Time                      `json:"updated_at"`
 	DeletedAt                  *time.Time                     `json:"deleted_at,omitempty"`
 	CredentialHealth           *usageCredentialHealthResponse `json:"credential_health,omitempty"`
+}
+
+// subscriptionBillingResponse 是认证文件本地维护的订阅计费信息；本期开始和提醒时间点由服务端派生。
+type subscriptionBillingResponse struct {
+	AutoRenew          bool       `json:"auto_renew"`
+	Interval           string     `json:"interval"`
+	IntervalCount      int        `json:"interval_count"`
+	CurrentPeriodStart time.Time  `json:"current_period_start"`
+	CurrentPeriodEnd   time.Time  `json:"current_period_end"`
+	RemindAt           time.Time  `json:"remind_at"`
+	UrgentAt           time.Time  `json:"urgent_at"`
+	LastRenewedAt      *time.Time `json:"last_renewed_at"`
+	LastRenewedBy      *string    `json:"last_renewed_by"`
 }
 
 type usageCredentialHealthResponse struct {
@@ -349,6 +363,7 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 		Subscription:               quota.ResolveIdentitySubscription(item),
 		ActiveStart:                item.ActiveStart,
 		ActiveUntil:                item.ActiveUntil,
+		SubscriptionBilling:        mapUsageIdentitySubscriptionBilling(item),
 		TotalRequests:              item.TotalRequests,
 		SuccessCount:               item.SuccessCount,
 		FailureCount:               item.FailureCount,
@@ -376,6 +391,29 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 		DeletedAt:        item.DeletedAt,
 		CredentialHealth: mapUsageCredentialHealthResponse(health),
 	}
+}
+
+func mapUsageIdentitySubscriptionBilling(item entities.UsageIdentity) *subscriptionBillingResponse {
+	billing, ok := service.SubscriptionBillingOf(item)
+	if !ok {
+		return nil
+	}
+	windows := service.SubscriptionBillingWindowsOf(billing)
+	response := &subscriptionBillingResponse{
+		AutoRenew:          billing.AutoRenew,
+		Interval:           string(billing.Interval),
+		IntervalCount:      billing.IntervalCount,
+		CurrentPeriodStart: windows.PeriodStart,
+		CurrentPeriodEnd:   billing.PeriodEnd,
+		RemindAt:           windows.RemindAt,
+		UrgentAt:           windows.UrgentAt,
+		LastRenewedAt:      billing.LastRenewedAt,
+	}
+	if billing.LastRenewedBy != nil {
+		renewedBy := string(*billing.LastRenewedBy)
+		response.LastRenewedBy = &renewedBy
+	}
+	return response
 }
 
 func validateUsageIdentityAlias(value string) error {
