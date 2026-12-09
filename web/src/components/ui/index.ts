@@ -15,6 +15,12 @@ export {
   type ButtonVariant,
 } from './Button';
 export { Card } from './Card';
+export {
+  CalendarMonth,
+  type CalendarMonthDayStateLabels,
+  type CalendarMonthProps,
+  type CalendarMonthSelection,
+} from './CalendarMonth';
 export { ChartSurface, type ChartSurfaceProps } from './ChartSurface';
 export {
   ConfirmModal,

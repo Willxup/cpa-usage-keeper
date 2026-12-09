@@ -2,11 +2,11 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UsageCustomRange, UsageCustomRangeUnit } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
+import { CalendarMonth, calendarMonthKey } from '@/components/ui/CalendarMonth';
 import { IconChevronLeft } from '@/components/ui/icons';
 import {
   buildCustomDaySlots,
   buildCustomHourSlots,
-  buildCustomWeekdayLabels,
   buildDefaultCustomRange,
   formatCustomRangeLabel,
   type UsageCustomRangeSlot,
@@ -46,42 +46,6 @@ const formatEndpoint = (value: string, unit: UsageCustomRangeUnit, timeZone: str
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(new Date(value));
-};
-
-const formatCalendarDay = (value: string, locale?: string): string => new Intl.DateTimeFormat(locale, {
-  weekday: 'long',
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-  timeZone: 'UTC',
-}).format(parseDayKey(value));
-
-const monthKey = (value: string): string => value.slice(0, 7);
-
-const shiftMonth = (value: string, amount: number): string => {
-  const date = parseDayKey(`${value}-01`);
-  date.setUTCMonth(date.getUTCMonth() + amount);
-  return date.toISOString().slice(0, 7);
-};
-
-interface CalendarCell {
-  value: string;
-  outsideMonth: boolean;
-}
-
-const buildCalendarCells = (visibleMonth: string): CalendarCell[] => {
-  const [year, month] = visibleMonth.split('-').map(Number);
-  const firstDay = new Date(Date.UTC(year, month - 1, 1));
-  const gridStart = new Date(firstDay);
-  gridStart.setUTCDate(firstDay.getUTCDate() - firstDay.getUTCDay());
-
-  // 固定生成完整六周，让跨月范围在同一网格中连续显示。
-  return Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(gridStart);
-    date.setUTCDate(gridStart.getUTCDate() + index);
-    const value = date.toISOString().slice(0, 10);
-    return { value, outsideMonth: monthKey(value) !== visibleMonth };
-  });
 };
 
 function CustomRangeSummary({
@@ -171,22 +135,20 @@ export function CustomRangePanel({ value, timeZone, locale, anchorMs, maxDayRang
     maxDayRangeDays,
   }), [anchorMs, locale, maxDayRangeDays, timeZone]);
   const hourSlots = useMemo(() => buildCustomHourSlots({ nowMs: anchorMs, timeZone, locale }), [anchorMs, locale, timeZone]);
-  const weekdayLabels = useMemo(() => buildCustomWeekdayLabels(locale), [locale]);
   const startIndex = hourSlots.findIndex((slot) => slot.value === value.start);
   const endIndex = hourSlots.findIndex((slot) => slot.value === value.end);
   const slotCount = value.unit === 'hour'
     ? Math.max(endIndex - startIndex + 1, 0)
     : Math.max(Math.floor((parseDayKey(value.end).getTime() - parseDayKey(value.start).getTime()) / DAY_MS) + 1, 0);
   const allowedDayValues = useMemo(() => new Set(daySlots.map((slot) => slot.value)), [daySlots]);
-  const firstAllowedMonth = monthKey(daySlots[0].value);
+  const firstAllowedMonth = calendarMonthKey(daySlots[0].value);
   const today = daySlots[daySlots.length - 1].value;
-  const currentMonth = monthKey(today);
+  const currentMonth = calendarMonthKey(today);
   const activeDay = value[activeEndpoint].slice(0, 10);
-  const [visibleMonth, setVisibleMonth] = useState(monthKey(activeDay));
+  const [visibleMonth, setVisibleMonth] = useState(calendarMonthKey(activeDay));
   const [pickerSnapshot, setPickerSnapshot] = useState<UsageCustomRange | null>(null);
   const startHourListRef = useRef<HTMLDivElement | null>(null);
   const endHourListRef = useRef<HTMLDivElement | null>(null);
-  const calendarCells = useMemo(() => buildCalendarCells(visibleMonth), [visibleMonth]);
 
   useLayoutEffect(() => {
     if (view !== 'hour') return;
@@ -209,7 +171,7 @@ export function CustomRangePanel({ value, timeZone, locale, anchorMs, maxDayRang
     setPickerSnapshot({ ...value });
     setActiveEndpoint(endpoint);
     if (value.unit === 'day') {
-      setVisibleMonth(monthKey(value[endpoint]));
+      setVisibleMonth(calendarMonthKey(value[endpoint]));
     }
     setView(value.unit);
   };
@@ -217,7 +179,7 @@ export function CustomRangePanel({ value, timeZone, locale, anchorMs, maxDayRang
   const handleEndpointChange = (endpoint: CustomEndpoint) => {
     setActiveEndpoint(endpoint);
     if (value.unit === 'day') {
-      setVisibleMonth(monthKey(value[endpoint]));
+      setVisibleMonth(calendarMonthKey(value[endpoint]));
     }
   };
 
@@ -236,7 +198,7 @@ export function CustomRangePanel({ value, timeZone, locale, anchorMs, maxDayRang
     if (activeEndpoint === 'start') {
       onChange({ ...value, start: day, end: value.end < day ? day : value.end });
       setActiveEndpoint('end');
-      setVisibleMonth(monthKey(value.end < day ? day : value.end));
+      setVisibleMonth(calendarMonthKey(value.end < day ? day : value.end));
       return;
     }
     onChange({ ...value, start: value.start > day ? day : value.start, end: day });
@@ -308,74 +270,26 @@ export function CustomRangePanel({ value, timeZone, locale, anchorMs, maxDayRang
       )}
 
       {view === 'day' ? (
-        <div className={styles.customCalendar} data-custom-calendar-month={visibleMonth}>
-          <div className={styles.customCalendarHeader}>
-            <button
-              type="button"
-              disabled={visibleMonth <= firstAllowedMonth}
-              onClick={() => setVisibleMonth((month) => shiftMonth(month, -1))}
-              aria-label={t('usage_stats.range_custom_previous_month')}
-            ><IconChevronLeft size={14} /></button>
-            <strong>{new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(parseDayKey(`${visibleMonth}-01`))}</strong>
-            <button
-              type="button"
-              disabled={visibleMonth >= currentMonth}
-              className={styles.customNextMonthButton}
-              onClick={() => setVisibleMonth((month) => shiftMonth(month, 1))}
-              aria-label={t('usage_stats.range_custom_next_month')}
-            ><IconChevronLeft size={14} /></button>
-          </div>
-          <div className={styles.customCalendarWeekdays} aria-hidden="true">
-            {weekdayLabels.map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
-          </div>
-          <div className={styles.customCalendarGrid}>
-            {calendarCells.map(({ value: day, outsideMonth }, index) => {
-              const allowed = allowedDayValues.has(day);
-              const selected = day === value.start || day === value.end;
-              const inRange = allowed && day >= value.start && day <= value.end;
-              const previousDay = calendarCells[index - 1]?.value;
-              const nextDay = calendarCells[index + 1]?.value;
-              const previousInRange = previousDay !== undefined
-                && allowedDayValues.has(previousDay)
-                && previousDay >= value.start
-                && previousDay <= value.end;
-              const nextInRange = nextDay !== undefined
-                && allowedDayValues.has(nextDay)
-                && nextDay >= value.start
-                && nextDay <= value.end;
-              // 色带只在真实区间端点或每周换行处收口，不在月份边界人为断开。
-              const rangeRowStart = inRange && (index % 7 === 0 || !previousInRange);
-              const rangeRowEnd = inRange && (index % 7 === 6 || !nextInRange);
-              const rangeState = day === value.start && day === value.end
-                ? t('usage_stats.range_custom_day_start_end')
-                : day === value.start
-                  ? t('usage_stats.range_custom_day_start')
-                  : day === value.end
-                    ? t('usage_stats.range_custom_day_end')
-                    : inRange
-                      ? t('usage_stats.range_custom_day_in_range')
-                      : '';
-              const accessibleDate = formatCalendarDay(day, locale);
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  data-custom-calendar-cell={day}
-                  data-custom-day={allowed ? day : undefined}
-                  data-custom-outside-month={outsideMonth ? '' : undefined}
-                  data-custom-in-range={inRange ? '' : undefined}
-                  data-custom-range-row-start={rangeRowStart ? '' : undefined}
-                  data-custom-range-row-end={rangeRowEnd ? '' : undefined}
-                  aria-label={rangeState ? `${accessibleDate}, ${rangeState}` : accessibleDate}
-                  aria-pressed={selected}
-                  className={`${styles.customCalendarDay} ${outsideMonth ? styles.customCalendarDayOutsideMonth : ''} ${inRange ? styles.customCalendarDayInRange : ''} ${rangeRowStart ? styles.customCalendarRangeRowStart : ''} ${rangeRowEnd ? styles.customCalendarRangeRowEnd : ''} ${selected ? styles.customCalendarDaySelected : ''}`.trim()}
-                  disabled={!allowed}
-                  onClick={() => handleDaySelect(day)}
-                ><span>{Number(day.slice(-2))}</span></button>
-              );
-            })}
-          </div>
-        </div>
+        <CalendarMonth
+          month={visibleMonth}
+          onMonthChange={setVisibleMonth}
+          canGoPrevious={visibleMonth > firstAllowedMonth}
+          canGoNext={visibleMonth < currentMonth}
+          selection={{ mode: 'range', start: value.start, end: value.end }}
+          isDayAvailable={(day) => allowedDayValues.has(day)}
+          onSelectDay={handleDaySelect}
+          locale={locale}
+          labels={{
+            previousMonth: t('usage_stats.range_custom_previous_month'),
+            nextMonth: t('usage_stats.range_custom_next_month'),
+            dayStates: {
+              startEnd: t('usage_stats.range_custom_day_start_end'),
+              start: t('usage_stats.range_custom_day_start'),
+              end: t('usage_stats.range_custom_day_end'),
+              inRange: t('usage_stats.range_custom_day_in_range'),
+            },
+          }}
+        />
       ) : (
         <div className={styles.customHourColumns}>
           <div className={styles.customHourColumn}>
