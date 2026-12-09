@@ -449,11 +449,24 @@ describe('CredentialDetailDrawer', () => {
 
   it('renders the provider overview in order without identity or quota placeholders', async () => {
     await renderDrawer()
-    const sections = [...document.body.querySelectorAll('[role="tabpanel"] > section')]
+    const sections = [...document.body.querySelectorAll('[role="tabpanel"] > section, [role="tabpanel"] > [data-credential-overview-row] > section')]
     expect(sections.map(section => section.getAttribute('data-credential-overview-section') ?? (section.hasAttribute('data-credential-model-usage') ? 'models' : null))).toEqual(['cumulative', 'activity', 'models'])
     expect(document.body.textContent).not.toContain('usage_stats.credentials_detail_identity')
     expect(document.body.querySelector('[data-credential-overview-section="quota"]')).toBeNull()
     expect(fetchUsageIdentityModels).toHaveBeenCalledWith('provider-1', '7d', expect.any(AbortSignal))
+  })
+
+  it('gives every cumulative metric a second line', async () => {
+    await renderDrawer({ selection: { kind: 'credential', row: { ...credentialRow, inputTokens: 120_000, cacheReadTokens: 45_000 } } })
+    const cumulative = document.body.querySelector('[data-credential-overview-section="cumulative"]')!
+    const details = [...cumulative.querySelectorAll('small')]
+    // 请求总数、成功率、总 Token、缓存率四格都有第二行。
+    expect(details).toHaveLength(4)
+    expect(cumulative.querySelector<HTMLElement>('[data-credential-detail-success-bar] > span')!.style.width).toBe('90%')
+    expect(details[2].textContent).toContain('usage_stats.input_tokens')
+    expect(details[2].textContent).toContain('120.00K')
+    expect(details[3].textContent).toContain('usage_stats.cache_read_tokens')
+    expect(details[3].textContent).toContain('45.00K')
   })
 
   it('keeps native quota window data and independently shows cached recent activity', async () => {
@@ -462,7 +475,7 @@ describe('CredentialDetailDrawer', () => {
       { key: 'weekly', label: 'Weekly', percent: 50, barPercent: 50, percentKind: 'used' as const, status: 'warning' as const },
     ]
     await renderDrawer({ selection: { kind: 'credential', row: { ...credentialRow, displayQuotas: quotas } } })
-    const sections = [...document.body.querySelectorAll('[role="tabpanel"] > section')]
+    const sections = [...document.body.querySelectorAll('[role="tabpanel"] > section, [role="tabpanel"] > [data-credential-overview-row] > section')]
     expect(sections.map(section => section.getAttribute('data-credential-overview-section') ?? (section.hasAttribute('data-credential-model-usage') ? 'models' : null))).toEqual(['cumulative', 'activity', 'quota', 'models'])
     const activity = document.body.querySelector('[data-credential-overview-section="activity"]')!
     expect(activity.textContent).toContain('usage_stats.credentials_health_summary_healthy')

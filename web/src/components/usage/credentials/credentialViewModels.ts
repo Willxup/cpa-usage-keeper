@@ -61,6 +61,9 @@ export interface CredentialRow {
   failureCount: number
   successRate: number | null
   totalTokens: number
+  /** 统计周期内（重置后）的输入与缓存读取 Token，详情累计统计的第二行使用。 */
+  inputTokens: number
+  cacheReadTokens: number
   cacheReadRate: number | null
   /** 最近 5h 滚动窗口内的缓存率，与终身 cacheReadRate 同公式、不同作用域。 */
   windowCacheReadRate: number | null
@@ -88,6 +91,9 @@ export interface AiProviderCredentialRow {
   failureCount: number
   successRate: number | null
   totalTokens: number
+  /** 统计周期内（重置后）的输入与缓存读取 Token，详情累计统计的第二行使用。 */
+  inputTokens: number
+  cacheReadTokens: number
   cacheReadRate: number | null
   /** 最近 5h 滚动窗口内的缓存率，与终身 cacheReadRate 同公式、不同作用域。 */
   windowCacheReadRate: number | null
@@ -532,6 +538,8 @@ function credentialUsageStats(identity: UsageIdentity) {
     failureCount: safeNumber(stats.failure_count),
     successRate: successRate(stats),
     totalTokens: safeNumber(stats.total_tokens),
+    inputTokens: safeNumber(stats.input_tokens),
+    cacheReadTokens: safeNumber(stats.cache_read_tokens),
     cacheReadRate: calculateCacheReadRate({ inputTokens: stats.input_tokens, cacheReadTokens: stats.cache_read_tokens }),
   }
 }
