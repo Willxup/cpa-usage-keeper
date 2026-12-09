@@ -11,6 +11,7 @@ import { useCredentialPages } from './useCredentialPages'
 import { useQuotaCache } from './useQuotaCache'
 import { useQuotaInspection } from './useQuotaInspection'
 import { useQuotaReset, type CredentialResetState } from './useQuotaReset'
+import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
 import { useCredentialMutations } from './useCredentialMutations'
 import { type CredentialStatusKind, type UsageIdentityPageSort } from '@/lib/api'
 import type { UsageIdentity, UsageIdentityTypeCount, UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse } from '@/lib/types'
@@ -78,6 +79,8 @@ export interface CredentialsTabData {
   refresh: () => Promise<void>
   refreshAfterRecalculation: () => Promise<void>
   saveCredentialField: (kind: CredentialStatusKind, id: string, authIndex: string, change: CredentialEditChange) => Promise<void>
+  renewCredentialSubscription: (identity: UsageIdentity) => Promise<SubscriptionRenewal | null>
+  undoCredentialSubscriptionRenewal: (identity: UsageIdentity, renewal: SubscriptionRenewal) => Promise<void>
   resetUsageIdentityStats: (id: string) => Promise<UsageIdentity>
   refreshQuotaForCurrentCredentialPage: () => Promise<void>
   refreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
@@ -143,7 +146,8 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
   }, [enabledCredentials, refreshQuotaCache, refreshQuotaInspectionStatus, resetQuotaCache, resetQuotaInspection, resetQuotaRefreshTasks])
 
   const { credentialStatusPendingIdentityIds, toggleCredentialStatus, toggleAiProviderStatus,
-    saveCredentialPriority, saveAiProviderPriority, saveCredentialField } = useCredentialMutations({
+    saveCredentialPriority, saveAiProviderPriority, saveCredentialField,
+    renewCredentialSubscription, undoCredentialSubscriptionRenewal } = useCredentialMutations({
     refreshCredentialPages, replaceUsageIdentity: credentialPages.replaceUsageIdentity, onAuthRequired, onNotice, onPrioritySaved,
   })
 
@@ -196,6 +200,8 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     refresh: refresh,
     refreshAfterRecalculation,
     saveCredentialField,
+    renewCredentialSubscription,
+    undoCredentialSubscriptionRenewal,
     resetUsageIdentityStats: credentialPages.resetStats,
     refreshQuotaForCurrentCredentialPage: quotaRefreshTasks.refreshQuotaForCurrentCredentialPage,
     refreshQuotaForAuthIndex: quotaRefreshTasks.refreshQuotaForAuthIndex,

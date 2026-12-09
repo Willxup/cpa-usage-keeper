@@ -2296,6 +2296,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       statusPendingIdentityIds={credentialsData.credentialStatusPendingIdentityIds}
                       onToggleStatus={credentialsData.toggleCredentialStatus}
                       onSavePriority={credentialsData.saveCredentialPriority}
+                      onRenewSubscription={(row) => credentialsData.renewCredentialSubscription(row.identity)}
+                      onUndoSubscriptionRenewal={(row, renewal) => credentialsData.undoCredentialSubscriptionRenewal(row.identity, renewal)}
                       onRefreshInspectionStatus={credentialsData.refreshQuotaInspectionStatus}
                       onStartInspection={credentialsData.startQuotaInspection}
                       onAfterInvalidAccountAction={credentialsData.refresh}

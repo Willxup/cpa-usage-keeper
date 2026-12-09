@@ -6,6 +6,8 @@ import styles from '../CredentialSections.module.scss'
 import { credentialSIWCState, formatCredentialTimestamp } from '../credentialViewModels'
 import { credentialBrandOverride } from '../credentialBrand'
 import { CredentialSIWCStatus } from '../CredentialSIWCStatus'
+import { CredentialSubscriptionTimer } from '../CredentialSubscriptionTimer'
+import cardStyles from './CredentialCards.module.scss'
 import type { CredentialViewProps } from '../credentialViewProps'
 import { CredentialAliasEditor, CredentialEditButton } from '../CredentialAliasEditor'
 import { CredentialHealthPanel } from '../CredentialHealthPanel'
@@ -18,7 +20,7 @@ import { QuotaResetAction } from '../quota/QuotaResetAction'
 import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
 import { credentialResetCapabilities, isRowRefreshing } from '../quota/credentialQuotaCapabilities'
 
-export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority }: CredentialViewProps) {
+export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps) {
   const { t } = useTranslation()
   const { badges, portal } = useCredentialExpiryTooltip(rows)
   return <>
@@ -30,6 +32,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
         const siwcState = credentialSIWCState(row.identity)
         const brandType = credentialBrandOverride(row.identity.type)?.iconType ?? row.identity.type
         const openDetails = onOpenDetails ? () => onOpenDetails(row) : undefined
+        const subscriptionBilling = row.identity.subscription_billing
         return (
           <CredentialCardShell
             key={rowKey}
@@ -70,7 +73,21 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
             )}
             health={<CredentialHealthPanel variant="compact" showCompactMeta displayName={row.displayName} health={row.credentialHealth} lastUsedAt={row.identity.last_used_at} windowCacheReadRate={row.windowCacheReadRate} />}
             quota={<CredentialQuotaPanel variant="compact" row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />}
-            footerLeft={siwcState && <CredentialSIWCStatus state={siwcState} />}
+            footerLeft={(siwcState || subscriptionBilling) && (
+              // 底栏左侧是状态区：SIWC 与订阅到期并排，不占用右侧操作按钮的位置。
+              <span className={cardStyles.credentialCardFooterMeta}>
+                {siwcState && <CredentialSIWCStatus state={siwcState} />}
+                {subscriptionBilling && (
+                  <CredentialSubscriptionTimer
+                    billing={subscriptionBilling}
+                    displayName={row.displayName}
+                    readOnly={row.identity.is_deleted}
+                    onRenew={onRenewSubscription ? () => onRenewSubscription(row) : undefined}
+                    onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(row, renewal) : undefined}
+                  />
+                )}
+              </span>
+            )}
             actions={(
               <>
                   {onEdit && <CredentialEditButton identityId={row.identity.id} disabled={row.identity.is_deleted} onEdit={() => onEdit(row)} cardTooltip />}

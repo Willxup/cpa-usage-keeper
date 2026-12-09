@@ -1,6 +1,7 @@
 import type { CredentialRow, AiProviderCredentialRow } from './credentialViewModels'
 import type { UsageQuotaResetResponse } from '@/lib/types'
 import type { QuotaUsageMode } from './quota/CredentialQuotaPanel'
+import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
 
 export interface CredentialViewProps {
   rows: CredentialRow[]
@@ -13,6 +14,8 @@ export interface CredentialViewProps {
   statusPendingIdentityIds?: ReadonlySet<string>
   onToggleStatus?: (identityId: string, authIndex: string, disabled: boolean) => void
   onSavePriority?: (identityId: string, authIndex: string, priority: number) => Promise<void>
+  onRenewSubscription?: (row: CredentialRow) => Promise<SubscriptionRenewal | null>
+  onUndoSubscriptionRenewal?: (row: CredentialRow, renewal: SubscriptionRenewal) => Promise<void>
 }
 export interface AiProviderViewProps {
   rows: AiProviderCredentialRow[]
