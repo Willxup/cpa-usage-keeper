@@ -43,10 +43,16 @@ export function useSubscriptionClock() {
   return nowMs
 }
 
-export function CredentialSubscriptionTimer({ billing, displayName, readOnly = false, className, renewVisibility = 'reminder', onRenew, onUndo }: CredentialSubscriptionTimerProps) {
-  const { t } = useTranslation()
-  const nowMs = useSubscriptionClock()
-  const { tooltip, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur } = usePortalTooltip({ maxWidth: 320 })
+/**
+ * 续订与撤销的共用状态：请求进行中只允许一次操作；续订成功后 5 秒内可撤销，
+ * 到期时间被列表刷新或其他标签页改动后撤销条件随即失效。卡片、列表和详情抽屉共用。
+ */
+export function useSubscriptionRenewal({ billing, readOnly, onRenew, onUndo }: {
+  billing: UsageSubscriptionBilling
+  readOnly: boolean
+  onRenew?: () => Promise<SubscriptionRenewal | null>
+  onUndo?: (renewal: SubscriptionRenewal) => Promise<void>
+}) {
   const [busy, setBusy] = useState(false)
   const [renewal, setRenewal] = useState<SubscriptionRenewal | null>(null)
   const busyRef = useRef(false)
@@ -57,7 +63,6 @@ export function CredentialSubscriptionTimer({ billing, displayName, readOnly = f
     return () => window.clearTimeout(timer)
   }, [renewal])
 
-  // 列表刷新或其他标签页改过到期时间后，撤销条件已失效，不再提供撤销。
   const undoAvailable = renewal !== null && renewal.expectedPeriodEnd === billing.current_period_end && Boolean(onUndo) && !readOnly
 
   const run = useCallback(async (action: () => Promise<void>) => {
@@ -72,6 +77,28 @@ export function CredentialSubscriptionTimer({ billing, displayName, readOnly = f
     }
   }, [])
 
+  return {
+    busy,
+    undoAvailable,
+    canRenew: !billing.auto_renew && !readOnly && Boolean(onRenew) && !undoAvailable,
+    renew: () => run(async () => {
+      const result = await onRenew?.()
+      if (result) setRenewal(result)
+    }),
+    undo: () => run(async () => {
+      if (!renewal || !onUndo) return
+      await onUndo(renewal)
+      setRenewal(null)
+    }),
+  }
+}
+
+export function CredentialSubscriptionTimer({ billing, displayName, readOnly = false, className, renewVisibility = 'reminder', onRenew, onUndo }: CredentialSubscriptionTimerProps) {
+  const { t } = useTranslation()
+  const nowMs = useSubscriptionClock()
+  const { tooltip, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur } = usePortalTooltip({ maxWidth: 320 })
+  const renewalState = useSubscriptionRenewal({ billing, readOnly, onRenew, onUndo })
+
   const view = buildSubscriptionBillingView(billing, nowMs)
   if (!view) return null
 
@@ -83,8 +110,7 @@ export function CredentialSubscriptionTimer({ billing, displayName, readOnly = f
     t(billing.auto_renew ? 'usage_stats.credentials_subscription_billing_renews_at' : 'usage_stats.credentials_subscription_billing_expires_at', { time: periodEndText }),
     `${t('usage_stats.credentials_subscription_billing_cycle_summary', { cycle: cycleText })} · ${t(billing.auto_renew ? 'usage_stats.credentials_subscription_billing_mode_auto' : 'usage_stats.credentials_subscription_billing_mode_manual')}`,
   ]
-  const showRenew = !billing.auto_renew && !readOnly && Boolean(onRenew) && !undoAvailable
-    && (renewVisibility === 'always' || view.showInlineRenew)
+  const showRenew = renewalState.canRenew && (renewVisibility === 'always' || view.showInlineRenew)
 
   return (
     <span className={`${styles.subscriptionTimer} ${className ?? ''}`.trim()} data-subscription-tone={view.tone}>
@@ -107,34 +133,28 @@ export function CredentialSubscriptionTimer({ billing, displayName, readOnly = f
         )}
         <span className={styles.subscriptionText}>{remainingText}</span>
       </span>
-      {showRenew && onRenew && (
+      {showRenew && (
         <button
           type="button"
           className={styles.subscriptionRenewButton}
           data-subscription-renew=""
-          disabled={busy}
-          aria-busy={busy}
+          disabled={renewalState.busy}
+          aria-busy={renewalState.busy}
           aria-label={t('usage_stats.credentials_subscription_billing_renew_aria', { name: displayName, cycle: cycleText })}
-          onClick={() => void run(async () => {
-            const result = await onRenew()
-            if (result) setRenewal(result)
-          })}
+          onClick={() => void renewalState.renew()}
         >
           {t(subscriptionBillingRenewButtonKey(billing.interval), { count: billing.interval_count })}
         </button>
       )}
-      {undoAvailable && renewal && onUndo && (
+      {renewalState.undoAvailable && (
         <button
           type="button"
           className={`${styles.subscriptionRenewButton} ${styles.subscriptionUndoButton}`}
           data-subscription-undo=""
-          disabled={busy}
-          aria-busy={busy}
+          disabled={renewalState.busy}
+          aria-busy={renewalState.busy}
           aria-label={t('usage_stats.credentials_subscription_billing_undo_aria', { name: displayName })}
-          onClick={() => void run(async () => {
-            await onUndo(renewal)
-            setRenewal(null)
-          })}
+          onClick={() => void renewalState.undo()}
         >
           {t('usage_stats.credentials_subscription_billing_undo')}
         </button>

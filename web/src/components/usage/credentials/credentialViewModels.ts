@@ -563,6 +563,7 @@ export function updateCredentialDetailStats(selection: CredentialDetailSelection
     stats_reset_at: updated.stats_reset_at,
     period_stats: updated.period_stats,
     priority: updated.priority,
+    subscription_billing: updated.subscription_billing ?? null,
     // 重置响应不带健康快照时保留旧值；详情读取返回的空窗口也必须应用。
     credential_health: updated.credential_health ?? selection.row.identity.credential_health,
   }

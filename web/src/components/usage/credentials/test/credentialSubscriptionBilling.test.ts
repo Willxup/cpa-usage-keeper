@@ -59,7 +59,10 @@ describe('buildSubscriptionBillingView', () => {
       remaining: { kind: 'days', count: 5 },
       remainingParts: { days: 5, hours: 3 },
     })
-    expect(buildSubscriptionBillingView(billing(), end - 10 * 60_000)!.remaining).toEqual({ kind: 'hours', count: 1 })
+    // 最后一天只用向上取整的小时数，抽屉不再显示“0 天 0 小时”。
+    expect(buildSubscriptionBillingView(billing(), end - 25 * 60_000)!).toMatchObject({ remaining: { kind: 'hours', count: 1 }, remainingParts: null })
+    expect(buildSubscriptionBillingView(billing(), end - (DAY - 1))!).toMatchObject({ remaining: { kind: 'hours', count: 24 }, remainingParts: null })
+    expect(buildSubscriptionBillingView(billing(), end - DAY)!.remainingParts).toEqual({ days: 1, hours: 0 })
     expect(buildSubscriptionBillingView(billing(), end + 30 * 60_000)!.remaining).toEqual({ kind: 'expired-hours', count: 1 })
     expect(buildSubscriptionBillingView(billing(), end + 3 * DAY + 5 * HOUR)!).toMatchObject({
       remaining: { kind: 'expired-days', count: 3 },

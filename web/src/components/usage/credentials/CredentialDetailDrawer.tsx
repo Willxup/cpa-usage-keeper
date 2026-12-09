@@ -9,12 +9,14 @@ import { IconRefreshCw } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { RequestEventLogModal } from '@/components/usage/RequestEventLogModal'
 import { ApiError, fetchErrorEvents, fetchUsageEvents, isCostsBusy } from '@/lib/api'
-import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse } from '@/lib/types'
+import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse, UsageIdentity } from '@/lib/types'
 import { CredentialQuotaPanel } from './quota/CredentialQuotaPanel'
 import { resolveCredentialQuotaHistoryProvider, supportsCredentialQuotaHistory } from './quota/credentialQuotaCapabilities'
 import { CredentialErrorEventsList } from './CredentialErrorEventsList'
 import { CredentialModelUsage } from './CredentialModelUsage'
 import { CredentialRecentActivity } from './CredentialRecentActivity'
+import { CredentialSubscriptionSection } from './CredentialSubscriptionSection'
+import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
 import { CredentialPriorityBadge } from './CredentialSectionShell'
 import { cacheReadRateTone, credentialToneClassName, formatCredentialNumber, formatCredentialPercent, successRateTone } from './credentialMetrics'
 import { CredentialSubscriptionBadge } from './CredentialSubscriptionBadge'
@@ -49,6 +51,10 @@ interface CredentialDetailDrawerProps {
   onRequestLogClose?: () => void
   onRequestLogDownload?: (eventId: string) => void
   requestLogDownloading?: boolean
+  /** 认证文件订阅：编辑打开页面层编辑弹框，续订和撤销走与卡片相同的接口。 */
+  onEditSubscription?: () => void
+  onRenewSubscription?: (identity: UsageIdentity) => Promise<SubscriptionRenewal | null>
+  onUndoSubscriptionRenewal?: (identity: UsageIdentity, renewal: SubscriptionRenewal) => Promise<void>
   onClose: () => void
 }
 
@@ -97,6 +103,9 @@ export function CredentialDetailDrawer({
   onRequestLogClose,
   onRequestLogDownload,
   requestLogDownloading = false,
+  onEditSubscription,
+  onRenewSubscription,
+  onUndoSubscriptionRenewal,
   onClose,
 }: CredentialDetailDrawerProps) {
   const { t } = useTranslation()
@@ -433,6 +442,8 @@ export function CredentialDetailDrawer({
   }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, onAuthRequired, t])
 
   if (!selection || !row || !identity) return null
+  // 订阅信息只属于认证文件；AI Provider 即使响应里有该字段也不展示。
+  const subscriptionBilling = selection.kind === 'credential' ? identity.subscription_billing ?? null : null
 
   const title = (
     <div className={styles.drawerTitle}>
@@ -612,7 +623,17 @@ export function CredentialDetailDrawer({
           </div>
           </section>
           {/* 累计统计下方一行：订阅（仅认证文件且已设置）与最近运行并排，没有订阅时最近运行占满整行。 */}
-          <div className={styles.overviewRow} data-credential-overview-row="">
+          <div className={subscriptionBilling ? `${styles.overviewRow} ${styles.overviewRowSplit}` : styles.overviewRow} data-credential-overview-row="">
+            {subscriptionBilling && (
+              <CredentialSubscriptionSection
+                billing={subscriptionBilling}
+                displayName={row.displayName}
+                readOnly={Boolean(identity.is_deleted)}
+                onEdit={onEditSubscription}
+                onRenew={onRenewSubscription ? () => onRenewSubscription(identity) : undefined}
+                onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(identity, renewal) : undefined}
+              />
+            )}
             <CredentialRecentActivity displayName={row.displayName} health={row.credentialHealth} windowCacheReadRate={row.windowCacheReadRate} />
           </div>
           {selection.kind === 'credential' ? (

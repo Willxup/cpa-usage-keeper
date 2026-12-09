@@ -51,7 +51,8 @@ export function buildSubscriptionBillingView(billing: UsageSubscriptionBilling, 
     tone,
     progress: Math.min(1, Math.max(0, remainingMs / (endMs - startMs))),
     remaining: expired ? elapsedLabel(-remainingMs) : remainingLabel(remainingMs),
-    remainingParts: expired ? null : { days: Math.floor(remainingMs / DAY_MS), hours: Math.floor((remainingMs % DAY_MS) / HOUR_MS) },
+    // 不足一天时不拆“0 天 N 小时”，与卡片一样只显示向上取整的小时数。
+    remainingParts: expired || remainingMs < DAY_MS ? null : { days: Math.floor(remainingMs / DAY_MS), hours: Math.floor((remainingMs % DAY_MS) / HOUR_MS) },
     cycleDays: Math.round((endMs - startMs) / DAY_MS),
     showInlineRenew: tone === 'remind' || tone === 'urgent' || tone === 'expired',
   }

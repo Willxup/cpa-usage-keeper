@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/api'
 import type { UsageCredentialHealth } from '@/lib/types'
 import { buildAiProviderCredentialRows, buildCredentialRows, type AiProviderCredentialRow, type CredentialRow, type CredentialDetailSelection } from '../credentialViewModels'
 import { CredentialDetailDrawer } from '../CredentialDetailDrawer'
+import { CredentialEditModal } from '../CredentialEditModal'
 import { CredentialHealthPanel } from '../CredentialHealthPanel'
 
 const fetchUsageEvents = vi.fn()
@@ -34,7 +35,7 @@ vi.mock('react-i18next', () => {
   const t = (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key
   return {
     initReactI18next: { type: '3rdParty', init: () => undefined },
-    useTranslation: () => ({ t }),
+    useTranslation: () => ({ t, i18n: { language: 'en' } }),
   }
 })
 
@@ -467,6 +468,108 @@ describe('CredentialDetailDrawer', () => {
     expect(details[2].textContent).toContain('120.00K')
     expect(details[3].textContent).toContain('usage_stats.cache_read_tokens')
     expect(details[3].textContent).toContain('45.00K')
+  })
+
+  const billedIdentity = (overrides: Record<string, unknown> = {}) => {
+    const now = Date.now()
+    const iso = (offsetDays: number) => new Date(now + offsetDays * 86_400_000).toISOString()
+    return {
+      ...credentialRow.identity,
+      subscription_billing: {
+        auto_renew: false, interval: 'month', interval_count: 1,
+        current_period_start: iso(-15), current_period_end: iso(15),
+        remind_at: iso(8), urgent_at: iso(12), last_renewed_at: null, last_renewed_by: null,
+      },
+      ...overrides,
+    } as CredentialRow['identity']
+  }
+
+  it('places the subscription beside recent activity and keeps renew available in the drawer', async () => {
+    const identity = billedIdentity()
+    const onEditSubscription = vi.fn()
+    const onRenewSubscription = vi.fn(async () => null)
+    await renderDrawer({ selection: { kind: 'credential', row: { ...credentialRow, identity } }, onEditSubscription, onRenewSubscription })
+
+    const overviewRow = document.body.querySelector('[data-credential-overview-row]')!
+    expect([...overviewRow.children].map((child) => child.getAttribute('data-credential-overview-section'))).toEqual(['subscription', 'activity'])
+    const subscription = overviewRow.querySelector('[data-credential-overview-section="subscription"]')!
+    // 提醒期之前卡片上不出续订按钮，但抽屉里手动续订始终可用。
+    expect(subscription.getAttribute('data-subscription-tone')).toBe('ok')
+    await act(async () => subscription.querySelector<HTMLButtonElement>('[data-subscription-renew]')!.click())
+    expect(onRenewSubscription).toHaveBeenCalledWith(identity)
+    await act(async () => subscription.querySelector<HTMLButtonElement>('[data-credential-subscription-edit]')!.click())
+    expect(onEditSubscription).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the last day in whole hours like the cards', async () => {
+    const identity = billedIdentity()
+    identity.subscription_billing = { ...identity.subscription_billing!, current_period_end: new Date(Date.now() + 25 * 60_000).toISOString() }
+    await renderDrawer({ selection: { kind: 'credential', row: { ...credentialRow, identity } } })
+
+    // 剩 25 分钟时显示“剩余 1 小时”，不拆成“0 天 0 小时”。
+    const remaining = document.body.querySelector('[data-subscription-remaining]')!
+    expect(remaining.textContent).toBe('usage_stats.credentials_subscription_billing_remaining_hours:{"count":1}')
+    expect(remaining.parentElement!.textContent).toContain('usage_stats.credentials_subscription_billing_remaining_label')
+  })
+
+  it('does not repeat the renewal wording for auto-renew in the last day', async () => {
+    const identity = billedIdentity()
+    identity.subscription_billing = { ...identity.subscription_billing!, auto_renew: true, current_period_end: new Date(Date.now() + 5 * 3_600_000).toISOString() }
+    await renderDrawer({ selection: { kind: 'credential', row: { ...credentialRow, identity } } })
+
+    // 标签已是“距下次续订”，读数只写“5 小时”，不再是“5 小时后续订”。
+    const remaining = document.body.querySelector('[data-subscription-remaining]')!
+    expect(remaining.textContent).toBe('usage_stats.credentials_subscription_billing_remaining_hours:{"count":5}')
+    expect(remaining.parentElement!.textContent).toContain('usage_stats.credentials_subscription_billing_renews_in_label')
+  })
+
+  it('shows the last renewal to the minute with the full time on hover', async () => {
+    const identity = billedIdentity()
+    identity.subscription_billing = { ...identity.subscription_billing!, last_renewed_at: '2026-11-23T18:20:05+08:00', last_renewed_by: 'manual' }
+    await renderDrawer({ selection: { kind: 'credential', row: { ...credentialRow, identity } } })
+
+    const last = document.body.querySelector<HTMLElement>('[data-subscription-last-renewed]')!
+    expect(last.textContent).toContain('2026-11-23 18:20')
+    expect(last.textContent).not.toContain('18:20:05')
+    expect(last.title).toContain('2026-11-23 18:20:05')
+  })
+
+  it('stacks the editor over the drawer, closes only the editor on Escape, and restores focus', async () => {
+    const identity = billedIdentity()
+    const drawerClose = vi.fn()
+    function Harness() {
+      const [editing, setEditing] = useState(false)
+      const drawerSelection: CredentialDetailSelection = { kind: 'credential', row: { ...credentialRow, identity } }
+      return <>
+        {editing && <CredentialEditModal selection={drawerSelection} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} onSaveField={async () => undefined} />}
+        <CredentialDetailDrawer open selection={drawerSelection} onClose={drawerClose} onEditSubscription={() => setEditing(true)} />
+      </>
+    }
+    await act(async () => root.render(<Harness />))
+    await act(async () => { vi.runOnlyPendingTimers() })
+    const edit = document.body.querySelector<HTMLButtonElement>('[data-credential-subscription-edit]')!
+    edit.focus()
+    await act(async () => edit.click())
+    await act(async () => { vi.runOnlyPendingTimers() })
+    expect(document.body.querySelector('[data-credential-subscription-editor]')).not.toBeNull()
+
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await act(async () => { vi.runOnlyPendingTimers() })
+    expect(document.body.querySelector('[data-credential-subscription-editor]')).toBeNull()
+    expect(drawerClose).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(edit)
+  })
+
+  it('omits the subscription for AI providers and actions for deleted credentials', async () => {
+    await renderDrawer({ selection: { ...selection, row: { ...selection.row, identity: billedIdentity({ auth_type: 2 }) } } as CredentialDetailSelection, onRenewSubscription: vi.fn(), onEditSubscription: vi.fn() })
+    expect(document.body.querySelector('[data-credential-overview-section="subscription"]')).toBeNull()
+
+    await renderDrawer({ selection: { kind: 'credential', row: { ...credentialRow, identity: billedIdentity({ is_deleted: true }) } }, onRenewSubscription: vi.fn(), onEditSubscription: vi.fn() })
+    const subscription = document.body.querySelector('[data-credential-overview-section="subscription"]')!
+    expect(subscription.querySelector('[data-subscription-renew]')).toBeNull()
+    expect(subscription.querySelector('[data-credential-subscription-edit]')).toBeNull()
   })
 
   it('keeps native quota window data and independently shows cached recent activity', async () => {
