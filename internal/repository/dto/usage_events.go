@@ -26,6 +26,7 @@ type UsageEventRecord struct {
 	ModelAlias           string
 	ResponseModel        string
 	ReasoningEffort      string
+	ReasoningEffortSent  string
 	ServiceTier          string
 	EffectiveServiceTier string
 	ResponseServiceTier  string

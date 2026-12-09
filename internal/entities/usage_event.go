@@ -28,6 +28,7 @@ type UsageEvent struct {
 	ModelAlias           *string   `gorm:"column:model_alias"`
 	ResponseModel        string    `gorm:"column:response_model;not null;default:''"`
 	ReasoningEffort      string    `gorm:"column:reasoning_effort;not null;default:''"`
+	ReasoningEffortSent  string    `gorm:"column:reasoning_effort_sent;not null;default:''"`
 	ServiceTier          string    `gorm:"column:service_tier;not null;default:''"`
 	EffectiveServiceTier string    `gorm:"column:effective_service_tier;not null;default:''"`
 	ResponseServiceTier  string    `gorm:"column:response_service_tier;not null;default:''"`

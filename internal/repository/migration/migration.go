@@ -104,6 +104,8 @@ const (
 	// migrationRecoverExecutionUsageEvents 以短事务回填事件标识并重新排队旧入口误拒绝的执行消息。
 	migrationRecoverExecutionUsageEvents       = "20261018_recover_execution_usage_events"
 	migrationAddUsageEventEffectiveServiceTier = "20261023_usage_event_effective_service_tier"
+	// migrationAddUsageEventReasoningEffortSent 保存网关实际下发的推理强度，与混合语义的 reasoning_effort 并列。
+	migrationAddUsageEventReasoningEffortSent = "20261024_usage_event_reasoning_effort_sent"
 )
 
 type schemaMigration struct {
@@ -332,6 +334,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationRecoverExecutionUsageEvents, run: recoverExecutionUsageEventsMigration, disableTransaction: true},
 		{version: "20261020_add_auth_session_oidc_identity", run: addAuthSessionOIDCIdentityMigration},
 		{version: migrationAddUsageEventEffectiveServiceTier, run: addUsageEventEffectiveServiceTierMigration},
+		{version: migrationAddUsageEventReasoningEffortSent, run: addUsageEventReasoningEffortSentMigration},
 	}
 }
 

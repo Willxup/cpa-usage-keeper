@@ -54,6 +54,7 @@ type queuedUsageDetail struct {
 	Alias                *string         `json:"alias"`
 	ResponseModel        string          `json:"response_model"`
 	ReasoningEffort      string          `json:"reasoning_effort"`
+	ReasoningEffortSent  string          `json:"reasoning_effort_sent"`
 	ServiceTier          string          `json:"service_tier"`
 	EffectiveServiceTier string          `json:"effective_service_tier"`
 	ResponseServiceTier  string          `json:"response_service_tier"`
@@ -169,6 +170,7 @@ func (d queuedUsageDetail) toUsageEvent(fetchedAt time.Time) entities.UsageEvent
 		ModelAlias:           trimRedisOptionalString(d.Alias),
 		ResponseModel:        strings.TrimSpace(d.ResponseModel),
 		ReasoningEffort:      strings.TrimSpace(d.ReasoningEffort),
+		ReasoningEffortSent:  strings.TrimSpace(d.ReasoningEffortSent),
 		ServiceTier:          strings.TrimSpace(d.ServiceTier),
 		EffectiveServiceTier: strings.TrimSpace(d.EffectiveServiceTier),
 		ResponseServiceTier:  strings.TrimSpace(d.ResponseServiceTier),

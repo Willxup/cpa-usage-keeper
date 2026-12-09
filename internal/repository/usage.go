@@ -17,7 +17,7 @@ import (
 )
 
 // usageEventProjectionColumns 限制 usage_events 查询列，避免 Overview 和列表页把 RawJSON 等大字段读入内存。
-const usageEventProjectionColumns = "id, api_group_key, provider, auth_type, request_id, client_ip, x_forwarded_for, user_agent, model, model_alias, response_model, reasoning_effort, service_tier, effective_service_tier, response_service_tier, executor_type, endpoint, timestamp, source, auth_index, failed, status_code, stream, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
+const usageEventProjectionColumns = "id, api_group_key, provider, auth_type, request_id, client_ip, x_forwarded_for, user_agent, model, model_alias, response_model, reasoning_effort, reasoning_effort_sent, service_tier, effective_service_tier, response_service_tier, executor_type, endpoint, timestamp, source, auth_index, failed, status_code, stream, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
 
 // usageOverviewBoundaryEventProjectionColumns 只包含非 Custom Overview 边界卡片计算需要的字段。
 const usageOverviewBoundaryEventProjectionColumns = "id, api_group_key, model, model_alias, timestamp, failed, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
@@ -39,6 +39,7 @@ type usageEventProjection struct {
 	ModelAlias           *string `gorm:"column:model_alias"`
 	ResponseModel        string  `gorm:"column:response_model"`
 	ReasoningEffort      string
+	ReasoningEffortSent  string
 	ServiceTier          string
 	EffectiveServiceTier string
 	ResponseServiceTier  string
@@ -260,6 +261,7 @@ func usageEventProjectionToRecord(event usageEventProjection) dto.UsageEventReco
 		}(),
 		ResponseModel:        strings.TrimSpace(event.ResponseModel),
 		ReasoningEffort:      strings.TrimSpace(event.ReasoningEffort),
+		ReasoningEffortSent:  strings.TrimSpace(event.ReasoningEffortSent),
 		ServiceTier:          strings.TrimSpace(event.ServiceTier),
 		EffectiveServiceTier: strings.TrimSpace(event.EffectiveServiceTier),
 		ResponseServiceTier:  strings.TrimSpace(event.ResponseServiceTier),
@@ -298,6 +300,7 @@ func usageEventProjectionToEntity(event usageEventProjection) entities.UsageEven
 		Model:                event.Model,
 		ModelAlias:           event.ModelAlias,
 		ReasoningEffort:      event.ReasoningEffort,
+		ReasoningEffortSent:  event.ReasoningEffortSent,
 		ServiceTier:          event.ServiceTier,
 		EffectiveServiceTier: event.EffectiveServiceTier,
 		ResponseServiceTier:  event.ResponseServiceTier,

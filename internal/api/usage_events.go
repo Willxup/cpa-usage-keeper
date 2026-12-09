@@ -49,6 +49,7 @@ type usageEventPayload struct {
 	ModelAlias           string                 `json:"model_alias,omitempty"`
 	ResponseModel        string                 `json:"response_model,omitempty"`
 	ReasoningEffort      string                 `json:"reasoning_effort,omitempty"`
+	ReasoningEffortSent  string                 `json:"reasoning_effort_sent,omitempty"`
 	ServiceTier          string                 `json:"service_tier,omitempty"`
 	EffectiveServiceTier string                 `json:"effective_service_tier,omitempty"`
 	ResponseServiceTier  string                 `json:"response_service_tier,omitempty"`
@@ -117,6 +118,7 @@ type usageEventExportPayload struct {
 	ModelAlias           string   `json:"model_alias"`
 	ResponseModel        string   `json:"response_model"`
 	ReasoningEffort      string   `json:"reasoning_effort"`
+	ReasoningEffortSent  string   `json:"reasoning_effort_sent"`
 	ServiceTier          string   `json:"service_tier"`
 	EffectiveServiceTier string   `json:"effective_service_tier"`
 	ResponseServiceTier  string   `json:"response_service_tier"`
@@ -441,6 +443,7 @@ func buildUsageEventsPayload(rows []servicedto.UsageEventRecord, resolver usageI
 			ModelAlias:           strings.TrimSpace(row.ModelAlias),
 			ResponseModel:        strings.TrimSpace(row.ResponseModel),
 			ReasoningEffort:      strings.TrimSpace(row.ReasoningEffort),
+			ReasoningEffortSent:  strings.TrimSpace(row.ReasoningEffortSent),
 			ServiceTier:          strings.TrimSpace(row.ServiceTier),
 			EffectiveServiceTier: strings.TrimSpace(row.EffectiveServiceTier),
 			ResponseServiceTier:  strings.TrimSpace(row.ResponseServiceTier),
@@ -537,6 +540,7 @@ func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usag
 		ModelAlias:           strings.TrimSpace(row.ModelAlias),
 		ResponseModel:        strings.TrimSpace(row.ResponseModel),
 		ReasoningEffort:      strings.TrimSpace(row.ReasoningEffort),
+		ReasoningEffortSent:  strings.TrimSpace(row.ReasoningEffortSent),
 		ServiceTier:          strings.TrimSpace(row.ServiceTier),
 		EffectiveServiceTier: strings.TrimSpace(row.EffectiveServiceTier),
 		ResponseServiceTier:  strings.TrimSpace(row.ResponseServiceTier),
@@ -592,6 +596,7 @@ var usageEventsExportCSVHeader = []string{
 	"model_alias",
 	"response_model",
 	"reasoning_effort",
+	"reasoning_effort_sent",
 	"service_tier",
 	"effective_service_tier",
 	"response_service_tier",
@@ -793,6 +798,7 @@ func usageEventExportCSVRecord(event usageEventExportPayload) []string {
 		event.ModelAlias,
 		event.ResponseModel,
 		event.ReasoningEffort,
+		event.ReasoningEffortSent,
 		event.ServiceTier,
 		formatOptionalCSVText(&event.EffectiveServiceTier),
 		event.ResponseServiceTier,

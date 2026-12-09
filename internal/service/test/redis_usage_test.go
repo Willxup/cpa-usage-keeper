@@ -28,6 +28,7 @@ func TestDecodeRedisUsageMessageMapsPayloadToUsageEvent(t *testing.T) {
 		"model":"claude-sonnet-4-6",
 		"alias":"claude-sonnet-alias",
 		"reasoning_effort":"medium",
+		"reasoning_effort_sent":"high",
 		"executor_type":"responses",
 		"endpoint":"/v1/messages",
 		"auth_type":"api_key",
@@ -55,7 +56,7 @@ func TestDecodeRedisUsageMessageMapsPayloadToUsageEvent(t *testing.T) {
 	if event.ModelAlias == nil || *event.ModelAlias != "claude-sonnet-alias" {
 		t.Fatalf("expected model alias to decode, got %+v", event.ModelAlias)
 	}
-	if event.ReasoningEffort != "medium" || event.ExecutorType != "responses" || event.ServiceTier != "standard" {
+	if event.ReasoningEffort != "medium" || event.ReasoningEffortSent != "high" || event.ExecutorType != "responses" || event.ServiceTier != "standard" {
 		t.Fatalf("unexpected request metadata: %+v", event)
 	}
 	if event.InputTokens != 10 || event.OutputTokens != 20 || event.ReasoningTokens != 3 || event.CachedTokens != 4 || event.CacheReadTokens != 5 || event.CacheCreationTokens != 6 || event.TotalTokens != 0 {
@@ -66,6 +67,16 @@ func TestDecodeRedisUsageMessageMapsPayloadToUsageEvent(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"unknown":"ignored"`) {
 		t.Fatalf("expected raw message to be preserved, got %s", string(raw))
+	}
+}
+
+func TestDecodeRedisUsageMessageLeavesReasoningEffortSentEmptyWhenAbsent(t *testing.T) {
+	event, _, err := DecodeRedisUsageMessage(`{"execution_id":"fixture-execution","model":"claude-sonnet-4-6","reasoning_effort":"medium"}`, time.Date(2026, 4, 27, 8, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("DecodeRedisUsageMessage returned error: %v", err)
+	}
+	if event.ReasoningEffort != "medium" || event.ReasoningEffortSent != "" {
+		t.Fatalf("expected only reasoning_effort to decode, got %+v", event)
 	}
 }
 
