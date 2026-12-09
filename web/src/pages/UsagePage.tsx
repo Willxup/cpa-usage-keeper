@@ -2368,6 +2368,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         key={`${credentialEditSelection.kind}:${credentialEditSelection.row.identity.id}`}
         selection={credentialEditSelection}
         fallbackFocusRef={credentialEditFallbackRef}
+        timeZone={credentialTimeZone}
         onClose={() => setCredentialEditSelection(null)}
         onSaveField={(change) => credentialsData.saveCredentialField(credentialEditSelection.kind, credentialEditSelection.row.identity.id, credentialEditSelection.row.identity.identity, change)}
         onSaved={() => {

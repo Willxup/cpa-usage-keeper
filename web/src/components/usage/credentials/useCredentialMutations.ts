@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, renewUsageIdentitySubscriptionBilling, setCredentialDisabled, setCredentialPriority, undoUsageIdentitySubscriptionBillingRenewal, updateUsageIdentityAlias, type CredentialStatusKind } from '@/lib/api'
+import { ApiError, clearUsageIdentitySubscriptionBilling, renewUsageIdentitySubscriptionBilling, setCredentialDisabled, setCredentialPriority, undoUsageIdentitySubscriptionBillingRenewal, updateUsageIdentityAlias, updateUsageIdentitySubscriptionBilling, type CredentialStatusKind } from '@/lib/api'
 import type { UsageIdentity } from '@/lib/types'
 import i18n from '@/i18n'
 import type { CredentialEditChange } from './credentialViewModels'
@@ -139,6 +139,12 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
         replaceUsageIdentity(updated)
       } else if (change.field === 'priority') {
         await setCredentialPriority(kind, authIndex, change.value)
+      } else if (change.field === 'subscription_billing') {
+        // 订阅信息是 Keeper 本地字段：写接口直接返回最新身份，先替换本行再随其他字段统一刷新。
+        const updated = change.value
+          ? await updateUsageIdentitySubscriptionBilling(id, change.value)
+          : await clearUsageIdentitySubscriptionBilling(id)
+        replaceUsageIdentity(updated)
       } else {
         await setCredentialDisabled(kind, authIndex, change.value)
       }

@@ -1,4 +1,4 @@
-import type { ClaudeResetGrantStatus, UsageCredentialHealth, UsageIdentity, UsageQuotaCheckResponse, UsageQuotaRow } from '@/lib/types'
+import type { ClaudeResetGrantStatus, UsageCredentialHealth, UsageIdentity, UsageQuotaCheckResponse, UsageQuotaRow, UsageSubscriptionBillingInput } from '@/lib/types'
 import { calculateCacheReadRate, formatCompactTokenValue } from '@/utils/usage'
 import { resolveCredentialSubscriptionBadge, type SubscriptionBadgeModel } from './credentialSubscription'
 import { credentialBrandOverride } from './credentialBrand'
@@ -104,6 +104,8 @@ export type CredentialEditChange =
   | { field: 'alias'; value: string }
   | { field: 'priority'; value: number }
   | { field: 'disabled'; value: boolean }
+  /** null 表示清除订阅信息。 */
+  | { field: 'subscription_billing'; value: UsageSubscriptionBillingInput | null }
 
 export interface CredentialIdentityGroups {
   credentials: UsageIdentity[]

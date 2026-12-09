@@ -10,6 +10,7 @@ import { ApiError } from '@/lib/api'
 import { parseCredentialPriority } from './CredentialPriorityEditor'
 import { isCredentialStatusToggleSupported } from './CredentialStatusToggle'
 import type { CredentialDetailSelection, CredentialEditChange } from './credentialViewModels'
+import { CredentialSubscriptionEditor, subscriptionBillingDraftInput, subscriptionBillingDraftOf } from './CredentialSubscriptionEditor'
 import styles from './CredentialSections.module.scss'
 
 interface CredentialEditModalProps {
@@ -18,11 +19,13 @@ interface CredentialEditModalProps {
   onSaveField: (change: CredentialEditChange) => Promise<void>
   onSaved: () => void
   fallbackFocusRef?: RefObject<HTMLElement | null>
+  /** 项目时区，订阅到期时间按它理解和展示。 */
+  timeZone?: string
 }
 
 // 弹框挂在页面层，保存导致列表重新排序或过滤掉当前行时仍保留草稿。
-export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, fallbackFocusRef }: CredentialEditModalProps) {
-  const { t } = useTranslation()
+export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, fallbackFocusRef, timeZone }: CredentialEditModalProps) {
+  const { t, i18n } = useTranslation()
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const fallback = fallbackFocusRef?.current
@@ -35,7 +38,14 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
     }
   }, [fallbackFocusRef])
   const { identity, displayName } = selection.row
-  const [saved, setSaved] = useState({ alias: identity.alias ?? '', priority: identity.priority ?? 0, disabled: identity.disabled ?? false })
+  const subscriptionSupported = selection.kind === 'credential'
+  const [saved, setSaved] = useState({
+    alias: identity.alias ?? '',
+    priority: identity.priority ?? 0,
+    disabled: identity.disabled ?? false,
+    subscription_billing: subscriptionBillingDraftInput(subscriptionBillingDraftOf(identity.subscription_billing)) ?? null,
+  })
+  const [subscriptionDraft, setSubscriptionDraft] = useState(() => subscriptionBillingDraftOf(identity.subscription_billing))
   const [alias, setAlias] = useState(saved.alias)
   const [priority, setPriority] = useState(String(saved.priority))
   const [enabled, setEnabled] = useState(!saved.disabled)
@@ -46,22 +56,29 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
   const statusSupported = selection.kind === 'credential' || isCredentialStatusToggleSupported(identity.type)
   const readOnly = Boolean(identity.is_deleted)
   const parsedPriority = parseCredentialPriority(priority)
-  const dirty = alias.trim() !== saved.alias.trim() || parsedPriority !== saved.priority || (statusSupported && !enabled !== saved.disabled)
+  // undefined 表示自定义天数无效：算作有改动，保存时给出提示而不是静默忽略。
+  const subscriptionInput = subscriptionBillingDraftInput(subscriptionDraft)
+  const subscriptionDirty = subscriptionSupported && (subscriptionInput === undefined || JSON.stringify(subscriptionInput) !== JSON.stringify(saved.subscription_billing))
+  const dirty = alias.trim() !== saved.alias.trim() || parsedPriority !== saved.priority || (statusSupported && !enabled !== saved.disabled) || subscriptionDirty
 
   const save = async () => {
     if (busyRef.current || readOnly || !dirty) return
     if (parsedPriority === null) { setError(t('usage_stats.credentials_priority_invalid')); return }
+    if (subscriptionDirty && subscriptionInput === undefined) { setError(t('usage_stats.credentials_subscription_billing_invalid_cycle')); return }
     const changes: CredentialEditChange[] = []
     if (alias.trim() !== saved.alias.trim()) changes.push({ field: 'alias', value: alias.trim() })
     if (parsedPriority !== saved.priority) changes.push({ field: 'priority', value: parsedPriority })
     if (statusSupported && !enabled !== saved.disabled) changes.push({ field: 'disabled', value: !enabled })
+    if (subscriptionDirty && subscriptionInput !== undefined) changes.push({ field: 'subscription_billing', value: subscriptionInput })
     busyRef.current = true
     setSaving(true)
     setError('')
     let completed = 0
+    let failedField: CredentialEditChange['field'] | null = null
     try {
       // 各字段使用现有独立接口，逐项记住成功结果；失败后只重试未保存部分。
       for (const change of changes) {
+        failedField = change.field
         await onSaveField(change)
         setSaved((current) => ({ ...current, [change.field]: change.value }))
         completed += 1
@@ -69,7 +86,9 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
       onSaved()
     } catch (cause) {
       setPartial((current) => current || completed > 0)
-      const key = cause instanceof ApiError && cause.status === 404
+      const key = failedField === 'subscription_billing' && cause instanceof ApiError && cause.status === 409
+        ? 'usage_stats.credentials_subscription_billing_conflict'
+        : cause instanceof ApiError && cause.status === 404
         ? 'usage_stats.credentials_priority_stale_target'
         : cause instanceof ApiError && cause.status === 412
           ? 'usage_stats.credentials_config_changed'
@@ -113,6 +132,15 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
           hint={t('usage_stats.credentials_priority_order_hint')} onChange={(event) => setPriority(event.target.value)} />
         {selection.kind === 'ai-provider' && identity.type.trim().toLowerCase() === 'openai' &&
           <p className={styles.credentialEditHint}>{t('usage_stats.credentials_priority_openai_scope')}</p>}
+        {subscriptionSupported && (
+          <CredentialSubscriptionEditor
+            draft={subscriptionDraft}
+            onChange={setSubscriptionDraft}
+            disabled={saving || readOnly}
+            timeZone={timeZone}
+            locale={i18n.language}
+          />
+        )}
         {partial && <InlineNotice variant="warning" role="status">{t('usage_stats.credentials_edit_partial')}</InlineNotice>}
         {error && <InlineNotice variant="danger" role="alert">{error}</InlineNotice>}
       </form>

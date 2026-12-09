@@ -483,6 +483,14 @@ export interface UsageSubscriptionBilling {
   last_renewed_by: UsageSubscriptionRenewedBy | null
 }
 
+// 编辑弹框提交的完整设置；到期时间是项目时区墙钟时间 `YYYY-MM-DD HH:mm:ss`，由后端按项目时区解析。
+export interface UsageSubscriptionBillingInput {
+  auto_renew: boolean
+  interval: UsageSubscriptionBillingInterval
+  interval_count: number
+  current_period_end: string
+}
+
 // 续订前状态，撤销时原样提交给后端做条件恢复。
 export interface UsageSubscriptionBillingSnapshot {
   current_period_end: string

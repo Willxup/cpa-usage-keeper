@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { UsageSubscriptionBilling } from '@/lib/types'
-import { buildSubscriptionBillingView, subscriptionBillingRemainingKey } from '../credentialSubscriptionBilling'
+import {
+  addSubscriptionBillingCycleToWallClock,
+  buildSubscriptionBillingView,
+  subscriptionBillingNowWallClock,
+  subscriptionBillingRemainingKey,
+  subscriptionBillingWallClock,
+} from '../credentialSubscriptionBilling'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -64,5 +70,27 @@ describe('buildSubscriptionBillingView', () => {
   it('ignores malformed periods instead of drawing a misleading bar', () => {
     expect(buildSubscriptionBillingView(billing({ current_period_end: 'not-a-date' }), end)).toBeNull()
     expect(buildSubscriptionBillingView(billing({ current_period_start: '2027-01-10T12:00:00+08:00' }), end)).toBeNull()
+  })
+})
+
+describe('subscription billing wall clock drafts', () => {
+  it('reads the project wall clock from backend timestamps and the current instant', () => {
+    expect(subscriptionBillingWallClock('2026-12-23T18:20:05+08:00')).toBe('2026-12-23 18:20:05')
+    expect(subscriptionBillingWallClock('2026-12-23T18:20:05.5+08:00')).toBe('2026-12-23 18:20:05')
+    const instant = Date.parse('2026-12-05T10:20:30Z')
+    expect(subscriptionBillingNowWallClock('Asia/Shanghai', instant)).toBe('2026-12-05 18:20:30')
+    expect(subscriptionBillingNowWallClock('America/Los_Angeles', instant)).toBe('2026-12-05 02:20:30')
+  })
+
+  it.each([
+    ['month end clamps to the shorter month', '2027-01-31 10:00:15', 'month', 1, '2027-02-28 10:00:15'],
+    ['days cross the year boundary', '2026-12-30 08:00:00', 'day', 7, '2027-01-06 08:00:00'],
+    ['leap day falls back in a common year', '2028-02-29 00:00:00', 'year', 1, '2029-02-28 00:00:00'],
+  ] as const)('adds one cycle when %s', (_, value, interval, count, expected) => {
+    expect(addSubscriptionBillingCycleToWallClock(value, '2026-12-05 18:20:00', interval, count)).toBe(expected)
+  })
+
+  it('restarts an expired draft from the current wall clock', () => {
+    expect(addSubscriptionBillingCycleToWallClock('2026-12-02 18:20:00', '2026-12-05 18:20:30', 'month', 1)).toBe('2027-01-05 18:20:30')
   })
 })

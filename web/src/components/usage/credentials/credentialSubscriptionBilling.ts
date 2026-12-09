@@ -88,3 +88,43 @@ function elapsedLabel(elapsedMs: number): SubscriptionBillingRemaining {
   const days = Math.floor(elapsedMs / DAY_MS)
   return days >= 1 ? { kind: 'expired-days', count: days } : { kind: 'expired-hours', count: Math.max(1, Math.floor(elapsedMs / HOUR_MS)) }
 }
+
+// ---- 编辑弹框草稿：到期时间以项目时区墙钟字符串 `YYYY-MM-DD HH:mm:ss` 表示，提交后由后端解析。 ----
+
+const WALL_CLOCK_PATTERN = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/
+
+/** 后端返回的时间已位于项目时区并带偏移，截取前 19 位即为精确到秒的项目时区墙钟。 */
+export function subscriptionBillingWallClock(iso: string): string {
+  return iso.slice(0, 19).replace('T', ' ')
+}
+
+/** 当前时刻在项目时区的墙钟；时区尚未加载时按 UTC 近似，只影响草稿顺延的起点判断。 */
+export function subscriptionBillingNowWallClock(timeZone: string | undefined, nowMs: number): string {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: timeZone || 'UTC',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(nowMs)).map((part) => [part.type, part.value]))
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`
+}
+
+/**
+ * 草稿里的“+N”：未过期从草稿到期时间顺延，已过期从当前时刻起算，与续订按钮规则一致。
+ * 月/年按草稿日号截断到目标月最后一天。
+ */
+export function addSubscriptionBillingCycleToWallClock(value: string, nowWallClock: string, interval: UsageSubscriptionBillingInterval, count: number): string | null {
+  const base = value >= nowWallClock ? value : nowWallClock
+  const match = base.match(WALL_CLOCK_PATTERN)
+  if (!match) return null
+  const [, year, month, day, hour, minute, second] = match.map(Number)
+  let next: Date
+  if (interval === 'day') {
+    next = new Date(Date.UTC(year, month - 1, day + count))
+  } else {
+    const months = interval === 'year' ? count * 12 : count
+    const firstOfTarget = new Date(Date.UTC(year, month - 1 + months, 1))
+    const daysInTarget = new Date(Date.UTC(firstOfTarget.getUTCFullYear(), firstOfTarget.getUTCMonth() + 1, 0)).getUTCDate()
+    next = new Date(Date.UTC(firstOfTarget.getUTCFullYear(), firstOfTarget.getUTCMonth(), Math.min(day, daysInTarget)))
+  }
+  const pad = (input: number) => String(input).padStart(2, '0')
+  return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())} ${pad(hour)}:${pad(minute)}:${pad(second)}`
+}
