@@ -91,6 +91,18 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
             actions={(
               <>
                   {onEdit && <CredentialEditButton identityId={row.identity.id} disabled={row.identity.is_deleted} onEdit={() => onEdit(row)} cardTooltip />}
+                  {/* 刷新固定在最右侧：重置只在有可用次数时出现，放在刷新左边不会改变刷新的位置。 */}
+                  {resetCredits > 0 && (
+                    <QuotaResetAction
+                      authIndex={row.identity.identity}
+                      resetCredits={resetCredits}
+                      disabled={!canResetQuota}
+                      loading={row.quotaResetting === true}
+                      provider={isClaude ? 'claude' : 'codex'}
+                      key={`${row.identity.id}:${row.identity.identity}:${isClaude}`}
+                      onConfirm={(grantId, organizationId) => isClaude ? onResetQuotaForAuthIndex(row.identity.identity, grantId, organizationId) : onResetQuotaForAuthIndex(row.identity.identity)}
+                    />
+                  )}
                   <CredentialCardActionTooltip label={t('usage_stats.credentials_quota_refresh_action')}>
                     {(tooltipId) => <button
                       type="button"
@@ -104,17 +116,6 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
                       {rowRefreshing ? <LoadingSpinner size={15} /> : <IconRefreshCw size={15} />}
                     </button>}
                   </CredentialCardActionTooltip>
-                  {resetCredits > 0 && (
-                    <QuotaResetAction
-                      authIndex={row.identity.identity}
-                      resetCredits={resetCredits}
-                      disabled={!canResetQuota}
-                      loading={row.quotaResetting === true}
-                      provider={isClaude ? 'claude' : 'codex'}
-                      key={`${row.identity.id}:${row.identity.identity}:${isClaude}`}
-                      onConfirm={(grantId, organizationId) => isClaude ? onResetQuotaForAuthIndex(row.identity.identity, grantId, organizationId) : onResetQuotaForAuthIndex(row.identity.identity)}
-                    />
-                  )}
               </>
             )}
           />

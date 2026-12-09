@@ -73,6 +73,8 @@ describe('Codex SIWC card status', () => {
     const reset = footer.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('usage_stats.credentials_quota_reset_button', { count: '1' })}"]`)!
     const toggle = card.querySelector<HTMLButtonElement>('[data-credential-status-toggle="true"]')!
     expect(footer.querySelectorAll('button')).toHaveLength(3)
+    // 卡片操作顺序：编辑、重置、刷新，刷新固定在最右侧。
+    expect([...footer.querySelectorAll('button')]).toEqual([edit, reset, refresh])
     expect(reset.disabled).toBe(false)
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     await act(async () => { edit.click(); refresh.click(); toggle.click() })
