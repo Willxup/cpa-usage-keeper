@@ -35,7 +35,7 @@ describe('credential stats reset confirmation', () => {
     unexpectedRequests = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === '/api/v1/usage/identities/1/models' && url.searchParams.get('range') === '7d') return Response.json({ models: [], summary: { total_tokens: 0 } })
+      if (url.pathname === '/api/v1/usage/identities/1/models' && url.searchParams.get('range') === 'today') return Response.json({ models: [], summary: { total_tokens: 0 } })
       unexpectedRequests.push(url.pathname)
       throw new Error('Unexpected fetch')
     })
@@ -143,8 +143,8 @@ describe('credential stats reset confirmation', () => {
     ]
     vi.mocked(globalThis.fetch).mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === '/api/v1/usage/identities/1/models' && url.searchParams.get('range') === '7d') {
-        return Response.json({ identity_id: '1', range: '7d', models, summary: { ...totals, request_count: 3, input_tokens: 16, total_tokens: 16 } })
+      if (url.pathname === '/api/v1/usage/identities/1/models' && url.searchParams.get('range') === 'today') {
+        return Response.json({ identity_id: '1', range: 'today', models, summary: { ...totals, request_count: 3, input_tokens: 16, total_tokens: 16 } })
       }
       unexpectedRequests.push(url.pathname)
       throw new Error('Unexpected fetch')

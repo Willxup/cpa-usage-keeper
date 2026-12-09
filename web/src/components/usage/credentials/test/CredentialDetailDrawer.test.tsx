@@ -252,7 +252,7 @@ describe('CredentialDetailDrawer', () => {
     fetchErrorEvents.mockResolvedValueOnce(errorResponse('error-1', 'error-cursor-1')).mockResolvedValueOnce(errorResponse('error-2'))
     fetchCodexQuotaHistory.mockReset()
     fetchCodexQuotaHistory.mockResolvedValue(quotaHistoryResponse)
-    fetchUsageIdentityModels.mockReset().mockResolvedValue({ identity_id: 'provider-1', range: '7d', timezone: 'UTC', models: [], summary: { total_tokens: 0 } })
+    fetchUsageIdentityModels.mockReset().mockResolvedValue({ identity_id: 'provider-1', range: 'today', timezone: 'UTC', models: [], summary: { total_tokens: 0 } })
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -454,7 +454,7 @@ describe('CredentialDetailDrawer', () => {
     expect(sections.map(section => section.getAttribute('data-credential-overview-section') ?? (section.hasAttribute('data-credential-model-usage') ? 'models' : null))).toEqual(['cumulative', 'activity', 'models'])
     expect(document.body.textContent).not.toContain('usage_stats.credentials_detail_identity')
     expect(document.body.querySelector('[data-credential-overview-section="quota"]')).toBeNull()
-    expect(fetchUsageIdentityModels).toHaveBeenCalledWith('provider-1', '7d', expect.any(AbortSignal))
+    expect(fetchUsageIdentityModels).toHaveBeenCalledWith('provider-1', 'today', expect.any(AbortSignal))
   })
 
   it('gives every cumulative metric a second line', async () => {
@@ -592,8 +592,8 @@ describe('CredentialDetailDrawer', () => {
     expect(quota.textContent).toContain('1.00M')
     expect(quota.textContent).toContain('$2.50')
     expect(quota.textContent).not.toContain('Gemini Models')
-    await act(async () => document.body.querySelector<HTMLButtonElement>('[data-model-range="today"]')!.click())
-    expect(fetchUsageIdentityModels).toHaveBeenLastCalledWith('credential-1', 'today', expect.any(AbortSignal))
+    await act(async () => document.body.querySelector<HTMLButtonElement>('[data-model-range="7d"]')!.click())
+    expect(fetchUsageIdentityModels).toHaveBeenLastCalledWith('credential-1', '7d', expect.any(AbortSignal))
     expect(quota.textContent).toContain('1.00M')
     expect(quota.textContent).toContain('$2.50')
   })
@@ -728,7 +728,7 @@ describe('CredentialDetailDrawer', () => {
   it('retains the displayed model list inside a scrolled drawer while the next range loads', async () => {
     const pending = Promise.withResolvers<unknown>()
     const totals = { request_count: 1, input_tokens: 10, output_tokens: 5, reasoning_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 15, cost_usd: 1, unavailable_cost_count: 0, cost_available: true }
-    fetchUsageIdentityModels.mockReset().mockResolvedValueOnce({ identity_id: 'credential-1', range: '7d', models: [{ ...totals, model: 'upstream' }], summary: totals }).mockReturnValueOnce(pending.promise)
+    fetchUsageIdentityModels.mockReset().mockResolvedValueOnce({ identity_id: 'credential-1', range: 'today', models: [{ ...totals, model: 'upstream' }], summary: totals }).mockReturnValueOnce(pending.promise)
     await renderDrawer({ selection: credentialSelection })
     const panel = document.body.querySelector<HTMLElement>('[data-credential-model-usage]')!
     const scroller = panel.closest<HTMLElement>('.modal-body')!
@@ -740,15 +740,15 @@ describe('CredentialDetailDrawer', () => {
     })
     const table = panel.querySelector('table')
     const quota = document.body.querySelector('[data-credential-overview-section="quota"]')!
-    await act(async () => panel.querySelector<HTMLButtonElement>('[data-model-range="today"]')!.click())
+    await act(async () => panel.querySelector<HTMLButtonElement>('[data-model-range="7d"]')!.click())
     expect(scroller.scrollTop).toBe(900)
     expect(panel.querySelector('table')).toBe(table)
     expect(panel.querySelector('tbody th')?.textContent).toBe('upstream')
-    expect(panel.querySelector('[data-model-range="7d"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(panel.querySelector('[data-model-range="today"]')?.getAttribute('aria-busy')).toBe('true')
-    expect(document.body.querySelector('[data-credential-overview-section="quota"]')).toBe(quota)
-    await act(async () => pending.resolve({ identity_id: 'credential-1', range: 'today', models: [], summary: totals }))
     expect(panel.querySelector('[data-model-range="today"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(panel.querySelector('[data-model-range="7d"]')?.getAttribute('aria-busy')).toBe('true')
+    expect(document.body.querySelector('[data-credential-overview-section="quota"]')).toBe(quota)
+    await act(async () => pending.resolve({ identity_id: 'credential-1', range: '7d', models: [], summary: totals }))
+    expect(panel.querySelector('[data-model-range="7d"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(panel.textContent).toContain('usage_stats.credentials_models_empty')
     expect(panel.style.minHeight).toBe('300px')
     expect(scroller.scrollTop).toBe(900)
@@ -806,21 +806,21 @@ describe('CredentialDetailDrawer', () => {
   it('cancels a pending model range and cleans its tooltip when leaving the Overview tab', async () => {
     const pending = Promise.withResolvers<unknown>()
     const totals = { request_count: 1, input_tokens: 10, output_tokens: 5, reasoning_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 15, cost_usd: 1, unavailable_cost_count: 0, cost_available: true }
-    const initial = { identity_id: 'provider-1', range: '7d', models: [{ ...totals, model: 'upstream' }], summary: totals }
+    const initial = { identity_id: 'provider-1', range: 'today', models: [{ ...totals, model: 'upstream' }], summary: totals }
     fetchUsageIdentityModels.mockReset().mockResolvedValueOnce(initial).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(initial)
     await renderDrawer()
     const target = document.body.querySelector<HTMLElement>('[data-token-breakdown]')!
     await act(async () => target.focus())
     expect(document.body.querySelector('[role="tooltip"]:not([aria-hidden])')).not.toBeNull()
-    await act(async () => document.body.querySelector<HTMLButtonElement>('[data-model-range="today"]')!.click())
+    await act(async () => document.body.querySelector<HTMLButtonElement>('[data-model-range="7d"]')!.click())
     expect(document.body.querySelector('[role="tooltip"]:not([aria-hidden])')).toBeNull()
     const signal = fetchUsageIdentityModels.mock.calls[1][2] as AbortSignal
     await act(async () => document.body.querySelector<HTMLButtonElement>('[data-credential-detail-tab="requests"]')!.click())
     expect(signal.aborted).toBe(true)
-    await act(async () => pending.resolve({ ...initial, range: 'today', models: [] }))
+    await act(async () => pending.resolve({ ...initial, range: '7d', models: [] }))
     await act(async () => document.body.querySelector<HTMLButtonElement>('[data-credential-detail-tab="overview"]')!.click())
-    expect(fetchUsageIdentityModels).toHaveBeenLastCalledWith('provider-1', '7d', expect.any(AbortSignal))
-    expect(document.body.querySelector('[data-model-range="7d"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(fetchUsageIdentityModels).toHaveBeenLastCalledWith('provider-1', 'today', expect.any(AbortSignal))
+    expect(document.body.querySelector('[data-model-range="today"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(document.body.querySelector('[data-credential-model-usage] tbody th')?.textContent).toBe('upstream')
   })
 
