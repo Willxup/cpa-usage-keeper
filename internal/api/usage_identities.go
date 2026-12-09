@@ -131,6 +131,7 @@ type usageCredentialHealthBucket struct {
 
 func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider service.UsageIdentityProvider) {
 	registerUsageIdentityModelsRoute(router, usageIdentityProvider)
+	registerUsageIdentitySubscriptionBillingRoutes(router, usageIdentityProvider)
 	router.GET("/usage/identities/:id", func(c *gin.Context) {
 		reader, ok := usageIdentityProvider.(service.UsageIdentityReader)
 		if !ok {
@@ -398,6 +399,8 @@ func mapUsageIdentitySubscriptionBilling(item entities.UsageIdentity) *subscript
 	if !ok {
 		return nil
 	}
+	// 自动续订只在按到期时间排序前落库顺延；其余读取路径在响应里即时顺延，保证展示一致。
+	billing, _ = service.RollForwardSubscriptionBilling(billing, time.Now())
 	windows := service.SubscriptionBillingWindowsOf(billing)
 	response := &subscriptionBillingResponse{
 		AutoRenew:          billing.AutoRenew,

@@ -32,6 +32,7 @@ func readSubscriptionBillingJSON(t *testing.T, router http.Handler, method, path
 		request = httptest.NewRequest(method, path, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 	}
+	request.Header.Set(requestIntentHeaderName, requestIntentHeaderValueFetch)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	var decoded map[string]any
@@ -106,5 +107,201 @@ func TestUsageIdentityResponseMapsSubscriptionBilling(t *testing.T) {
 		if value, present := body["subscription_billing"]; !present || value != nil {
 			t.Fatalf("identity %d subscription_billing = %v (present %v), want null", id, value, present)
 		}
+	}
+}
+
+func subscriptionBillingRouterAt(db *gorm.DB, now time.Time) http.Handler {
+	provider := service.NewUsageIdentityServiceWithOptions(db, nil, service.UsageIdentityServiceOptions{Now: func() time.Time { return now }})
+	return NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: provider})
+}
+
+func seedSubscriptionBillingAPIRows(t *testing.T, db *gorm.DB, rows ...entities.UsageIdentity) {
+	t.Helper()
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func billingField(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	billing, ok := body["subscription_billing"].(map[string]any)
+	if !ok {
+		t.Fatalf("subscription_billing missing: %+v", body)
+	}
+	return billing
+}
+
+func assertResponseTime(t *testing.T, label string, value any, want time.Time) {
+	t.Helper()
+	text, _ := value.(string)
+	got, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil || !got.Equal(want) {
+		t.Fatalf("%s = %v, want %s", label, value, want.Format(time.RFC3339))
+	}
+}
+
+func TestSubscriptionBillingPutValidatesAndKeepsRenewalHistory(t *testing.T) {
+	db := openAPITestDatabase(t)
+	lastRenewedAt := time.Date(2026, 11, 10, 18, 21, 0, 0, time.Local)
+	oldEnd := time.Date(2026, 12, 10, 18, 20, 0, 0, time.Local)
+	seedSubscriptionBillingAPIRows(t, db,
+		entities.UsageIdentity{
+			ID: 1, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auth-1", Name: "Billed", Type: "codex",
+			SubscriptionBillingAutoRenew: ptrOf(false), SubscriptionBillingInterval: ptrOf("month"), SubscriptionBillingIntervalCount: ptrOf(1),
+			SubscriptionBillingAnchorDay: ptrOf(10), SubscriptionBillingPeriodEnd: &oldEnd,
+			SubscriptionBillingLastRenewedAt: &lastRenewedAt, SubscriptionBillingLastRenewedBy: ptrOf("manual"),
+		},
+		entities.UsageIdentity{ID: 2, AuthType: entities.UsageIdentityAuthTypeAIProvider, Identity: "provider-1", Name: "Provider", Type: "openai"},
+		entities.UsageIdentity{ID: 3, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auth-3", Name: "Deleted", Type: "codex", IsDeleted: true},
+	)
+	router := subscriptionBillingRouterAt(db, time.Date(2026, 12, 5, 18, 20, 0, 0, time.Local))
+	valid := `{"auto_renew":true,"interval":"day","interval_count":28,"current_period_end":"2026-12-30 00:00:00"}`
+
+	status, body := readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing", valid)
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %+v", status, body)
+	}
+	billing := billingField(t, body)
+	if billing["auto_renew"] != true || billing["interval"] != "day" || billing["interval_count"] != float64(28) || billing["last_renewed_by"] != "manual" {
+		t.Fatalf("unexpected billing after put: %+v", billing)
+	}
+	assertResponseTime(t, "period end", billing["current_period_end"], time.Date(2026, 12, 30, 0, 0, 0, 0, time.Local))
+	assertResponseTime(t, "period start", billing["current_period_start"], time.Date(2026, 12, 2, 0, 0, 0, 0, time.Local))
+	// 编辑设置不算续订，上次续订记录保持原值。
+	assertResponseTime(t, "last renewed", billing["last_renewed_at"], lastRenewedAt)
+
+	for _, body := range []string{
+		`{"auto_renew":false,"interval":"month","interval_count":1}`,
+		`{"auto_renew":false,"interval":"week","interval_count":1,"current_period_end":"2026-12-30 00:00:00"}`,
+		`{"auto_renew":false,"interval":"month","interval_count":0,"current_period_end":"2026-12-30 00:00:00"}`,
+		`{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2026-12-30T00:00:00Z"}`,
+	} {
+		if status, response := readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing", body); status != http.StatusBadRequest {
+			t.Fatalf("body %s status = %d (%+v), want 400", body, status, response)
+		}
+	}
+	for _, id := range []int{2, 3} {
+		status, response := readSubscriptionBillingJSON(t, router, http.MethodPut, fmt.Sprintf("/api/v1/usage/identities/%d/subscription-billing", id), valid)
+		if status != http.StatusConflict || response["code"] != "subscription_billing_unsupported" {
+			t.Fatalf("identity %d status = %d (%+v), want unsupported conflict", id, status, response)
+		}
+	}
+	if status, _ := readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/99/subscription-billing", valid); status != http.StatusNotFound {
+		t.Fatalf("missing identity status = %d, want 404", status)
+	}
+
+	status, body = readSubscriptionBillingJSON(t, router, http.MethodDelete, "/api/v1/usage/identities/1/subscription-billing", "")
+	if status != http.StatusOK || body["subscription_billing"] != nil {
+		t.Fatalf("delete status = %d, billing = %v", status, body["subscription_billing"])
+	}
+}
+
+func TestSubscriptionBillingRenewAndUndo(t *testing.T) {
+	db := openAPITestDatabase(t)
+	activeEnd := time.Date(2026, 12, 23, 18, 20, 0, 0, time.Local)
+	expiredEnd := time.Date(2026, 12, 2, 18, 20, 0, 0, time.Local)
+	monthly := func(id int64, identity string, autoRenew bool, periodEnd *time.Time) entities.UsageIdentity {
+		return entities.UsageIdentity{
+			ID: id, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: identity, Name: identity, Type: "codex",
+			SubscriptionBillingAutoRenew: ptrOf(autoRenew), SubscriptionBillingInterval: ptrOf("month"), SubscriptionBillingIntervalCount: ptrOf(1),
+			SubscriptionBillingAnchorDay: ptrOf(periodEnd.Day()), SubscriptionBillingPeriodEnd: periodEnd,
+		}
+	}
+	autoEnd := activeEnd
+	seedSubscriptionBillingAPIRows(t, db,
+		monthly(1, "active", false, &activeEnd),
+		monthly(2, "expired", false, &expiredEnd),
+		monthly(3, "auto", true, &autoEnd),
+		entities.UsageIdentity{ID: 4, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "unset", Name: "unset", Type: "codex"},
+	)
+	now := time.Date(2026, 12, 5, 18, 20, 30, 0, time.Local)
+	router := subscriptionBillingRouterAt(db, now)
+	renew := func(id int, expected time.Time) (int, map[string]any) {
+		return readSubscriptionBillingJSON(t, router, http.MethodPost, fmt.Sprintf("/api/v1/usage/identities/%d/subscription-billing/renew", id),
+			fmt.Sprintf(`{"expected_period_end":%q}`, expected.Format(time.RFC3339Nano)))
+	}
+
+	status, body := renew(1, activeEnd)
+	if status != http.StatusOK {
+		t.Fatalf("renew active status %d: %+v", status, body)
+	}
+	renewed := billingField(t, body["identity"].(map[string]any))
+	assertResponseTime(t, "active renewal", renewed["current_period_end"], time.Date(2027, 1, 23, 18, 20, 0, 0, time.Local))
+	if renewed["last_renewed_by"] != "manual" {
+		t.Fatalf("last renewed by = %v", renewed["last_renewed_by"])
+	}
+	undo := body["undo"].(map[string]any)
+	assertResponseTime(t, "undo period end", undo["current_period_end"], activeEnd)
+
+	// 过期后续订从点击时刻（截断到秒）起算一个周期。
+	status, body = renew(2, expiredEnd)
+	if status != http.StatusOK {
+		t.Fatalf("renew expired status %d: %+v", status, body)
+	}
+	assertResponseTime(t, "expired renewal", billingField(t, body["identity"].(map[string]any))["current_period_end"], time.Date(2027, 1, 5, 18, 20, 30, 0, time.Local))
+
+	if status, response := renew(1, activeEnd); status != http.StatusConflict || response["code"] != "subscription_billing_conflict" {
+		t.Fatalf("stale renew status = %d (%+v), want conflict", status, response)
+	}
+	if status, response := renew(3, autoEnd); status != http.StatusConflict || response["code"] != "subscription_billing_unsupported" {
+		t.Fatalf("auto renew status = %d (%+v), want unsupported", status, response)
+	}
+	if status, response := renew(4, activeEnd); status != http.StatusConflict || response["code"] != "subscription_billing_conflict" {
+		t.Fatalf("unset renew status = %d (%+v), want conflict", status, response)
+	}
+
+	undoBody := func(expected time.Time, previous map[string]any) string {
+		encoded, err := json.Marshal(map[string]any{"expected_period_end": expected.Format(time.RFC3339Nano), "previous": previous})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(encoded)
+	}
+	renewedEnd := time.Date(2027, 1, 23, 18, 20, 0, 0, time.Local)
+	invalid := map[string]any{"current_period_end": undo["current_period_end"], "anchor_day": 0, "last_renewed_at": nil, "last_renewed_by": nil}
+	if status, _ := readSubscriptionBillingJSON(t, router, http.MethodPost, "/api/v1/usage/identities/1/subscription-billing/undo", undoBody(renewedEnd, invalid)); status != http.StatusBadRequest {
+		t.Fatalf("invalid undo status = %d, want 400", status)
+	}
+	if status, response := readSubscriptionBillingJSON(t, router, http.MethodPost, "/api/v1/usage/identities/1/subscription-billing/undo", undoBody(activeEnd, undo)); status != http.StatusConflict || response["code"] != "subscription_billing_conflict" {
+		t.Fatalf("stale undo status = %d (%+v), want conflict", status, response)
+	}
+	status, body = readSubscriptionBillingJSON(t, router, http.MethodPost, "/api/v1/usage/identities/1/subscription-billing/undo", undoBody(renewedEnd, undo))
+	if status != http.StatusOK {
+		t.Fatalf("undo status %d: %+v", status, body)
+	}
+	restored := billingField(t, body)
+	assertResponseTime(t, "restored end", restored["current_period_end"], activeEnd)
+	if restored["last_renewed_at"] != nil || restored["last_renewed_by"] != nil {
+		t.Fatalf("undo must restore empty renewal history: %+v", restored)
+	}
+}
+
+func TestSubscriptionBillingResponseRollsAutoRenewForward(t *testing.T) {
+	db := openAPITestDatabase(t)
+	// 自动续订的库内到期时间已过期很久，响应按当前时间即时顺延，但不在普通读取里落库。
+	storedEnd := time.Now().In(time.Local).AddDate(0, -3, 0).Truncate(time.Minute)
+	seedSubscriptionBillingAPIRows(t, db, entities.UsageIdentity{
+		ID: 1, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auto", Name: "auto", Type: "codex",
+		SubscriptionBillingAutoRenew: ptrOf(true), SubscriptionBillingInterval: ptrOf("day"), SubscriptionBillingIntervalCount: ptrOf(7),
+		SubscriptionBillingAnchorDay: ptrOf(storedEnd.Day()), SubscriptionBillingPeriodEnd: &storedEnd,
+	})
+	status, body := readSubscriptionBillingJSON(t, subscriptionBillingRouter(db), http.MethodGet, "/api/v1/usage/identities/1", "")
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %+v", status, body)
+	}
+	billing := billingField(t, body)
+	end, err := time.Parse(time.RFC3339Nano, billing["current_period_end"].(string))
+	if err != nil || !end.After(time.Now()) || end.After(time.Now().AddDate(0, 0, 7)) {
+		t.Fatalf("auto renewal end = %v (%v), want within the next 7 days", billing["current_period_end"], err)
+	}
+	if billing["last_renewed_by"] != "auto" {
+		t.Fatalf("last renewed by = %v, want auto", billing["last_renewed_by"])
+	}
+	var stored entities.UsageIdentity
+	if err := db.First(&stored, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.SubscriptionBillingPeriodEnd == nil || !stored.SubscriptionBillingPeriodEnd.Equal(storedEnd) {
+		t.Fatalf("plain reads must not persist the roll-forward: %v", stored.SubscriptionBillingPeriodEnd)
 	}
 }
