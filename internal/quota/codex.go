@@ -87,27 +87,31 @@ func optionalAccountID(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
-func (p codexProvider) Reset(ctx context.Context, input ProviderInput) (ProviderResetOutput, error) {
+func (p codexProvider) Reset(ctx context.Context, input ProviderInput, creditID *string) (ProviderResetOutput, error) {
 	headers := p.requestHeaders(input.Identity)
 	// reset 与普通限额刷新共用同一份 auth header，但调用官方 consume 端点消费一次 reset credit。
 	redeemRequestID, err := newRedeemRequestID()
 	if err != nil {
 		return ProviderResetOutput{}, err
 	}
+	data := map[string]string{"redeem_request_id": redeemRequestID}
+	if creditID != nil {
+		data["credit_id"] = *creditID
+	}
 	request := apicall.Request{
 		AuthIndex: input.Identity.Identity,
 		Method:    "POST",
 		URL:       CodexRateLimitResetCreditsConsumeURL,
 		Header:    headers,
-		Data:      map[string]string{"redeem_request_id": redeemRequestID},
+		Data:      data,
 	}
 	response, err := p.caller.CallManagementAPI(ctx, request)
 	if err != nil {
 		return ProviderResetOutput{}, err
 	}
 	output, err := parseCodexResetCreditResponse(response)
-	if err != nil {
-		return ProviderResetOutput{}, err
+	if err != nil || output.Code != "reset" {
+		return output, err
 	}
 	// 官方重置已消费次数；随后清除 CPA 的路由冷却，失败只标记部分成功，避免重复消费。
 	if err := p.caller.ResetQuota(ctx, input.Identity.Identity); err != nil {

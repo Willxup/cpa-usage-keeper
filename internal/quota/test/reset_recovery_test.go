@@ -21,11 +21,14 @@ func TestCodexResetRecoversCPARoutingAfterOfficialSuccess(t *testing.T) {
 		name            string
 		consumeStatus   int
 		consumeBody     string
+		creditID        *string
 		recoveryStatus  int
 		recordResponses bool
 		wantResetError  bool
 	}{
 		{name: "success", consumeStatus: 200, consumeBody: `{"code":"reset","windows_reset":2}`, recoveryStatus: 200},
+		{name: "selected credit", consumeStatus: 200, consumeBody: `{"code":"reset","windows_reset":2}`, creditID: new("chosen-credit"), recoveryStatus: 200},
+		{name: "selected credit unavailable", consumeStatus: 200, consumeBody: `{"code":"no_credit"}`, creditID: new("stale-credit")},
 		{name: "response recording enabled", consumeStatus: 200, consumeBody: `{"code":"reset","windows_reset":2}`, recoveryStatus: 200, recordResponses: true},
 		{name: "recovery failure preserves consumed credit", consumeStatus: 200, consumeBody: `{"code":"reset","windows_reset":2}`, recoveryStatus: 500},
 		{name: "older CPA without recovery endpoint", consumeStatus: 200, consumeBody: `{"code":"reset","windows_reset":2}`, recoveryStatus: 404},
@@ -45,6 +48,14 @@ func TestCodexResetRecoversCPARoutingAfterOfficialSuccess(t *testing.T) {
 					var request apicall.Request
 					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.AuthIndex != "codex-auth" || request.URL != quota.CodexRateLimitResetCreditsConsumeURL {
 						t.Errorf("unexpected consume request: %+v, error: %v", request, err)
+					}
+					var data map[string]string
+					if raw, ok := request.Data.(string); !ok || json.Unmarshal([]byte(raw), &data) != nil || data["redeem_request_id"] == "" {
+						t.Errorf("expected a redemption request ID, got %v", request.Data)
+					}
+					creditID, hasCreditID := data["credit_id"]
+					if hasCreditID != (tc.creditID != nil) || (tc.creditID != nil && creditID != *tc.creditID) {
+						t.Errorf("unexpected credit_id in consume request: %v", data)
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"status_code": tc.consumeStatus, "body": tc.consumeBody})
 				case "/v8/management/routing/cooldown/reset":
@@ -68,12 +79,16 @@ func TestCodexResetRecoversCPARoutingAfterOfficialSuccess(t *testing.T) {
 			})
 			t.Cleanup(service.StopRefreshTasks)
 
-			response, err := service.Reset(context.Background(), quota.ResetRequest{AuthIndex: " codex-auth "})
+			response, err := service.Reset(context.Background(), quota.ResetRequest{AuthIndex: " codex-auth ", CreditID: tc.creditID})
 			if (err != nil) != tc.wantResetError {
 				t.Fatalf("Reset error = %v, want error %v", err, tc.wantResetError)
 			}
 			wantCalls := []string{"/v8/management/requests/api-call"}
-			if !tc.wantResetError {
+			if !tc.wantResetError && tc.recoveryStatus == 0 {
+				if response.AuthIndex != "codex-auth" || response.Code != "no_credit" || response.WindowsReset != 0 || response.RecoveryFailed {
+					t.Fatalf("credit unavailability result lost: %+v", response)
+				}
+			} else if !tc.wantResetError {
 				wantCalls = append(wantCalls, "/v8/management/routing/cooldown/reset")
 				if response.AuthIndex != "codex-auth" || response.Code != "reset" || response.WindowsReset != 2 {
 					t.Fatalf("official reset result lost: %+v", response)

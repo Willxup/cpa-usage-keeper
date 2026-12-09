@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CredentialsSection } from '../CredentialsSection'
 import { QuotaResetAction } from '../quota/QuotaResetAction'
-import type { ClaudeResetGrantsResponse, UsageQuotaResetResponse } from '@/lib/types'
+import type { ClaudeResetGrantsResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 import type { CredentialRow } from '../credentialViewModels'
 import { createCredentialSectionProps } from './credentialSectionFixtures'
 import * as api from '@/lib/api'
@@ -33,7 +33,7 @@ describe('Claude reset grants in the shared Keeper action', () => {
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks() })
   const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
   const button = () => document.body.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-busy]')!
-  async function render(read: (auth: string, signal?: AbortSignal) => Promise<ClaudeResetGrantsResponse>, confirm: (grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void> = async () => undefined, count = 3) {
+  async function render(read: (auth: string, signal?: AbortSignal) => Promise<ClaudeResetGrantsResponse>, confirm: (selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void> = async () => undefined, count = 3) {
     await act(async () => { root.render(<QuotaResetAction authIndex="claude" provider="claude" resetCredits={count} disabled={false} loading={false} fetchClaudeGrants={read} onConfirm={confirm} />) })
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click())
   }
@@ -51,7 +51,7 @@ describe('Claude reset grants in the shared Keeper action', () => {
     expect(document.body.querySelector<HTMLInputElement>('[role="dialog"] input[type="radio"]')?.checked).toBe(true)
     expect(dialog()?.textContent).toContain('claude_reset_grants_title')
     await act(async () => button().click())
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('spring', '11111111-1111-1111-1111-111111111111')
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ grantId: 'spring', organizationId: '11111111-1111-1111-1111-111111111111' })
   })
   it('blocks fresh consumption when eligibility reads fail', async () => {
     const confirm = vi.fn()
@@ -93,7 +93,7 @@ describe('Claude reset grants in the shared Keeper action', () => {
     const scope = document.body.querySelector('[role="dialog"] [role="radiogroup"]')?.nextElementSibling
     expect(scope?.textContent).toBe('seven_day')
     await act(async () => button().click())
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('winter', '11111111-1111-1111-1111-111111111111')
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ grantId: 'winter', organizationId: '11111111-1111-1111-1111-111111111111' })
   })
   it('disables selection during submission and restores the recommended default on reopen', async () => {
     const claim = Promise.withResolvers<UsageQuotaResetResponse>()
@@ -147,7 +147,7 @@ describe('Claude reset grants in the shared Keeper action', () => {
     expect(dialog()?.textContent).toContain('claude_reset_not_limited')
     expect(document.body.querySelector('[role="dialog"] [role="status"]')?.classList.contains(styles.credentialQuotaResetExpiryWarning)).toBe(true)
     expect(button().disabled).toBe(true)
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('spring', '11111111-1111-1111-1111-111111111111')
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ grantId: 'spring', organizationId: '11111111-1111-1111-1111-111111111111' })
   })
   async function renderSection(count: number, identity = { provider: 'claude', type: 'claude' }, onConfirm = async () => undefined) {
     const row = { identity: { id: 'identity-1', identity: 'claude', ...identity, disabled: false, is_deleted: false }, displayName: 'Claude', typeLabel: 'Claude', quotaLoading: false, displayQuotas: [], quota: [], totalRequests: 1, successCount: 1, failureCount: 0, successRate: 100, totalTokens: 1, cacheReadRate: 0, windowCacheReadRate: 0, quotaResetCreditsAvailableCount: 7, claudeResetGrants: { ...status().status!, availableCount: count } } as unknown as CredentialRow
@@ -176,8 +176,8 @@ describe('Claude reset grants in the shared Keeper action', () => {
     expect(readClaude).toHaveBeenCalledTimes(claude ? 1 : 0)
     expect(readCodex).toHaveBeenCalledTimes(claude ? 0 : 1)
     await act(async () => button().click())
-    if (claude) expect(confirm).toHaveBeenCalledExactlyOnceWith('claude', 'spring', status().organizationId)
-    else expect(confirm).toHaveBeenCalledExactlyOnceWith('claude')
+    if (claude) expect(confirm).toHaveBeenCalledExactlyOnceWith('claude', { grantId: 'spring', organizationId: status().organizationId })
+    else expect(confirm).toHaveBeenCalledExactlyOnceWith('claude', undefined)
   })
   it('keeps the portaled Claude popover open on grant pointerdown before selection and confirmation', async () => {
     const confirm = vi.fn(async () => ({ authIndex: 'claude', code: 'reset' }))
@@ -197,7 +197,7 @@ describe('Claude reset grants in the shared Keeper action', () => {
     })
     expect(dialog()).not.toBeNull()
     await act(async () => button().click())
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('winter', '11111111-1111-1111-1111-111111111111')
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ grantId: 'winter', organizationId: '11111111-1111-1111-1111-111111111111' })
   })
   it('uses Keeper Button actions and wraps Tab/Shift+Tab around the selected Claude grant radio', async () => {
     await render(async () => status())

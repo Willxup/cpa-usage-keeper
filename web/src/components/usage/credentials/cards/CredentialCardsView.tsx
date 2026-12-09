@@ -95,7 +95,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
                       loading={row.quotaResetting === true}
                       provider={isClaude ? 'claude' : 'codex'}
                       key={`${row.identity.id}:${row.identity.identity}:${isClaude}`}
-                      onConfirm={(grantId, organizationId) => isClaude ? onResetQuotaForAuthIndex(row.identity.identity, grantId, organizationId) : onResetQuotaForAuthIndex(row.identity.identity)}
+                      onConfirm={(selection) => onResetQuotaForAuthIndex(row.identity.identity, selection)}
                     />
                   )}
               </>
