@@ -49,7 +49,14 @@ func (p zcodeProvider) Check(ctx context.Context, input ProviderInput) (Provider
 			}
 			fraction := math.Max(0, math.Min(1, *bucket.RemainingFraction))
 			used := (1 - fraction) * 100
-			result.Rows = append(result.Rows, QuotaRow{Key: key, Label: label, Scope: "zcode_window", RemainingFraction: &fraction, UsedPercent: &used, ResetAt: bucket.ResetTime, Window: &QuotaWindow{Seconds: &seconds}})
+			resetTime := bucket.ResetTime
+			offset := payload.ServerTimeOffsetMs
+			if offset != 0 && offset >= -7*24*3600*1000 && offset <= 7*24*3600*1000 {
+				if reset, err := time.Parse(time.RFC3339Nano, resetTime); err == nil {
+					resetTime = reset.Add(-time.Duration(offset) * time.Millisecond).UTC().Format(time.RFC3339Nano)
+				}
+			}
+			result.Rows = append(result.Rows, QuotaRow{Key: key, Label: label, Scope: "zcode_window", RemainingFraction: &fraction, UsedPercent: &used, ResetAt: resetTime, Window: &QuotaWindow{Seconds: &seconds}})
 		}
 	}
 	if len(result.Rows) == 0 {
