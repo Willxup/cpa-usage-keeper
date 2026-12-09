@@ -630,6 +630,10 @@ export interface UsageQuotaUpstreamResponse {
   body: string
 }
 
+export type UsageQuotaResetSelection =
+  | { creditId: string }
+  | { grantId: string; organizationId: string }
+
 export interface UsageQuotaResetResponse {
   authIndex: string
   code?: string

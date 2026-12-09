@@ -17,7 +17,7 @@ import type {
   UsageIdentitiesResponse, UsageIdentity, UsageQuotaCacheItem,
   UsageQuotaCacheResponse, UsageQuotaCheckResponse, UsageQuotaInspectionResult,
   UsageQuotaInspectionStatusResponse, UsageQuotaRefreshRejectedAuthIndex,
-  UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse, UsageQuotaResetCreditsResponse,
+  UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse, UsageQuotaResetCredit, UsageQuotaResetCreditsResponse,
   UsageQuotaResetResponse, UsageQuotaRow, VersionResponse,
 } from '@/lib/types'
 import type { AvailableModel, CredentialPriorityResponse, CredentialStatusResponse } from '@/lib/api'
@@ -77,7 +77,13 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
   const streams = new Set<() => void>(), deletedCycles = new Set<string>()
   const fiveHours = 5 * 3600000, week = 7 * 86400000
   const quotaWindows = new Map<string, { end: number; used: number; previousUsed?: number }>()
-  const codexResetCredits = new Map(demoIdentities.filter(item => item.type === 'codex').map(item => [item.id, item.disabled || item.quotaErrorStatus ? 0 : 2]))
+  const codexResetCredits = new Map<string, UsageQuotaResetCredit[]>(demoIdentities
+    .filter(item => item.type === 'codex')
+    .map(item => [item.id, Array.from({ length: item.disabled || item.quotaErrorStatus ? 0 : 2 }, (_, index) => ({
+      id: `${item.id}-credit-${index + 1}`,
+      status: 'available',
+      expiresAt: iso(sessionStart + (index + 1) * week),
+    }))]))
   const keyItem = (id: string): CpaApiKeyDisplayItem => ({ sourceType: 'native', accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
@@ -217,7 +223,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       id,
       ...(subscription ? { subscription } : {}),
       quota: rows,
-      ...(definition?.type === 'codex' ? { rateLimitResetCreditsAvailableCount: codexResetCredits.get(id) ?? 0 } : {}),
+      ...(definition?.type === 'codex' ? { rateLimitResetCreditsAvailableCount: codexResetCredits.get(id)?.length ?? 0 } : {}),
     } satisfies UsageQuotaCheckResponse
   }
   const inspection = (): UsageQuotaInspectionStatusResponse => {
@@ -670,13 +676,19 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const found = activeIdentity(id)
         if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
         if (found.definition.type !== 'codex') return error('quota_reset_failed', 400)
-        const available = codexResetCredits.get(id) ?? 0
-        if (available <= 0) return error('quota_reset_failed', 400)
-        codexResetCredits.set(id, available - 1)
+        const creditId = body.credit_id
+        if (creditId != null && (typeof creditId !== 'string' || !creditId.trim() || body.grant_id || body.organization_id)) {
+          return error('quota_reset_failed', 400)
+        }
+        const credits = codexResetCredits.get(id) ?? []
+        const creditIndex = creditId == null ? 0 : credits.findIndex(credit => credit.id === creditId)
+        if (creditIndex < 0) return json({ authIndex: id, code: 'no_credit' } satisfies UsageQuotaResetResponse)
+        if (!credits.length) return error('quota_reset_failed', 400)
+        credits.splice(creditIndex, 1)
         const now = clock()
         quotaWindow(id, fiveHours, now).used = 0
         quotaWindow(id, week, now).used = 0
-        return json({ authIndex: id, windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
+        return json({ authIndex: id, code: 'reset', windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+))?$/.exec(path)
       if (quotaMatch) {
@@ -691,9 +703,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         }
         if (quotaMatch[1] === 'reset-credits' && method === 'GET') {
           if (definition.type !== 'codex') return error('quota_reset_credits_failed', 400)
-          const available = codexResetCredits.get(id) ?? 0
-          const credits = Array.from({ length: available }, (_, idx) => ({ id: `demo-credit-${idx + 1}`, status: 'available', expiresAt: iso(sessionStart + (idx + 1) * 7 * 86400000) }))
-          return json({ authIndex: id, availableCount: available, credits } satisfies UsageQuotaResetCreditsResponse)
+          const credits = codexResetCredits.get(id) ?? []
+          return json({ authIndex: id, availableCount: credits.length, credits } satisfies UsageQuotaResetCreditsResponse)
         }
         if (quotaMatch[1] === 'claude-reset-grants' && method === 'GET') {
           if (definition.type !== 'claude') return error('quota_reset_credits_failed', 400)

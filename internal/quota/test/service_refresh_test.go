@@ -63,7 +63,7 @@ type resetHandlerStub struct {
 	entered      chan string
 }
 
-func (s *resetHandlerStub) Reset(ctx context.Context, input ProviderInput) (ProviderResetOutput, error) {
+func (s *resetHandlerStub) Reset(ctx context.Context, input ProviderInput, _ *string) (ProviderResetOutput, error) {
 	if s.entered != nil {
 		s.entered <- input.Identity.Identity
 	}

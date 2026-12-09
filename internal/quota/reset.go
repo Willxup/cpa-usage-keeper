@@ -13,9 +13,10 @@ import (
 )
 
 type ResetRequest struct {
-	AuthIndex      string `json:"auth_index"`
-	GrantID        string `json:"grant_id,omitempty"`
-	OrganizationID string `json:"organization_id,omitempty"`
+	AuthIndex      string  `json:"auth_index"`
+	CreditID       *string `json:"credit_id,omitempty"`
+	GrantID        string  `json:"grant_id,omitempty"`
+	OrganizationID string  `json:"organization_id,omitempty"`
 }
 
 type ResetResponse struct {
@@ -77,6 +78,9 @@ func (s *Service) Reset(ctx context.Context, request ResetRequest) (ResetRespons
 	if authIndex == "" {
 		return ResetResponse{}, fmt.Errorf("%w: auth_index is required", ErrValidation)
 	}
+	if request.CreditID != nil && strings.TrimSpace(*request.CreditID) == "" {
+		return ResetResponse{}, fmt.Errorf("%w: credit_id must not be empty", ErrValidation)
+	}
 
 	// reset 会真实消费官方次数；同一 auth_index 同时只能有一个请求进入 provider。
 	if !s.beginReset(authIndex) {
@@ -92,6 +96,9 @@ func (s *Service) Reset(ctx context.Context, request ResetRequest) (ResetRespons
 		return ResetResponse{}, err
 	}
 	resolvedType, handler, ok := s.resolveQuotaHandlerForIdentity(identity)
+	if request.CreditID != nil && (!ok || resolvedType != "codex" || request.GrantID != "" || request.OrganizationID != "") {
+		return ResetResponse{}, fmt.Errorf("%w: credit_id is only valid for Codex resets", ErrValidation)
+	}
 	// Claude 弹窗所选 grant 不能在账号类型改变后误走 Codex 消费。
 	if (request.GrantID != "" || request.OrganizationID != "") && (!ok || resolvedType != "claude") {
 		return ResetResponse{AuthIndex: authIndex, Code: "unavailable"}, nil
@@ -115,7 +122,7 @@ func (s *Service) Reset(ctx context.Context, request ResetRequest) (ResetRespons
 	if !ok {
 		return ResetResponse{}, fmt.Errorf("%w: %s", ErrUnsupportedType, normalizeIdentityType(identity.Provider))
 	}
-	output, err := resetter.Reset(ctx, ProviderInput{Identity: identity})
+	output, err := resetter.Reset(ctx, ProviderInput{Identity: identity}, request.CreditID)
 	if err != nil {
 		return ResetResponse{}, err
 	}
