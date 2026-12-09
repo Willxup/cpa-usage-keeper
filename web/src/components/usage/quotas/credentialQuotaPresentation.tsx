@@ -3,6 +3,7 @@ import type { ViewerQuotaAccount, ViewerQuotaRow } from '@/lib/types'
 import type { CredentialRow, DisplayQuota } from '../credentials/credentialViewModels'
 import { CredentialQuotaPanel } from '../credentials/quota/CredentialQuotaPanel'
 import { QuotaFreshness } from './QuotaFreshness'
+import { QuotaPoolSection } from './QuotaPoolSection'
 import { QuotaWindowTimeline } from './QuotaWindowTimeline'
 import { quotaDisplayStatus } from './quotaDisplay'
 import { useQuotaClock } from './useQuotaClock'
@@ -46,6 +47,7 @@ export function CredentialQuotaTimeline({ rows, clockOffset, scheduledRefreshEna
   const accounts = rows.filter((row) => !row.identity.is_deleted && row.identity.disabled !== true).map(credentialQuotaAccount)
   return <>
     {scheduledRefreshEnabled === false && <p className={styles.notice}>{t('key_quota.schedule_disabled')}</p>}
+    <QuotaPoolSection clockOffset={clockOffset} />
     <QuotaWindowTimeline accounts={accounts} now={now} />
   </>
 }

@@ -11,7 +11,8 @@ The safe endpoint adapts only the quota portion of reference commit
 Admin **Credentials** (`/credentials`) uses upstream card and list layouts,
 management controls, health panels and quota panels. Credentials and the
 API-key viewer's **Quotas** page (`/quotas`) share quota freshness and the
-quota-window timeline. The viewer shows the small subscription list directly,
+quota-window timeline. Credentials also shows an admin-only **Quota pool** chart
+above the timeline. The viewer shows the small subscription list directly,
 without search, filters, sorting or pagination.
 Routes respect `APP_BASE_PATH`.
 
@@ -79,8 +80,37 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   contact providers. The existing administrator-controlled collector/scheduler
   remains responsible for observations. Read failures clear previous data.
 
+### Admin quota pool
+
+- The pool chart is admin-only and frontend-only. It reads `/usage/identities`
+  and upstream's `GET /quota/history/:auth_index` through upstream's
+  `fetchCodexQuotaHistory`; it never reads the quota cache, queues refreshes or
+  writes data. Unlike the timeline, the **Recorded** line is usage history:
+  upstream's persisted 1% segments, drawn as steps.
+- Membership is every enabled, nondeleted Claude/Codex credential, independent
+  of the Credentials page, filter and sort. Antigravity (per-group pools) and
+  xAI history are not pooled yet; other providers have no history.
+- Each account counts as 100%; plans are not weighted. Accounts without a known
+  value now are excluded and counted as unknown. The recorded total is a gap
+  wherever an included account is unknown; it is never filled with zero or full.
+  Time before a cycle's first observation is unknown unless that observation was
+  100%. After a recorded reset with no newer cycle the account is assumed full
+  for one window (tooltips say so), then unknown.
+- Burn rate counts recorded drops over the selected window; refills never offset
+  it. The dashed **Projected** line drains the pooled burn (times the Future
+  usage multiplier) across accounts in proportion to their recent burn, shifting
+  demand to accounts with quota left as others empty. Known resets refill to
+  100% and repeat each window; accounts without a pending reset start a window
+  when first drained. Pool empty, First empty and Next reset come from this
+  estimate, which is not a CPA routing prediction.
+- Weekly shows the timeline's fourteen local days; five-hour shows 24 hours.
+  Navigation stays within the 30-day history and a 45-day projection, and never
+  rereads history. History is first read when the section nears the viewport;
+  then Reload, foreground return and visible polling every five minutes reread it. Cost recalculation (`costs_busy`) and read
+  failures clear the chart; a single account's failure only makes it unknown.
+
 The LedgiFi patch adds no collector, provider integration, role/password system,
-schema migration, leaderboard, shared teammate charts, compatibility routes or
+schema migration, leaderboard, viewer-visible teammate charts, compatibility routes or
 dependencies beyond upstream. Fable and model integrations absent from
 this proxy remain out of scope.
 Unknown windows use generic safe labels. IDs change if database rows are recreated.
@@ -198,7 +228,10 @@ missing percentages and explicit zero resets; other normalization is unchanged.
 ### Customization boundaries
 
 - Keep viewer meters, shared freshness and timeline logic in
-  `web/src/components/usage/quotas/`. The card and quota list layouts use
+  `web/src/components/usage/quotas/`. The admin pool keeps its math in
+  `quotas/quotaPool.ts`, history reads in `quotas/useQuotaPoolHistory.ts` and
+  presentation in `quotas/QuotaPoolSection.tsx`; the Credentials adapter mounts
+  it beside the timeline. It adds no backend code. The card and quota list layouts use
   `quotas/credentialQuotaPresentation.tsx` to add freshness above the upstream
   quota panel. The same adapter renders the timeline beside either layout. The
   detail drawer keeps its upstream Overview, Quota History and tooltip lifecycle. Pass the
@@ -259,6 +292,7 @@ Keep future merges focused on these integration points.
 | Credential cards, list and drawer | `quotas/credentialQuotaPresentation.tsx`, server clock | Upstream layout controls and reset tooltips, unknown/zero values, cache freshness and timeline. |
 | Admin cache response and viewer route registration | `internal/api/quota_display.go`, `internal/api/key_quota.go` | Cached metadata stays additive; active-key authorization, default-off capability and DTO allowlist remain enforced. |
 | Quota cache and normalization | `PeekCachedQuota`, presence checks, scheduler-based freshness | Retire each safeguard only when upstream supplies equivalent behavior and its existing regression tests pass against that behavior. |
+| Quota history endpoint and client | `quotas/quotaPool.ts`, `quotas/useQuotaPoolHistory.ts` | `fetchCodexQuotaHistory` name, window roles, cycle effective bounds, first percentage and transition `interval_*` fields, `costs_busy` gating and the 30-day range. |
 
 In v2.2.1, upstream cache reads still prune task state and zero-valued normalized
 Claude/Codex percentages still lose presence. Both local safeguards remain
@@ -294,7 +328,10 @@ cover v2 application startup wiring, default-off access, active/revoked/anonymou
 keys, blocked direct admin routes, sanitization and cache-only reads without task
 state mutation. Display tests cover missing/zero values,
 plans, failed/stale/no cache, absolute/relative resets, countdowns, timeline fill,
-projections, range clipping, DST and both page integrations. On this 8-GB VM use
+projections, range clipping, DST and both page integrations. Pool tests cover
+history parsing, unknown versus zero, assumed refills, misaligned sums, burn,
+projection shifting and multipliers, role fallback, membership, `costs_busy`
+and navigation without history rereads. On this 8-GB VM use
 bounded workers and allow 15 seconds for the large virtualized-list tests:
 
 ```sh
