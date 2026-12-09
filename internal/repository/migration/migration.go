@@ -108,7 +108,9 @@ const (
 	migrationAddUsageIdentitySIWCFields        = "20261029_usage_identity_siwc_fields"
 	migrationUsageOverviewSixDimensions        = "20261123_usage_overview_six_dimensions"
 	// migrationQuotaHistoryPersistedStats 为限额周期与百分比段增加持久化统计列，并扩展聚合水位表支持 quota_history。
-	migrationQuotaHistoryPersistedStats        = "20261125_quota_history_persisted_stats"
+	migrationQuotaHistoryPersistedStats   = "20261125_quota_history_persisted_stats"
+	migrationAddUsageEventCacheTierTokens = "20261208_usage_event_cache_tier_tokens"
+	migrationAddTieredCacheWritePricing   = "20261208_tiered_cache_write_pricing"
 )
 
 type schemaMigration struct {
@@ -330,6 +332,8 @@ func orderedMigrations() []databaseMigration {
 		// 备份后按桶短事务复制；迁移自行原子切换两张表，不能用外层长事务包住复制。
 		{version: migrationUsageOverviewSixDimensions, run: usageOverviewSixDimensionsMigration, disableTransaction: true, destructive: true},
 		{version: migrationQuotaHistoryPersistedStats, run: addQuotaHistoryPersistedStatsMigration},
+		{version: migrationAddUsageEventCacheTierTokens, run: addUsageEventCacheTierTokensMigration},
+		{version: migrationAddTieredCacheWritePricing, run: addTieredCacheWritePricingMigration},
 	}
 }
 

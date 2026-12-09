@@ -180,13 +180,16 @@ func TestUsageEventImportXLSXSkipsRowsWithFormulaErrorsInImportedColumns(t *test
 	target := createUsageImportTarget(t, db, &entities.UsageIdentity{AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "xlsx", Name: "XLSX"}, "sk-xlsx-target")
 	// 导入列中的公式错误值按数据有误跳过，未使用列中的错误值不影响该行，后续正常行继续导入。
 	xlsx := createUsageImportXLSX(t, map[string]string{"xl/worksheets/sheet1.xml": `<worksheet><sheetData>
-  <row r="1"><c r="A1" t="str"><v>timestamp</v></c><c r="B1" t="str"><v>model</v></c><c r="C1" t="str"><v>input_tokens</v></c><c r="D1" t="str"><v>output_tokens</v></c><c r="E1" t="str"><v>request_id</v></c><c r="F1" t="str"><v>notes</v></c></row>
+  <row r="1"><c r="A1" t="str"><v>timestamp</v></c><c r="B1" t="str"><v>model</v></c><c r="C1" t="str"><v>input_tokens</v></c><c r="D1" t="str"><v>output_tokens</v></c><c r="E1" t="str"><v>request_id</v></c><c r="F1" t="str"><v>notes</v></c>
+    <c r="G1" t="str"><v>cache_creation_tokens</v></c><c r="H1" t="str"><v>cache_creation_short_tokens</v></c><c r="I1" t="str"><v>cache_creation_long_tokens</v></c></row>
   <row r="2"><c r="A2" t="str"><v>2026-12-03T08:00:00Z</v></c><c r="B2" t="e"><f>VLOOKUP(X2,Y:Z,2,0)</f><v>#N/A</v></c><c r="C2"><v>1</v></c><c r="D2"><v>2</v></c><c r="E2" t="str"><v>formula-error</v></c></row>
-  <row r="3"><c r="A3" t="str"><v>2026-12-03T08:00:01Z</v></c><c r="B3" t="str"><v>gpt-5</v></c><c r="C3"><v>1</v></c><c r="D3"><v>2</v></c><c r="E3" t="str"><v>unused-error</v></c><c r="F3" t="e"><v>#REF!</v></c></row>
+  <row r="3"><c r="A3" t="str"><v>2026-12-03T08:00:01Z</v></c><c r="B3" t="str"><v>gpt-5</v></c><c r="C3"><v>1</v></c><c r="D3"><v>2</v></c><c r="E3" t="str"><v>unused-error</v></c><c r="F3" t="e"><v>#REF!</v></c>
+    <c r="G3"><v>1</v></c><c r="H3"><v>0</v></c><c r="I3"><v>1</v></c></row>
+  <row r="4"><c r="A4" t="str"><v>2026-12-03T08:00:02Z</v></c><c r="B4" t="str"><v>gpt-5</v></c><c r="C4"><v>1</v></c><c r="D4"><v>2</v></c><c r="G4"><v>1</v></c><c r="I4" t="e"><f>VLOOKUP(X4,Y:Z,2,0)</f><v>#N/A</v></c></row>
 </sheetData></worksheet>`})
 	result := importUsageEventFile(t, importer, usageImportFile(target, "errors.xlsx"), xlsx)
-	if result.TotalRows != 2 || result.ImportedCount != 1 || result.SkippedCount != 1 ||
-		!reflect.DeepEqual(result.SkippedRows, []service.UsageEventImportSkippedRow{{Row: 2, Reason: "invalid_field"}}) {
+	if result.TotalRows != 3 || result.ImportedCount != 1 || result.SkippedCount != 2 ||
+		!reflect.DeepEqual(result.SkippedRows, []service.UsageEventImportSkippedRow{{Row: 2, Reason: "invalid_field"}, {Row: 4, Reason: "invalid_field"}}) {
 		t.Fatalf("unexpected formula error handling: %+v", result)
 	}
 	var events []entities.UsageEvent
@@ -195,6 +198,9 @@ func TestUsageEventImportXLSXSkipsRowsWithFormulaErrorsInImportedColumns(t *test
 	}
 	if len(events) != 1 || events[0].RequestID != "unused-error" || events[0].Model != "gpt-5" {
 		t.Fatalf("unexpected stored events: %+v", events)
+	}
+	if event := events[0]; event.CacheCreationTokens != 1 || !reflect.DeepEqual(event.CacheCreationShortTokens, new(int64(0))) || !reflect.DeepEqual(event.CacheCreationLongTokens, new(int64(1))) {
+		t.Fatalf("XLSX lost the explicit zero or long-tier count: %+v", event)
 	}
 }
 

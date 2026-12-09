@@ -978,12 +978,15 @@ export interface CpaApiKeyOptionsResponse {
 
 export type PricingStyle = 'openai' | 'claude'
 
+export type PricingCacheWriteTier = 'short' | 'long'
+
 // 完整模型配置与后端保存合同一致；条件只携带当前 type 允许的字段。
 export interface PricingBasePrices {
   input: number
   output: number
   cache_read: number
   cache_write: number
+  cache_write_long?: number | null
 }
 
 export interface PricingConditionalMultiplier {
@@ -1016,6 +1019,7 @@ export interface ModelPricingConfig {
   model: string
   pricing_style: PricingStyle
   base_prices: PricingBasePrices
+  cache_write_default_tier?: PricingCacheWriteTier | null
   model_multiplier: number
   conditional_multipliers: PricingConditionalMultiplier[]
   branches: PricingPriceBranch[]
@@ -1095,6 +1099,7 @@ export interface PricingSyncFetchMatch {
   provider: string
   pricing_style: PricingStyle
   base_prices: PricingBasePrices
+  cache_write_unquoted?: boolean
 }
 
 export interface PricingSyncFetchResponse {
@@ -1108,6 +1113,7 @@ export interface PricingSyncApplyItem {
   model: string
   base_prices: PricingBasePrices
   pricing_style: PricingStyle
+  cache_write_unquoted?: boolean
 }
 
 export interface PricingSyncApplyRequest {

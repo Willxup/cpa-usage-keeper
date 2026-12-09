@@ -79,6 +79,7 @@ func usageImportIdentityType(authType entities.UsageIdentityAuthType) string {
 var usageImportReadFields = map[string]bool{
 	"timestamp": true, "model": true, "input_tokens": true, "output_tokens": true,
 	"cache_read_tokens": true, "cache_creation_tokens": true, "reasoning_tokens": true,
+	"cache_creation_short_tokens": true, "cache_creation_long_tokens": true,
 	"executor_type": true, "provider": true, "endpoint": true, "model_alias": true, "response_model": true,
 	"reasoning_effort": true, "service_tier": true, "effective_service_tier": true, "response_service_tier": true,
 	"failed": true, "result": true, "status_code": true, "stream": true, "generate": true,
@@ -144,6 +145,23 @@ func parseUsageImportEvent(fields map[string]string, now time.Time) (entities.Us
 	}
 	event.TotalTokens = event.InputTokens + event.OutputTokens
 	event.CachedTokens = event.CacheReadTokens
+
+	// 留空保留 NULL；与在线采集一致，分桶和总量不一致时由计价按既有规则回退。
+	for _, bucket := range []struct {
+		field string
+		value **int64
+	}{
+		{"cache_creation_short_tokens", &event.CacheCreationShortTokens},
+		{"cache_creation_long_tokens", &event.CacheCreationLongTokens},
+	} {
+		if raw := fields[bucket.field]; raw != "" {
+			value, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return event, "invalid_tokens"
+			}
+			*bucket.value = &value
+		}
+	}
 
 	if !parseUsageImportOptionalFields(fields, &event) {
 		return event, "invalid_field"

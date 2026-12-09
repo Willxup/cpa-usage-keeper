@@ -122,8 +122,13 @@
   gap: 10px;
 }
 
+.tieredPriceGrid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .priceField {
   display: grid;
+  align-content: start;
   gap: 5px;
   min-width: 0;
   color: var(--text-secondary);
@@ -134,6 +139,18 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
+}
+
+// 统一分层同步行标题最小高度，避免带徽标的缓存写入列把同行输入框下推。
+.tieredPriceGrid .priceLabel {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.tieredPriceGrid .priceLabel > span {
+  min-width: 0;
 }
 
 .syncInvalid {
@@ -168,8 +185,13 @@
   70% { transform: translateX(3px); }
 }
 
+@container pricing-sync (max-width: 720px) {
+  .tieredPriceGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 @container pricing-sync (max-width: 599px) {
-  .priceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .priceGrid,
+  .tieredPriceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container pricing-sync (max-width: 399px) {

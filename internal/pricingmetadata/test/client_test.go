@@ -21,7 +21,7 @@ func TestPriceSourcesDecodeEquivalentBasePrices(t *testing.T) {
 	cases := []struct{ source, url, body string }{
 		{"", "https://models.dev/api.json", `{"anthropic":{"name":"Anthropic","models":{"claude-sonnet":{"cost":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75}}}}}`},
 		{"litellm", "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json", `{
-			"claude-sonnet":{"litellm_provider":"anthropic","mode":"chat","input_cost_per_token":0.000003,"output_cost_per_token":0.000015,"cache_read_input_token_cost":0.0000003,"cache_creation_input_token_cost":0.00000375,"input_cost_per_token_above_200k_tokens":0.000006},
+			"claude-sonnet":{"litellm_provider":"anthropic","mode":"chat","input_cost_per_token":0.000003,"output_cost_per_token":0.000015,"cache_read_input_token_cost":0.0000003,"cache_creation_input_token_cost":0.00000375,"cache_creation_input_token_cost_above_1hr":0.000006,"input_cost_per_token_above_200k_tokens":0.000006},
 			"image":{"mode":"image_generation","input_cost_per_token":1,"output_cost_per_token":2},
 			"incomplete":{"mode":"chat","input_cost_per_token":1},
 			"sample_spec":{"mode":"documentation"}
@@ -43,6 +43,12 @@ func TestPriceSourcesDecodeEquivalentBasePrices(t *testing.T) {
 				t.Fatalf("unexpected entries: %+v", catalog.Entries)
 			}
 			entry := catalog.Entries[0]
+			if tc.source == "litellm" && (entry.Model.Cost.CacheWriteLong == nil || math.Abs(*entry.Model.Cost.CacheWriteLong-6) > 1e-10) {
+				t.Fatalf("lost 1h quote: %+v", entry.Model.Cost)
+			}
+			if tc.source == "" && entry.Model.Cost.CacheWriteLong != nil {
+				t.Fatalf("models.dev invented a long quote: %+v", entry.Model.Cost)
+			}
 			if entry.ProviderID != "anthropic" || entry.Model.ID != "claude-sonnet" {
 				t.Fatalf("unexpected identity: %+v", entry)
 			}
@@ -76,8 +82,44 @@ func TestLiteLLMNormalizesProvidersAndPreservesMissingAndZeroPrices(t *testing.T
 		t.Fatalf("lost provider/version: %+v", catalog.Entries[0])
 	}
 	free := catalog.Entries[1]
-	if free.ProviderID != "google" || free.Model.Cost.Input == nil || *free.Model.Cost.Input != 0 || free.Model.Cost.CacheWrite != nil {
+	if free.ProviderID != "google" || free.Model.Cost.Input == nil || *free.Model.Cost.Input != 0 || free.Model.Cost.CacheWrite != nil || free.Model.Cost.CacheWriteLong != nil {
 		t.Fatalf("unexpected free/missing values: %+v", free)
+	}
+}
+
+func TestLiteLLMDecodes12hQuotesAndClearsConflictingLongQuotes(t *testing.T) {
+	client := pricingmetadata.NewClient(&http.Client{Transport: catalogTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{
+			"gpt-6":{"litellm_provider":"openai","mode":"responses","input_cost_per_token":0.00001,"output_cost_per_token":0.00003,"cache_read_input_token_cost":0.000001,"cache_creation_input_token_cost":0.0000125,"cache_creation_input_token_cost_above_12hr":0.000025},
+			"gpt-6-free-12h":{"litellm_provider":"openai","mode":"responses","input_cost_per_token":0.00001,"output_cost_per_token":0.00003,"cache_creation_input_token_cost":0.0000125,"cache_creation_input_token_cost_above_12hr":0},
+			"equal-both":{"litellm_provider":"openai","mode":"chat","input_cost_per_token":0.00001,"output_cost_per_token":0.00003,"cache_creation_input_token_cost_above_1hr":0.00002,"cache_creation_input_token_cost_above_12hr":0.00002},
+			"conflict-both":{"litellm_provider":"openai","mode":"chat","input_cost_per_token":0.00001,"output_cost_per_token":0.00003,"cache_creation_input_token_cost_above_1hr":0.00002,"cache_creation_input_token_cost_above_12hr":0.000025}
+		}`))}, nil
+	})})
+	catalog, err := client.Fetch(context.Background(), "litellm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]pricingmetadata.Entry, len(catalog.Entries))
+	for _, entry := range catalog.Entries {
+		byID[entry.Model.ID] = entry
+	}
+	gpt6 := byID["gpt-6"]
+	if gpt6.Model.Cost.CacheWrite == nil || math.Abs(*gpt6.Model.Cost.CacheWrite-12.5) > 1e-10 ||
+		gpt6.Model.Cost.CacheWriteLong == nil || math.Abs(*gpt6.Model.Cost.CacheWriteLong-25) > 1e-10 {
+		t.Fatalf("unexpected gpt-6 12h quote: %+v", gpt6.Model.Cost)
+	}
+	free12h := byID["gpt-6-free-12h"]
+	if free12h.Model.Cost.CacheWriteLong == nil || *free12h.Model.Cost.CacheWriteLong != 0 {
+		t.Fatalf("explicit zero 12h quote lost: %+v", free12h.Model.Cost)
+	}
+	equalBoth := byID["equal-both"]
+	if equalBoth.Model.Cost.CacheWriteLong == nil || math.Abs(*equalBoth.Model.Cost.CacheWriteLong-20) > 1e-10 {
+		t.Fatalf("equal 1hr/12hr quote lost: %+v", equalBoth.Model.Cost)
+	}
+	conflictBoth := byID["conflict-both"]
+	if conflictBoth.Model.Cost.CacheWriteLong != nil {
+		t.Fatalf("conflicting 1hr/12hr quotes must become nil: %+v", conflictBoth.Model.Cost)
 	}
 }
 

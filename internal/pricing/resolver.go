@@ -35,7 +35,7 @@ func (r Resolver) CalculateFee(subject CostSubject) FeeResult {
 		return FeeResult{Available: !helper.UsageTokenInputRequiresPricing(subject.Tokens)}
 	}
 
-	// 分支在编译时已校验互斥；这里仅按归一化输入量及已存 CPA 时间挑一组整请求单价。
+	// 分支在编译时已校验互斥；命中后成组替换五项单价，并沿用模型级 CacheWriteDefaultTier 决定是否分档。
 	selected := model.pricing
 	for _, branch := range model.branches {
 		if !branch.matches(subject, r.snapshot.location) {
@@ -45,13 +45,21 @@ func (r Resolver) CalculateFee(subject CostSubject) FeeResult {
 		selected.CompletionPricePer1M = branch.prices.Output
 		selected.CacheReadPricePer1M = branch.prices.CacheRead
 		selected.CacheWritePricePer1M = branch.prices.CacheWrite
+		selected.CacheWriteLongPricePer1M = branch.prices.CacheWriteLong
 		break
 	}
-	total := helper.CalculateUsageTokenCost(subject.Tokens, selected)
+	ruleMultiplier := 1.0
 	if model.pricing.PriceMultiplier == nil || *model.pricing.PriceMultiplier != 0 {
-		total *= matchingRuleMultiplier(model.rules, subject.Dimensions)
+		ruleMultiplier = matchingRuleMultiplier(model.rules, subject.Dimensions)
+		if ruleMultiplier == 0 {
+			return FeeResult{Available: true}
+		}
 	}
-	return FeeResult{TotalCostUSD: total, Available: true}
+	total, available := helper.CalculateUsageTokenCostWithAvailability(subject.Tokens, selected)
+	if !available {
+		return FeeResult{Available: false}
+	}
+	return FeeResult{TotalCostUSD: total * ruleMultiplier, Available: true}
 }
 
 // matchModel 先匹配实际 model，未命中才使用 alias，保持既有模型选择顺序。
