@@ -196,6 +196,41 @@ func TestSubscriptionBillingPutValidatesAndKeepsRenewalHistory(t *testing.T) {
 	}
 }
 
+func TestSubscriptionBillingPutKeepsDisplayedAutoRenewal(t *testing.T) {
+	db := openAPITestDatabase(t)
+	// 库内到期时间已过，读取时响应顺延到 12 月 11 日并显示 11 月 11 日自动续订，库里仍没有续订记录。
+	storedEnd := time.Date(2026, 11, 11, 9, 0, 0, 0, time.Local)
+	seedSubscriptionBillingAPIRows(t, db, entities.UsageIdentity{
+		ID: 1, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auto", Name: "auto", Type: "codex",
+		SubscriptionBillingAutoRenew: ptrOf(true), SubscriptionBillingInterval: ptrOf("month"), SubscriptionBillingIntervalCount: ptrOf(1),
+		SubscriptionBillingAnchorDay: ptrOf(11), SubscriptionBillingPeriodEnd: &storedEnd,
+	})
+	router := subscriptionBillingRouterAt(db, time.Date(2026, 12, 5, 18, 20, 0, 0, time.Local))
+	status, body := readSubscriptionBillingJSON(t, router, http.MethodGet, "/api/v1/usage/identities/1", "")
+	if status != http.StatusOK || billingField(t, body)["last_renewed_by"] != "auto" {
+		t.Fatalf("read status %d: %+v", status, body)
+	}
+
+	// 只把续订方式改为手动，到期时间沿用页面上看到的顺延结果。
+	status, body = readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing",
+		`{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2026-12-11 09:00:00"}`)
+	if status != http.StatusOK {
+		t.Fatalf("put status %d: %+v", status, body)
+	}
+	billing := billingField(t, body)
+	if billing["auto_renew"] != false || billing["last_renewed_by"] != "auto" {
+		t.Fatalf("unexpected billing after put: %+v", billing)
+	}
+	assertResponseTime(t, "last renewed", billing["last_renewed_at"], time.Date(2026, 11, 11, 9, 0, 0, 0, time.Local))
+	var stored entities.UsageIdentity
+	if err := db.First(&stored, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.SubscriptionBillingLastRenewedBy == nil || *stored.SubscriptionBillingLastRenewedBy != "auto" {
+		t.Fatalf("stored last renewed by = %v, want auto", stored.SubscriptionBillingLastRenewedBy)
+	}
+}
+
 func TestSubscriptionBillingRenewAndUndo(t *testing.T) {
 	db := openAPITestDatabase(t)
 	activeEnd := time.Date(2026, 12, 23, 18, 20, 0, 0, time.Local)
@@ -303,6 +338,30 @@ func TestSubscriptionBillingResponseRollsAutoRenewForward(t *testing.T) {
 	}
 	if stored.SubscriptionBillingPeriodEnd == nil || !stored.SubscriptionBillingPeriodEnd.Equal(storedEnd) {
 		t.Fatalf("plain reads must not persist the roll-forward: %v", stored.SubscriptionBillingPeriodEnd)
+	}
+}
+
+func TestSubscriptionBillingResponsesUseServiceClock(t *testing.T) {
+	db := openAPITestDatabase(t)
+	// 服务时钟远在真实时间之后：响应若改用真实时间就不会顺延，测试结果与运行日期无关。
+	storedEnd := time.Date(2031, 1, 10, 8, 0, 0, 0, time.Local)
+	seedSubscriptionBillingAPIRows(t, db, entities.UsageIdentity{
+		ID: 1, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auto", Name: "auto", Type: "codex",
+		SubscriptionBillingAutoRenew: ptrOf(true), SubscriptionBillingInterval: ptrOf("month"), SubscriptionBillingIntervalCount: ptrOf(1),
+		SubscriptionBillingAnchorDay: ptrOf(10), SubscriptionBillingPeriodEnd: &storedEnd,
+	})
+	router := subscriptionBillingRouterAt(db, time.Date(2031, 3, 15, 12, 0, 0, 0, time.Local))
+	for _, path := range []string{"/api/v1/usage/identities/1", "/api/v1/usage/identities/page?auth_type=1", "/api/v1/usage/identities"} {
+		status, body := readSubscriptionBillingJSON(t, router, http.MethodGet, path, "")
+		if status != http.StatusOK {
+			t.Fatalf("%s status %d: %+v", path, status, body)
+		}
+		if identities, ok := body["identities"].([]any); ok {
+			body = identities[0].(map[string]any)
+		}
+		billing := billingField(t, body)
+		assertResponseTime(t, path+" period end", billing["current_period_end"], time.Date(2031, 4, 10, 8, 0, 0, 0, time.Local))
+		assertResponseTime(t, path+" last renewed", billing["last_renewed_at"], time.Date(2031, 3, 10, 8, 0, 0, 0, time.Local))
 	}
 }
 

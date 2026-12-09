@@ -42,6 +42,15 @@ type UsageIdentitySubscriptionBillingManager interface {
 	UndoUsageIdentitySubscriptionBillingRenewal(context.Context, int64, time.Time, SubscriptionBillingSnapshot) (entities.UsageIdentity, error)
 }
 
+// SubscriptionBillingClock 提供响应里即时顺延自动续订所用的时钟，与服务写入路径共用同一时间来源。
+type SubscriptionBillingClock interface {
+	SubscriptionBillingNow() time.Time
+}
+
+func (s *usageIdentityService) SubscriptionBillingNow() time.Time {
+	return s.now()
+}
+
 // SubscriptionBillingOf 从身份实体还原订阅计费信息；只有认证文件且必需列齐全时才视为已设置。
 func SubscriptionBillingOf(item entities.UsageIdentity) (SubscriptionBilling, bool) {
 	if item.AuthType != entities.UsageIdentityAuthTypeCredential ||
@@ -94,7 +103,9 @@ func (s *usageIdentityService) SetUsageIdentitySubscriptionBilling(ctx context.C
 		return entities.UsageIdentity{}, err
 	}
 	// 编辑只改设置本身，上次续订记录仍由续订按钮和自动顺延维护。
+	// 读取时自动续订只在响应里顺延，先按同一时钟顺延库内旧值，保留用户已经看到的自动续订记录。
 	if existing, ok := SubscriptionBillingOf(current); ok {
+		existing, _ = RollForwardSubscriptionBilling(existing, s.now())
 		billing.LastRenewedAt = existing.LastRenewedAt
 		billing.LastRenewedBy = existing.LastRenewedBy
 	}

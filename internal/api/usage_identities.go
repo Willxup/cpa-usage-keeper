@@ -132,6 +132,7 @@ type usageCredentialHealthBucket struct {
 func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider service.UsageIdentityProvider) {
 	registerUsageIdentityModelsRoute(router, usageIdentityProvider)
 	registerUsageIdentitySubscriptionBillingRoutes(router, usageIdentityProvider)
+	clock := subscriptionBillingClock(usageIdentityProvider)
 	router.GET("/usage/identities/:id", func(c *gin.Context) {
 		reader, ok := usageIdentityProvider.(service.UsageIdentityReader)
 		if !ok {
@@ -152,7 +153,7 @@ func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider servi
 			writeInternalError(c, "get usage identity failed", err)
 			return
 		}
-		c.JSON(http.StatusOK, mapUsageIdentityResponseWithHealth(detail.Identity, &detail.CredentialHealth))
+		c.JSON(http.StatusOK, mapUsageIdentityResponseWithHealth(detail.Identity, &detail.CredentialHealth, clock()))
 	})
 	router.POST("/usage/identities/:id/stats/reset", func(c *gin.Context) {
 		resetter, ok := usageIdentityProvider.(service.UsageIdentityStatsResetter)
@@ -174,7 +175,7 @@ func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider servi
 			writeInternalError(c, "reset usage identity stats failed", err)
 			return
 		}
-		c.JSON(http.StatusOK, mapUsageIdentityResponse(row))
+		c.JSON(http.StatusOK, mapUsageIdentityResponse(row, clock()))
 	})
 	router.GET("/usage/identities/page", func(c *gin.Context) {
 		if usageIdentityProvider == nil {
@@ -195,12 +196,13 @@ func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider servi
 
 		// 复用统一响应映射，保证分页接口和旧列表接口的字段/脱敏规则一致。
 		response := make([]usageIdentityResponse, 0, len(result.Items))
+		now := clock()
 		for index, item := range result.Items {
 			var health *service.UsageCredentialHealthSnapshot
 			if index < len(result.CredentialHealth) {
 				health = &result.CredentialHealth[index]
 			}
-			response = append(response, mapUsageIdentityResponseWithHealth(item, health))
+			response = append(response, mapUsageIdentityResponseWithHealth(item, health, now))
 		}
 		typeCounts := make([]usageIdentityTypeCount, 0, len(result.TypeCounts))
 		for _, item := range result.TypeCounts {
@@ -229,8 +231,9 @@ func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider servi
 		}
 
 		response := make([]usageIdentityResponse, 0, len(items))
+		now := clock()
 		for _, item := range items {
-			response = append(response, mapUsageIdentityResponse(item))
+			response = append(response, mapUsageIdentityResponse(item, now))
 		}
 		c.JSON(http.StatusOK, usageIdentitiesResponse{Identities: response})
 	})
@@ -262,7 +265,7 @@ func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider servi
 			writeInternalError(c, "update usage identity alias failed", err)
 			return
 		}
-		c.JSON(http.StatusOK, mapUsageIdentityResponse(row))
+		c.JSON(http.StatusOK, mapUsageIdentityResponse(row, clock()))
 	})
 }
 
@@ -322,11 +325,19 @@ func totalPages(total int64, pageSize int) int {
 	return int((total + int64(pageSize) - 1) / int64(pageSize))
 }
 
-func mapUsageIdentityResponse(item entities.UsageIdentity) usageIdentityResponse {
-	return mapUsageIdentityResponseWithHealth(item, nil)
+// subscriptionBillingClock 返回响应里顺延自动续订所用的时钟；服务提供时钟时与写入共用，测试固定时间后两边一致。
+func subscriptionBillingClock(provider service.UsageIdentityProvider) func() time.Time {
+	if clock, ok := provider.(service.SubscriptionBillingClock); ok {
+		return clock.SubscriptionBillingNow
+	}
+	return time.Now
 }
 
-func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *service.UsageCredentialHealthSnapshot) usageIdentityResponse {
+func mapUsageIdentityResponse(item entities.UsageIdentity, now time.Time) usageIdentityResponse {
+	return mapUsageIdentityResponseWithHealth(item, nil, now)
+}
+
+func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *service.UsageCredentialHealthSnapshot, now time.Time) usageIdentityResponse {
 	// AI Provider identity 是稳定 auth-index；响应不直接发布原始 LookupKey，OpenAI Compatibility 仅按 Issue #281 在 displayName 中保留脱敏 Key 片段。
 	var fileName *string
 	var filePath *string
@@ -364,7 +375,7 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 		Subscription:               quota.ResolveIdentitySubscription(item),
 		ActiveStart:                item.ActiveStart,
 		ActiveUntil:                item.ActiveUntil,
-		SubscriptionBilling:        mapUsageIdentitySubscriptionBilling(item),
+		SubscriptionBilling:        mapUsageIdentitySubscriptionBilling(item, now),
 		TotalRequests:              item.TotalRequests,
 		SuccessCount:               item.SuccessCount,
 		FailureCount:               item.FailureCount,
@@ -394,13 +405,13 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 	}
 }
 
-func mapUsageIdentitySubscriptionBilling(item entities.UsageIdentity) *subscriptionBillingResponse {
+func mapUsageIdentitySubscriptionBilling(item entities.UsageIdentity, now time.Time) *subscriptionBillingResponse {
 	billing, ok := service.SubscriptionBillingOf(item)
 	if !ok {
 		return nil
 	}
 	// 自动续订只在按到期时间排序前落库顺延；其余读取路径在响应里即时顺延，保证展示一致。
-	billing, _ = service.RollForwardSubscriptionBilling(billing, time.Now())
+	billing, _ = service.RollForwardSubscriptionBilling(billing, now)
 	windows := service.SubscriptionBillingWindowsOf(billing)
 	response := &subscriptionBillingResponse{
 		AutoRenew:          billing.AutoRenew,
