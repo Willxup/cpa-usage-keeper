@@ -2,8 +2,9 @@ package pluginquota
 
 // Quota contains normalized quota data returned by a CPA plugin.
 type Quota struct {
-	Subscription *Subscription `json:"subscription"`
-	Groups       []Group       `json:"groups"`
+	ServerTimeOffsetMs int64         `json:"serverTimeOffsetMs"`
+	Subscription       *Subscription `json:"subscription"`
+	Groups             []Group       `json:"groups"`
 }
 type Subscription struct {
 	Plan     string `json:"plan"`
