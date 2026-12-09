@@ -45,8 +45,15 @@ export const defaultCredentialListPreferences = (scope: CredentialProviderFilter
   providerFilter: 'all',
 })
 
+// 订阅到期只对认证文件有意义，AI 供应商分区不提供该排序，读回时回落到默认值。
+const CREDENTIAL_ONLY_SORTS: ReadonlySet<UsageIdentityPageSort> = new Set(['subscription_period_end'])
+
+const isCredentialSortAvailable = (scope: CredentialProviderFilterScope, sort: UsageIdentityPageSort): boolean => (
+  scope === 'credentials' || !CREDENTIAL_ONLY_SORTS.has(sort)
+)
+
 const normalizeSort = (scope: CredentialProviderFilterScope, value: unknown): UsageIdentityPageSort => (
-  USAGE_IDENTITY_PAGE_SORTS.includes(value as UsageIdentityPageSort)
+  USAGE_IDENTITY_PAGE_SORTS.includes(value as UsageIdentityPageSort) && isCredentialSortAvailable(scope, value as UsageIdentityPageSort)
     ? value as UsageIdentityPageSort
     : DEFAULT_SORT_BY_SCOPE[scope]
 )

@@ -147,6 +147,31 @@ func (s *usageIdentityService) UndoUsageIdentitySubscriptionBillingRenewal(ctx c
 	return s.writeSubscriptionBilling(ctx, id, &restored, &billing.PeriodEnd)
 }
 
+// rollForwardAutoRenewSubscriptions 把到期的自动续订写回下一期；按到期时间排序依赖库内值，其他读取只在响应里即时顺延。
+func (s *usageIdentityService) rollForwardAutoRenewSubscriptions(ctx context.Context) error {
+	now := s.now()
+	due, err := repository.ListDueAutoRenewSubscriptionBillings(ctx, s.db, now)
+	if err != nil {
+		return err
+	}
+	for _, item := range due {
+		billing, ok := SubscriptionBillingOf(item)
+		if !ok {
+			continue
+		}
+		rolled, changed := RollForwardSubscriptionBilling(billing, now)
+		if !changed {
+			continue
+		}
+		err := repository.SetUsageIdentitySubscriptionBilling(ctx, s.db, item.ID, subscriptionBillingColumns(rolled), &billing.PeriodEnd)
+		// 并发请求已顺延或用户刚改过设置时，以对方写入的结果为准。
+		if err != nil && !errors.Is(err, repository.ErrUsageIdentitySubscriptionBillingConflict) {
+			return fmt.Errorf("roll forward subscription billing for identity %d: %w", item.ID, err)
+		}
+	}
+	return nil
+}
+
 func (s *usageIdentityService) findEditableSubscriptionBillingIdentity(ctx context.Context, id int64) (entities.UsageIdentity, error) {
 	if id <= 0 {
 		return entities.UsageIdentity{}, ErrInvalidID

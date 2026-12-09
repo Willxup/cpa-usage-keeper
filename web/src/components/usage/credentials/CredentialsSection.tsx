@@ -173,6 +173,7 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
           { value: 'total_requests', label: t('usage_stats.credentials_sort_total_requests') },
           { value: 'total_tokens', label: t('usage_stats.credentials_sort_total_tokens') },
           { value: 'last_used_at', label: t('usage_stats.credentials_sort_last_used') },
+          { value: 'subscription_period_end', label: t('usage_stats.credentials_sort_subscription_period_end') },
         ]}
         previousLabel={t('usage_stats.previous_page')}
         nextLabel={t('usage_stats.next_page')}

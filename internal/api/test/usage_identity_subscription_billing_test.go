@@ -305,3 +305,30 @@ func TestSubscriptionBillingResponseRollsAutoRenewForward(t *testing.T) {
 		t.Fatalf("plain reads must not persist the roll-forward: %v", stored.SubscriptionBillingPeriodEnd)
 	}
 }
+
+func TestSubscriptionPeriodEndSortPersistsAutoRenewRollForward(t *testing.T) {
+	db := openAPITestDatabase(t)
+	storedEnd := time.Date(2026, 8, 31, 8, 0, 0, 0, time.Local)
+	seedSubscriptionBillingAPIRows(t, db, entities.UsageIdentity{
+		ID: 1, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auto", Name: "auto", Type: "codex",
+		SubscriptionBillingAutoRenew: ptrOf(true), SubscriptionBillingInterval: ptrOf("month"), SubscriptionBillingIntervalCount: ptrOf(1),
+		SubscriptionBillingAnchorDay: ptrOf(31), SubscriptionBillingPeriodEnd: &storedEnd,
+	})
+	router := subscriptionBillingRouterAt(db, time.Date(2026, 11, 15, 12, 0, 0, 0, time.Local))
+	status, body := readSubscriptionBillingJSON(t, router, http.MethodGet, "/api/v1/usage/identities/page?auth_type=1&sort=subscription_period_end", "")
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %+v", status, body)
+	}
+	// 按到期时间排序前把自动续订落库顺延，排序使用的库内值与展示一致。
+	var stored entities.UsageIdentity
+	if err := db.First(&stored, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.SubscriptionBillingPeriodEnd == nil || !stored.SubscriptionBillingPeriodEnd.Equal(time.Date(2026, 11, 30, 8, 0, 0, 0, time.Local)) {
+		t.Fatalf("stored period end = %v, want 2026-11-30 08:00", stored.SubscriptionBillingPeriodEnd)
+	}
+	if stored.SubscriptionBillingLastRenewedBy == nil || *stored.SubscriptionBillingLastRenewedBy != "auto" ||
+		stored.SubscriptionBillingLastRenewedAt == nil || !stored.SubscriptionBillingLastRenewedAt.Equal(time.Date(2026, 10, 31, 8, 0, 0, 0, time.Local)) {
+		t.Fatalf("stored renewal history = %v/%v", stored.SubscriptionBillingLastRenewedAt, stored.SubscriptionBillingLastRenewedBy)
+	}
+}

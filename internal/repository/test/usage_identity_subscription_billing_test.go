@@ -3,6 +3,7 @@ package test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -149,4 +150,47 @@ func TestListDueAutoRenewSubscriptionBillingsOnlyReturnsDueAutoCredentials(t *te
 	if due, err := repository.ListDueAutoRenewSubscriptionBillings(ctx, db, now.Add(-2*time.Hour)); err != nil || len(due) != 0 {
 		t.Fatalf("future auto renewals must not be due: %+v, %v", due, err)
 	}
+}
+
+func TestCredentialSubscriptionPeriodEndSortGroupsManualBeforeAuto(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	billed := func(identity string, autoRenew bool, periodEnd time.Time) entities.UsageIdentity {
+		return entities.UsageIdentity{
+			Identity: identity, Name: identity, AuthType: entities.UsageIdentityAuthTypeCredential, CreatedAt: now, UpdatedAt: now,
+			SubscriptionBillingAutoRenew: &autoRenew, SubscriptionBillingInterval: ptrTo("month"), SubscriptionBillingIntervalCount: ptrTo(1),
+			SubscriptionBillingAnchorDay: ptrTo(periodEnd.Day()), SubscriptionBillingPeriodEnd: &periodEnd,
+		}
+	}
+	// 自动续订的到期时间最早，但仍排在所有手动续订之后；同为手动时已过期的最靠前。
+	rows := []entities.UsageIdentity{
+		{Identity: "unset", Name: "unset", AuthType: entities.UsageIdentityAuthTypeCredential, CreatedAt: now, UpdatedAt: now},
+		billed("auto-soon", true, now.Add(24*time.Hour)),
+		billed("manual-later", false, now.Add(20*24*time.Hour)),
+		billed("manual-expired", false, now.Add(-48*time.Hour)),
+		billed("manual-soon", false, now.Add(3*24*time.Hour)),
+		billed("auto-later", true, now.Add(40*24*time.Hour)),
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	authType := entities.UsageIdentityAuthTypeCredential
+	items, _, _, err := repository.ListActiveUsageIdentitiesPage(context.Background(), db, repository.ListUsageIdentitiesPageRequest{
+		AuthType: &authType, Sort: repository.UsageIdentityPageSortSubscriptionPeriodEnd, Page: 1, PageSize: 10,
+	})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	got := make([]string, 0, len(items))
+	for _, item := range items {
+		got = append(got, item.Identity)
+	}
+	want := []string{"manual-expired", "manual-soon", "manual-later", "auto-soon", "auto-later", "unset"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+func ptrTo[T any](value T) *T {
+	return &value
 }

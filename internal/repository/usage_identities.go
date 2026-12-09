@@ -11,6 +11,7 @@ import (
 	"cpa-usage-keeper/internal/timeutil"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/plugin/dbresolver"
 )
 
@@ -103,6 +104,8 @@ const (
 	UsageIdentityPageSortTotalRequests = "total_requests"
 	UsageIdentityPageSortTotalTokens   = "total_tokens"
 	UsageIdentityPageSortLastUsedAt    = "last_used_at"
+	// UsageIdentityPageSortSubscriptionPeriodEnd 按认证文件订阅到期时间排序，只对 Credentials 分区开放。
+	UsageIdentityPageSortSubscriptionPeriodEnd = "subscription_period_end"
 )
 
 const usageIdentityReadColumns = "id, name, alias, auth_type, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, subscription_billing_auto_renew, subscription_billing_interval, subscription_billing_interval_count, subscription_billing_anchor_day, subscription_billing_period_end, subscription_billing_last_renewed_at, subscription_billing_last_renewed_by, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_updated_at, is_deleted, created_at, updated_at, deleted_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
@@ -355,6 +358,14 @@ func applyUsageIdentityPageSort(query *gorm.DB, sort string, authType *entities.
 		return query.Order("(total_tokens - reset_total_tokens) DESC").Order("id ASC")
 	case UsageIdentityPageSortLastUsedAt:
 		return query.Order("last_used_at IS NULL ASC").Order("last_used_at DESC").Order("id ASC")
+	case UsageIdentityPageSortSubscriptionPeriodEnd:
+		// 手动续订需要用户处理，排在自动续订之前；未设置的排最后。到期列是固定宽度 UTC 文本，可直接升序。
+		// GORM 合并多次 Order 时会丢弃带参数的表达式，所以完整排序放在同一个表达式里。
+		return query.Order(clause.OrderBy{Expression: clause.Expr{
+			SQL:                "CASE WHEN subscription_billing_period_end IS NULL THEN 2 WHEN subscription_billing_auto_renew = ? THEN 1 ELSE 0 END ASC, subscription_billing_period_end ASC, id ASC",
+			Vars:               []any{true},
+			WithoutParentheses: true,
+		}})
 	default:
 		return query.Order("(total_requests - reset_total_requests) DESC").Order("id ASC")
 	}

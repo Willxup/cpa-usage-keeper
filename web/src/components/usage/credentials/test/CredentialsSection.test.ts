@@ -184,6 +184,14 @@ describe('CredentialsSection account details and metrics', () => {
   })
 })
 
+describe('CredentialsSection sort options', () => {
+  it('offers subscription expiry sorting for credentials', () => {
+    const html = renderToStaticMarkup(createElement(CredentialsSection, createCredentialSectionProps({ rows: [createRow()], total: 1, sort: 'subscription_period_end' })))
+
+    expect(html).toContain('usage_stats.credentials_sort_subscription_period_end')
+  })
+})
+
 describe('CredentialsSection quota reset action', () => {
   const baseRow = createRow({ totalRequests: 12, successCount: 12, successRate: 100, totalTokens: 1200, cacheReadRate: 0 })
   const resetButton = (html: string) => html.match(/<button\b[^>]*aria-label="usage_stats.credentials_quota_reset_button[^>]*>/)![0]
