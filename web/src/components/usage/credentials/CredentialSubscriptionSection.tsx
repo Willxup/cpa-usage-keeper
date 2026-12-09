@@ -17,16 +17,18 @@ interface CredentialSubscriptionSectionProps {
   billing: UsageSubscriptionBilling
   displayName: string
   readOnly: boolean
+  /** 页面层保存的、仍在撤销窗口内的本行续订。 */
+  renewal?: SubscriptionRenewal | null
   onEdit?: () => void
   onRenew?: () => Promise<SubscriptionRenewal | null>
   onUndo?: (renewal: SubscriptionRenewal) => Promise<void>
 }
 
 // 详情抽屉里的订阅区块：用户主动打开详情，手动续订的续订按钮始终可用；色调规则与卡片一致。
-export function CredentialSubscriptionSection({ billing, displayName, readOnly, onEdit, onRenew, onUndo }: CredentialSubscriptionSectionProps) {
+export function CredentialSubscriptionSection({ billing, displayName, readOnly, renewal: pendingRenewal = null, onEdit, onRenew, onUndo }: CredentialSubscriptionSectionProps) {
   const { t } = useTranslation()
   const nowMs = useSubscriptionClock()
-  const renewal = useSubscriptionRenewal({ billing, readOnly, onRenew, onUndo })
+  const renewal = useSubscriptionRenewal({ billing, readOnly, renewal: pendingRenewal, onRenew, onUndo })
   const view = buildSubscriptionBillingView(billing, nowMs)
   if (!view) return null
 

@@ -29,6 +29,8 @@ interface CredentialSubscriptionTimerProps {
   className?: string
   /** 卡片和列表只在需要处理时露出续订按钮；详情抽屉对手动续订始终提供。 */
   renewVisibility?: 'reminder' | 'always'
+  /** 页面层保存的、仍在撤销窗口内的本行续订。 */
+  renewal?: SubscriptionRenewal | null
   onRenew?: () => Promise<SubscriptionRenewal | null>
   onUndo?: (renewal: SubscriptionRenewal) => Promise<void>
 }
@@ -44,24 +46,18 @@ export function useSubscriptionClock() {
 }
 
 /**
- * 续订与撤销的共用状态：请求进行中只允许一次操作；续订成功后 5 秒内可撤销，
+ * 续订与撤销的按钮状态：请求进行中只允许一次操作。撤销窗口由页面层按凭证保存（见 useCredentialMutations），
  * 到期时间被列表刷新或其他标签页改动后撤销条件随即失效。卡片、列表和详情抽屉共用。
  */
-export function useSubscriptionRenewal({ billing, readOnly, onRenew, onUndo }: {
+export function useSubscriptionRenewal({ billing, readOnly, renewal, onRenew, onUndo }: {
   billing: UsageSubscriptionBilling
   readOnly: boolean
+  renewal: SubscriptionRenewal | null
   onRenew?: () => Promise<SubscriptionRenewal | null>
   onUndo?: (renewal: SubscriptionRenewal) => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
-  const [renewal, setRenewal] = useState<SubscriptionRenewal | null>(null)
   const busyRef = useRef(false)
-
-  useEffect(() => {
-    if (!renewal) return
-    const timer = window.setTimeout(() => setRenewal(null), SUBSCRIPTION_RENEW_UNDO_WINDOW_MS)
-    return () => window.clearTimeout(timer)
-  }, [renewal])
 
   const undoAvailable = renewal !== null && renewal.expectedPeriodEnd === billing.current_period_end && Boolean(onUndo) && !readOnly
 
@@ -82,22 +78,19 @@ export function useSubscriptionRenewal({ billing, readOnly, onRenew, onUndo }: {
     undoAvailable,
     canRenew: !billing.auto_renew && !readOnly && Boolean(onRenew) && !undoAvailable,
     renew: () => run(async () => {
-      const result = await onRenew?.()
-      if (result) setRenewal(result)
+      await onRenew?.()
     }),
     undo: () => run(async () => {
-      if (!renewal || !onUndo) return
-      await onUndo(renewal)
-      setRenewal(null)
+      if (renewal && onUndo) await onUndo(renewal)
     }),
   }
 }
 
-export function CredentialSubscriptionTimer({ billing, displayName, readOnly = false, className, renewVisibility = 'reminder', onRenew, onUndo }: CredentialSubscriptionTimerProps) {
+export function CredentialSubscriptionTimer({ billing, displayName, readOnly = false, className, renewVisibility = 'reminder', renewal = null, onRenew, onUndo }: CredentialSubscriptionTimerProps) {
   const { t } = useTranslation()
   const nowMs = useSubscriptionClock()
   const { tooltip, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur } = usePortalTooltip({ maxWidth: 320 })
-  const renewalState = useSubscriptionRenewal({ billing, readOnly, onRenew, onUndo })
+  const renewalState = useSubscriptionRenewal({ billing, readOnly, renewal, onRenew, onUndo })
 
   const view = buildSubscriptionBillingView(billing, nowMs)
   if (!view) return null

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { ApiError, renewUsageIdentitySubscriptionBilling, undoUsageIdentitySubscriptionBillingRenewal } from '@/lib/api'
 import type { UsageIdentity, UsageSubscriptionBilling } from '@/lib/types'
+import { SUBSCRIPTION_RENEW_UNDO_WINDOW_MS } from '../CredentialSubscriptionTimer'
 import { useCredentialMutations } from '../useCredentialMutations'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -61,6 +62,28 @@ describe('useCredentialMutations subscription renewal', () => {
     expect(replaceUsageIdentity).toHaveBeenCalledWith(renewedIdentity)
     expect(refreshCredentialPages).not.toHaveBeenCalled()
     expect(renewal).toEqual({ expectedPeriodEnd: '2027-01-23T18:20:00+08:00', previous })
+  })
+
+  it('keeps each renewal undoable for the undo window at page level', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(renewUsageIdentitySubscriptionBilling).mockResolvedValue({ identity: renewedIdentity, undo: previous })
+      vi.mocked(undoUsageIdentitySubscriptionBillingRenewal).mockResolvedValue(identity)
+      let renewal: Awaited<ReturnType<ReturnType<typeof mutations>['renewCredentialSubscription']>> = null
+      await act(async () => { renewal = await mutations().renewCredentialSubscription(identity) })
+      // 撤销状态不依赖卡片或列表组件，切换视图后仍可从这里读到。
+      expect(mutations().subscriptionRenewals['7']).toEqual(renewal)
+      await act(async () => vi.advanceTimersByTime(SUBSCRIPTION_RENEW_UNDO_WINDOW_MS - 1))
+      expect(mutations().subscriptionRenewals['7']).toEqual(renewal)
+      await act(async () => vi.advanceTimersByTime(1))
+      expect(mutations().subscriptionRenewals['7']).toBeUndefined()
+
+      await act(async () => { renewal = await mutations().renewCredentialSubscription(identity) })
+      await act(async () => mutations().undoCredentialSubscriptionRenewal(renewedIdentity, renewal!))
+      expect(mutations().subscriptionRenewals['7']).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('refreshes stale rows on conflicts and keeps other failures local', async () => {

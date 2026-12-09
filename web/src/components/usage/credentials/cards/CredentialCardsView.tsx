@@ -20,7 +20,7 @@ import { QuotaResetAction } from '../quota/QuotaResetAction'
 import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
 import { credentialResetCapabilities, isRowRefreshing } from '../quota/credentialQuotaCapabilities'
 
-export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps) {
+export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps) {
   const { t } = useTranslation()
   const { badges, portal } = useCredentialExpiryTooltip(rows)
   return <>
@@ -82,6 +82,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
                     billing={subscriptionBilling}
                     displayName={row.displayName}
                     readOnly={row.identity.is_deleted}
+                    renewal={subscriptionRenewals?.[row.identity.id] ?? null}
                     onRenew={onRenewSubscription ? () => onRenewSubscription(row) : undefined}
                     onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(row, renewal) : undefined}
                   />

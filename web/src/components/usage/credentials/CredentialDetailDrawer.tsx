@@ -53,6 +53,8 @@ interface CredentialDetailDrawerProps {
   requestLogDownloading?: boolean
   /** 认证文件订阅：编辑打开页面层编辑弹框，续订和撤销走与卡片相同的接口。 */
   onEditSubscription?: () => void
+  /** 撤销窗口内的续订，按 identity id 索引；与卡片共用，关闭抽屉后撤销入口仍在卡片上。 */
+  subscriptionRenewals?: Readonly<Record<string, SubscriptionRenewal>>
   onRenewSubscription?: (identity: UsageIdentity) => Promise<SubscriptionRenewal | null>
   onUndoSubscriptionRenewal?: (identity: UsageIdentity, renewal: SubscriptionRenewal) => Promise<void>
   onClose: () => void
@@ -104,6 +106,7 @@ export function CredentialDetailDrawer({
   onRequestLogDownload,
   requestLogDownloading = false,
   onEditSubscription,
+  subscriptionRenewals,
   onRenewSubscription,
   onUndoSubscriptionRenewal,
   onClose,
@@ -629,6 +632,7 @@ export function CredentialDetailDrawer({
                 billing={subscriptionBilling}
                 displayName={row.displayName}
                 readOnly={Boolean(identity.is_deleted)}
+                renewal={subscriptionRenewals?.[identity.id] ?? null}
                 onEdit={onEditSubscription}
                 onRenew={onRenewSubscription ? () => onRenewSubscription(identity) : undefined}
                 onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(identity, renewal) : undefined}

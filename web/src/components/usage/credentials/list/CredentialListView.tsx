@@ -20,7 +20,7 @@ import { QuotaResetAction } from '../quota/QuotaResetAction'
 import { credentialResetCapabilities, isRowRefreshing } from '../quota/credentialQuotaCapabilities'
 import { CredentialRowShell, CredentialTableHeader, ListMetric } from './CredentialListShell'
 
-export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps & { contentMode: CredentialListContentMode }) {
+export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps & { contentMode: CredentialListContentMode }) {
   const { t } = useTranslation()
   const { badges, portal } = useCredentialExpiryTooltip(rows)
   const showHealthMode = contentMode === 'health'
@@ -90,6 +90,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
                   billing={subscriptionBilling}
                   displayName={row.displayName}
                   readOnly={row.identity.is_deleted}
+                  renewal={subscriptionRenewals?.[row.identity.id] ?? null}
                   onRenew={onRenewSubscription ? () => onRenewSubscription(row) : undefined}
                   onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(row, renewal) : undefined}
                 />

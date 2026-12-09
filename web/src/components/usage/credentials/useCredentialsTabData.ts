@@ -79,6 +79,8 @@ export interface CredentialsTabData {
   refresh: () => Promise<void>
   refreshAfterRecalculation: () => Promise<void>
   saveCredentialField: (kind: CredentialStatusKind, id: string, authIndex: string, change: CredentialEditChange) => Promise<void>
+  /** 撤销窗口内的续订，按 identity id 索引；卡片、列表和详情抽屉共用。 */
+  subscriptionRenewals: Readonly<Record<string, SubscriptionRenewal>>
   renewCredentialSubscription: (identity: UsageIdentity) => Promise<SubscriptionRenewal | null>
   undoCredentialSubscriptionRenewal: (identity: UsageIdentity, renewal: SubscriptionRenewal) => Promise<void>
   resetUsageIdentityStats: (id: string) => Promise<UsageIdentity>
@@ -147,7 +149,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
 
   const { credentialStatusPendingIdentityIds, toggleCredentialStatus, toggleAiProviderStatus,
     saveCredentialPriority, saveAiProviderPriority, saveCredentialField,
-    renewCredentialSubscription, undoCredentialSubscriptionRenewal } = useCredentialMutations({
+    subscriptionRenewals, renewCredentialSubscription, undoCredentialSubscriptionRenewal } = useCredentialMutations({
     refreshCredentialPages, replaceUsageIdentity: credentialPages.replaceUsageIdentity, onAuthRequired, onNotice, onPrioritySaved,
   })
 
@@ -200,6 +202,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     refresh: refresh,
     refreshAfterRecalculation,
     saveCredentialField,
+    subscriptionRenewals,
     renewCredentialSubscription,
     undoCredentialSubscriptionRenewal,
     resetUsageIdentityStats: credentialPages.resetStats,

@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UsageSubscriptionBilling } from '@/lib/types'
-import { CredentialSubscriptionTimer, SUBSCRIPTION_RENEW_UNDO_WINDOW_MS, type SubscriptionRenewal } from '../CredentialSubscriptionTimer'
+import { CredentialSubscriptionTimer, type SubscriptionRenewal } from '../CredentialSubscriptionTimer'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -66,12 +66,11 @@ describe('CredentialSubscriptionTimer', () => {
     expect(container.textContent).toContain('usage_stats.credentials_subscription_billing_remaining_days:3')
   })
 
-  it('renews once, offers undo for five seconds, and undoes with the renewal snapshot', async () => {
+  it('renews once while the request is pending, then undoes the renewal it is given', async () => {
     let resolveRenew!: (value: SubscriptionRenewal) => void
     const onRenew = vi.fn(() => new Promise<SubscriptionRenewal | null>((resolve) => { resolveRenew = resolve }))
     const onUndo = vi.fn(async () => undefined)
-    const render = (value: UsageSubscriptionBilling) => root.render(<CredentialSubscriptionTimer billing={value} displayName="Auth" onRenew={onRenew} onUndo={onUndo} />)
-    await act(async () => render(billing()))
+    await act(async () => root.render(<CredentialSubscriptionTimer billing={billing()} displayName="Auth" onRenew={onRenew} onUndo={onUndo} />))
 
     // 请求未返回时的第二次点击不会再续一个周期。
     await act(async () => {
@@ -81,31 +80,29 @@ describe('CredentialSubscriptionTimer', () => {
     expect(onRenew).toHaveBeenCalledTimes(1)
     expect(renewButton()!.disabled).toBe(true)
     await act(async () => resolveRenew(renewal))
-    await act(async () => render(billing({ current_period_end: renewal.expectedPeriodEnd, current_period_start: '2027-01-10T12:00:00+08:00', remind_at: '2027-02-03T12:00:00+08:00', urgent_at: '2027-02-07T12:00:00+08:00' })))
+
+    // 撤销窗口由页面层保存，组件按传入的续订显示撤销。
+    const renewed = billing({ current_period_end: renewal.expectedPeriodEnd, current_period_start: '2027-01-10T12:00:00+08:00', remind_at: '2027-02-03T12:00:00+08:00', urgent_at: '2027-02-07T12:00:00+08:00' })
+    await act(async () => root.render(<CredentialSubscriptionTimer billing={renewed} displayName="Auth" renewal={renewal} onRenew={onRenew} onUndo={onUndo} />))
     expect(renewButton()).toBeNull()
     expect(undoButton()?.textContent).toBe('usage_stats.credentials_subscription_billing_undo')
-
     await act(async () => undoButton()!.click())
     expect(onUndo).toHaveBeenCalledWith(renewal)
-    expect(undoButton()).toBeNull()
   })
 
-  it('drops the undo offer after the window or once the period changes elsewhere', async () => {
-    const onRenew = vi.fn(async () => renewal)
+  it('offers undo only while the given renewal matches the visible period end', async () => {
     const onUndo = vi.fn(async () => undefined)
+    const render = (value: UsageSubscriptionBilling, pending: SubscriptionRenewal | null) =>
+      root.render(<CredentialSubscriptionTimer billing={value} displayName="Auth" renewal={pending} onRenew={vi.fn(async () => null)} onUndo={onUndo} />)
     const renewed = billing({ current_period_end: renewal.expectedPeriodEnd })
-    await act(async () => root.render(<CredentialSubscriptionTimer billing={billing()} displayName="Auth" onRenew={onRenew} onUndo={onUndo} />))
-    await act(async () => renewButton()!.click())
-    await act(async () => root.render(<CredentialSubscriptionTimer billing={renewed} displayName="Auth" onRenew={onRenew} onUndo={onUndo} />))
+    await act(async () => render(renewed, renewal))
     expect(undoButton()).not.toBeNull()
 
     // 其他标签页又改过到期时间时，撤销条件已失效。
-    await act(async () => root.render(<CredentialSubscriptionTimer billing={billing({ current_period_end: '2027-03-10T12:00:00+08:00' })} displayName="Auth" onRenew={onRenew} onUndo={onUndo} />))
+    await act(async () => render(billing({ current_period_end: '2027-03-10T12:00:00+08:00' }), renewal))
     expect(undoButton()).toBeNull()
-
-    await act(async () => root.render(<CredentialSubscriptionTimer billing={renewed} displayName="Auth" onRenew={onRenew} onUndo={onUndo} />))
-    expect(undoButton()).not.toBeNull()
-    await act(async () => vi.advanceTimersByTime(SUBSCRIPTION_RENEW_UNDO_WINDOW_MS))
+    // 页面层的撤销窗口结束后不再显示。
+    await act(async () => render(renewed, null))
     expect(undoButton()).toBeNull()
   })
 

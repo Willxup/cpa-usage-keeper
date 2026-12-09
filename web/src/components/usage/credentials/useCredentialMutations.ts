@@ -3,7 +3,7 @@ import { ApiError, clearUsageIdentitySubscriptionBilling, renewUsageIdentitySubs
 import type { UsageIdentity } from '@/lib/types'
 import i18n from '@/i18n'
 import type { CredentialEditChange } from './credentialViewModels'
-import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
+import { SUBSCRIPTION_RENEW_UNDO_WINDOW_MS, type SubscriptionRenewal } from './CredentialSubscriptionTimer'
 
 export interface CredentialStatusFailureHandling {
   /** 401 需要页面重新登录，其它状态只提示。 */
@@ -166,6 +166,27 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
     if (stale) await refreshCredentialPagesRef.current()
   }, [onAuthRequired, onNotice])
 
+  // 撤销窗口按凭证保存在页面层：切换卡片/列表视图或开关详情抽屉时组件会卸载，撤销入口仍保留到窗口结束。
+  const [subscriptionRenewals, setSubscriptionRenewals] = useState<Readonly<Record<string, SubscriptionRenewal>>>({})
+  const subscriptionRenewalTimersRef = useRef(new Map<string, number>())
+  const forgetSubscriptionRenewal = useCallback((identityId: string) => {
+    window.clearTimeout(subscriptionRenewalTimersRef.current.get(identityId))
+    subscriptionRenewalTimersRef.current.delete(identityId)
+    setSubscriptionRenewals((current) => {
+      if (!(identityId in current)) return current
+      const next = { ...current }
+      delete next[identityId]
+      return next
+    })
+  }, [])
+  useEffect(() => {
+    const timers = subscriptionRenewalTimersRef.current
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer))
+      timers.clear()
+    }
+  }, [])
+
   const renewCredentialSubscription = useCallback(async (identity: UsageIdentity): Promise<SubscriptionRenewal | null> => {
     const billing = identity.subscription_billing
     if (!billing) return null
@@ -175,22 +196,29 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
       // 只替换本行，不立即重新拉取分页，撤销窗口内行位置保持不动。
       replaceUsageIdentity(result.identity)
       const renewedEnd = result.identity.subscription_billing?.current_period_end
-      return renewedEnd ? { expectedPeriodEnd: renewedEnd, previous: result.undo } : null
+      if (!renewedEnd) return null
+      const renewal = { expectedPeriodEnd: renewedEnd, previous: result.undo }
+      window.clearTimeout(subscriptionRenewalTimersRef.current.get(identity.id))
+      subscriptionRenewalTimersRef.current.set(identity.id, window.setTimeout(() => forgetSubscriptionRenewal(identity.id), SUBSCRIPTION_RENEW_UNDO_WINDOW_MS))
+      setSubscriptionRenewals((current) => ({ ...current, [identity.id]: renewal }))
+      return renewal
     } catch (error) {
       await handleSubscriptionFailure(error, 'usage_stats.credentials_subscription_billing_renew_failed')
       return null
     }
-  }, [handleSubscriptionFailure, replaceUsageIdentity])
+  }, [forgetSubscriptionRenewal, handleSubscriptionFailure, replaceUsageIdentity])
 
   const undoCredentialSubscriptionRenewal = useCallback(async (identity: UsageIdentity, renewal: SubscriptionRenewal) => {
     try {
       replaceUsageIdentity(await undoUsageIdentitySubscriptionBillingRenewal(identity.id, renewal.expectedPeriodEnd, renewal.previous))
     } catch (error) {
       await handleSubscriptionFailure(error, 'usage_stats.credentials_subscription_billing_undo_failed')
+    } finally {
+      forgetSubscriptionRenewal(identity.id)
     }
-  }, [handleSubscriptionFailure, replaceUsageIdentity])
+  }, [forgetSubscriptionRenewal, handleSubscriptionFailure, replaceUsageIdentity])
 
   return { credentialStatusPendingIdentityIds, toggleCredentialStatus, toggleAiProviderStatus,
     saveCredentialPriority, saveAiProviderPriority, saveCredentialField,
-    renewCredentialSubscription, undoCredentialSubscriptionRenewal }
+    subscriptionRenewals, renewCredentialSubscription, undoCredentialSubscriptionRenewal }
 }

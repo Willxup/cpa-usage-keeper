@@ -211,6 +211,18 @@ describe('CredentialsSection subscription billing', () => {
     expect(html.indexOf('data-siwc-state')).toBeLessThan(html.indexOf('data-subscription-tone'))
   })
 
+  it.each(['cards', 'list'] as const)('keeps the page-level undo offer in %s view', (viewMode) => {
+    const row = billedRow()
+    const renewal = { expectedPeriodEnd: row.identity.subscription_billing!.current_period_end, previous: { current_period_end: iso(-DAY), anchor_day: 23, last_renewed_at: null, last_renewed_by: null } }
+    const html = renderToStaticMarkup(createElement(CredentialsSection, createCredentialSectionProps({
+      rows: [row], total: 1, viewMode, subscriptionRenewals: { [row.identity.id]: renewal }, onRenewSubscription: async () => null, onUndoSubscriptionRenewal: async () => undefined,
+    })))
+
+    // 卡片与列表读取同一份页面层撤销状态，切换视图不会丢失撤销入口。
+    expect(html).toContain('data-subscription-undo=""')
+    expect(html).not.toContain('data-subscription-renew=""')
+  })
+
   it('omits the timer for credentials without subscription billing', () => {
     const html = renderToStaticMarkup(createElement(CredentialsSection, createCredentialSectionProps({ rows: [createRow()], total: 1 })))
 

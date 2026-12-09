@@ -2310,6 +2310,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       statusPendingIdentityIds={credentialsData.credentialStatusPendingIdentityIds}
                       onToggleStatus={credentialsData.toggleCredentialStatus}
                       onSavePriority={credentialsData.saveCredentialPriority}
+                      subscriptionRenewals={credentialsData.subscriptionRenewals}
                       onRenewSubscription={(row) => credentialsData.renewCredentialSubscription(row.identity)}
                       onUndoSubscriptionRenewal={(row, renewal) => credentialsData.undoCredentialSubscriptionRenewal(row.identity, renewal)}
                       onRefreshInspectionStatus={credentialsData.refreshQuotaInspectionStatus}
@@ -2406,6 +2407,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onRequestLogDownload={handleRequestLogDownload}
         requestLogDownloading={requestLogDownloading}
         onEditSubscription={() => { if (currentCredentialDetailSelection) setCredentialEditSelection(currentCredentialDetailSelection); }}
+        subscriptionRenewals={credentialsData.subscriptionRenewals}
         onRenewSubscription={handleCredentialDetailSubscriptionRenew}
         onUndoSubscriptionRenewal={handleCredentialDetailSubscriptionUndo}
         onClose={handleCredentialDetailClose}
