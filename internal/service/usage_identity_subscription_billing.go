@@ -108,6 +108,11 @@ func (s *usageIdentityService) SetUsageIdentitySubscriptionBilling(ctx context.C
 		existing, _ = RollForwardSubscriptionBilling(existing, s.now())
 		billing.LastRenewedAt = existing.LastRenewedAt
 		billing.LastRenewedBy = existing.LastRenewedBy
+		// 月/年周期的到期日仍是原锚点截断后的那天（如锚点 31 日、到期 2 月 28 日）时沿用原锚点，
+		// 只改续订方式或周期不会让月底订阅漂成 28 日。锚点只在服务端维护，日周期不使用锚点，不沿用。
+		if existing.Interval != SubscriptionBillingIntervalDay && billing.Interval != SubscriptionBillingIntervalDay && subscriptionBillingAnchorFits(existing.AnchorDay, billing.PeriodEnd) {
+			billing.AnchorDay = existing.AnchorDay
+		}
 	}
 	return s.writeSubscriptionBilling(ctx, id, &billing, nil)
 }

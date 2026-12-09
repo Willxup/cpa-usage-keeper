@@ -283,6 +283,14 @@ describe('credential subscription editor', () => {
     expect(fieldTrigger().textContent).toContain('2027-01-05 18:20:00')
   })
 
+  it('decides whether the draft expired at click time', async () => {
+    // 打开时还剩 30 秒；一分钟后才点 +1 月，此时已过期，应从点击时刻起算。
+    await render(billedSelection({ subscription_billing: { ...billing, current_period_end: '2026-12-05T18:20:30+08:00' } }), vi.fn(async () => undefined))
+    vi.setSystemTime(new Date('2026-12-05T10:21:00Z'))
+    await act(async () => bump().click())
+    expect(fieldTrigger().textContent).toContain('2027-01-05 18:21:00')
+  })
+
   it('rejects invalid custom days, then saves a custom cycle and auto-renew', async () => {
     const save = vi.fn(async () => undefined)
     await render(billedSelection(), save)

@@ -163,6 +163,11 @@ func RollForwardSubscriptionBilling(billing SubscriptionBilling, now time.Time) 
 	return billing, true
 }
 
+// subscriptionBillingAnchorFits 判断到期日是否正是锚点日在当月截断后的那天，例如锚点 31 日配 2 月 28 日或 3 月 31 日。
+func subscriptionBillingAnchorFits(anchorDay int, periodEnd time.Time) bool {
+	return min(anchorDay, daysInMonth(periodEnd.Year(), periodEnd.Month())) == periodEnd.Day()
+}
+
 func daysInMonth(year int, month time.Month) int {
 	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }

@@ -231,6 +231,60 @@ func TestSubscriptionBillingPutKeepsDisplayedAutoRenewal(t *testing.T) {
 	}
 }
 
+func TestSubscriptionBillingPutKeepsMonthEndAnchor(t *testing.T) {
+	db := openAPITestDatabase(t)
+	// 1 月 31 日起的月付已续到 2 月 28 日，锚点仍是 31 日；另一条是锚点停在 7 日的 7 天周期，到期 12 月 14 日。
+	monthEnd := time.Date(2027, 2, 28, 10, 0, 0, 0, time.Local)
+	weekly := time.Date(2026, 12, 14, 10, 0, 0, 0, time.Local)
+	seedSubscriptionBillingAPIRows(t, db,
+		entities.UsageIdentity{
+			ID: 1, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "month-end", Name: "month-end", Type: "codex",
+			SubscriptionBillingAutoRenew: ptrOf(true), SubscriptionBillingInterval: ptrOf("month"), SubscriptionBillingIntervalCount: ptrOf(1),
+			SubscriptionBillingAnchorDay: ptrOf(31), SubscriptionBillingPeriodEnd: &monthEnd,
+		},
+		entities.UsageIdentity{
+			ID: 2, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "weekly", Name: "weekly", Type: "codex",
+			SubscriptionBillingAutoRenew: ptrOf(false), SubscriptionBillingInterval: ptrOf("day"), SubscriptionBillingIntervalCount: ptrOf(7),
+			SubscriptionBillingAnchorDay: ptrOf(7), SubscriptionBillingPeriodEnd: &weekly,
+		},
+	)
+	router := subscriptionBillingRouterAt(db, time.Date(2026, 12, 6, 9, 0, 0, 0, time.Local))
+	put := func(id int, body string) {
+		t.Helper()
+		if status, response := readSubscriptionBillingJSON(t, router, http.MethodPut, fmt.Sprintf("/api/v1/usage/identities/%d/subscription-billing", id), body); status != http.StatusOK {
+			t.Fatalf("put %d status %d: %+v", id, status, response)
+		}
+	}
+	storedAnchor := func(id int64) int {
+		t.Helper()
+		var stored entities.UsageIdentity
+		if err := db.First(&stored, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		return *stored.SubscriptionBillingAnchorDay
+	}
+
+	// 只改续订方式：2 月 28 日仍是锚点 31 日截断后的那天，沿用锚点，之后续订回到 3 月 31 日。
+	put(1, `{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2027-02-28 10:00:00"}`)
+	status, body := readSubscriptionBillingJSON(t, router, http.MethodPost, "/api/v1/usage/identities/1/subscription-billing/renew",
+		fmt.Sprintf(`{"expected_period_end":%q}`, monthEnd.Format(time.RFC3339Nano)))
+	if status != http.StatusOK {
+		t.Fatalf("renew status %d: %+v", status, body)
+	}
+	assertResponseTime(t, "renewed end", billingField(t, body["identity"].(map[string]any))["current_period_end"], time.Date(2027, 3, 31, 10, 0, 0, 0, time.Local))
+
+	// 用户另选的日期不是原锚点截断出的那天时，以新日期的日号为锚点。
+	put(1, `{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2027-03-28 10:00:00"}`)
+	if anchor := storedAnchor(1); anchor != 28 {
+		t.Fatalf("picked date anchor = %d, want 28", anchor)
+	}
+	// 日周期的锚点不随续订更新，改成月付时不沿用旧锚点，以当前到期日的日号为准。
+	put(2, `{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2026-12-14 10:00:00"}`)
+	if anchor := storedAnchor(2); anchor != 14 {
+		t.Fatalf("day cycle switched to month anchor = %d, want 14", anchor)
+	}
+}
+
 func TestSubscriptionBillingRenewAndUndo(t *testing.T) {
 	db := openAPITestDatabase(t)
 	activeEnd := time.Date(2026, 12, 23, 18, 20, 0, 0, time.Local)

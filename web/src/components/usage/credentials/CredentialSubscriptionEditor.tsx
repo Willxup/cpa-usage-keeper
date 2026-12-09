@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { DateTimeField } from '@/components/ui/DateTimeField'
@@ -81,7 +81,13 @@ export function CredentialSubscriptionEditor({ draft, onChange, disabled, timeZo
   const nowWallClock = subscriptionBillingNowWallClock(timeZone, nowMs)
   const cycle = subscriptionBillingDraftCycle(draft)
   const cycleLabel = cycle ? subscriptionBillingCycleLabel({ interval: cycle.interval, interval_count: cycle.count }) : null
-  const bumped = cycle && draft.periodEnd ? addSubscriptionBillingCycleToWallClock(draft.periodEnd, nowWallClock, cycle.interval, cycle.count) : null
+  // 是否已过期按点击时刻判断：编辑框停留期间跨过到期时间，也从点击时起算，而不是从上次时钟刷新起算。
+  const bumpDraft = useCallback(() => {
+    const draftCycle = subscriptionBillingDraftCycle(draft)
+    if (!draftCycle || !draft.periodEnd) return
+    const bumped = addSubscriptionBillingCycleToWallClock(draft.periodEnd, subscriptionBillingNowWallClock(timeZone, Date.now()), draftCycle.interval, draftCycle.count)
+    if (bumped) onChange({ ...draft, periodEnd: bumped })
+  }, [draft, onChange, timeZone])
   const cycleOptions = [
     { value: 'month-1' as const, label: t('usage_stats.credentials_subscription_billing_cycle_month', { count: 1 }) },
     { value: 'month-3' as const, label: t('usage_stats.credentials_subscription_billing_cycle_month', { count: 3 }) },
@@ -153,10 +159,10 @@ export function CredentialSubscriptionEditor({ draft, onChange, disabled, timeZo
             type="button"
             variant="secondary"
             size="sm"
-            disabled={disabled || !bumped}
+            disabled={disabled || !draft.periodEnd}
             aria-label={t('usage_stats.credentials_subscription_billing_bump_aria', { cycle: t(cycleLabel.key, { count: cycleLabel.count }) })}
             data-credential-subscription-bump=""
-            onClick={() => { if (bumped) onChange({ ...draft, periodEnd: bumped }) }}
+            onClick={bumpDraft}
           >
             {t(subscriptionBillingRenewButtonKey(cycle.interval), { count: cycle.count })}
           </Button>
