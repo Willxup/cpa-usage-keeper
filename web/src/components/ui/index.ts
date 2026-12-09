@@ -27,6 +27,12 @@ export {
   type ConfirmModalProps,
   type ConfirmModalVariant,
 } from './ConfirmModal';
+export {
+  DateTimeField,
+  parseDateTimeFieldValue,
+  type DateTimeFieldLabels,
+  type DateTimeFieldProps,
+} from './DateTimeField';
 export { EmptyState, type EmptyStateProps, type EmptyStateVariant } from './EmptyState';
 export {
   FilterPillBar,
