@@ -56,13 +56,11 @@
   color: #b45309;
 }
 
-.helpTooltipBody {
-  display: grid;
-  gap: 6px;
+.helpTooltipParagraph {
   line-height: 1.5;
 
-  p {
-    margin: 0;
+  & + & {
+    margin-top: 3px;
   }
 }
 

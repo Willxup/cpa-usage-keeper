@@ -595,11 +595,9 @@ export function SubscriptionQuotaValueCard({
               description={`${helpIntro} ${helpFormula} ${helpReturn}`}
               positioning={{ align: 'start', maxWidth: 360, offset: 8, viewportPadding: 16 }}
             >
-              <div className={styles.helpTooltipBody}>
-                <p>{helpIntro}</p>
-                <p>{helpFormula}</p>
-                <p>{helpReturn}</p>
-              </div>
+              <span className={styles.helpTooltipParagraph}>{helpIntro}</span>
+              <span className={styles.helpTooltipParagraph}>{helpFormula}</span>
+              <span className={styles.helpTooltipParagraph}>{helpReturn}</span>
             </QuestionMarkHelp>
           </div>
           <small className={`${styles.headerHint} ${hasPricingIssue ? styles.headerHintWarning : ''}`}>

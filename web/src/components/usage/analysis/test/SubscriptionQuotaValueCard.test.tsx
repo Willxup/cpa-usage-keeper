@@ -206,6 +206,12 @@ describe('SubscriptionQuotaValueCard', () => {
     expect(container.querySelector('[data-summary-metric="blended-return"]')?.textContent).toBe('×8.7*')
     expect(container.textContent).toContain('Model pricing not configured')
 
+    // 标题帮助浮层仅使用纯行内 span 段落，不在 role="tooltip" 的 span 内嵌套 div/p
+    const helpButton = container.querySelector<HTMLButtonElement>('[data-question-mark-help]')!
+    const helpTooltip = document.getElementById(helpButton.getAttribute('aria-controls')!)!
+    expect(helpTooltip.querySelectorAll('span')).toHaveLength(3)
+    expect(helpTooltip.querySelector('div, p')).toBeNull()
+
     // 方案 A 固定 8 列单行结构，无旧 25%/50%/90% 档位列或数字外圈
     const headers = Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent?.trim())
     expect(headers).toEqual([
