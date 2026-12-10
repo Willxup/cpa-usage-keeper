@@ -6,10 +6,9 @@ import {
   buildSubscriptionBillingView,
   subscriptionBillingCycleLabel,
   subscriptionBillingRemainingKey,
-  subscriptionBillingRenewButtonKey,
   subscriptionBillingWallClock,
 } from './credentialSubscriptionBilling'
-import { useSubscriptionClock, useSubscriptionRenewal, type SubscriptionRenewal } from './CredentialSubscriptionTimer'
+import { SubscriptionRenewalButton, useSubscriptionClock, type SubscriptionRenewal } from './CredentialSubscriptionTimer'
 import drawerStyles from './CredentialDetailDrawer.module.scss'
 import styles from './CredentialSubscription.module.scss'
 
@@ -28,7 +27,6 @@ interface CredentialSubscriptionSectionProps {
 export function CredentialSubscriptionSection({ billing, displayName, readOnly, renewal: pendingRenewal = null, onEdit, onRenew, onUndo }: CredentialSubscriptionSectionProps) {
   const { t } = useTranslation()
   const nowMs = useSubscriptionClock()
-  const renewal = useSubscriptionRenewal({ billing, readOnly, renewal: pendingRenewal, onRenew, onUndo })
   const view = buildSubscriptionBillingView(billing, nowMs)
   if (!view) return null
 
@@ -57,20 +55,7 @@ export function CredentialSubscriptionSection({ billing, displayName, readOnly, 
               {t('common.edit')}
             </Button>
           )}
-          {renewal.canRenew && (
-            <button type="button" className={styles.subscriptionRenewButton} data-subscription-renew="" disabled={renewal.busy} aria-busy={renewal.busy}
-              aria-label={t('usage_stats.credentials_subscription_billing_renew_aria', { name: displayName, cycle: cycleText })}
-              onClick={() => void renewal.renew()}>
-              {t(subscriptionBillingRenewButtonKey(billing.interval), { count: billing.interval_count })}
-            </button>
-          )}
-          {renewal.undoAvailable && (
-            <button type="button" className={`${styles.subscriptionRenewButton} ${styles.subscriptionUndoButton}`} data-subscription-undo="" disabled={renewal.busy} aria-busy={renewal.busy}
-              aria-label={t('usage_stats.credentials_subscription_billing_undo_aria', { name: displayName })}
-              onClick={() => void renewal.undo()}>
-              {t('usage_stats.credentials_subscription_billing_undo')}
-            </button>
-          )}
+          <SubscriptionRenewalButton billing={billing} displayName={displayName} readOnly={readOnly} renewal={pendingRenewal} showRenew onRenew={onRenew} onUndo={onUndo} />
         </span>
       </div>
       <div className={styles.subscriptionSectionRemaining}>

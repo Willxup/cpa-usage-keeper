@@ -78,7 +78,8 @@ describe('CredentialSubscriptionTimer', () => {
       renewButton()!.click()
     })
     expect(onRenew).toHaveBeenCalledTimes(1)
-    expect(renewButton()!.disabled).toBe(true)
+    // 进行中用 aria-disabled，按钮保持可聚焦。
+    expect(renewButton()!.getAttribute('aria-disabled')).toBe('true')
     await act(async () => resolveRenew(renewal))
 
     // 撤销窗口由页面层保存，组件按传入的续订显示撤销。
@@ -88,6 +89,28 @@ describe('CredentialSubscriptionTimer', () => {
     expect(undoButton()?.textContent).toBe('usage_stats.credentials_subscription_billing_undo')
     await act(async () => undoButton()!.click())
     expect(onUndo).toHaveBeenCalledWith(renewal)
+  })
+
+  it('switches one button between renew and undo so focus stays on it', async () => {
+    const onRenew = vi.fn(async () => renewal)
+    const onUndo = vi.fn(async () => undefined)
+    const render = (value: UsageSubscriptionBilling, pending: SubscriptionRenewal | null) =>
+      root.render(<CredentialSubscriptionTimer billing={value} displayName="Auth" renewal={pending} onRenew={onRenew} onUndo={onUndo} />)
+    await act(async () => render(billing(), null))
+
+    // 键盘用户按下续订后，同一个按钮变成“撤销”，焦点不会落回页面顶层。
+    const button = renewButton()!
+    button.focus()
+    await act(async () => button.click())
+    await act(async () => render(billing({ current_period_end: renewal.expectedPeriodEnd }), renewal))
+    expect(undoButton()).toBe(button)
+    expect(document.activeElement).toBe(button)
+
+    await act(async () => button.click())
+    expect(onUndo).toHaveBeenCalledWith(renewal)
+    await act(async () => render(billing(), null))
+    expect(renewButton()).toBe(button)
+    expect(document.activeElement).toBe(button)
   })
 
   it('offers undo only while the given renewal matches the visible period end', async () => {
