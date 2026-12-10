@@ -43,7 +43,8 @@ func ResolveIdentitySubscription(identity entities.UsageIdentity) *SubscriptionI
 	}
 	provider := firstNonEmpty(normalizeIdentityType(identity.Type), normalizeIdentityType(identity.Provider))
 	if plan := subscriptionField(identity.SubscriptionPlan); plan != "" {
-		subscription := &SubscriptionInfo{Provider: provider, Plan: strings.ToLower(plan)}
+		// 套餐规范化统一收敛在 NormalizeSubscription 写入口；读库层原样透传已存值（仅对 Codex 保持别名归一化）。
+		subscription := &SubscriptionInfo{Provider: provider, Plan: plan}
 		if provider == "codex" {
 			subscription = newCodexSubscription(plan)
 		}
