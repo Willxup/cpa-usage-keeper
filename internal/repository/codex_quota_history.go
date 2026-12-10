@@ -211,6 +211,15 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 			return nil
 		}
 		cycle = newQuotaCycle(observation, quotaKey)
+		var identity entities.UsageIdentity
+		if err := tx.Select("subscription_plan, plan_type").
+			Where("auth_type = ? AND identity = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", entities.UsageIdentityAuthTypeCredential, observation.AuthIndex, observation.Provider, false).
+			Limit(1).Find(&identity).Error; err != nil {
+			return fmt.Errorf("read quota cycle subscription: %w", err)
+		}
+		if plan := usageIdentitySubscriptionPlan(identity, observation.Provider); plan != "" {
+			cycle.SubscriptionPlan = &plan
+		}
 		if err := tx.Create(&cycle).Error; err != nil {
 			return fmt.Errorf("create quota cycle: %w", err)
 		}

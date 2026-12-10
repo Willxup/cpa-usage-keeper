@@ -1257,16 +1257,19 @@ func TestTryAppendUsageHeaderSnapshotsFlushesDifferentAuthIndexesTogether(t *tes
 	db := openQuotaTestDatabase(t)
 	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth-1", Provider: "codex", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential})
 	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth-2", Provider: "codex", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential})
-	identityQueries := 0
-	priceQueries := 0
+	var identityQueries, planQueries, priceQueries atomic.Int32
 	callbackName := "test:count_header_flush_batch_queries"
 	if err := db.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
 		sql := tx.Statement.SQL.String()
 		if queryMentionsTable(sql, "usage_identities") {
-			identityQueries++
+			if strings.HasPrefix(sql, "SELECT subscription_plan, plan_type FROM ") {
+				planQueries.Add(1)
+			} else {
+				identityQueries.Add(1)
+			}
 		}
 		if queryMentionsTable(sql, "model_price_settings") {
-			priceQueries++
+			priceQueries.Add(1)
 		}
 	}); err != nil {
 		t.Fatalf("register query callback returned error: %v", err)
@@ -1297,11 +1300,14 @@ func TestTryAppendUsageHeaderSnapshotsFlushesDifferentAuthIndexesTogether(t *tes
 	if second.Quota == nil || len(second.Quota.Quota) != 1 || second.Quota.Quota[0].UsedPercent == nil || *second.Quota.Quota[0].UsedPercent != 8 {
 		t.Fatalf("expected second auth header quota, got %+v", second)
 	}
-	if identityQueries != 2 {
-		t.Fatalf("expected history and cache runners to each batch identity lookup once, got %d", identityQueries)
+	if got := identityQueries.Load(); got != 2 {
+		t.Fatalf("expected history and cache runners to each batch identity lookup once, got %d", got)
 	}
-	if priceQueries != 0 {
-		t.Fatalf("expected flush to use stored window costs without model price queries, got %d", priceQueries)
+	if got := planQueries.Load(); got != 2 {
+		t.Fatalf("expected a narrow plan lookup for each new cycle, got %d", got)
+	}
+	if got := priceQueries.Load(); got != 0 {
+		t.Fatalf("expected flush to use stored window costs without model price queries, got %d", got)
 	}
 }
 

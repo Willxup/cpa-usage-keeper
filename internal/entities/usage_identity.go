@@ -38,9 +38,12 @@ type UsageIdentity struct {
 	SIWCStatus        *string    `gorm:"column:siwc_status"`
 	SIWCExpiresAt     *time.Time `gorm:"column:siwc_expires_at;serializer:storageTime"`
 
-	ActiveStart *time.Time `gorm:"serializer:storageTime"`
-	ActiveUntil *time.Time `gorm:"serializer:storageTime"`
-	PlanType    *string
+	ActiveStart          *time.Time `gorm:"serializer:storageTime"`
+	ActiveUntil          *time.Time `gorm:"serializer:storageTime"`
+	PlanType             *string
+	SubscriptionPlan     *string
+	SubscriptionTierID   *string
+	SubscriptionTierName *string
 
 	TotalRequests   int64
 	SuccessCount    int64
