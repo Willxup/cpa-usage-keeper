@@ -491,6 +491,43 @@ export interface UsageIdentityPeriodStats {
   total_tokens: number
 }
 
+export type UsageSubscriptionBillingInterval = 'day' | 'month' | 'year'
+export type UsageSubscriptionRenewedBy = 'manual' | 'auto'
+
+// 认证文件在 Keeper 本地维护的订阅计费信息；本期开始和提醒时间点由后端按项目时区派生。
+export interface UsageSubscriptionBilling {
+  auto_renew: boolean
+  interval: UsageSubscriptionBillingInterval
+  interval_count: number
+  current_period_start: string
+  current_period_end: string
+  remind_at: string
+  urgent_at: string
+  last_renewed_at: string | null
+  last_renewed_by: UsageSubscriptionRenewedBy | null
+}
+
+// 编辑弹框提交的完整设置；到期时间是项目时区墙钟时间 `YYYY-MM-DD HH:mm:ss`，由后端按项目时区解析。
+export interface UsageSubscriptionBillingInput {
+  auto_renew: boolean
+  interval: UsageSubscriptionBillingInterval
+  interval_count: number
+  current_period_end: string
+}
+
+// 续订前状态，撤销时原样提交给后端做条件恢复。
+export interface UsageSubscriptionBillingSnapshot {
+  current_period_end: string
+  anchor_day: number
+  last_renewed_at: string | null
+  last_renewed_by: UsageSubscriptionRenewedBy | null
+}
+
+export interface UsageSubscriptionBillingRenewResponse {
+  identity: UsageIdentity
+  undo: UsageSubscriptionBillingSnapshot
+}
+
 export interface UsageIdentity {
   id: string
   name: string
@@ -513,6 +550,7 @@ export interface UsageIdentity {
   siwc_status?: string | null
   siwc_expires_at?: string | null
   subscription?: UsageSubscriptionInfo
+  subscription_billing?: UsageSubscriptionBilling | null
   active_start?: string
   active_until?: string
   total_requests: number

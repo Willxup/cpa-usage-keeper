@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, setCredentialDisabled, setCredentialPriority, updateUsageIdentityAlias, type CredentialStatusKind } from '@/lib/api'
+import { ApiError, clearUsageIdentitySubscriptionBilling, renewUsageIdentitySubscriptionBilling, setCredentialDisabled, setCredentialPriority, undoUsageIdentitySubscriptionBillingRenewal, updateUsageIdentityAlias, updateUsageIdentitySubscriptionBilling, type CredentialStatusKind } from '@/lib/api'
 import type { UsageIdentity } from '@/lib/types'
 import i18n from '@/i18n'
 import type { CredentialEditChange } from './credentialViewModels'
+import { SUBSCRIPTION_RENEW_UNDO_WINDOW_MS, type SubscriptionRenewal } from './CredentialSubscriptionTimer'
 
 export interface CredentialStatusFailureHandling {
   /** 401 需要页面重新登录，其它状态只提示。 */
@@ -138,6 +139,12 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
         replaceUsageIdentity(updated)
       } else if (change.field === 'priority') {
         await setCredentialPriority(kind, authIndex, change.value)
+      } else if (change.field === 'subscription_billing') {
+        // 订阅信息是 Keeper 本地字段：写接口直接返回最新身份，先替换本行再随其他字段统一刷新。
+        const updated = change.value
+          ? await updateUsageIdentitySubscriptionBilling(id, change.value, change.expectedPeriodEnd ?? null)
+          : await clearUsageIdentitySubscriptionBilling(id)
+        replaceUsageIdentity(updated)
       } else {
         await setCredentialDisabled(kind, authIndex, change.value)
       }
@@ -146,12 +153,76 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
       onPrioritySaved?.()
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onAuthRequired?.()
-      if (error instanceof ApiError && error.status === 404) await refreshCredentialPagesRef.current()
+      // 404 和订阅冲突都说明本地看到的已过时，重新拉取后用户关闭再打开即可看到最新状态。
+      const stale = error instanceof ApiError && (error.status === 404 || (error.status === 409 && change.field === 'subscription_billing'))
+      if (stale) await refreshCredentialPagesRef.current()
       throw error
     }
   }, [replaceUsageIdentity, onAuthRequired, onPrioritySaved])
 
+  // 续订和撤销失败的共同处理：409/404 说明本地看到的到期时间已过期，提示后按当前筛选重新拉取。
+  const handleSubscriptionFailure = useCallback(async (error: unknown, failedKey: string) => {
+    if (error instanceof ApiError && error.status === 401) onAuthRequired?.()
+    const stale = error instanceof ApiError && (error.status === 409 || error.status === 404)
+    onNotice?.('error', i18n.t(stale ? 'usage_stats.credentials_subscription_billing_conflict' : failedKey))
+    if (stale) await refreshCredentialPagesRef.current()
+  }, [onAuthRequired, onNotice])
+
+  // 撤销窗口按凭证保存在页面层：切换卡片/列表视图或开关详情抽屉时组件会卸载，撤销入口仍保留到窗口结束。
+  const [subscriptionRenewals, setSubscriptionRenewals] = useState<Readonly<Record<string, SubscriptionRenewal>>>({})
+  const subscriptionRenewalTimersRef = useRef(new Map<string, number>())
+  const forgetSubscriptionRenewal = useCallback((identityId: string) => {
+    window.clearTimeout(subscriptionRenewalTimersRef.current.get(identityId))
+    subscriptionRenewalTimersRef.current.delete(identityId)
+    setSubscriptionRenewals((current) => {
+      if (!(identityId in current)) return current
+      const next = { ...current }
+      delete next[identityId]
+      return next
+    })
+  }, [])
+  useEffect(() => {
+    const timers = subscriptionRenewalTimersRef.current
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer))
+      timers.clear()
+    }
+  }, [])
+
+  const renewCredentialSubscription = useCallback(async (identity: UsageIdentity): Promise<SubscriptionRenewal | null> => {
+    const billing = identity.subscription_billing
+    if (!billing) return null
+    try {
+      // 带上当前看到的到期时间，双击或多人同时续订时只有第一次生效。
+      const result = await renewUsageIdentitySubscriptionBilling(identity.id, billing.current_period_end)
+      // 与编辑保存一致：先替换本行，再按当前页码、筛选和排序重新拉取（同时作废在途的旧列表请求）。
+      replaceUsageIdentity(result.identity)
+      void refreshCredentialPagesRef.current()
+      const renewedEnd = result.identity.subscription_billing?.current_period_end
+      if (!renewedEnd) return null
+      const renewal = { expectedPeriodEnd: renewedEnd, previous: result.undo }
+      window.clearTimeout(subscriptionRenewalTimersRef.current.get(identity.id))
+      subscriptionRenewalTimersRef.current.set(identity.id, window.setTimeout(() => forgetSubscriptionRenewal(identity.id), SUBSCRIPTION_RENEW_UNDO_WINDOW_MS))
+      setSubscriptionRenewals((current) => ({ ...current, [identity.id]: renewal }))
+      return renewal
+    } catch (error) {
+      await handleSubscriptionFailure(error, 'usage_stats.credentials_subscription_billing_renew_failed')
+      return null
+    }
+  }, [forgetSubscriptionRenewal, handleSubscriptionFailure, replaceUsageIdentity])
+
+  const undoCredentialSubscriptionRenewal = useCallback(async (identity: UsageIdentity, renewal: SubscriptionRenewal) => {
+    try {
+      replaceUsageIdentity(await undoUsageIdentitySubscriptionBillingRenewal(identity.id, renewal.expectedPeriodEnd, renewal.previous))
+      void refreshCredentialPagesRef.current()
+    } catch (error) {
+      await handleSubscriptionFailure(error, 'usage_stats.credentials_subscription_billing_undo_failed')
+    } finally {
+      forgetSubscriptionRenewal(identity.id)
+    }
+  }, [forgetSubscriptionRenewal, handleSubscriptionFailure, replaceUsageIdentity])
 
   return { credentialStatusPendingIdentityIds, toggleCredentialStatus, toggleAiProviderStatus,
-    saveCredentialPriority, saveAiProviderPriority, saveCredentialField }
+    saveCredentialPriority, saveAiProviderPriority, saveCredentialField,
+    subscriptionRenewals, renewCredentialSubscription, undoCredentialSubscriptionRenewal }
 }

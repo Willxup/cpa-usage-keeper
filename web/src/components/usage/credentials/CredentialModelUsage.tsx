@@ -33,7 +33,7 @@ export function CredentialModelUsage(props: CredentialModelUsageProps) {
 function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialModelUsageProps) {
   const { t } = useTranslation()
   const isMobile = useMediaQuery('(max-width: 768px)')
-  const [selection, setSelection] = useState<{ range: UsageIdentityModelsRange; revision: number }>({ range: '7d', revision: 0 })
+  const [selection, setSelection] = useState<{ range: UsageIdentityModelsRange; revision: number }>({ range: 'today', revision: 0 })
   const { range } = selection
   const [minimumHeight, setMinimumHeight] = useState(0)
   const panelRef = useRef<HTMLElement>(null)

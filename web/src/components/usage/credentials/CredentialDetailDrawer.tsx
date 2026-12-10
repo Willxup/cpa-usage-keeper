@@ -9,12 +9,14 @@ import { IconRefreshCw } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { RequestEventLogModal } from '@/components/usage/RequestEventLogModal'
 import { ApiError, fetchErrorEvents, fetchUsageEvents, isCostsBusy } from '@/lib/api'
-import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse } from '@/lib/types'
+import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse, UsageIdentity } from '@/lib/types'
 import { CredentialQuotaPanel } from './quota/CredentialQuotaPanel'
 import { resolveCredentialQuotaHistoryProvider, supportsCredentialQuotaHistory } from './quota/credentialQuotaCapabilities'
 import { CredentialErrorEventsList } from './CredentialErrorEventsList'
 import { CredentialModelUsage } from './CredentialModelUsage'
 import { CredentialRecentActivity } from './CredentialRecentActivity'
+import { CredentialSubscriptionSection } from './CredentialSubscriptionSection'
+import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
 import { CredentialPriorityBadge } from './CredentialSectionShell'
 import { cacheReadRateTone, credentialToneClassName, formatCredentialNumber, formatCredentialPercent, successRateTone } from './credentialMetrics'
 import { CredentialSubscriptionBadge } from './CredentialSubscriptionBadge'
@@ -49,6 +51,12 @@ interface CredentialDetailDrawerProps {
   onRequestLogClose?: () => void
   onRequestLogDownload?: (eventId: string) => void
   requestLogDownloading?: boolean
+  /** 认证文件订阅：编辑打开页面层编辑弹框，续订和撤销走与卡片相同的接口。 */
+  onEditSubscription?: () => void
+  /** 撤销窗口内的续订，按 identity id 索引；与卡片共用，关闭抽屉后撤销入口仍在卡片上。 */
+  subscriptionRenewals?: Readonly<Record<string, SubscriptionRenewal>>
+  onRenewSubscription?: (identity: UsageIdentity) => Promise<SubscriptionRenewal | null>
+  onUndoSubscriptionRenewal?: (identity: UsageIdentity, renewal: SubscriptionRenewal) => Promise<void>
   onClose: () => void
 }
 
@@ -97,6 +105,10 @@ export function CredentialDetailDrawer({
   onRequestLogClose,
   onRequestLogDownload,
   requestLogDownloading = false,
+  onEditSubscription,
+  subscriptionRenewals,
+  onRenewSubscription,
+  onUndoSubscriptionRenewal,
   onClose,
 }: CredentialDetailDrawerProps) {
   const { t } = useTranslation()
@@ -433,6 +445,8 @@ export function CredentialDetailDrawer({
   }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, onAuthRequired, t])
 
   if (!selection || !row || !identity) return null
+  // 订阅信息只属于认证文件；AI Provider 即使响应里有该字段也不展示。
+  const subscriptionBilling = selection.kind === 'credential' ? identity.subscription_billing ?? null : null
 
   const title = (
     <div className={styles.drawerTitle}>
@@ -564,7 +578,7 @@ export function CredentialDetailDrawer({
             <h3>{t('usage_stats.credentials_detail_cumulative')}</h3>
             {identity.stats_reset_at ? <span>{t('usage_stats.credentials_stats_since', { time: formatCredentialTimestamp(identity.stats_reset_at) ?? identity.stats_reset_at })}</span> : null}
             {onResetStats ? (
-              <Button type="button" variant="secondary" size="sm" elevation="flat" className={styles.statsResetButton} disabled={resettingStats} onClick={() => {
+              <Button type="button" variant="ghost" size="sm" elevation="flat" className={styles.statsResetButton} disabled={resettingStats} onClick={() => {
                 setStatsResetError('')
                 setResetTarget({ id: identityId, name: row.displayName })
               }}>
@@ -587,12 +601,45 @@ export function CredentialDetailDrawer({
                 </>
               )}
             />
-            <DetailMetric valueTone={successRateTone(row.successRate)} label={t('usage_stats.success_rate')} value={formatCredentialPercent(row.successRate)} />
-            <DetailMetric label={t('usage_stats.total_tokens')} value={formatCredentialNumber(row.totalTokens)} />
-            <DetailMetric valueTone={cacheReadRateTone(row.cacheReadRate)} label={t('usage_stats.cache_rate')} value={formatCredentialPercent(row.cacheReadRate)} />
+            {/* 四格都给第二行，避免只有请求总数下面有内容导致高低不齐。 */}
+            <DetailMetric
+              valueTone={successRateTone(row.successRate)}
+              label={t('usage_stats.success_rate')}
+              value={formatCredentialPercent(row.successRate)}
+              detail={row.successRate === null ? undefined : (
+                <span className={styles.summaryRateBar} aria-hidden="true" data-credential-detail-success-bar="">
+                  <span style={{ width: `${Math.min(100, Math.max(0, row.successRate))}%` }} />
+                </span>
+              )}
+            />
+            <DetailMetric
+              label={t('usage_stats.total_tokens')}
+              value={formatCredentialNumber(row.totalTokens)}
+              detail={<>{t('usage_stats.input_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.inputTokens)}</span></>}
+            />
+            <DetailMetric
+              valueTone={cacheReadRateTone(row.cacheReadRate)}
+              label={t('usage_stats.cache_rate')}
+              value={formatCredentialPercent(row.cacheReadRate)}
+              detail={<>{t('usage_stats.cache_read_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.cacheReadTokens)}</span></>}
+            />
           </div>
           </section>
-          <CredentialRecentActivity displayName={row.displayName} health={row.credentialHealth} windowCacheReadRate={row.windowCacheReadRate} />
+          {/* 累计统计下方一行：订阅（仅认证文件且已设置）与最近运行并排，没有订阅时最近运行占满整行。 */}
+          <div className={subscriptionBilling ? `${styles.overviewRow} ${styles.overviewRowSplit}` : styles.overviewRow} data-credential-overview-row="">
+            {subscriptionBilling && (
+              <CredentialSubscriptionSection
+                billing={subscriptionBilling}
+                displayName={row.displayName}
+                readOnly={Boolean(identity.is_deleted)}
+                renewal={subscriptionRenewals?.[identity.id] ?? null}
+                onEdit={onEditSubscription}
+                onRenew={onRenewSubscription ? () => onRenewSubscription(identity) : undefined}
+                onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(identity, renewal) : undefined}
+              />
+            )}
+            <CredentialRecentActivity displayName={row.displayName} health={row.credentialHealth} windowCacheReadRate={row.windowCacheReadRate} />
+          </div>
           {selection.kind === 'credential' ? (
             <section className={styles.overviewSection} data-credential-overview-section="quota">
               <h3>{t('usage_stats.credentials_detail_quota')}</h3>

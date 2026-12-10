@@ -81,6 +81,17 @@ describe('credential list preferences', () => {
     }).providerFilter).toBe('openai')
   })
 
+  it('keeps subscription expiry sorting only in the credentials section', () => {
+    expect(normalizeCredentialListPreferences('credentials', {
+      version: 1,
+      sort: 'subscription_period_end',
+    }).sort).toBe('subscription_period_end')
+    expect(normalizeCredentialListPreferences('ai-provider', {
+      version: 1,
+      sort: 'subscription_period_end',
+    }).sort).toBe(defaultCredentialListPreferences('ai-provider').sort)
+  })
+
   it('resets everything when the stored version is missing or stale', () => {
     expect(normalizeCredentialListPreferences('ai-provider', {
       sort: 'last_used_at',

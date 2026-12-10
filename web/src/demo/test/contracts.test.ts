@@ -10,11 +10,15 @@ import { getStartupStatus } from '@/lib/startup'
 import * as apiClient from '@/lib/api'
 import * as rankingApi from '@/components/usage/ranking/rankingApi'
 import { fakeRankingService } from './rankingFake'
-import type { ModelPricingConfig, UsageQuotaRow } from '@/lib/types'
+import type { ModelPricingConfig, UsageQuotaRow, UsageSubscriptionBillingInput } from '@/lib/types'
 
 const base = '/api/v1'
 const repoRoot = path.resolve(import.meta.dirname, '../../../..')
 const write = (method: string, value: unknown): RequestInit => ({ method, body: JSON.stringify(value) })
+const subscriptionPath = '/usage/identities/codex-pro20/subscription-billing'
+const monthlySubscription = { auto_renew: false, interval: 'month', interval_count: 1, current_period_end: '2027-01-31 12:00:00' } satisfies UsageSubscriptionBillingInput
+const januaryExpiry = '2027-01-31T12:00:00.000Z'
+const februaryExpiry = '2027-02-28T12:00:00.000Z'
 
 type ExtractedEndpoint = { method: string; template: string }
 
@@ -191,6 +195,13 @@ describe('demo endpoint contracts', () => {
       ['GET /usage/identities/:param/models', () => ['/usage/identities/codex-pro20/models?range=7d']],
       ['GET /usage/identities/page', () => ['/usage/identities/page?auth_type=1&page=1&page_size=10']],
       ['PATCH /usage/identities/:param', () => ['/usage/identities/codex-pro20', write('PATCH', { alias: 'Main Codex' })]],
+      ['PUT /usage/identities/:param/subscription-billing', () => [subscriptionPath, write('PUT', { ...monthlySubscription, expected_period_end: null })]],
+      ['POST /usage/identities/:param/subscription-billing/renew', () => [subscriptionPath + '/renew', write('POST', { expected_period_end: januaryExpiry })]],
+      ['POST /usage/identities/:param/subscription-billing/undo', () => [subscriptionPath + '/undo', write('POST', {
+        expected_period_end: februaryExpiry,
+        previous: { current_period_end: januaryExpiry, anchor_day: 31, last_renewed_at: null, last_renewed_by: null },
+      })]],
+      ['DELETE /usage/identities/:param/subscription-billing', () => [subscriptionPath, { method: 'DELETE' }]],
       ['POST /usage/identities/:param/stats/reset', () => ['/usage/identities/codex-plus/stats/reset', { method: 'POST' }]],
       ['POST /quota/cache', () => ['/quota/cache', write('POST', { auth_indexes: ['codex-pro20'] })]],
       ['GET /quota/history/:param', () => ['/quota/history/codex-pro20?window_role=primary']],
@@ -387,6 +398,41 @@ describe('demo endpoint contracts', () => {
     expect((await apiClient.fetchKeyAnalysis({ range: '7d' })).timezone).toBe('UTC')
     expect((await apiClient.fetchKeyAnalysisLatency({ range: '7d' })).points.length).toBeGreaterThan(0)
     clientDemo.close()
+  })
+
+  it('exposes simulated subscription edits, renewal, undo and expiry order through the client', async () => {
+    let now = Date.parse('2027-01-30T12:00:00Z')
+    const demo = createDemoTransport(() => now)
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => demo.request(input, init))
+    await apiClient.login(DEMO_PASSWORD)
+
+    const manual = await apiClient.updateUsageIdentitySubscriptionBilling('codex-pro20', monthlySubscription, null)
+    expect(manual.subscription_billing).toMatchObject({
+      current_period_start: '2026-12-31T12:00:00.000Z', current_period_end: januaryExpiry,
+      remind_at: '2027-01-24T12:00:00.000Z', urgent_at: '2027-01-28T12:00:00.000Z',
+    })
+    await expect(apiClient.updateUsageIdentitySubscriptionBilling('codex-pro20', monthlySubscription, null))
+      .rejects.toMatchObject({ status: 409, code: 'subscription_billing_conflict' })
+    await apiClient.updateUsageIdentitySubscriptionBilling('claude-max20', {
+      ...monthlySubscription, auto_renew: true, current_period_end: '2026-12-31 12:00:00',
+    }, null)
+
+    const renewal = await apiClient.renewUsageIdentitySubscriptionBilling('codex-pro20', januaryExpiry)
+    expect(renewal.identity.subscription_billing).toMatchObject({ current_period_end: februaryExpiry, last_renewed_by: 'manual' })
+    const page = await apiClient.fetchUsageIdentitiesPage(undefined, { authType: 1, sort: 'subscription_period_end' })
+    expect(page.identities.slice(0, 2).map(row => row.id)).toEqual(['codex-pro20', 'claude-max20'])
+    expect(page.identities.slice(2).every(row => !row.subscription_billing)).toBe(true)
+    const restored = await apiClient.undoUsageIdentitySubscriptionBillingRenewal('codex-pro20', februaryExpiry, renewal.undo)
+    expect(restored.subscription_billing).toEqual(manual.subscription_billing)
+    await apiClient.clearUsageIdentitySubscriptionBilling('codex-pro20')
+    expect((await apiClient.fetchUsageIdentity('codex-pro20')).subscription_billing).toBeUndefined()
+
+    now = Date.parse('2027-03-01T12:00:00Z')
+    expect((await apiClient.fetchUsageIdentity('claude-max20')).subscription_billing).toMatchObject({
+      current_period_start: februaryExpiry, current_period_end: '2027-03-31T12:00:00.000Z',
+      last_renewed_at: februaryExpiry, last_renewed_by: 'auto',
+    })
+    demo.close()
   })
 
   it.each(['manual', 'scheduled'])('caps Antigravity Ultra consumption on %s refresh', async mode => {

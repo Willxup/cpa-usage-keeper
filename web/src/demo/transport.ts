@@ -2,6 +2,7 @@ import { decodeLiveCursor, DemoData, encodeLiveCursor, LIVE_MAX_CURSOR_AGE_MS, l
 import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent, pricingRuleFields } from './pricing'
 import { createRankingProxy, demoRankingStatus, type RankingFetch } from './ranking'
+import { compareDemoSubscriptionExpiry, demoSubscriptionBillingView, handleDemoSubscriptionBilling, type DemoSubscriptionBilling } from './subscriptionBilling'
 import { DEMO_TIMEZONE } from './timezone'
 import type {
   AuthManagedSessionItem, AuthManagedSessionsResponse, AuthRole, AuthSessionResponse,
@@ -27,7 +28,7 @@ export const DEMO_PASSWORD = 'keeper-demo'
 export const DEMO_API_KEY = 'demo-key-1'
 const AI_PROVIDER_STATUS_SUPPORTED_TYPES = new Set(['codex', 'xai', 'gemini', 'gemini-interactions', 'claude', 'vertex'])
 const AI_PROVIDER_PRIORITY_SUPPORTED_TYPES = new Set([...AI_PROVIDER_STATUS_SUPPORTED_TYPES, 'meta', 'openai'])
-type IdentityState = { alias: string | null; priority: number; disabled: boolean; deleted: boolean; resetAt: number }
+type IdentityState = { alias: string | null; priority: number; disabled: boolean; deleted: boolean; resetAt: number; subscriptionBilling?: DemoSubscriptionBilling }
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 const error = (message: string, status: number) => json({ error: message }, status)
 const iso = (time: number) => new Date(time).toISOString()
@@ -108,6 +109,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     return { id, name: id, alias: state.alias, displayName: state.alias || id, auth_type: authType, auth_type_name: authType === 1 ? 'oauth' : 'apikey',
       identity: id, type: definition.type, provider: definition.provider, prefix: '',
       ...(definition.plan ? { subscription: { provider: definition.provider, plan: definition.plan } } : {}),
+      ...(state.subscriptionBilling ? { subscription_billing: demoSubscriptionBillingView(state.subscriptionBilling, end) } : {}),
       ...(authType === 1 ? { file_name: `${id}.json` } : {}), priority: state.priority, disabled: state.disabled, is_deleted: state.deleted, total_requests: rows.length,
       success_count: rows.filter(e => !e.failed).length, failure_count: rows.filter(e => e.failed).length,
       input_tokens: count(e => e.tokens.input_tokens), output_tokens: count(e => e.tokens.output_tokens), reasoning_tokens: count(e => e.tokens.reasoning_tokens),
@@ -530,15 +532,25 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         if (p.get('active_only') === 'true') rows = rows.filter(i => !i.disabled)
         const counts = [...new Set(rows.map(i => i.type))].map(type => ({ type, count: rows.filter(i => i.type === type).length }))
         if (p.getAll('type').length) rows = rows.filter(i => p.getAll('type').includes(i.type))
-        const sort = p.get('sort'); rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
+        const sort = p.get('sort')
+        if (sort === 'subscription_period_end' && p.get('auth_type') === '1') {
+          rows.sort(compareDemoSubscriptionExpiry)
+        } else {
+          rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
+        }
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
         return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse)
       }
-      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset))?$/.exec(path)
+      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset|subscription-billing(?:\/(?:renew|undo))?))?$/.exec(path)
       if (identityMatch) {
         const id = decodeURIComponent(identityMatch[1]), found = activeIdentity(id)
         if (!found) return error('Identity not found', 404)
         const { state, definition } = found
+        const action = identityMatch[2]
+        if (action?.startsWith('subscription-billing')) {
+          if (definition.authType !== 1) return json({ error: 'Subscription billing is only available for credentials', code: 'subscription_billing_unsupported' }, 409)
+          return handleDemoSubscriptionBilling(state, method, action, body, clock(), () => identity(id)!)
+        }
         if (identityMatch[2] === 'models' && method === 'GET') {
           const rangeParam = (p.get('range') ?? '').trim() || '7d'
           if (rangeParam !== 'today' && rangeParam !== '7d' && rangeParam !== '30d') {
