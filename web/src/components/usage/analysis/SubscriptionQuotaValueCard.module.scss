@@ -1,0 +1,776 @@
+@use '../../../styles/variables' as *;
+@use '../../../styles/mixins' as *;
+
+.card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--keeper-card-padding);
+  overflow-x: clip;
+}
+
+.cardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.cardTitleLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 14px;
+  min-width: 0;
+
+  @include mobile {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}
+
+.titleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.headerHint {
+  flex: 0 1 auto;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: right;
+
+  @include mobile {
+    flex-basis: 100%;
+    max-width: 100%;
+    text-align: left;
+  }
+}
+
+.headerHintWarning {
+  color: #b45309;
+}
+
+.helpTooltipBody {
+  display: grid;
+  gap: 6px;
+  line-height: 1.5;
+
+  p {
+    margin: 0;
+  }
+}
+
+.inlineNotice {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--keeper-notice-warning-border);
+  border-radius: 10px;
+  background: var(--keeper-notice-warning-bg);
+  color: var(--keeper-notice-warning-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 0 0 16px;
+  min-width: 0;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+
+  > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  dt {
+    min-width: 0;
+    max-width: 100%;
+    color: var(--text-secondary);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    margin: 0;
+    min-width: 0;
+    max-width: 100%;
+    color: var(--text-primary);
+    font-size: 18px;
+    font-weight: 800;
+    white-space: nowrap;
+
+    @include mobile {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  @include mobile {
+    gap: 10px 18px;
+
+    .missingValue {
+      white-space: normal;
+    }
+  }
+}
+
+.summaryReturnValue {
+  color: #047857;
+}
+
+.tableSurface {
+  --quota-table-surface-bg: var(--bg-secondary);
+  --quota-table-header-bg: var(--bg-tertiary);
+  --quota-table-row-hover-bg: color-mix(in srgb, var(--bg-tertiary) 52%, var(--bg-secondary));
+  --quota-table-sticky-shadow: 10px 0 16px -14px rgba(15, 23, 42, 0.34);
+
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  padding: 12px 14px;
+  background: var(--quota-table-surface-bg);
+
+  @include mobile {
+    padding: 10px;
+  }
+}
+
+.tableScroller {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
+}
+
+.table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding: 10px 12px;
+    vertical-align: middle;
+    text-align: right;
+
+    @include mobile {
+      padding: 9px 8px;
+    }
+  }
+
+  thead th {
+    padding: 9px 12px;
+    background: var(--quota-table-header-bg);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+
+    @include mobile {
+      padding: 9px 8px;
+    }
+  }
+
+  thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    border-radius: 10px 0 0 10px;
+    text-align: left;
+    transition: box-shadow 0.14s ease;
+  }
+
+  thead th:nth-child(2) {
+    text-align: left;
+  }
+
+  thead th:last-child {
+    border-radius: 0 10px 10px 0;
+  }
+
+  tbody tr {
+    transition: background-color 0.14s ease;
+
+    > th,
+    > td {
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    &:last-child > th,
+    &:last-child > td {
+      border-bottom: 0;
+    }
+
+    &:hover > th,
+    &:hover > td {
+      background: var(--quota-table-row-hover-bg);
+    }
+  }
+}
+
+.tableScroller[data-scrolled='true'] {
+  .table thead th:first-child,
+  .accountStickyCell {
+    box-shadow: var(--quota-table-sticky-shadow);
+  }
+}
+
+.colAccount {
+  min-width: 196px;
+  max-width: 248px;
+
+  @include mobile {
+    min-width: 144px;
+    max-width: 168px;
+  }
+}
+
+.colPlan {
+  min-width: 88px;
+}
+
+.colPerPoint {
+  min-width: 92px;
+}
+
+.colWeek {
+  min-width: 92px;
+}
+
+.colFullMonth {
+  min-width: 94px;
+}
+
+.colUsage {
+  min-width: 128px;
+}
+
+.colActualMonth {
+  min-width: 104px;
+}
+
+.colReturn {
+  min-width: 86px;
+}
+
+.accountStickyCell {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--quota-table-surface-bg);
+  text-align: left !important;
+  font-weight: inherit;
+  max-width: 248px;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+
+  @include mobile {
+    min-width: 144px;
+    max-width: 168px;
+  }
+}
+
+.accountCellInner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+
+  @include mobile {
+    gap: 6px;
+    max-width: 152px;
+  }
+}
+
+.providerIconFrame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--border-color) 85%, transparent);
+  background: var(--bg-primary);
+}
+
+.accountName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.poolChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 20px;
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: $radius-full;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.planCell {
+  text-align: left !important;
+  white-space: nowrap;
+}
+
+// 套餐列采用「上徽章、下月费」紧凑双行排布，显著收窄列宽并保持左边缘视觉对齐。
+.planCellInner {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.planPrice {
+  padding-left: 2px;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// 必须声明在 .returnBadge 之前，确保带 * 的回本胶囊保留完整 $radius-full 圆角。
+.incompleteTarget {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  border-radius: 4px;
+  cursor: default;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.costIncomplete {
+  display: inline;
+  margin-left: 2px;
+  color: #d97706;
+  font-weight: 800;
+}
+
+.returnCell {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.returnBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px 9px;
+  border-radius: $radius-full;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.returnBadgeHigh {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.returnBadgeMedium {
+  border-color: #bae6fd;
+  background: #f0f9ff;
+  color: #0369a1;
+}
+
+.returnBadgeLow {
+  border-color: var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.perPointTrigger {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 2px 2px;
+  border-radius: 0;
+  color: var(--text-primary);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+  border-bottom: 1px dashed color-mix(in srgb, var(--text-tertiary) 55%, transparent);
+
+  &:hover {
+    border-bottom-color: var(--text-secondary);
+  }
+
+  &:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+// 保留满额/周醒目暖红琥珀强调色，所有金额列均无外圈边框。
+.weekValue {
+  color: #b45309;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fullMonthValue {
+  color: color-mix(in srgb, var(--text-primary) 80%, var(--text-secondary));
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.actualMonthValue {
+  color: var(--text-primary);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usageCell {
+  white-space: nowrap;
+}
+
+.usageTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  cursor: default;
+
+  &:hover .usagePercent {
+    border-bottom-color: var(--text-secondary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.usageTrack {
+  display: block;
+  width: 56px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: $radius-full;
+  background: color-mix(in srgb, var(--border-color) 92%, transparent);
+  overflow: hidden;
+}
+
+.usageFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.usageFillHigh {
+  background: #10b981;
+}
+
+.usageFillMedium {
+  background: #3b82f6;
+}
+
+.usageFillLow {
+  background: #94a3b8;
+}
+
+.usagePercent {
+  min-width: 34px;
+  text-align: right;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px dashed color-mix(in srgb, var(--text-tertiary) 55%, transparent);
+}
+
+.usagePendingDash {
+  color: var(--text-tertiary);
+  font-weight: 600;
+  border-bottom: 1px dashed color-mix(in srgb, var(--text-tertiary) 55%, transparent);
+}
+
+.missingValue {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.emptyValue {
+  color: var(--text-tertiary);
+  font-weight: 600;
+}
+
+.emptyState {
+  min-height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border-color);
+  border-radius: 18px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-secondary) 70%, transparent);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  padding: 14px;
+}
+
+// 富文本浮层容器：将周期行 span 规则挂在 .richTooltip 下（优先级 0,2,0），覆盖 PortalTooltip 默认 .tooltip span（0,1,1）的断行样式。
+.richTooltip {
+  max-width: min(360px, calc(100vw - 16px));
+}
+
+.tooltipBody {
+  display: grid;
+  gap: 8px;
+  min-width: 220px;
+}
+
+.tooltipHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tooltipTitle {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.tooltipSubtitle {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltipPoolSection {
+  display: grid;
+  gap: 5px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--border-color) 85%, transparent);
+}
+
+.tooltipPoolHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tooltipPoolTitle {
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltipPoolMeta {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltipList {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tooltipCycleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent);
+}
+
+.tooltipCycleMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.richTooltip .tooltipCycleRange {
+  display: inline;
+  color: var(--text-primary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.richTooltip .tooltipCycleStatus {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: $radius-full;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.richTooltip .tooltipCycleStatusCurrent {
+  border-color: color-mix(in srgb, #3b82f6 38%, var(--border-color));
+  background: color-mix(in srgb, #3b82f6 12%, var(--bg-primary));
+  color: #1d4ed8;
+}
+
+.tooltipCycleValues {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.richTooltip .tooltipCyclePrimary {
+  display: inline;
+  color: var(--text-primary);
+  font-weight: 750;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.richTooltip .tooltipCycleSecondary {
+  display: inline;
+  color: var(--text-secondary);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.tooltipHint {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.tooltipWarning {
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+:global([data-theme='white']) {
+  .tableSurface {
+    --quota-table-header-bg: var(--keeper-surface-subtle);
+    --quota-table-row-hover-bg: color-mix(in srgb, var(--bg-tertiary) 76%, var(--bg-secondary));
+  }
+}
+
+:global([data-theme='dark']) {
+  .headerHintWarning,
+  .tooltipWarning {
+    color: #fbbf24;
+  }
+
+  .summaryReturnValue {
+    color: #6ee7b7;
+  }
+
+  .tableSurface {
+    --quota-table-row-hover-bg: color-mix(in srgb, var(--bg-tertiary) 64%, var(--bg-secondary));
+    --quota-table-sticky-shadow: 10px 0 18px -12px rgba(0, 0, 0, 0.7);
+  }
+
+  .returnBadgeHigh {
+    border-color: rgba(16, 185, 129, 0.36);
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+  }
+
+  .returnBadgeMedium {
+    border-color: rgba(56, 189, 248, 0.34);
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+  }
+
+  .returnBadgeLow {
+    border-color: var(--border-color);
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text-secondary);
+  }
+
+  .weekValue,
+  .costIncomplete {
+    color: #fbbf24;
+  }
+
+  .richTooltip .tooltipCycleStatusCurrent {
+    border-color: rgba(96, 165, 250, 0.42);
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table thead th:first-child,
+  .table tbody tr,
+  .accountStickyCell {
+    transition: none;
+  }
+}

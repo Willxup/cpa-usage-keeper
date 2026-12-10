@@ -920,6 +920,51 @@ export interface AnalysisResponse {
   model_efficiency: AnalysisModelEfficiencyItem[]
 }
 
+export interface SubscriptionQuotaCycleItem {
+  id: number
+  status: 'current' | 'completed' | string
+  effective_started_at: string
+  effective_ended_at: string
+  reset_at: string
+  used_percent: number | null
+  usage_ready: boolean
+  cost_stale: boolean
+  cost_incomplete: boolean
+  settled_points: number
+  tokens_per_point: number | null
+  cost_per_point_usd: number | null
+}
+
+export interface SubscriptionQuotaPoolItem {
+  group_key: string
+  group_label: string
+  usage_ready: boolean
+  cost_stale: boolean
+  cost_incomplete: boolean
+  settled_points: number
+  settled_tokens: number
+  settled_cost_usd: number
+  tokens_per_point: number | null
+  cost_per_point_usd: number | null
+  avg_used_percent: number | null
+  current_used_percent: number | null
+  cycles: SubscriptionQuotaCycleItem[]
+}
+
+export interface SubscriptionQuotaAccountItem {
+  identity_id: string
+  display_name: string
+  provider: string
+  subscription: UsageSubscriptionInfo
+  pools: SubscriptionQuotaPoolItem[]
+}
+
+export interface SubscriptionQuotaAnalysisResponse {
+  generated_at: string
+  timezone: string
+  items: SubscriptionQuotaAccountItem[]
+}
+
 export interface CpaApiKeyDisplayItem {
   sourceType: 'native' | 'plugin'
   accessProvider: string
