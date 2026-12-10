@@ -24,6 +24,8 @@ type SubscriptionBillingInput struct {
 	Interval      SubscriptionBillingInterval
 	IntervalCount int
 	PeriodEnd     time.Time
+	// ExpectedPeriodEnd 是编辑框打开时看到的到期时间（已顺延的值），为空表示打开时未设置订阅。
+	ExpectedPeriodEnd *time.Time
 }
 
 // SubscriptionBillingSnapshot 是续订前的可恢复状态，撤销时由前端原样提交。
@@ -102,19 +104,30 @@ func (s *usageIdentityService) SetUsageIdentitySubscriptionBilling(ctx context.C
 	if err != nil {
 		return entities.UsageIdentity{}, err
 	}
-	// 编辑只改设置本身，上次续订记录仍由续订按钮和自动顺延维护。
-	// 读取时自动续订只在响应里顺延，先按同一时钟顺延库内旧值，保留用户已经看到的自动续订记录。
-	if existing, ok := SubscriptionBillingOf(current); ok {
-		existing, _ = RollForwardSubscriptionBilling(existing, s.now())
-		billing.LastRenewedAt = existing.LastRenewedAt
-		billing.LastRenewedBy = existing.LastRenewedBy
-		// 月/年周期的到期日仍是原锚点截断后的那天（如锚点 31 日、到期 2 月 28 日）时沿用原锚点，
-		// 只改续订方式或周期不会让月底订阅漂成 28 日。锚点只在服务端维护，日周期不使用锚点，不沿用。
-		if existing.Interval != SubscriptionBillingIntervalDay && billing.Interval != SubscriptionBillingIntervalDay && subscriptionBillingAnchorFits(existing.AnchorDay, billing.PeriodEnd) {
-			billing.AnchorDay = existing.AnchorDay
+	// 多位管理员同时编辑时，编辑框打开后的状态可能已被他人续订、修改、清除或首次设置；
+	// 与打开时看到的不一致就返回冲突，旧草稿不覆盖对方的结果。
+	stored, ok := SubscriptionBillingOf(current)
+	if !ok {
+		if input.ExpectedPeriodEnd != nil {
+			return entities.UsageIdentity{}, ErrSubscriptionBillingConflict
 		}
+		return s.writeSubscriptionBilling(ctx, id, &billing, nil)
 	}
-	return s.writeSubscriptionBilling(ctx, id, &billing, nil)
+	// 读取时自动续订只在响应里顺延，这里按同一时钟顺延库内旧值，得到用户在页面上看到的状态。
+	visible, _ := RollForwardSubscriptionBilling(stored, s.now())
+	if input.ExpectedPeriodEnd == nil || !visible.PeriodEnd.Equal(*input.ExpectedPeriodEnd) {
+		return entities.UsageIdentity{}, ErrSubscriptionBillingConflict
+	}
+	// 编辑只改设置本身，上次续订记录（包括页面已显示的自动续订）仍由续订按钮和自动顺延维护。
+	billing.LastRenewedAt = visible.LastRenewedAt
+	billing.LastRenewedBy = visible.LastRenewedBy
+	// 月/年周期的到期日仍是原锚点截断后的那天（如锚点 31 日、到期 2 月 28 日）时沿用原锚点，
+	// 只改续订方式或周期不会让月底订阅漂成 28 日。锚点只在服务端维护，日周期不使用锚点，不沿用。
+	if visible.Interval != SubscriptionBillingIntervalDay && billing.Interval != SubscriptionBillingIntervalDay && subscriptionBillingAnchorFits(visible.AnchorDay, billing.PeriodEnd) {
+		billing.AnchorDay = visible.AnchorDay
+	}
+	// 按读到的库内到期时间条件写入，读写之间有人续订或修改时同样返回冲突。
+	return s.writeSubscriptionBilling(ctx, id, &billing, &stored.PeriodEnd)
 }
 
 func (s *usageIdentityService) ClearUsageIdentitySubscriptionBilling(ctx context.Context, id int64) (entities.UsageIdentity, error) {

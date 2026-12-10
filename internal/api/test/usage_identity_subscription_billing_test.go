@@ -155,7 +155,7 @@ func TestSubscriptionBillingPutValidatesAndKeepsRenewalHistory(t *testing.T) {
 		entities.UsageIdentity{ID: 3, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auth-3", Name: "Deleted", Type: "codex", IsDeleted: true},
 	)
 	router := subscriptionBillingRouterAt(db, time.Date(2026, 12, 5, 18, 20, 0, 0, time.Local))
-	valid := `{"auto_renew":true,"interval":"day","interval_count":28,"current_period_end":"2026-12-30 00:00:00"}`
+	valid := fmt.Sprintf(`{"auto_renew":true,"interval":"day","interval_count":28,"current_period_end":"2026-12-30 00:00:00","expected_period_end":%q}`, oldEnd.Format(time.RFC3339Nano))
 
 	status, body := readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing", valid)
 	if status != http.StatusOK {
@@ -213,7 +213,8 @@ func TestSubscriptionBillingPutKeepsDisplayedAutoRenewal(t *testing.T) {
 
 	// 只把续订方式改为手动，到期时间沿用页面上看到的顺延结果。
 	status, body = readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing",
-		`{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2026-12-11 09:00:00"}`)
+		fmt.Sprintf(`{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2026-12-11 09:00:00","expected_period_end":%q}`,
+			time.Date(2026, 12, 11, 9, 0, 0, 0, time.Local).Format(time.RFC3339Nano)))
 	if status != http.StatusOK {
 		t.Fatalf("put status %d: %+v", status, body)
 	}
@@ -249,8 +250,9 @@ func TestSubscriptionBillingPutKeepsMonthEndAnchor(t *testing.T) {
 		},
 	)
 	router := subscriptionBillingRouterAt(db, time.Date(2026, 12, 6, 9, 0, 0, 0, time.Local))
-	put := func(id int, body string) {
+	put := func(id int, end string, expected time.Time) {
 		t.Helper()
+		body := fmt.Sprintf(`{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":%q,"expected_period_end":%q}`, end, expected.Format(time.RFC3339Nano))
 		if status, response := readSubscriptionBillingJSON(t, router, http.MethodPut, fmt.Sprintf("/api/v1/usage/identities/%d/subscription-billing", id), body); status != http.StatusOK {
 			t.Fatalf("put %d status %d: %+v", id, status, response)
 		}
@@ -265,7 +267,7 @@ func TestSubscriptionBillingPutKeepsMonthEndAnchor(t *testing.T) {
 	}
 
 	// 只改续订方式：2 月 28 日仍是锚点 31 日截断后的那天，沿用锚点，之后续订回到 3 月 31 日。
-	put(1, `{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2027-02-28 10:00:00"}`)
+	put(1, "2027-02-28 10:00:00", monthEnd)
 	status, body := readSubscriptionBillingJSON(t, router, http.MethodPost, "/api/v1/usage/identities/1/subscription-billing/renew",
 		fmt.Sprintf(`{"expected_period_end":%q}`, monthEnd.Format(time.RFC3339Nano)))
 	if status != http.StatusOK {
@@ -274,14 +276,72 @@ func TestSubscriptionBillingPutKeepsMonthEndAnchor(t *testing.T) {
 	assertResponseTime(t, "renewed end", billingField(t, body["identity"].(map[string]any))["current_period_end"], time.Date(2027, 3, 31, 10, 0, 0, 0, time.Local))
 
 	// 用户另选的日期不是原锚点截断出的那天时，以新日期的日号为锚点。
-	put(1, `{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2027-03-28 10:00:00"}`)
+	put(1, "2027-03-28 10:00:00", time.Date(2027, 3, 31, 10, 0, 0, 0, time.Local))
 	if anchor := storedAnchor(1); anchor != 28 {
 		t.Fatalf("picked date anchor = %d, want 28", anchor)
 	}
 	// 日周期的锚点不随续订更新，改成月付时不沿用旧锚点，以当前到期日的日号为准。
-	put(2, `{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":"2026-12-14 10:00:00"}`)
+	put(2, "2026-12-14 10:00:00", weekly)
 	if anchor := storedAnchor(2); anchor != 14 {
 		t.Fatalf("day cycle switched to month anchor = %d, want 14", anchor)
+	}
+}
+
+func TestSubscriptionBillingPutRejectsStaleExpiry(t *testing.T) {
+	db := openAPITestDatabase(t)
+	openedEnd := time.Date(2026, 12, 23, 18, 20, 0, 0, time.Local)
+	seedSubscriptionBillingAPIRows(t, db, entities.UsageIdentity{
+		ID: 1, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "shared", Name: "shared", Type: "codex",
+		SubscriptionBillingAutoRenew: ptrOf(false), SubscriptionBillingInterval: ptrOf("month"), SubscriptionBillingIntervalCount: ptrOf(1),
+		SubscriptionBillingAnchorDay: ptrOf(23), SubscriptionBillingPeriodEnd: &openedEnd,
+	})
+	router := subscriptionBillingRouterAt(db, time.Date(2026, 12, 20, 9, 0, 0, 0, time.Local))
+	put := func(expected time.Time) (int, map[string]any) {
+		return readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing",
+			fmt.Sprintf(`{"auto_renew":true,"interval":"month","interval_count":1,"current_period_end":"2026-12-23 18:20:00","expected_period_end":%q}`, expected.Format(time.RFC3339Nano)))
+	}
+
+	// 管理员 A 打开编辑框后，管理员 B 续订到 1 月 23 日。
+	if status, body := readSubscriptionBillingJSON(t, router, http.MethodPost, "/api/v1/usage/identities/1/subscription-billing/renew",
+		fmt.Sprintf(`{"expected_period_end":%q}`, openedEnd.Format(time.RFC3339Nano))); status != http.StatusOK {
+		t.Fatalf("renew status %d: %+v", status, body)
+	}
+	// A 按打开时的 12 月 23 日保存：返回冲突，不把 B 的续订改回去。
+	if status, body := put(openedEnd); status != http.StatusConflict || body["code"] != "subscription_billing_conflict" {
+		t.Fatalf("stale put status = %d (%+v), want conflict", status, body)
+	}
+	var stored entities.UsageIdentity
+	if err := db.First(&stored, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !stored.SubscriptionBillingPeriodEnd.Equal(time.Date(2027, 1, 23, 18, 20, 0, 0, time.Local)) {
+		t.Fatalf("stored period end = %v, want the renewal to survive", stored.SubscriptionBillingPeriodEnd)
+	}
+	// 基于最新到期时间保存时照常写入。
+	if status, body := put(time.Date(2027, 1, 23, 18, 20, 0, 0, time.Local)); status != http.StatusOK {
+		t.Fatalf("fresh put status %d: %+v", status, body)
+	}
+	// 他人清除订阅后，基于旧状态的保存同样冲突。
+	if status, _ := readSubscriptionBillingJSON(t, router, http.MethodDelete, "/api/v1/usage/identities/1/subscription-billing", ""); status != http.StatusOK {
+		t.Fatalf("delete status %d", status)
+	}
+	if status, _ := put(openedEnd); status != http.StatusConflict {
+		t.Fatalf("put after clear status = %d, want conflict", status)
+	}
+
+	// 两位管理员都在未设置时打开编辑框：先保存的成功，后保存的草稿基于“未设置”，返回冲突而不覆盖。
+	firstTime := `{"auto_renew":false,"interval":"month","interval_count":1,"current_period_end":%q,"expected_period_end":null}`
+	if status, body := readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing", fmt.Sprintf(firstTime, "2027-01-31 09:00:00")); status != http.StatusOK {
+		t.Fatalf("first-time put status %d: %+v", status, body)
+	}
+	if status, body := readSubscriptionBillingJSON(t, router, http.MethodPut, "/api/v1/usage/identities/1/subscription-billing", fmt.Sprintf(firstTime, "2027-01-10 09:00:00")); status != http.StatusConflict || body["code"] != "subscription_billing_conflict" {
+		t.Fatalf("second first-time put status = %d (%+v), want conflict", status, body)
+	}
+	if err := db.First(&stored, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !stored.SubscriptionBillingPeriodEnd.Equal(time.Date(2027, 1, 31, 9, 0, 0, 0, time.Local)) {
+		t.Fatalf("stored period end = %v, want the first save to survive", stored.SubscriptionBillingPeriodEnd)
 	}
 }
 

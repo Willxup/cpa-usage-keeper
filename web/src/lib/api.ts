@@ -749,11 +749,12 @@ export async function updateUsageIdentityAlias(id: string, alias: string | null)
   return response.json()
 }
 
-export async function updateUsageIdentitySubscriptionBilling(id: string, input: UsageSubscriptionBillingInput): Promise<UsageIdentity> {
+/** expectedPeriodEnd 是编辑框打开时看到的到期时间，未设置时为 null；与当前不一致时后端返回 409。 */
+export async function updateUsageIdentitySubscriptionBilling(id: string, input: UsageSubscriptionBillingInput, expectedPeriodEnd: string | null): Promise<UsageIdentity> {
   const response = await apiFetch(apiPath(`/usage/identities/${encodeURIComponent(id)}/subscription-billing`), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, expected_period_end: expectedPeriodEnd }),
   })
   if (!response.ok) {
     await parseApiError(response, `Failed to update subscription: ${response.status}`)

@@ -263,7 +263,7 @@ describe('credential subscription editor', () => {
     expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-12')
     await act(async () => document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-12-31"]')!.click())
     await act(async () => button('save').click())
-    expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: { auto_renew: false, interval: 'month', interval_count: 1, current_period_end: '2026-12-31 00:00:00' } }]])
+    expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: { auto_renew: false, interval: 'month', interval_count: 1, current_period_end: '2026-12-31 00:00:00' }, expectedPeriodEnd: null }]])
   })
 
   it('bumps the draft by one cycle, restarting from now when it already expired', async () => {
@@ -318,7 +318,7 @@ describe('credential subscription editor', () => {
     await change(days, '28')
     await act(async () => pill('usage_stats.credentials_subscription_billing_mode_auto').click())
     await act(async () => button('save').click())
-    expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: { auto_renew: true, interval: 'day', interval_count: 28, current_period_end: '2026-12-23 18:20:00' } }]])
+    expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: { auto_renew: true, interval: 'day', interval_count: 28, current_period_end: '2026-12-23 18:20:00' }, expectedPeriodEnd: billing.current_period_end }]])
   })
 
   it('clears the subscription and explains conflicts from another tab', async () => {

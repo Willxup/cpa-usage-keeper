@@ -48,6 +48,8 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
     subscription_billing: subscriptionBillingDraftInput(subscriptionBillingDraftOf(identity.subscription_billing)) ?? null,
   })
   const [subscriptionDraft, setSubscriptionDraft] = useState(() => subscriptionBillingDraftOf(identity.subscription_billing))
+  // 草稿所依据的到期时间（未设置为 null）；保存时带回，他人已续订、修改或首次设置时后端拒绝，旧草稿不会覆盖对方的结果。
+  const [subscriptionExpectedPeriodEnd] = useState(() => identity.subscription_billing?.current_period_end ?? null)
   const [alias, setAlias] = useState(saved.alias)
   const [priority, setPriority] = useState(String(saved.priority))
   const [enabled, setEnabled] = useState(!saved.disabled)
@@ -82,7 +84,7 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
     if (alias.trim() !== saved.alias.trim()) changes.push({ field: 'alias', value: alias.trim() })
     if (parsedPriority !== saved.priority) changes.push({ field: 'priority', value: parsedPriority })
     if (statusSupported && !enabled !== saved.disabled) changes.push({ field: 'disabled', value: !enabled })
-    if (subscriptionDirty && subscriptionInput !== undefined) changes.push({ field: 'subscription_billing', value: subscriptionInput })
+    if (subscriptionDirty && subscriptionInput !== undefined) changes.push({ field: 'subscription_billing', value: subscriptionInput, expectedPeriodEnd: subscriptionInput ? subscriptionExpectedPeriodEnd : undefined })
     busyRef.current = true
     setSaving(true)
     setError('')

@@ -4,7 +4,7 @@ import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
-import { ApiError, renewUsageIdentitySubscriptionBilling, undoUsageIdentitySubscriptionBillingRenewal } from '@/lib/api'
+import { ApiError, renewUsageIdentitySubscriptionBilling, undoUsageIdentitySubscriptionBillingRenewal, updateUsageIdentitySubscriptionBilling } from '@/lib/api'
 import type { UsageIdentity, UsageSubscriptionBilling } from '@/lib/types'
 import { SUBSCRIPTION_RENEW_UNDO_WINDOW_MS } from '../CredentialSubscriptionTimer'
 import { useCredentialMutations } from '../useCredentialMutations'
@@ -15,6 +15,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/api')>(),
   renewUsageIdentitySubscriptionBilling: vi.fn(),
   undoUsageIdentitySubscriptionBillingRenewal: vi.fn(),
+  updateUsageIdentitySubscriptionBilling: vi.fn(),
 }))
 
 const billing: UsageSubscriptionBilling = {
@@ -88,6 +89,20 @@ describe('useCredentialMutations subscription renewal', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('saves editor changes against the expiry it was opened with and reloads on conflicts', async () => {
+    const input = { auto_renew: true, interval: 'month' as const, interval_count: 1, current_period_end: '2026-12-23 18:20:00' }
+    vi.mocked(updateUsageIdentitySubscriptionBilling).mockResolvedValueOnce(renewedIdentity)
+    await mutations().saveCredentialField('credential', '7', 'auth-7', { field: 'subscription_billing', value: input, expectedPeriodEnd: billing.current_period_end })
+    expect(updateUsageIdentitySubscriptionBilling).toHaveBeenCalledWith('7', input, billing.current_period_end)
+    expect(refreshCredentialPages).toHaveBeenCalledTimes(1)
+
+    // 他人已续订：保存被拒，列表重新拉取，错误交给编辑框提示。
+    const conflict = new ApiError('subscription billing changed', 409, 'subscription_billing_conflict')
+    vi.mocked(updateUsageIdentitySubscriptionBilling).mockRejectedValueOnce(conflict)
+    await expect(mutations().saveCredentialField('credential', '7', 'auth-7', { field: 'subscription_billing', value: input, expectedPeriodEnd: billing.current_period_end })).rejects.toBe(conflict)
+    expect(refreshCredentialPages).toHaveBeenCalledTimes(2)
   })
 
   it('refreshes stale rows on conflicts and keeps other failures local', async () => {

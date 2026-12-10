@@ -111,7 +111,8 @@ export type CredentialEditChange =
   | { field: 'priority'; value: number }
   | { field: 'disabled'; value: boolean }
   /** null 表示清除订阅信息。 */
-  | { field: 'subscription_billing'; value: UsageSubscriptionBillingInput | null }
+  /** expectedPeriodEnd 是编辑框打开时看到的到期时间（未设置为 null），用于多人同时管理时的冲突检查。 */
+  | { field: 'subscription_billing'; value: UsageSubscriptionBillingInput | null; expectedPeriodEnd?: string | null }
 
 export interface CredentialIdentityGroups {
   credentials: UsageIdentity[]

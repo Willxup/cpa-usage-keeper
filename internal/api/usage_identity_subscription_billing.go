@@ -17,6 +17,8 @@ type subscriptionBillingRequest struct {
 	Interval         *string `json:"interval"`
 	IntervalCount    *int    `json:"interval_count"`
 	CurrentPeriodEnd *string `json:"current_period_end"`
+	// ExpectedPeriodEnd 是编辑框打开时看到的到期时间，未设置订阅时为 null；与当前不一致时返回冲突。
+	ExpectedPeriodEnd *time.Time `json:"expected_period_end"`
 }
 
 type subscriptionBillingRenewRequest struct {
@@ -124,10 +126,11 @@ func parseSubscriptionBillingRequest(c *gin.Context) (service.SubscriptionBillin
 		return service.SubscriptionBillingInput{}, false
 	}
 	return service.SubscriptionBillingInput{
-		AutoRenew:     *payload.AutoRenew,
-		Interval:      service.SubscriptionBillingInterval(strings.TrimSpace(*payload.Interval)),
-		IntervalCount: *payload.IntervalCount,
-		PeriodEnd:     periodEnd,
+		AutoRenew:         *payload.AutoRenew,
+		Interval:          service.SubscriptionBillingInterval(strings.TrimSpace(*payload.Interval)),
+		IntervalCount:     *payload.IntervalCount,
+		PeriodEnd:         periodEnd,
+		ExpectedPeriodEnd: payload.ExpectedPeriodEnd,
 	}, true
 }
 
