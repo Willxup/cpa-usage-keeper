@@ -1563,10 +1563,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     setCredentialDetailSelection((current) => current?.row.identity.id === id ? updateCredentialDetailStats(current, updated) : current);
   }, [credentialsData]);
 
-  // 抽屉内续订或撤销后，列表行已就地替换；再按 ID 读取一次详情，覆盖凭证不在当前分页时的快照。
+  // 抽屉内续订或撤销结束后（包括被他人改过而返回冲突），再按 ID 读取一次详情，覆盖凭证不在当前分页时的快照。
   const handleCredentialDetailSubscriptionRenew = useCallback(async (identity: UsageIdentity) => {
     const renewal = await credentialsData.renewCredentialSubscription(identity);
-    if (renewal) void refreshCredentialDetail();
+    void refreshCredentialDetail();
     return renewal;
   }, [credentialsData, refreshCredentialDetail]);
 

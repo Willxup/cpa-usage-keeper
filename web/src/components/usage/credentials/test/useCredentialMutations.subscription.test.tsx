@@ -53,18 +53,19 @@ describe('useCredentialMutations subscription renewal', () => {
     vi.clearAllMocks()
   })
 
-  it('renews against the visible period end and replaces only the row', async () => {
+  it('renews against the visible period end, replaces the row and reloads the page', async () => {
     vi.mocked(renewUsageIdentitySubscriptionBilling).mockResolvedValue({ identity: renewedIdentity, undo: previous })
 
     const renewal = await mutations().renewCredentialSubscription(identity)
 
     expect(renewUsageIdentitySubscriptionBilling).toHaveBeenCalledWith('7', billing.current_period_end)
     expect(replaceUsageIdentity).toHaveBeenCalledWith(renewedIdentity)
-    expect(refreshCredentialPages).not.toHaveBeenCalled()
+    // 与编辑保存一致，写入后按当前页码、筛选和排序重新拉取。
+    expect(refreshCredentialPages).toHaveBeenCalledTimes(1)
     expect(renewal).toEqual({ expectedPeriodEnd: '2027-01-23T18:20:00+08:00', previous })
   })
 
-  it('keeps each renewal undoable for the undo window at page level', async () => {
+  it('keeps each renewal undoable for five seconds at page level', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       vi.mocked(renewUsageIdentitySubscriptionBilling).mockResolvedValue({ identity: renewedIdentity, undo: previous })
@@ -78,9 +79,12 @@ describe('useCredentialMutations subscription renewal', () => {
       await act(async () => vi.advanceTimersByTime(1))
       expect(mutations().subscriptionRenewals['7']).toBeUndefined()
 
+      // 撤销同样结束窗口。
       await act(async () => { renewal = await mutations().renewCredentialSubscription(identity) })
       await act(async () => mutations().undoCredentialSubscriptionRenewal(renewedIdentity, renewal!))
       expect(mutations().subscriptionRenewals['7']).toBeUndefined()
+      // 只有两次续订和一次撤销重新拉取，窗口到期本身不触发刷新。
+      expect(refreshCredentialPages).toHaveBeenCalledTimes(3)
     } finally {
       vi.useRealTimers()
     }
@@ -105,9 +109,11 @@ describe('useCredentialMutations subscription renewal', () => {
     expect(undoUsageIdentitySubscriptionBillingRenewal).toHaveBeenCalledWith('7', renewal.expectedPeriodEnd, previous)
     expect(replaceUsageIdentity).toHaveBeenCalledWith(identity)
 
+    expect(refreshCredentialPages).toHaveBeenCalledTimes(1)
+
     vi.mocked(undoUsageIdentitySubscriptionBillingRenewal).mockRejectedValueOnce(new ApiError('subscription billing changed', 409, 'subscription_billing_conflict'))
     await mutations().undoCredentialSubscriptionRenewal(renewedIdentity, renewal)
     expect(onNotice).toHaveBeenLastCalledWith('error', i18n.t('usage_stats.credentials_subscription_billing_conflict'))
-    expect(refreshCredentialPages).toHaveBeenCalledTimes(1)
+    expect(refreshCredentialPages).toHaveBeenCalledTimes(2)
   })
 })

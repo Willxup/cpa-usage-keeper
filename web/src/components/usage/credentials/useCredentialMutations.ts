@@ -191,10 +191,11 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
     const billing = identity.subscription_billing
     if (!billing) return null
     try {
-      // 带上当前看到的到期时间，双击或多个标签页同时续订时只有第一次生效。
+      // 带上当前看到的到期时间，双击或多人同时续订时只有第一次生效。
       const result = await renewUsageIdentitySubscriptionBilling(identity.id, billing.current_period_end)
-      // 只替换本行，不立即重新拉取分页，撤销窗口内行位置保持不动。
+      // 与编辑保存一致：先替换本行，再按当前页码、筛选和排序重新拉取（同时作废在途的旧列表请求）。
       replaceUsageIdentity(result.identity)
+      void refreshCredentialPagesRef.current()
       const renewedEnd = result.identity.subscription_billing?.current_period_end
       if (!renewedEnd) return null
       const renewal = { expectedPeriodEnd: renewedEnd, previous: result.undo }
@@ -211,6 +212,7 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
   const undoCredentialSubscriptionRenewal = useCallback(async (identity: UsageIdentity, renewal: SubscriptionRenewal) => {
     try {
       replaceUsageIdentity(await undoUsageIdentitySubscriptionBillingRenewal(identity.id, renewal.expectedPeriodEnd, renewal.previous))
+      void refreshCredentialPagesRef.current()
     } catch (error) {
       await handleSubscriptionFailure(error, 'usage_stats.credentials_subscription_billing_undo_failed')
     } finally {
