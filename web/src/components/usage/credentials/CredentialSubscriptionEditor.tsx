@@ -69,11 +69,13 @@ interface CredentialSubscriptionEditorProps {
   draft: SubscriptionBillingDraft
   onChange: (draft: SubscriptionBillingDraft) => void
   disabled: boolean
+  /** 保存因自定义天数无效被拦下后为 true，此时空的天数框也标红。 */
+  showCycleError?: boolean
   timeZone?: string
   locale?: string
 }
 
-export function CredentialSubscriptionEditor({ draft, onChange, disabled, timeZone, locale }: CredentialSubscriptionEditorProps) {
+export function CredentialSubscriptionEditor({ draft, onChange, disabled, showCycleError = false, timeZone, locale }: CredentialSubscriptionEditorProps) {
   const { t } = useTranslation()
   const renewalLabelId = useId()
   const cycleLabelId = useId()
@@ -129,7 +131,7 @@ export function CredentialSubscriptionEditor({ draft, onChange, disabled, timeZo
                 inputMode="numeric"
                 value={draft.customDays}
                 aria-label={t('usage_stats.credentials_subscription_billing_custom_days_label')}
-                invalid={cycle === null}
+                invalid={cycle === null && (showCycleError || draft.customDays.trim() !== '')}
                 onChange={(event) => onChange({ ...draft, customDays: event.target.value })}
               />
               <span>{t('usage_stats.credentials_subscription_billing_custom_days_suffix')}</span>

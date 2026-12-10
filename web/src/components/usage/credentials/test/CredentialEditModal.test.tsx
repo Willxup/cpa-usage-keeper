@@ -293,13 +293,27 @@ describe('credential subscription editor', () => {
 
   it('rejects invalid custom days, then saves a custom cycle and auto-renew', async () => {
     const save = vi.fn(async () => undefined)
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined)
     await render(billedSelection(), save)
     await act(async () => pill('usage_stats.credentials_subscription_billing_cycle_custom').click())
     const days = document.querySelector<HTMLInputElement>('input[aria-label="usage_stats.credentials_subscription_billing_custom_days_label"]')!
-    await change(days, '0')
+    // 刚切到自定义、还没填写时不标红；提交被拦下后再标出。
+    expect(days.getAttribute('aria-invalid')).not.toBe('true')
     await act(async () => button('save').click())
     expect(save).not.toHaveBeenCalled()
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('credentials_subscription_billing_invalid_cycle')
+    expect(days.getAttribute('aria-invalid')).toBe('true')
+    const alert = document.querySelector('[role="alert"]')!
+    expect(alert.textContent).toContain('credentials_subscription_billing_invalid_cycle')
+    // 提示在表单底部，出现时滚进可视区。
+    expect(scrollIntoView.mock.contexts.some((element) => (element as Element).contains(alert))).toBe(true)
+    scrollIntoView.mockRestore()
+
+    // 改动草稿后天数报错随之清除。
+    await change(days, '0')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => button('save').click())
+    expect(save).not.toHaveBeenCalled()
+    expect(days.getAttribute('aria-invalid')).toBe('true')
 
     await change(days, '28')
     await act(async () => pill('usage_stats.credentials_subscription_billing_mode_auto').click())

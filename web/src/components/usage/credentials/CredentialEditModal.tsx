@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialEnterSave } from './useCredentialEnterSave'
 import { Modal } from '@/components/ui/Modal'
@@ -54,7 +54,14 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [partial, setPartial] = useState(false)
+  // 自定义天数刚切换出来时先不标红，提交被拦下后再标出问题字段。
+  const [cycleSubmitRejected, setCycleSubmitRejected] = useState(false)
   const busyRef = useRef(false)
+  const errorRef = useRef<HTMLDivElement | null>(null)
+  // 错误提示在表单最底部；手机宽度或日期面板展开时可能在可视区外，出现时滚进可视区。
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
   const statusSupported = selection.kind === 'credential' || isCredentialStatusToggleSupported(identity.type)
   const readOnly = Boolean(identity.is_deleted)
   const parsedPriority = parseCredentialPriority(priority)
@@ -66,7 +73,11 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
   const save = async () => {
     if (busyRef.current || readOnly || !dirty) return
     if (parsedPriority === null) { setError(t('usage_stats.credentials_priority_invalid')); return }
-    if (subscriptionDirty && subscriptionInput === undefined) { setError(t('usage_stats.credentials_subscription_billing_invalid_cycle')); return }
+    if (subscriptionDirty && subscriptionInput === undefined) {
+      setCycleSubmitRejected(true)
+      setError(t('usage_stats.credentials_subscription_billing_invalid_cycle'))
+      return
+    }
     const changes: CredentialEditChange[] = []
     if (alias.trim() !== saved.alias.trim()) changes.push({ field: 'alias', value: alias.trim() })
     if (parsedPriority !== saved.priority) changes.push({ field: 'priority', value: parsedPriority })
@@ -137,14 +148,19 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
         {subscriptionSupported && (
           <CredentialSubscriptionEditor
             draft={subscriptionDraft}
-            onChange={setSubscriptionDraft}
+            onChange={(draft) => {
+              setSubscriptionDraft(draft)
+              // 改动草稿后，天数校验的报错随之清除；其他错误（如保存冲突）保留到下次保存。
+              if (cycleSubmitRejected) { setCycleSubmitRejected(false); setError('') }
+            }}
+            showCycleError={cycleSubmitRejected}
             disabled={saving || readOnly}
             timeZone={timeZone}
             locale={i18n.language}
           />
         )}
         {partial && <InlineNotice variant="warning" role="status">{t('usage_stats.credentials_edit_partial')}</InlineNotice>}
-        {error && <InlineNotice variant="danger" role="alert">{error}</InlineNotice>}
+        {error && <div ref={errorRef}><InlineNotice variant="danger" role="alert">{error}</InlineNotice></div>}
       </form>
     </Modal>
   )
