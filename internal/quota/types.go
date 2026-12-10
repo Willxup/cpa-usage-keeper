@@ -6,6 +6,7 @@ import (
 
 	"cpa-usage-keeper/internal/cpa/dto/apicall"
 	"cpa-usage-keeper/internal/entities"
+	repositorydto "cpa-usage-keeper/internal/repository/dto"
 )
 
 type ManagementAPICaller interface {
@@ -53,12 +54,7 @@ type QuotaWindow struct {
 	Seconds  *int64   `json:"seconds,omitempty"`
 }
 
-type SubscriptionInfo struct {
-	Provider string `json:"provider"`
-	Plan     string `json:"plan"`
-	TierID   string `json:"tierId,omitempty"`
-	TierName string `json:"tierName,omitempty"`
-}
+type SubscriptionInfo = repositorydto.SubscriptionInfo
 
 // QuotaUsageBreakdown 表示共享额度的使用构成，不是独立限额。
 type QuotaUsageBreakdown struct {

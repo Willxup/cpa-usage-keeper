@@ -48,6 +48,7 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 		{"comparisons", http.MethodGet, "/usage/overview/comparisons", admin},
 		{"realtime", http.MethodGet, "/usage/overview/realtime", admin},
 		{"analysis", http.MethodGet, "/usage/analysis", admin},
+		{"subscription quota analysis", http.MethodGet, "/usage/analysis/subscription-quotas", admin},
 		{"identity models", http.MethodGet, "/usage/identities/1/models", admin},
 		{"events", http.MethodGet, "/usage/events", admin},
 		{"CSV export", http.MethodGet, "/usage/events/export?format=csv", admin},
@@ -99,11 +100,13 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 			}
 		})
 	}
-	if response := serveCostReadGateRequest(router, http.MethodGet, basePath+"/api/v1/usage/overview", nil); response.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated request saw gate before auth: %d %s", response.Code, response.Body.String())
-	}
-	if response := serveCostReadGateRequest(router, http.MethodGet, basePath+"/api/v1/usage/overview", viewer); response.Code != http.StatusForbidden {
-		t.Fatalf("viewer reached admin cost gate: %d %s", response.Code, response.Body.String())
+	for _, path := range []string{"/usage/overview", "/usage/analysis/subscription-quotas"} {
+		if response := serveCostReadGateRequest(router, http.MethodGet, basePath+"/api/v1"+path, nil); response.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated %s request saw gate before auth: %d %s", path, response.Code, response.Body.String())
+		}
+		if response := serveCostReadGateRequest(router, http.MethodGet, basePath+"/api/v1"+path, viewer); response.Code != http.StatusForbidden {
+			t.Fatalf("viewer reached admin cost gate for %s: %d %s", path, response.Code, response.Body.String())
+		}
 	}
 	if response := serveCostReadGateRequest(router, http.MethodGet, basePath+"/api/v1/key-overview", admin); response.Code != http.StatusForbidden {
 		t.Fatalf("admin reached viewer cost gate: %d %s", response.Code, response.Body.String())
