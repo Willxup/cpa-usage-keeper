@@ -28,11 +28,13 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
   const { t, i18n } = useTranslation()
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // 入口在另一个仍打开的弹层（例如详情抽屉）里时，入口随保存卸载后焦点留在该弹层，不落到被遮住的页面。
+    const openerDialog = opener?.closest<HTMLElement>('[role="dialog"][aria-modal="true"]') ?? null
     const fallback = fallbackFocusRef?.current
     // 在公共 Modal 转移焦点之前记住入口；等卸载所在的提交完成后再判断入口是否仍存在。
     return () => {
       queueMicrotask(() => {
-        const target = opener?.isConnected ? opener : fallback?.isConnected ? fallback : null
+        const target = opener?.isConnected ? opener : openerDialog?.isConnected ? openerDialog : fallback?.isConnected ? fallback : null
         target?.focus()
       })
     }

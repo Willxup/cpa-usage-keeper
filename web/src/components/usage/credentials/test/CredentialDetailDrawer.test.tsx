@@ -562,6 +562,39 @@ describe('CredentialDetailDrawer', () => {
     expect(document.activeElement).toBe(edit)
   })
 
+  it('keeps focus in the drawer when saving the editor removes its entry button', async () => {
+    // 页面层的备用焦点在抽屉背后。
+    const fallback = document.createElement('button')
+    document.body.appendChild(fallback)
+    const fallbackRef = { current: fallback }
+    function Harness() {
+      const [identity, setIdentity] = useState(billedIdentity())
+      const [editing, setEditing] = useState(false)
+      const drawerSelection: CredentialDetailSelection = { kind: 'credential', row: { ...credentialRow, identity } }
+      // 清除订阅后订阅区块和“编辑”入口一起卸载。
+      return <>
+        {editing && <CredentialEditModal selection={drawerSelection} fallbackFocusRef={fallbackRef} onClose={() => setEditing(false)} onSaved={() => setEditing(false)}
+          onSaveField={async () => setIdentity((current) => ({ ...current, subscription_billing: null }))} />}
+        <CredentialDetailDrawer open selection={drawerSelection} onClose={vi.fn()} onEditSubscription={() => setEditing(true)} />
+      </>
+    }
+    await act(async () => root.render(<Harness />))
+    await act(async () => { vi.runOnlyPendingTimers() })
+    const edit = document.body.querySelector<HTMLButtonElement>('[data-credential-subscription-edit]')!
+    const drawer = edit.closest<HTMLElement>('[role="dialog"]')!
+    edit.focus()
+    await act(async () => edit.click())
+    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-credential-subscription-clear]')!.click())
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'common.save')!.click())
+    await act(async () => { vi.runOnlyPendingTimers() })
+
+    expect(document.body.querySelector('[data-credential-subscription-editor]')).toBeNull()
+    expect(document.body.querySelector('[data-credential-subscription-edit]')).toBeNull()
+    expect(document.activeElement).toBe(drawer)
+    fallback.remove()
+  })
+
   it('omits the subscription for AI providers and actions for deleted credentials', async () => {
     await renderDrawer({ selection: { ...selection, row: { ...selection.row, identity: billedIdentity({ auth_type: 2 }) } } as CredentialDetailSelection, onRenewSubscription: vi.fn(), onEditSubscription: vi.fn() })
     expect(document.body.querySelector('[data-credential-overview-section="subscription"]')).toBeNull()
