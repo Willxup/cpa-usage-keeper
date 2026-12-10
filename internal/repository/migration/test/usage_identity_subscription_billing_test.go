@@ -17,7 +17,7 @@ func TestUsageIdentitySubscriptionBillingMigrationPreservesLegacyRows(t *testing
 			t.Fatal(err)
 		}
 	}
-	const version = "20261205_usage_identity_subscription_billing"
+	const version = "20261210_usage_identity_subscription_billing"
 	runOnlyMigration(t, db, version)
 	var count int64
 	if err := db.Raw(`SELECT count(*) FROM usage_identities WHERE id = 1 AND identity = 'auth-1' AND alias = 'local alias' AND total_requests = 42

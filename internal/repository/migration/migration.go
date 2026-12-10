@@ -110,7 +110,7 @@ const (
 	// migrationQuotaHistoryPersistedStats 为限额周期与百分比段增加持久化统计列，并扩展聚合水位表支持 quota_history。
 	migrationQuotaHistoryPersistedStats        = "20261125_quota_history_persisted_stats"
 	// migrationAddUsageIdentitySubscriptionBilling 为认证文件增加本地维护的订阅计费列，旧行保持 NULL。
-	migrationAddUsageIdentitySubscriptionBilling = "20261205_usage_identity_subscription_billing"
+	migrationAddUsageIdentitySubscriptionBilling = "20261210_usage_identity_subscription_billing"
 )
 
 type schemaMigration struct {
