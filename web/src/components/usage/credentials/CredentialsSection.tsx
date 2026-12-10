@@ -8,7 +8,7 @@ import cardStyles from './cards/CredentialCards.module.scss'
 import listStyles from './list/CredentialList.module.scss'
 import type { CredentialRow } from './credentialViewModels'
 import type { UsageIdentityPageSort } from '@/lib/api'
-import type { UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse } from '@/lib/types'
+import type { UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 import { CredentialSectionShell, CredentialsPagination } from './CredentialSectionShell'
 import { capitalize } from './credentialMetrics'
 import type { CredentialViewProps } from './credentialViewProps'
@@ -49,7 +49,7 @@ interface CredentialsSectionProps {
   onSortChange: (sort: UsageIdentityPageSort) => void
   onRefreshQuota: () => Promise<void>
   onRefreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-  onResetQuotaForAuthIndex: (authIndex: string, grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void>
+  onResetQuotaForAuthIndex: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   /** 编辑行消失时，焦点留在当前列表的原生筛选控件，不改变页面容器。 */
   editFallbackRef?: Ref<HTMLInputElement>
   onEdit?: (row: CredentialRow) => void

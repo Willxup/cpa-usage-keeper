@@ -14,7 +14,7 @@ import { useQuotaReset, type CredentialResetState } from './useQuotaReset'
 import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
 import { useCredentialMutations } from './useCredentialMutations'
 import { type CredentialStatusKind, type UsageIdentityPageSort } from '@/lib/api'
-import type { UsageIdentity, UsageIdentityTypeCount, UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse } from '@/lib/types'
+import type { UsageIdentity, UsageIdentityTypeCount, UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 import { quotaRefreshDisplayError, useQuotaRefreshTasks, type QuotaState } from './useQuotaRefreshTasks'
 import type { CredentialProviderFilterKey } from './credentialProviderFilters'
 import type { CredentialViewMode } from './credentialListPreferences'
@@ -86,7 +86,7 @@ export interface CredentialsTabData {
   resetUsageIdentityStats: (id: string) => Promise<UsageIdentity>
   refreshQuotaForCurrentCredentialPage: () => Promise<void>
   refreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-  resetQuotaForAuthIndex: (authIndex: string, grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void>
+  resetQuotaForAuthIndex: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   refreshQuotaInspectionStatus: () => Promise<void>
   startQuotaInspection: () => Promise<void>
 }

@@ -1,4 +1,4 @@
-import { type AnalysisLatencyDiagnostics, type AnalysisResponse, type CredentialsManagementResponse, type AuthManagedSessionsResponse, type AuthSessionResponse, type CodexQuotaHistoryResponse, type CpaApiKeyDisplayItem, type CpaApiKeyOptionsResponse, type CpaApiKeySettingsResponse, type CpaApiKeysResponse, type ErrorEventsResponse, type OverviewRealtimeBlock, type OverviewRealtimeWindow, type PricingSyncSource, type QuotaAutoRefreshSettings, type StatusResponse, type UpdateCheckResponse, type UsageActivityRequest, type UsageActivityResponse, type UsageEventModelFilterOptionsResponse, type UsageEventRequestLogResponse, type UsageEventSourceFilterOptionsResponse, type UsageRangeRequest, type UsageIdentitiesPageResponse, type UsageIdentitiesResponse, type UsageEventsResponse, type UsageIdentity, type UsageIdentityAuthType, type UsageOverviewComparisons, type UsageOverviewResponse, type UsageQuotaCacheResponse, type UsageQuotaInspectionStatusResponse, type UsageQuotaRefreshResponse, type UsageQuotaRefreshTaskResponse, type UsageQuotaResetCreditsResponse, type UsageQuotaResetResponse, type VersionResponse } from './types'
+import { type AnalysisLatencyDiagnostics, type AnalysisResponse, type CredentialsManagementResponse, type AuthManagedSessionsResponse, type AuthSessionResponse, type CodexQuotaHistoryResponse, type CpaApiKeyDisplayItem, type CpaApiKeyOptionsResponse, type CpaApiKeySettingsResponse, type CpaApiKeysResponse, type ErrorEventsResponse, type OverviewRealtimeBlock, type OverviewRealtimeWindow, type PricingSyncSource, type QuotaAutoRefreshSettings, type StatusResponse, type UpdateCheckResponse, type UsageActivityRequest, type UsageActivityResponse, type UsageEventModelFilterOptionsResponse, type UsageEventRequestLogResponse, type UsageEventSourceFilterOptionsResponse, type UsageEventsImportResponse, type UsageRangeRequest, type UsageIdentitiesPageResponse, type UsageIdentitiesResponse, type UsageEventsResponse, type UsageIdentity, type UsageIdentityAuthType, type UsageOverviewComparisons, type UsageOverviewResponse, type UsageQuotaCacheResponse, type UsageQuotaInspectionStatusResponse, type UsageQuotaRefreshResponse, type UsageQuotaRefreshTaskResponse, type UsageQuotaResetCreditsResponse, type UsageQuotaResetResponse, type UsageQuotaResetSelection, type VersionResponse } from './types'
 import type { DeletePricingModelResponse, ModelPricingConfig, PricingErrorResponse, PricingFieldError, PricingModelOptionsResponse, PricingModelsResponse, PricingRecalculationOptions, PricingRecalculationTask, PricingSyncApplyRequest, PricingSyncApplyResponse, PricingSyncFetchResponse, SavePricingModelResponse, StartPricingRecalculationRequest, StartPricingRecalculationResponse, UsageIdentityModelsRange, UsageIdentityModelsResponse, UsageSubscriptionBillingInput, UsageSubscriptionBillingRenewResponse, UsageSubscriptionBillingSnapshot } from './types'
 import { isCPAMCEmbed } from '@/embed/cpamcEmbed'
 import { resolveUsageRequestRange } from '@/utils/usage/rangeQuery'
@@ -207,11 +207,11 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
       headers.set(EMBED_SESSION_HEADER, embedSessionToken)
     }
   }
-  const response = await fetch(input, {
-    ...init,
-    credentials: 'include',
-    headers,
-  })
+  const transportOptions = { ...init, credentials: 'include' as const, headers }
+  // 仅 Demo 构建包含内存传输；正式产物继续直接使用原有 fetch。
+  const response = import.meta.env.MODE === 'demo'
+    ? await (await import('@/demo/transport')).demoTransport.request(input, transportOptions)
+    : await fetch(input, transportOptions)
   if (response.status === 503 && typeof window !== 'undefined') {
     try {
       const payload = await response.clone().json() as { code?: string }
@@ -667,6 +667,33 @@ export async function exportUsageEvents(request: UsageRangeRequest, format: Usag
   }
 }
 
+export interface ImportUsageEventsRequest {
+  file: File
+  identityId: string
+  apiKeyId: string
+}
+
+// 单次同步上传 CSV/XLSX 请求事件文件，整份文件关联到所选凭证与 API Key；
+// 不手动设置 Content-Type，交由浏览器生成 multipart boundary。
+export async function importUsageEvents(
+  request: ImportUsageEventsRequest,
+  signal?: AbortSignal,
+): Promise<UsageEventsImportResponse> {
+  const formData = new FormData()
+  formData.append('file', request.file)
+  formData.append('identity_id', request.identityId)
+  formData.append('api_key_id', request.apiKeyId)
+  const response = await apiFetch(apiPath('/usage/events/import'), {
+    method: 'POST',
+    body: formData,
+    signal,
+  })
+  if (!response.ok) {
+    await parseApiError(response, `Failed to import usage events: ${response.status}`)
+  }
+  return response.json()
+}
+
 export const USAGE_IDENTITY_PAGE_SORTS = ['priority', 'total_requests', 'total_tokens', 'last_used_at', 'subscription_period_end'] as const
 export type UsageIdentityPageSort = typeof USAGE_IDENTITY_PAGE_SORTS[number]
 
@@ -882,13 +909,16 @@ export async function startUsageQuotaInspection(signal?: AbortSignal): Promise<U
 }
 
 
-export async function resetUsageQuota(authIndex: string, signal?: AbortSignal, grantId?: string, organizationId?: string): Promise<UsageQuotaResetResponse> {
+export async function resetUsageQuota(authIndex: string, signal?: AbortSignal, selection?: UsageQuotaResetSelection): Promise<UsageQuotaResetResponse> {
+  const params = selection && ('creditId' in selection
+    ? { credit_id: selection.creditId }
+    : { grant_id: selection.grantId, organization_id: selection.organizationId })
   const response = await apiFetch(apiPath('/quota/reset'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ auth_index: authIndex, ...(grantId ? { grant_id: grantId, organization_id: organizationId } : {}) }),
+    body: JSON.stringify({ auth_index: authIndex, ...params }),
     signal,
   })
   if (!response.ok) {

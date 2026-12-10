@@ -110,6 +110,12 @@ func TestGenerateDatasetBuildsValidatedSteadyState(t *testing.T) {
 	if invalidEventCosts != 0 {
 		t.Fatalf("generated dataset has %d events without an explicit positive price", invalidEventCosts)
 	}
+	for _, table := range []string{"usage_events", "usage_events_archive"} {
+		var invented int64
+		if err := db.Table(table).Where("cache_creation_short_tokens IS NOT NULL OR cache_creation_long_tokens IS NOT NULL").Count(&invented).Error; err != nil || invented != 0 {
+			t.Fatalf("%s invented %d TTL buckets: %v", table, invented, err)
+		}
+	}
 	assertGeneratedEventMatchesStoredPrice(t, db, "usage_events")
 	assertGeneratedEventMatchesStoredPrice(t, db, "usage_events_archive")
 	assertGeneratedOverviewMatchesStoredEventFees(t, db)

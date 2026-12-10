@@ -49,8 +49,10 @@ func LoadPricingSnapshot(ctx context.Context, db *gorm.DB) (*pricing.Snapshot, e
 			BasePrices: pricing.BasePrices{
 				Input: setting.PromptPricePer1M, Output: setting.CompletionPricePer1M,
 				CacheRead: setting.CacheReadPricePer1M, CacheWrite: setting.CacheWritePricePer1M,
+				CacheWriteLong: setting.CacheWriteLongPricePer1M,
 			},
-			ModelMultiplier: multiplier, ConditionalMultipliers: make([]pricing.RuleConfig, 0), Branches: branches,
+			CacheWriteDefaultTier: setting.CacheWriteDefaultTier,
+			ModelMultiplier:      multiplier, ConditionalMultipliers: make([]pricing.RuleConfig, 0), Branches: branches,
 		}
 		configIndexByID[settings[index].ID] = index
 	}

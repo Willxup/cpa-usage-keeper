@@ -15,6 +15,17 @@ func TestCompletePricingCompilerRejectsInvalidBoundsAndAmounts(t *testing.T) {
 		mutate func(*pricing.ModelPricingConfig)
 	}{
 		{"negative default price", func(c *pricing.ModelPricingConfig) { c.BasePrices.Input = -1 }},
+		{"negative long price", func(c *pricing.ModelPricingConfig) { v := -1.0; c.BasePrices.CacheWriteLong = &v }},
+		{"infinite long price", func(c *pricing.ModelPricingConfig) { v := math.Inf(1); c.BasePrices.CacheWriteLong = &v }},
+		{"branch long overflow", func(c *pricing.ModelPricingConfig) { v := math.MaxFloat64; c.Branches[0].Prices.CacheWriteLong = &v }},
+		{"invalid default tier claude", func(c *pricing.ModelPricingConfig) {
+			c.PricingStyle = "claude"
+			c.CacheWriteDefaultTier = stringPointer("10m")
+		}},
+		{"invalid default tier openai", func(c *pricing.ModelPricingConfig) {
+			c.PricingStyle = "openai"
+			c.CacheWriteDefaultTier = stringPointer("1h")
+		}},
 		{"nonfinite default price", func(c *pricing.ModelPricingConfig) { c.BasePrices.Input = math.NaN() }},
 		{"nonfinite multiplier", func(c *pricing.ModelPricingConfig) { c.ModelMultiplier = math.Inf(1) }},
 		{"negative branch price", func(c *pricing.ModelPricingConfig) { c.Branches[0].Prices.Input = -1 }},

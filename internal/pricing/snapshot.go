@@ -164,6 +164,9 @@ func validatePricingNumbers(pricing entities.ModelPriceSetting) error {
 			return invalidPricingField(field.path, "invalid", field.name+" must be a finite non-negative number")
 		}
 	}
+	if pricing.CacheWriteLongPricePer1M != nil && !isNonNegativeFinite(*pricing.CacheWriteLongPricePer1M) {
+		return invalidPricingField("base_prices.cache_write_long", "invalid", "cache write long price must be a finite non-negative number")
+	}
 	multiplier := 1.0
 	if pricing.PriceMultiplier != nil {
 		multiplier = *pricing.PriceMultiplier
@@ -210,11 +213,15 @@ func validateWorstCaseCost(pricing entities.ModelPriceSetting, rules []compiledR
 	maxTokensPerMillion := float64(math.MaxInt64) / 1_000_000
 	unscaledTotal := 0.0
 	scaledTotal := 0.0
+	maxWritePrice := pricing.CacheWritePricePer1M
+	if pricing.CacheWriteLongPricePer1M != nil {
+		maxWritePrice = math.Max(maxWritePrice, *pricing.CacheWriteLongPricePer1M)
+	}
 	for _, price := range []float64{
 		pricing.PromptPricePer1M,
 		pricing.CompletionPricePer1M,
 		pricing.CacheReadPricePer1M,
-		pricing.CacheWritePricePer1M,
+		maxWritePrice,
 	} {
 		segment, segmentOK := safeMultiply(price, maxTokensPerMillion)
 		if !segmentOK || unscaledTotal > math.MaxFloat64-segment {
@@ -253,6 +260,14 @@ func cloneModelPriceSetting(input entities.ModelPriceSetting) entities.ModelPric
 		multiplier = *input.PriceMultiplier
 	}
 	cloned.PriceMultiplier = &multiplier
+	if input.CacheWriteLongPricePer1M != nil {
+		value := *input.CacheWriteLongPricePer1M
+		cloned.CacheWriteLongPricePer1M = &value
+	}
+	if input.CacheWriteDefaultTier != nil {
+		value := *input.CacheWriteDefaultTier
+		cloned.CacheWriteDefaultTier = &value
+	}
 	return cloned
 }
 

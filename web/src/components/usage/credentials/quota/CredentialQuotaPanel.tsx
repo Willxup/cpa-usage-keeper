@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isReducedMotionPreferred, useCredentialFirstReveal } from '../../FirstRevealMotion'
 import { IconInfo } from '@/components/ui/icons'
-import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import quotaCostIcon from '@/assets/icons/quota-cost.svg'
 import quotaTokenIcon from '@/assets/icons/quota-token.svg'
 import styles from './CredentialQuota.module.scss'
@@ -147,24 +147,7 @@ function QuotaResetCountdown({ duration, resetLabel, enabled = true }: { duratio
     if (!enabled) dismiss()
   }, [enabled, dismiss])
 
-  useEffect(() => {
-    if (!enabled || !tooltip) return
-    const closeOutside = (event: PointerEvent) => {
-      if (!anchorRef.current?.contains(event.target as Node)) dismiss()
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismiss()) {
-        event.preventDefault()
-        event.stopPropagation()
-      }
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    document.addEventListener('keydown', closeOnEscape, true)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-      document.removeEventListener('keydown', closeOnEscape, true)
-    }
-  }, [enabled, tooltip, dismiss])
+  useTooltipDismiss({ open: enabled && tooltip !== null, dismiss, outsidePointer: { anchorRef, capture: false } })
 
   return <>
     <button
@@ -204,24 +187,7 @@ function QuotaUsageBreakdownInfo({ quota, enabled = true }: { quota: DisplayQuot
     if (!enabled) dismiss()
   }, [enabled, dismiss])
 
-  useEffect(() => {
-    if (!enabled || !tooltip) return
-    const closeOutside = (event: PointerEvent) => {
-      if (!anchorRef.current?.contains(event.target as Node)) dismiss()
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismiss()) {
-        event.preventDefault()
-        event.stopPropagation()
-      }
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    document.addEventListener('keydown', closeOnEscape, true)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-      document.removeEventListener('keydown', closeOnEscape, true)
-    }
-  }, [enabled, tooltip, dismiss])
+  useTooltipDismiss({ open: enabled && tooltip !== null, dismiss, outsidePointer: { anchorRef, capture: false } })
 
   return <>
     <button

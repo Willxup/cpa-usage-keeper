@@ -10,6 +10,7 @@ import styles from './DashboardHeader.module.scss';
 
 interface DashboardHeaderProps {
   backToCPA?: string;
+  backToCPADisabled?: boolean;
   identity?: string;
   onLogout: () => void;
   loggingOut?: boolean;
@@ -18,7 +19,7 @@ interface DashboardHeaderProps {
   updateAvailable?: boolean;
 }
 
-export function DashboardHeader({ backToCPA, identity, onLogout, loggingOut = false, onCheckUpdates, checkingUpdates = false, updateAvailable = false }: DashboardHeaderProps) {
+export function DashboardHeader({ backToCPA, backToCPADisabled = false, identity, onLogout, loggingOut = false, onCheckUpdates, checkingUpdates = false, updateAvailable = false }: DashboardHeaderProps) {
   const { t, i18n } = useTranslation();
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
@@ -49,7 +50,7 @@ export function DashboardHeader({ backToCPA, identity, onLogout, loggingOut = fa
   return <header className={styles.header} data-dashboard-header>
     <BrandLink className={styles.brand} />
     <div className={styles.actions}>
-      {backToCPA && <a className={styles.back} href={backToCPA} target="_blank" rel="noreferrer" aria-label={t('usage_stats.back_to_cpa_aria')}><span className={styles.backFull}>{t('usage_stats.back_to_cpa')}</span><span className={styles.backShort}>CPA</span><IconExternalLink size={14} aria-hidden="true" /></a>}
+      {backToCPA && <a className={styles.back} href={backToCPADisabled ? undefined : backToCPA} role={backToCPADisabled ? 'link' : undefined} aria-disabled={backToCPADisabled || undefined} tabIndex={backToCPADisabled ? -1 : undefined} target="_blank" rel="noreferrer" aria-label={t('usage_stats.back_to_cpa_aria')}><span className={styles.backFull}>{t('usage_stats.back_to_cpa')}</span><span className={styles.backShort}>CPA</span><IconExternalLink size={14} aria-hidden="true" /></a>}
       {identity && <span className={styles.identity} title={identity}>{identity}</span>}
       <Select
         value={language}

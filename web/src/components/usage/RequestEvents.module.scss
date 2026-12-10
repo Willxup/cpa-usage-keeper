@@ -109,6 +109,14 @@
   justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+
+  @include mobile {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
 }
 
 .requestEventsColumnSettingsModal {

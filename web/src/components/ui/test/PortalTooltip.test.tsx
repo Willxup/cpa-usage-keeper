@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 
-import React, { act, type ReactNode } from 'react';
+import React, { act, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
-import { PortalTooltip, usePortalTooltip, type PortalTooltipContent } from '../PortalTooltip';
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss, type PortalTooltipContent } from '../PortalTooltip';
 
 function TooltipHarness({
   lines,
@@ -197,6 +197,137 @@ describe('PortalTooltip positioning', () => {
     } finally {
       await act(async () => root.unmount());
       container.remove();
+    }
+  });
+});
+
+function DismissHarness({ enabled = true, outsideCapture }: { enabled?: boolean; outsideCapture?: boolean }) {
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const { tooltip, showOnMouseEnter, dismiss } = usePortalTooltip();
+  useTooltipDismiss({
+    open: enabled && tooltip !== null,
+    dismiss,
+    outsidePointer: outsideCapture === undefined ? undefined : { anchorRef, capture: outsideCapture },
+  });
+  return (
+    <>
+      <button ref={anchorRef} type="button" data-tooltip-anchor="true" onMouseEnter={(event) => showOnMouseEnter(['Resets at 12:00'], event.currentTarget)}>anchor</button>
+      <span data-outside="true">outside</span>
+      <button type="button" data-stops-pointer="true" onPointerDown={(event) => event.stopPropagation()}>tab</button>
+      {/* 禁用时也渲染浮层，用它仍在来证明 Escape 没有被拦截。 */}
+      <PortalTooltip tooltip={tooltip} />
+    </>
+  );
+}
+
+function DismissProbe({ dismiss }: { dismiss: () => boolean }) {
+  useTooltipDismiss({ open: true, dismiss });
+  return null;
+}
+
+describe('useTooltipDismiss', () => {
+  const tooltip = () => document.body.querySelector('[role="tooltip"]');
+  const press = (target: Element, type: 'keydown' | 'pointerdown', key = 'Escape') => {
+    const event = type === 'keydown'
+      ? new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      : new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+    act(() => { target.dispatchEvent(event); });
+    return event;
+  };
+  const mount = async (element: ReactNode) => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    // 模拟抽屉 Modal：在 document 冒泡阶段接收按键，记录哪些键传到了父层。
+    const parentKeys: string[] = [];
+    const recordParentKey = (event: KeyboardEvent) => { parentKeys.push(event.key); };
+    document.addEventListener('keydown', recordParentKey);
+    await act(async () => root.render(element));
+    const query = (selector: string) => container.querySelector(selector)!;
+    const render = (next: ReactNode) => act(async () => root.render(next));
+    const cleanup = async () => {
+      document.removeEventListener('keydown', recordParentKey);
+      await act(async () => root.unmount());
+      container.remove();
+    };
+    return { query, parentKeys, render, cleanup };
+  };
+
+  it('closes only the hovered tooltip on Escape, passes other keys through, then lets the next Escape reach the parent', async () => {
+    const { query, parentKeys, cleanup } = await mount(<DismissHarness />);
+    try {
+      // 仅悬停打开且焦点不在锚点上，失焦和锚点自身的按键处理都无法关闭提示。
+      act(() => { query('[data-tooltip-anchor]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+      expect(tooltip()?.textContent).toBe('Resets at 12:00');
+      // 未启用 outsidePointer 时外部按下不关闭提示。
+      press(query('[data-outside]'), 'pointerdown');
+      expect(tooltip()).not.toBeNull();
+      // 提示打开时，Escape 以外的按键（如 Tab 移动焦点）照常放行，也不关闭提示。
+      const tab = press(query('[data-stops-pointer]'), 'keydown', 'Tab');
+      expect(tab.defaultPrevented).toBe(false);
+      expect(tooltip()).not.toBeNull();
+      expect(parentKeys).toEqual(['Tab']);
+
+      const first = press(query('[data-stops-pointer]'), 'keydown');
+      expect(tooltip()).toBeNull();
+      expect(first.defaultPrevented).toBe(true);
+      expect(parentKeys).toEqual(['Tab']);
+
+      const second = press(query('[data-stops-pointer]'), 'keydown');
+      expect(second.defaultPrevented).toBe(false);
+      expect(parentKeys).toEqual(['Tab', 'Escape']);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('stops intercepting Escape once an open tooltip becomes disabled', async () => {
+    const { query, parentKeys, render, cleanup } = await mount(<DismissHarness />);
+    try {
+      act(() => { query('[data-tooltip-anchor]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+      expect(tooltip()).not.toBeNull();
+      // 模拟抽屉开始关闭：提示状态仍在，但启用时已注册的 Escape 监听必须随禁用移除。
+      await render(<DismissHarness enabled={false} />);
+      expect(tooltip()).not.toBeNull();
+
+      const event = press(query('[data-stops-pointer]'), 'keydown');
+      expect(event.defaultPrevented).toBe(false);
+      expect(parentKeys).toEqual(['Escape']);
+      expect(tooltip()).not.toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('lets Escape reach the parent when dismiss reports nothing was closed', async () => {
+    const dismiss = vi.fn(() => false);
+    const { query, parentKeys, cleanup } = await mount(<><span data-target="true" /><DismissProbe dismiss={dismiss} /></>);
+    try {
+      const event = press(query('[data-target]'), 'keydown');
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(false);
+      expect(parentKeys).toEqual(['Escape']);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it.each([true, false])('closes on outside pointerdown, ignores the anchor, and honors capture=%s for stopped pointerdowns', async (capture) => {
+    const { query, cleanup } = await mount(<DismissHarness outsideCapture={capture} />);
+    try {
+      act(() => { query('[data-tooltip-anchor]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+      press(query('[data-tooltip-anchor]'), 'pointerdown');
+      expect(tooltip()).not.toBeNull();
+
+      // 捕获阶段先于控件自身的 stopPropagation；冒泡阶段则收不到被阻止的按下。
+      press(query('[data-stops-pointer]'), 'pointerdown');
+      expect(tooltip() === null).toBe(capture);
+
+      press(query('[data-outside]'), 'pointerdown');
+      expect(tooltip()).toBeNull();
+    } finally {
+      await cleanup();
     }
   });
 });

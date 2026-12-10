@@ -1,5 +1,5 @@
 import type { CredentialRow, AiProviderCredentialRow } from './credentialViewModels'
-import type { UsageQuotaResetResponse } from '@/lib/types'
+import type { UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 import type { QuotaUsageMode } from './quota/CredentialQuotaPanel'
 import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
 
@@ -8,7 +8,7 @@ export interface CredentialViewProps {
   timeZone?: string
   quotaUsageMode: QuotaUsageMode
   onRefreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-  onResetQuotaForAuthIndex: (authIndex: string, grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void>
+  onResetQuotaForAuthIndex: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   onEdit?: (row: CredentialRow) => void
   onOpenDetails?: (row: CredentialRow) => void
   statusPendingIdentityIds?: ReadonlySet<string>

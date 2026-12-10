@@ -50,6 +50,43 @@ func TestPricingSyncFetchHTTPUsesNormalizedMetadata(t *testing.T) {
 	}
 }
 
+func TestPricingSyncHTTPPreservesClaude5mWhenSourceHasNoQuote(t *testing.T) {
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = pricingSyncHTTPTransport(func(*http.Request) (*http.Response, error) {
+		// 模拟可信来源缺少写入报价。
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"anthropic":{"id":"anthropic","name":"Anthropic","models":{"claude-opus-4-7-thinking":{"id":"claude-opus-4-7-thinking","family":"claude-opus","cost":{"input":5,"output":25}}}}}`))}, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+	db := openAPITestDatabase(t)
+	model := "claude-opus-4-7-thinking"
+	if err := db.Create(&entities.UsageEvent{EventKey: "used", Model: model}).Error; err != nil {
+		t.Fatal(err)
+	}
+	provider := newAPIPricingProvider(t, db, pricing.NewCatalog(pricing.EmptySnapshot()))
+	config := pricing.ModelPricingConfig{Model: model, PricingStyle: "claude", BasePrices: pricing.BasePrices{Input: 1, CacheWrite: 7}, ModelMultiplier: 1,
+		ConditionalMultipliers: []pricing.RuleConfig{}, Branches: []pricing.PriceBranch{}}
+	if _, err := provider.SavePricingModel(context.Background(), config); err != nil {
+		t.Fatal(err)
+	}
+	router := keeperapi.NewRouter(nil, nil, nil, provider, keeperapi.AuthConfig{}, nil, "")
+	fetched := httptest.NewRecorder()
+	router.ServeHTTP(fetched, newPricingRequest(http.MethodGet, "/api/v1/pricing/sync/fetch?source=models-dev", ""))
+	var response servicedto.PricingSyncFetchResponse
+	if err := json.Unmarshal(fetched.Body.Bytes(), &response); fetched.Code != http.StatusOK || err != nil || len(response.Matches) != 1 || !response.Matches[0].CacheWriteUnquoted || response.Matches[0].BasePrices.CacheWrite != 7 {
+		t.Fatalf("missing quote response: %d %s err=%v", fetched.Code, fetched.Body.String(), err)
+	}
+	config.BasePrices.CacheWrite = 9
+	if _, err := provider.SavePricingModel(context.Background(), config); err != nil {
+		t.Fatal(err)
+	}
+	applied := httptest.NewRecorder()
+	router.ServeHTTP(applied, newPricingRequest(http.MethodPost, "/api/v1/pricing/sync/apply", `{"source":"models-dev","items":[{"model":"claude-opus-4-7-thinking","pricing_style":"claude","base_prices":{"input":5,"output":25,"cache_read":0,"cache_write":7},"cache_write_unquoted":true}]}`))
+	var result servicedto.PricingSyncApplyResponse
+	if err := json.Unmarshal(applied.Body.Bytes(), &result); applied.Code != http.StatusOK || err != nil || len(result.Models) != 1 || result.Models[0].BasePrices.CacheWrite != 9 {
+		t.Fatalf("missing quote overwrote current 5m price: %d %s err=%v", applied.Code, applied.Body.String(), err)
+	}
+}
+
 func TestPricingSyncApplyHTTPPreservesExistingConfigurationAndStoredEvent(t *testing.T) {
 	db := openAPITestDatabase(t)
 	provider := newAPIPricingProvider(t, db, pricing.NewCatalog(pricing.EmptySnapshot()))
@@ -249,5 +286,60 @@ func TestPricingSyncNewRoutesKeepAdminBoundaryAndRequiredSource(t *testing.T) {
 		if response.Code != http.StatusBadRequest || json.Unmarshal(response.Body.Bytes(), &failure) != nil || failure.Code != "invalid_request" || len(failure.Fields) != 1 || failure.Fields[0].Path != "source" {
 			t.Fatalf("invalid fetch source %s: %d %s", target, response.Code, response.Body.String())
 		}
+	}
+}
+
+func TestPricingSyncApplyHTTPOpenAILongZeroEnablesShortTierAndPersists(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing *pricing.ModelPricingConfig
+		model    string
+	}{
+		{name: "new openai model", model: "openai/tiered-zero"},
+		{
+			name:  "existing flat openai model",
+			model: "openai/flat-existing",
+			existing: &pricing.ModelPricingConfig{
+				Model:                  "openai/flat-existing",
+				PricingStyle:           "openai",
+				BasePrices:             pricing.BasePrices{Input: 1, Output: 2, CacheRead: 0.5, CacheWrite: 3},
+				ModelMultiplier:        1,
+				ConditionalMultipliers: []pricing.RuleConfig{},
+				Branches:               []pricing.PriceBranch{},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openAPITestDatabase(t)
+			provider := newAPIPricingProvider(t, db, pricing.NewCatalog(pricing.EmptySnapshot()))
+			if tc.existing != nil {
+				if _, err := provider.SavePricingModel(context.Background(), *tc.existing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			router := keeperapi.NewRouter(nil, nil, nil, provider, keeperapi.AuthConfig{}, nil, "")
+			body := `{"source":"litellm","items":[{"model":"` + tc.model + `","pricing_style":"openai","base_prices":{"input":10,"output":30,"cache_read":1,"cache_write":12.5,"cache_write_long":0}}]}`
+			applied := httptest.NewRecorder()
+			router.ServeHTTP(applied, newPricingRequest(http.MethodPost, "/api/v1/pricing/sync/apply", body))
+			var result servicedto.PricingSyncApplyResponse
+			if applied.Code != http.StatusOK || json.Unmarshal(applied.Body.Bytes(), &result) != nil || len(result.Models) != 1 {
+				t.Fatalf("apply long zero status %d: %s", applied.Code, applied.Body.String())
+			}
+			got := result.Models[0]
+			if got.BasePrices.CacheWriteLong == nil || *got.BasePrices.CacheWriteLong != 0 || got.CacheWriteDefaultTier == nil || *got.CacheWriteDefaultTier != "short" {
+				t.Fatalf("apply response lost explicit long zero or auto-enabled short tier: %s", applied.Body.String())
+			}
+
+			listed := httptest.NewRecorder()
+			router.ServeHTTP(listed, newPricingRequest(http.MethodGet, "/api/v1/pricing/models", ""))
+			var models servicedto.PricingModelsResponse
+			if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &models) != nil || len(models.Models) != 1 {
+				t.Fatalf("read back pricing models status %d: %s", listed.Code, listed.Body.String())
+			}
+			persisted := models.Models[0]
+			if persisted.BasePrices.CacheWriteLong == nil || *persisted.BasePrices.CacheWriteLong != 0 || persisted.CacheWriteDefaultTier == nil || *persisted.CacheWriteDefaultTier != "short" {
+				t.Fatalf("GET /api/v1/pricing/models lost explicit long zero or short tier: %s", listed.Body.String())
+			}
+		})
 	}
 }

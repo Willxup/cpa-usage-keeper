@@ -34,7 +34,7 @@ export function RankingAvatar({
     ? undefined
     : catalogCandidates.find((candidate) => !failed.includes(`catalog:${candidate}`));
   const catalogUrl = activeCatalogPath ? apiPath(`/ranking/avatars/${activeCatalogPath}`) : undefined;
-  const embedded = isCPAMCEmbed();
+  const embedded = isCPAMCEmbed() || import.meta.env.MODE === 'demo';
   const [image, setImage] = useState<{ url: string; blob: string }>();
 
   useEffect(() => {

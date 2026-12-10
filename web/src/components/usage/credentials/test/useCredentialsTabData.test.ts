@@ -248,12 +248,14 @@ describe('runQuotaResetForAuthIndex', () => {
 
 
 describe('Claude manual quota reset outcomes', () => {
+  const selection = { grantId: 'spring', organizationId: '11111111-1111-1111-1111-111111111111' }
+
   it('does not refresh or retry when the official result is unknown or refused', async () => {
     for (const code of ['unknown', 'not_limited', 'cooldown', 'ineligible', 'unavailable', 'rate_limited', 'auth_error']) {
       const calls: string[] = []
       const result = { authIndex: 'claude', code }
       const outcome = await runQuotaResetForAuthIndex('claude', {
-        grantId: 'spring',
+        selection,
         resetUsageQuota: async () => { calls.push('claim'); return result },
         refreshQuotaForAuthIndex: async () => { calls.push('refresh') },
       })
@@ -265,7 +267,7 @@ describe('Claude manual quota reset outcomes', () => {
   it('reports a lost management response as unknown without a quota refresh', async () => {
     let refreshed = false
     const outcome = await runQuotaResetForAuthIndex('claude', {
-      grantId: 'spring',
+      selection,
       resetUsageQuota: async () => { throw new Error('connection lost') },
       refreshQuotaForAuthIndex: async () => { refreshed = true },
     })
@@ -277,7 +279,7 @@ describe('Claude manual quota reset outcomes', () => {
     const calls: string[] = []
     const result = { authIndex: 'claude', code: 'reset', recoveryFailed: true }
     const outcome = await runQuotaResetForAuthIndex('claude', {
-      grantId: 'spring',
+      selection,
       resetUsageQuota: async () => { calls.push('claim'); return result },
       refreshQuotaForAuthIndex: async () => { calls.push('refresh') },
     })

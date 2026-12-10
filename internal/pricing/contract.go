@@ -8,19 +8,23 @@ import (
 
 // BasePrices 是四类 Token 的必填单价，单位 USD／1M Token；0 表示明确的免费价格。
 type BasePrices struct {
-	Input      float64 `json:"input"`
-	Output     float64 `json:"output"`
-	CacheRead  float64 `json:"cache_read"`
-	CacheWrite float64 `json:"cache_write"`
+	Input          float64  `json:"input"`
+	Output         float64  `json:"output"`
+	CacheRead      float64  `json:"cache_read"`
+	CacheWrite     float64  `json:"cache_write"`
+	CacheWriteLong *float64 `json:"cache_write_long"`
+	// 区分旧合同省略字段与新合同显式清空。
+	CacheWriteLongPresent bool `json:"-"`
 }
 
 // UnmarshalJSON 区分缺失／null 与合法的零单价；数值范围由完整配置编译器校验。
 func (p *BasePrices) UnmarshalJSON(data []byte) error {
 	var wire struct {
-		Input      *float64 `json:"input"`
-		Output     *float64 `json:"output"`
-		CacheRead  *float64 `json:"cache_read"`
-		CacheWrite *float64 `json:"cache_write"`
+		Input          *float64        `json:"input"`
+		Output         *float64        `json:"output"`
+		CacheRead      *float64        `json:"cache_read"`
+		CacheWrite     *float64        `json:"cache_write"`
+		CacheWriteLong json.RawMessage `json:"cache_write_long"`
 	}
 	if err := decodePricingObject(data, &wire); err != nil {
 		return err
@@ -37,18 +41,27 @@ func (p *BasePrices) UnmarshalJSON(data []byte) error {
 			return invalidPricingField("cache_write", "required", "cache write price is required")
 		}
 	}
-	*p = BasePrices{Input: *wire.Input, Output: *wire.Output, CacheRead: *wire.CacheRead, CacheWrite: *wire.CacheWrite}
+	var cacheWriteLong *float64
+	if len(wire.CacheWriteLong) > 0 {
+		if err := json.Unmarshal(wire.CacheWriteLong, &cacheWriteLong); err != nil {
+			return invalidPricingField("cache_write_long", "invalid", "cache write long price must be a number or null")
+		}
+	}
+	*p = BasePrices{Input: *wire.Input, Output: *wire.Output, CacheRead: *wire.CacheRead, CacheWrite: *wire.CacheWrite,
+		CacheWriteLong: cacheWriteLong, CacheWriteLongPresent: len(wire.CacheWriteLong) > 0}
 	return nil
 }
 
 // ModelPricingConfig 是保存和展示共用的完整模型配置；空数组是清空，缺失或 null 不代表清空。
 type ModelPricingConfig struct {
-	Model                  string        `json:"model"`
-	PricingStyle           string        `json:"pricing_style"`
-	BasePrices             BasePrices    `json:"base_prices"`
-	ModelMultiplier        float64       `json:"model_multiplier"`
-	ConditionalMultipliers []RuleConfig  `json:"conditional_multipliers"`
-	Branches               []PriceBranch `json:"branches"`
+	Model                        string        `json:"model"`
+	PricingStyle                 string        `json:"pricing_style"`
+	BasePrices                   BasePrices    `json:"base_prices"`
+	ModelMultiplier              float64       `json:"model_multiplier"`
+	ConditionalMultipliers       []RuleConfig  `json:"conditional_multipliers"`
+	Branches                     []PriceBranch `json:"branches"`
+	CacheWriteDefaultTier        *string       `json:"cache_write_default_tier"`
+	CacheWriteDefaultTierPresent bool          `json:"-"`
 }
 
 // UnmarshalJSON 保证完整保存不会将省略的字段悄悄转换为免费、倍率零或清空规则。
@@ -60,6 +73,7 @@ func (c *ModelPricingConfig) UnmarshalJSON(data []byte) error {
 		ModelMultiplier        *float64        `json:"model_multiplier"`
 		ConditionalMultipliers json.RawMessage `json:"conditional_multipliers"`
 		Branches               json.RawMessage `json:"branches"`
+		CacheWriteDefaultTier  json.RawMessage `json:"cache_write_default_tier"`
 	}
 	if err := decodePricingObject(data, &wire); err != nil {
 		return err
@@ -100,9 +114,16 @@ func (c *ModelPricingConfig) UnmarshalJSON(data []byte) error {
 			return prefixPricingValidationError(fmt.Sprintf("branches[%d]", index), err)
 		}
 	}
+	var defaultTier *string
+	if len(wire.CacheWriteDefaultTier) > 0 {
+		if err := json.Unmarshal(wire.CacheWriteDefaultTier, &defaultTier); err != nil {
+			return invalidPricingField("cache_write_default_tier", "invalid", "default tier must be short, long, or null")
+		}
+	}
 	*c = ModelPricingConfig{
 		Model: *wire.Model, PricingStyle: *wire.PricingStyle, BasePrices: basePrices,
 		ModelMultiplier: *wire.ModelMultiplier, ConditionalMultipliers: rules, Branches: branches,
+		CacheWriteDefaultTier: defaultTier, CacheWriteDefaultTierPresent: len(wire.CacheWriteDefaultTier) > 0,
 	}
 	return nil
 }
