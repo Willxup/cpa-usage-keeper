@@ -21,3 +21,8 @@ type UsageProvider interface {
 type UsageComparisonProvider interface {
 	GetUsageOverviewComparisons(context.Context, servicedto.UsageFilter) (*servicedto.UsageOverviewSnapshot, error)
 }
+
+// UsageEventSourceFilterProvider 提供按作用域（如单个 API Key）去重的事件 auth_index 候选，供来源筛选隔离。
+type UsageEventSourceFilterProvider interface {
+	ListUsageEventAuthIndexes(context.Context, servicedto.UsageFilter) ([]string, error)
+}

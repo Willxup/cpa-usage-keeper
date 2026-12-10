@@ -186,6 +186,27 @@ func listUsageEventModelFilterOptions(db *gorm.DB, filter dto.UsageQueryFilter) 
 	return models, nil
 }
 
+// ListUsageEventAuthIndexesWithFilter 按时间窗口与可选 API Key 收集去重后的非空 auth_index 列表，供单 Key 来源筛选限定范围。
+func ListUsageEventAuthIndexesWithFilter(db *gorm.DB, filter dto.UsageQueryFilter) ([]string, error) {
+	if db == nil {
+		return nil, fmt.Errorf("database is nil")
+	}
+	query := applyUsageEventFilterOptionsQuery(queryUsageEvents(db), filter)
+	var values []string
+	if err := query.Select("DISTINCT auth_index").Order("auth_index ASC").Pluck("auth_index", &values).Error; err != nil {
+		return nil, fmt.Errorf("load usage event auth_index filter options: %w", err)
+	}
+	authIndexes := values[:0]
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		authIndexes = append(authIndexes, trimmed)
+	}
+	return authIndexes, nil
+}
+
 // queryUsageEvents 统一 usage_events 的 GORM model 入口，方便后续追加通用 scope。
 func queryUsageEvents(db *gorm.DB) *gorm.DB {
 	return db.Model(&entities.UsageEvent{})
@@ -368,9 +389,13 @@ func applyUsageQueryWindow(query *gorm.DB, filter dto.UsageQueryFilter) *gorm.DB
 	return query
 }
 
-// Request Event Log 筛选项第一步：只应用时间窗口，不叠加当前列表筛选。
+// Request Event Log 筛选项第一步：只应用时间窗口与可选 API Key 范围，不叠加当前列表筛选。
 func applyUsageEventFilterOptionsQuery(query *gorm.DB, filter dto.UsageQueryFilter) *gorm.DB {
-	return applyUsageQueryWindow(query, filter)
+	query = applyUsageQueryWindow(query, filter)
+	if apiGroupKey := strings.TrimSpace(filter.APIGroupKey); apiGroupKey != "" {
+		query = query.Where("api_group_key = ?", apiGroupKey)
+	}
+	return query
 }
 
 // Request Event Log 列表第一步：在时间窗口上叠加 model/auth_index/result。
