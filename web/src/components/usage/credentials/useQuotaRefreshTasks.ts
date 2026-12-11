@@ -20,6 +20,7 @@ interface UseQuotaRefreshTasksOptions {
   quotaStateByAuthIndex: Record<string, QuotaState>
   applyRefreshUpdates: (states: Record<string, QuotaState>, quotas?: Record<string, UsageQuotaCheckResponse>) => void
   onAuthRequired?: () => void
+  onRefreshCompleted?: () => Promise<void>
 }
 
 export interface QuotaRefreshTasksState {
@@ -31,7 +32,7 @@ export interface QuotaRefreshTasksState {
   resetQuotaRefreshTasks: () => void
 }
 
-export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateByAuthIndex, applyRefreshUpdates, onAuthRequired }: UseQuotaRefreshTasksOptions): QuotaRefreshTasksState {
+export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateByAuthIndex, applyRefreshUpdates, onAuthRequired, onRefreshCompleted }: UseQuotaRefreshTasksOptions): QuotaRefreshTasksState {
   const [pendingRefreshTasks, setPendingRefreshTasks] = useState<PendingRefreshTask[]>([])
   const [batchRefreshSubmitting, setBatchRefreshSubmitting] = useState(false)
   const [quotaRefreshError, setQuotaRefreshError] = useState('')
@@ -115,6 +116,13 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
       if (settledAuthIndexes.size > 0) {
         setPendingRefreshTasks((current) => current.filter((task) => !settledAuthIndexes.has(task.authIndex)))
       }
+      // A completed quota task can update subscription metadata in the database.
+      // Reload the visible identities after committing quota, using the page hook's
+      // request ownership guards for navigation and sign-out.
+      if (Object.keys(quotaResponseUpdates).length > 0) {
+        await onRefreshCompleted?.()
+      }
+      if (!isCurrent()) return
       // 当前轮完成后再延迟下一轮，避免请求慢时多个轮询批次重叠。
       timer = window.setTimeout(() => {
         void poll()
@@ -133,7 +141,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
         window.clearTimeout(timer)
       }
     }
-  }, [enabled, onAuthRequired, pendingRefreshTasks, applyRefreshUpdates])
+  }, [enabled, onAuthRequired, onRefreshCompleted, pendingRefreshTasks, applyRefreshUpdates])
 
   const startQuotaRefresh = useCallback(async (authIndexes: string[], source: PendingRefreshTask['source']) => {
     if (authIndexes.length === 0) {
@@ -197,7 +205,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
 export function buildQuotaRefreshSubmissionUpdate(response: UsageQuotaRefreshResponse, source: PendingRefreshTask['source']): { pendingTasks: PendingRefreshTask[]; stateUpdates: Record<string, QuotaState> } {
   const pendingTasks: PendingRefreshTask[] = []
   const stateUpdates: Record<string, QuotaState> = {}
-  for (const task of response.tasks) {
+  for (const task of response.tasks ?? []) {
     // 新建成功的 task 进入轮询列表，后续由 /quota/refresh/:auth_index 收敛到 completed/failed。
     pendingTasks.push({ authIndex: task.authIndex, source })
     stateUpdates[task.authIndex] = {

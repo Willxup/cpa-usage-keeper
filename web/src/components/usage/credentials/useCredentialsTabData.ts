@@ -108,6 +108,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     quotaStateByAuthIndex,
     applyRefreshUpdates,
     onAuthRequired,
+    onRefreshCompleted: credentialPages.refresh,
   })
   const { refreshQuotaForAuthIndex, resetQuotaRefreshTasks } = quotaRefreshTasks
   const { quotaResetStateByAuthIndex, resetQuotaForAuthIndex } = useQuotaReset({ refreshQuotaForAuthIndex, onNotice })

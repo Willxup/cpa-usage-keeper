@@ -863,7 +863,7 @@ describe('fetchUsageEvents', () => {
     const [url, init] = fetchMock.mock.calls[0];
     const parsed = new URL(String(url), 'http://localhost');
 
-    expect(response.tasks[0]).toEqual({ authIndex: 'auth-1' });
+    expect(response.tasks?.[0]).toEqual({ authIndex: 'auth-1' });
     expect(response.limit).toBe(1);
     expect(parsed.pathname).toBe('/api/v1/quota/refresh');
     expect(init).toMatchObject({ credentials: 'include', method: 'POST', signal });
