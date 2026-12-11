@@ -1,6 +1,6 @@
 import { ApiError, apiFetch, apiPath } from '@/lib/api';
 
-export const boards = ['overall', 'usage', 'cache', 'success', 'ttft'] as const;
+export const boards = ['usage', 'cost', 'cache', 'success', 'ttft'] as const;
 export const periods = ['today', 'yesterday', 'week', 'month'] as const;
 export type Board = typeof boards[number];
 export type Period = typeof periods[number];
@@ -23,14 +23,6 @@ export interface Entry {
   avatar_url?: string | null;
   reporting_clients?: string[];
   metric: string;
-  details?: {
-    total_tokens: string;
-    request_count: string;
-    success_rate: string;
-    cache_read_rate: string | null;
-    ttft_mean_ms: string | null;
-    latency_mean_ms: string | null;
-  };
 }
 
 const GITHUB_AVATAR_ORIGIN = 'https://avatars.githubusercontent.com';
@@ -116,8 +108,8 @@ export async function fetchCatalog(signal: AbortSignal): Promise<AvatarCatalog> 
   return data;
 }
 export const fetchRankingStatus = async (signal: AbortSignal): Promise<RankingStatus> => (await request('status', { signal })).json();
-export const startRegistration = async (avatar_id: string | undefined, return_to?: string): Promise<{ authorize_url: string }> =>
-  (await post('register/start', { avatar_id, return_to })).json();
+export const startRegistration = async (avatar_id?: string): Promise<{ authorize_url: string }> =>
+  (await post('register/start', { avatar_id })).json();
 export const completeRegistration = async (signal: AbortSignal): Promise<{ status: 'active' | 'pending_oauth'; retry_after_seconds?: number }> =>
   (await post('register/complete', undefined, signal)).json();
 export const cancelRegistration = () => post('register/cancel');

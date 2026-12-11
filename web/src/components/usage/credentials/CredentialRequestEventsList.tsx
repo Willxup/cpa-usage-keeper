@@ -11,7 +11,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { RequestEventRequestCell, RequestEventRequestType } from '../RequestEventRequestCell'
 import {
   IconArrowDownToLine,
@@ -533,16 +533,7 @@ export function CredentialRequestEventsList({
   ])
   const tooltipVisible = tooltip !== null
 
-  useEffect(() => {
-    if (!tooltipVisible) return
-    const handleTooltipEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !dismissTooltip()) return
-      event.preventDefault()
-      event.stopPropagation()
-    }
-    document.addEventListener('keydown', handleTooltipEscape, true)
-    return () => document.removeEventListener('keydown', handleTooltipEscape, true)
-  }, [dismissTooltip, tooltipVisible])
+  useTooltipDismiss({ open: tooltipVisible, dismiss: dismissTooltip })
 
   const rows = useMemo(() => events.map((event, index) => buildRow(event, index, t)), [events, t])
   const virtualizeRows = rows.length >= VIRTUALIZATION_THRESHOLD

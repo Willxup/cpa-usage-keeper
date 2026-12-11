@@ -10,9 +10,6 @@ import (
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 	randv2 "math/rand/v2"
-	"net/url"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -103,19 +100,6 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	return Status{Status: c.Status, ServerID: c.ServerID, ServerIDSource: c.ServerIDSource, Seat: c.Seat, PendingAuthorizeURL: c.PendingAuthorizeURL, PendingExpiresAt: c.PendingExpiresAt, TodaySyncedAt: reports.Days[now.Format(time.DateOnly)].LastSyncedAt, YesterdaySyncedAt: reports.Days[now.AddDate(0, 0, -1).Format(time.DateOnly)].LastSyncedAt}, nil
 }
 
-func validReturnURL(raw string) bool {
-	if strings.TrimSpace(raw) == "" {
-		return true
-	}
-	u, err := url.Parse(raw)
-	if err != nil || strings.ContainsAny(raw, " \\") || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return false
-	}
-	if port := u.Port(); port != "" {
-		_, err = strconv.ParseUint(port, 10, 16)
-	}
-	return err == nil
-}
 func newServerID() string {
 	var b [16]byte
 	rand.Read(b[:])
@@ -123,11 +107,7 @@ func newServerID() string {
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
-func (s *Service) StartRegistration(ctx context.Context, avatarID, returnTo string) (Authorization, error) {
-	returnTo = strings.TrimSpace(returnTo)
-	if !validReturnURL(returnTo) {
-		return Authorization{}, ErrInvalidRequest
-	}
+func (s *Service) StartRegistration(ctx context.Context, avatarID string) (Authorization, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.store.LoadClient(ctx)
@@ -175,7 +155,7 @@ func (s *Service) StartRegistration(ctx context.Context, avatarID, returnTo stri
 	if avatarID == "" && c.Status == "pending_oauth" {
 		avatarID = c.PendingAvatarID
 	}
-	ans, err := s.client.StartRegistration(ctx, c.WriterSecret, StartRequest{c.ServerID, returnTo, avatarID})
+	ans, err := s.client.StartRegistration(ctx, c.WriterSecret, StartRequest{ServerID: c.ServerID, AvatarID: avatarID})
 	if err != nil {
 		return Authorization{}, err
 	}
@@ -206,8 +186,9 @@ func (s *Service) CompleteRegistration(ctx context.Context) (Completion, error) 
 		case isBusiness(err, 410, "registration_request_expired"),
 			isBusiness(err, 403, "github_authorization_denied"),
 			isBusiness(err, 403, "client_disabled"),
+			isBusiness(err, 409, "github_account_seat_limit"),
 			isBusiness(err, 503, "registration_closed"):
-			// 注册未完成前上游不会绑定密钥，回退为未注册以便恢复开放或解封后正常发起授权。
+			// 上游尚未绑定写入凭据，保留身份与密钥以便重新发起授权。
 			c.Status = "unregistered"
 			c.clearPending()
 			if saveErr := s.store.SaveClient(ctx, c); saveErr != nil {

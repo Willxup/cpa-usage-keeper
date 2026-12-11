@@ -36,7 +36,7 @@ type ProviderResetOutput struct {
 }
 
 type ProviderResetter interface {
-	Reset(context.Context, ProviderInput) (ProviderResetOutput, error)
+	Reset(ctx context.Context, input ProviderInput, creditID *string) (ProviderResetOutput, error)
 }
 
 type ProviderResetCreditsOutput struct {

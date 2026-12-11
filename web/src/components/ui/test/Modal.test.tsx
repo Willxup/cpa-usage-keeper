@@ -67,6 +67,36 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('pulls Tab back into the dialog after a disabled button drops focus to the page', async () => {
+    await render(
+      <>
+        <a href="#page">Page link</a>
+        <Modal open title="Import" onClose={vi.fn()}>
+          <button data-first-action>Choose file</button>
+          <button data-last-action>Submit</button>
+        </Modal>
+      </>,
+    )
+    await act(async () => { vi.runOnlyPendingTimers() })
+    const submit = document.body.querySelector<HTMLButtonElement>('[data-last-action]')!
+    // 提交中的按钮被禁用后浏览器会把焦点交还给 body。
+    submit.focus()
+    submit.blur()
+    expect(document.activeElement).toBe(document.body)
+
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(document.body.querySelector('.modal-close-floating'))
+
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    expect(document.activeElement).toBe(document.body)
+    const shiftTab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(shiftTab) })
+    expect(shiftTab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(submit)
+  })
+
   it('preserves nested field focus and restores its parent trigger on close', async () => {
     const content = (nestedOpen: boolean) => (
       <Modal open title="Parent" onClose={vi.fn()}>

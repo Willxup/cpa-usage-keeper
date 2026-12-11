@@ -100,12 +100,6 @@ const getCustomDayBounds = ({ nowMs, timeZone, maxDayRangeDays }: CustomRangeClo
   };
 };
 
-export const buildCustomWeekdayLabels = (locale?: string): string[] => {
-  const formatter = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
-  const sunday = Date.UTC(2024, 0, 7);
-  return Array.from({ length: 7 }, (_, index) => formatter.format(new Date(sunday + index * DAY_MS)));
-};
-
 export const buildCustomDaySlots = (options: CustomRangeClockOptions): UsageCustomRangeSlot[] => {
   const { locale } = options;
   const { firstCalendarMs, slotCount } = getCustomDayBounds(options);

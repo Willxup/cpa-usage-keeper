@@ -337,11 +337,11 @@ describe('TimeRangeControl', () => {
     await act(async () => trigger.click());
     await click('[data-custom-endpoint="start"]');
 
-    expect(document.querySelector('[data-custom-calendar-month]')?.getAttribute('data-custom-calendar-month')).toBe('2026-06');
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-06');
 
     await click('[data-custom-picker-endpoint="end"]');
 
-    expect(document.querySelector('[data-custom-calendar-month]')?.getAttribute('data-custom-calendar-month')).toBe('2026-07');
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-07');
   });
 
   it('navigates to historical calendar months beyond the former thirty-day window', async () => {
@@ -357,8 +357,8 @@ describe('TimeRangeControl', () => {
     await click('[data-custom-endpoint="start"]');
     await click('[aria-label="usage_stats.range_custom_previous_month"]');
 
-    expect(document.querySelector('[data-custom-calendar-month]')?.getAttribute('data-custom-calendar-month')).toBe('2026-05');
-    expect(document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2026-05-01"]')?.disabled).toBe(false);
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-05');
+    expect(document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-05-01"]')?.disabled).toBe(false);
   });
 
   it('allows the 365-day boundary and disables earlier calendar dates and navigation', async () => {
@@ -373,10 +373,10 @@ describe('TimeRangeControl', () => {
     await act(async () => trigger.click());
     await click('[data-custom-endpoint="start"]');
 
-    expect(document.querySelector('[data-custom-calendar-month]')?.getAttribute('data-custom-calendar-month')).toBe('2025-07');
-    expect(document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2025-07-18"]')?.disabled).toBe(false);
-    expect(document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2025-07-17"]')?.disabled).toBe(true);
-    expect(document.querySelector('[data-custom-calendar-cell="2025-07-17"]')?.hasAttribute('data-custom-day')).toBe(false);
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2025-07');
+    expect(document.querySelector<HTMLButtonElement>('[data-calendar-cell="2025-07-18"]')?.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>('[data-calendar-cell="2025-07-17"]')?.disabled).toBe(true);
+    expect(document.querySelector('[data-calendar-cell="2025-07-17"]')?.hasAttribute('data-calendar-day')).toBe(false);
     expect(document.querySelector<HTMLButtonElement>('[aria-label="usage_stats.range_custom_previous_month"]')?.disabled).toBe(true);
   });
 
@@ -394,9 +394,9 @@ describe('TimeRangeControl', () => {
       .toBe('usage_stats.range_custom_day_limit_hint:90');
     await click('[data-custom-endpoint="start"]');
 
-    expect(document.querySelector('[data-custom-calendar-month]')?.getAttribute('data-custom-calendar-month')).toBe('2026-04');
-    expect(document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2026-04-19"]')?.disabled).toBe(false);
-    expect(document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2026-04-18"]')?.disabled).toBe(true);
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-04');
+    expect(document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-04-19"]')?.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-04-18"]')?.disabled).toBe(true);
     expect(document.querySelector<HTMLButtonElement>('[aria-label="usage_stats.range_custom_previous_month"]')?.disabled).toBe(true);
   });
 
@@ -412,25 +412,25 @@ describe('TimeRangeControl', () => {
     await act(async () => trigger.click());
     await click('[data-custom-endpoint="start"]');
 
-    expect(document.querySelector('[data-custom-calendar-month]')?.getAttribute('data-custom-calendar-month')).toBe('2026-06');
-    expect(document.querySelectorAll('[data-custom-calendar-cell]')).toHaveLength(42);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-05-31"]')).not.toBeNull();
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-11"]')).not.toBeNull();
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-01"]')?.hasAttribute('data-custom-outside-month')).toBe(true);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-01"]')?.hasAttribute('data-custom-in-range')).toBe(true);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-01"]')?.hasAttribute('data-custom-range-row-start')).toBe(false);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-01"]')?.hasAttribute('data-custom-range-row-end')).toBe(false);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-06-30"]')?.hasAttribute('data-custom-range-row-start')).toBe(true);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-04"]')?.hasAttribute('data-custom-range-row-end')).toBe(true);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-05"]')?.hasAttribute('data-custom-range-row-start')).toBe(true);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-07-10"]')?.hasAttribute('data-custom-range-row-end')).toBe(true);
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-06');
+    expect(document.querySelectorAll('[data-calendar-cell]')).toHaveLength(42);
+    expect(document.querySelector('[data-calendar-cell="2026-05-31"]')).not.toBeNull();
+    expect(document.querySelector('[data-calendar-cell="2026-07-11"]')).not.toBeNull();
+    expect(document.querySelector('[data-calendar-cell="2026-07-01"]')?.hasAttribute('data-calendar-outside-month')).toBe(true);
+    expect(document.querySelector('[data-calendar-cell="2026-07-01"]')?.hasAttribute('data-calendar-in-range')).toBe(true);
+    expect(document.querySelector('[data-calendar-cell="2026-07-01"]')?.hasAttribute('data-calendar-range-row-start')).toBe(false);
+    expect(document.querySelector('[data-calendar-cell="2026-07-01"]')?.hasAttribute('data-calendar-range-row-end')).toBe(false);
+    expect(document.querySelector('[data-calendar-cell="2026-06-30"]')?.hasAttribute('data-calendar-range-row-start')).toBe(true);
+    expect(document.querySelector('[data-calendar-cell="2026-07-04"]')?.hasAttribute('data-calendar-range-row-end')).toBe(true);
+    expect(document.querySelector('[data-calendar-cell="2026-07-05"]')?.hasAttribute('data-calendar-range-row-start')).toBe(true);
+    expect(document.querySelector('[data-calendar-cell="2026-07-10"]')?.hasAttribute('data-calendar-range-row-end')).toBe(true);
 
     await click('[data-custom-picker-endpoint="end"]');
 
-    expect(document.querySelector('[data-custom-calendar-month]')?.getAttribute('data-custom-calendar-month')).toBe('2026-07');
-    expect(document.querySelectorAll('[data-custom-calendar-cell]')).toHaveLength(42);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-06-30"]')?.hasAttribute('data-custom-outside-month')).toBe(true);
-    expect(document.querySelector('[data-custom-calendar-cell="2026-06-30"]')?.hasAttribute('data-custom-in-range')).toBe(true);
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-07');
+    expect(document.querySelectorAll('[data-calendar-cell]')).toHaveLength(42);
+    expect(document.querySelector('[data-calendar-cell="2026-06-30"]')?.hasAttribute('data-calendar-outside-month')).toBe(true);
+    expect(document.querySelector('[data-calendar-cell="2026-06-30"]')?.hasAttribute('data-calendar-in-range')).toBe(true);
   });
 
   it('announces full dates and selected range states for the custom calendar', async () => {
@@ -445,9 +445,9 @@ describe('TimeRangeControl', () => {
     await act(async () => trigger.click());
     await click('[data-custom-endpoint="start"]');
 
-    const start = document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2026-06-30"]')!;
-    const middle = document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2026-07-01"]')!;
-    const end = document.querySelector<HTMLButtonElement>('[data-custom-calendar-cell="2026-07-10"]')!;
+    const start = document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-06-30"]')!;
+    const middle = document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-07-01"]')!;
+    const end = document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-07-10"]')!;
 
     expect(start.getAttribute('aria-label')).toBe('Tuesday, June 30, 2026, usage_stats.range_custom_day_start');
     expect(start.getAttribute('aria-pressed')).toBe('true');
@@ -486,7 +486,7 @@ describe('TimeRangeControl', () => {
     const initialStartLabel = document.querySelector('[data-custom-endpoint="start"] strong')!.textContent;
     await click('[data-custom-endpoint="start"]');
     await click('[aria-label="usage_stats.range_custom_previous_month"]');
-    await click('[data-custom-day="2026-06-20"]');
+    await click('[data-calendar-day="2026-06-20"]');
     expect(document.querySelector('[data-custom-picker-endpoint="start"]')!.textContent).toContain('Jun 20');
     await click('[data-custom-picker-cancel]');
 
@@ -511,7 +511,7 @@ describe('TimeRangeControl', () => {
     await click('[data-custom-endpoint="start"]');
 
     expect(document.querySelector('[data-custom-day-picker]')).not.toBeNull();
-    expect(document.querySelectorAll('[data-custom-day]').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('[data-calendar-day]').length).toBeGreaterThan(0);
     expect(document.querySelector('input[type="date"], input[type="time"], input[type="datetime-local"]')).toBeNull();
   });
 

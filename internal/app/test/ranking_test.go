@@ -48,7 +48,7 @@ func TestRankingSwitchPreservesSeatWithoutStartingWorker(t *testing.T) {
 			t.Fatal(path, res.Code, res.Body.String())
 		}
 	}
-	for method, paths := range map[string][]string{"GET": {"status", "leaderboards/overall/today", "avatars/catalog", "avatars/images/001.webp"}, "POST": {"register/start", "register/complete", "register/cancel", "sync", "withdraw"}} {
+	for method, paths := range map[string][]string{"GET": {"status", "leaderboards/usage/today", "avatars/catalog", "avatars/images/001.webp"}, "POST": {"register/start", "register/complete", "register/cancel", "sync", "withdraw"}} {
 		for _, path := range paths {
 			res := httptest.NewRecorder()
 			req := httptest.NewRequest(method, "/api/v1/ranking/"+path, nil)

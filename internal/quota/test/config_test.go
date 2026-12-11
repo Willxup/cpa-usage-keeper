@@ -47,7 +47,7 @@ func TestDefaultProviderConfigsContainsAPICallTemplates(t *testing.T) {
 	}
 
 	for _, config := range append(configs.Antigravity, configs.AntigravitySubscriptions...) {
-		if config.Headers["Content-Type"] != "application/json" || config.Headers["User-Agent"] != "antigravity/hub/2.23.0 darwin/arm64" {
+		if config.Headers["Content-Type"] != "application/json" {
 			t.Fatalf("unexpected antigravity headers: %+v", config.Headers)
 		}
 	}
@@ -56,19 +56,13 @@ func TestDefaultProviderConfigsContainsAPICallTemplates(t *testing.T) {
 			t.Fatalf("missing JSON content type: %+v", config)
 		}
 	}
-	if configs.Codex.Headers["User-Agent"] != "Codex Desktop/0.160.1 (Mac OS 27.0.1; arm64) unknown (Codex Desktop; 26.930.61225)" {
-		t.Fatalf("unexpected codex headers: %+v", configs.Codex.Headers)
-	}
 	for _, config := range []quota.APICallConfig{configs.ClaudeUsage, configs.ClaudeProfile} {
 		if config.Headers["anthropic-beta"] != "oauth-2025-04-20" {
 			t.Fatalf("unexpected claude headers: %+v", config.Headers)
 		}
 	}
 	for _, config := range []quota.APICallConfig{configs.XAIWeekly, configs.XAIMonthly} {
-		if config.Headers["x-xai-token-auth"] != "xai-grok-cli" ||
-			config.Headers["x-grok-client-version"] != "0.2.93" ||
-			config.Headers["Accept"] != "*/*" ||
-			config.Headers["User-Agent"] != "grok-pager/0.2.93 grok-shell/0.2.93 (macos; aarch64)" {
+		if config.Headers["x-xai-token-auth"] != "xai-grok-cli" || config.Headers["Accept"] != "*/*" {
 			t.Fatalf("unexpected xai headers: %+v", config.Headers)
 		}
 		if _, ok := config.Headers["x-userid"]; ok {

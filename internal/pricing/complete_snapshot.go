@@ -52,12 +52,21 @@ func CompilePricingSnapshot(configs []ModelPricingConfig, location *time.Locatio
 		if config.Branches == nil {
 			return nil, invalidPricingField("branches", "required", "branches is required")
 		}
+		var defaultTier *string
+		if config.CacheWriteDefaultTier != nil {
+			value := *config.CacheWriteDefaultTier
+			if value != entities.CacheWriteTierShort && value != entities.CacheWriteTierLong {
+				return nil, invalidPricingField("cache_write_default_tier", "invalid", "default tier must be short, long, or null")
+			}
+			defaultTier = &value
+		}
 		multiplier := config.ModelMultiplier
 		legacy[index] = ModelConfig{
 			Pricing: entities.ModelPriceSetting{
 				Model: config.Model, PricingStyle: config.PricingStyle,
 				PromptPricePer1M: config.BasePrices.Input, CompletionPricePer1M: config.BasePrices.Output,
 				CacheReadPricePer1M: config.BasePrices.CacheRead, CacheWritePricePer1M: config.BasePrices.CacheWrite,
+				CacheWriteLongPricePer1M: config.BasePrices.CacheWriteLong, CacheWriteDefaultTier: defaultTier,
 				PriceMultiplier: &multiplier,
 			},
 			Rules: config.ConditionalMultipliers,
@@ -105,7 +114,8 @@ func CompilePricingSnapshot(configs []ModelPricingConfig, location *time.Locatio
 		model := normalizedModels[normalizedModel]
 		snapshot.pricingConfigs = append(snapshot.pricingConfigs, ModelPricingConfig{
 			Model: normalizedModel, PricingStyle: model.Pricing.PricingStyle,
-			BasePrices: config.BasePrices, ModelMultiplier: *model.Pricing.PriceMultiplier,
+			BasePrices: cloneBasePrices(config.BasePrices), ModelMultiplier: *model.Pricing.PriceMultiplier,
+			CacheWriteDefaultTier: model.Pricing.CacheWriteDefaultTier, CacheWriteDefaultTierPresent: true,
 			ConditionalMultipliers: cloneRules(model.Rules), Branches: normalizedBranches,
 		})
 	}
@@ -151,6 +161,7 @@ func compilePriceBranch(input PriceBranch, modelPricing entities.ModelPriceSetti
 	pricing.CompletionPricePer1M = normalized.Prices.Output
 	pricing.CacheReadPricePer1M = normalized.Prices.CacheRead
 	pricing.CacheWritePricePer1M = normalized.Prices.CacheWrite
+	pricing.CacheWriteLongPricePer1M = normalized.Prices.CacheWriteLong
 	if err := validatePricingNumbers(pricing); err != nil {
 		return compiledBranch{}, PriceBranch{}, branchPricingValidationError(err)
 	}
@@ -294,8 +305,19 @@ func (b compiledBranch) matches(subject CostSubject, location *time.Location) bo
 	return false
 }
 
+func cloneBasePrices(input BasePrices) BasePrices {
+	result := input
+	result.CacheWriteLongPresent = true
+	if input.CacheWriteLong != nil {
+		value := *input.CacheWriteLong
+		result.CacheWriteLong = &value
+	}
+	return result
+}
+
 func clonePriceBranch(input PriceBranch) PriceBranch {
 	result := input
+	result.Prices = cloneBasePrices(input.Prices)
 	if input.Context.Threshold != nil {
 		value := *input.Context.Threshold
 		result.Context.Threshold = &value
@@ -321,6 +343,12 @@ func clonePriceBranch(input PriceBranch) PriceBranch {
 
 func clonePricingConfig(input ModelPricingConfig) ModelPricingConfig {
 	result := input
+	result.BasePrices = cloneBasePrices(input.BasePrices)
+	result.CacheWriteDefaultTierPresent = true
+	if input.CacheWriteDefaultTier != nil {
+		value := *input.CacheWriteDefaultTier
+		result.CacheWriteDefaultTier = &value
+	}
 	result.ConditionalMultipliers = cloneRules(input.ConditionalMultipliers)
 	result.Branches = make([]PriceBranch, len(input.Branches))
 	for index := range input.Branches {

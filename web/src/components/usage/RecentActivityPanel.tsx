@@ -24,6 +24,7 @@ export interface RecentActivityPanelProps {
   window: UsageActivityWindow | null;
   windowIsCurrent: boolean;
   requestIdentity: string;
+  enterReady?: boolean;
   onWindowChange: (window: UsageActivityWindow) => void;
 }
 
@@ -34,6 +35,7 @@ export function RecentActivityPanel({
   window,
   windowIsCurrent,
   requestIdentity,
+  enterReady = true,
   onWindowChange,
 }: RecentActivityPanelProps) {
   const { t } = useTranslation();
@@ -56,7 +58,10 @@ export function RecentActivityPanel({
   );
 
   return (
-    <section className={styles.recentActivitySection}>
+    <section
+      className={`${styles.recentActivitySection} ${enterReady ? styles.overviewEnterStep1 : styles.overviewEnterPending}`}
+      data-section-enter={enterReady ? 'ready' : 'pending'}
+    >
       <SectionToolbar
         title={t('usage_stats.recent_activity_title')}
         className={styles.recentActivityToolbar}

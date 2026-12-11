@@ -397,6 +397,30 @@ export interface UsageEventSourceFilterOptionsResponse {
   sources: UsageSourceFilterOption[]
 }
 
+export type UsageEventImportSkipReason =
+  | 'missing_required'
+  | 'invalid_time'
+  | 'future_time'
+  | 'invalid_tokens'
+  | 'invalid_field'
+  | 'duplicate'
+
+// 被跳过的文件行，行号与表格软件中看到的一致。
+export interface UsageEventImportSkippedRow {
+  row: number
+  reason: UsageEventImportSkipReason
+}
+
+export interface UsageEventsImportResponse {
+  total_rows: number
+  imported_count: number
+  skipped_count: number
+  // 按行号升序最多列出前 100 行，其余只计入 skipped_count。
+  skipped_rows: UsageEventImportSkippedRow[]
+  // 已有部分记录写入后，后续写入失败；重新导入同一文件时已写入记录会按重复跳过。
+  incomplete?: boolean
+}
+
 export type UsageIdentityAuthType = 1 | 2
 
 export type UsageIdentityModelsRange = 'today' | '7d' | '30d'
@@ -467,6 +491,43 @@ export interface UsageIdentityPeriodStats {
   total_tokens: number
 }
 
+export type UsageSubscriptionBillingInterval = 'day' | 'month' | 'year'
+export type UsageSubscriptionRenewedBy = 'manual' | 'auto'
+
+// 认证文件在 Keeper 本地维护的订阅计费信息；本期开始和提醒时间点由后端按项目时区派生。
+export interface UsageSubscriptionBilling {
+  auto_renew: boolean
+  interval: UsageSubscriptionBillingInterval
+  interval_count: number
+  current_period_start: string
+  current_period_end: string
+  remind_at: string
+  urgent_at: string
+  last_renewed_at: string | null
+  last_renewed_by: UsageSubscriptionRenewedBy | null
+}
+
+// 编辑弹框提交的完整设置；到期时间是项目时区墙钟时间 `YYYY-MM-DD HH:mm:ss`，由后端按项目时区解析。
+export interface UsageSubscriptionBillingInput {
+  auto_renew: boolean
+  interval: UsageSubscriptionBillingInterval
+  interval_count: number
+  current_period_end: string
+}
+
+// 续订前状态，撤销时原样提交给后端做条件恢复。
+export interface UsageSubscriptionBillingSnapshot {
+  current_period_end: string
+  anchor_day: number
+  last_renewed_at: string | null
+  last_renewed_by: UsageSubscriptionRenewedBy | null
+}
+
+export interface UsageSubscriptionBillingRenewResponse {
+  identity: UsageIdentity
+  undo: UsageSubscriptionBillingSnapshot
+}
+
 export interface UsageIdentity {
   id: string
   name: string
@@ -489,6 +550,7 @@ export interface UsageIdentity {
   siwc_status?: string | null
   siwc_expires_at?: string | null
   subscription?: UsageSubscriptionInfo
+  subscription_billing?: UsageSubscriptionBilling | null
   active_start?: string
   active_until?: string
   total_requests: number
@@ -605,6 +667,10 @@ export interface UsageQuotaUpstreamResponse {
   header?: Record<string, string[]>
   body: string
 }
+
+export type UsageQuotaResetSelection =
+  | { creditId: string }
+  | { grantId: string; organizationId: string }
 
 export interface UsageQuotaResetResponse {
   authIndex: string
@@ -990,6 +1056,7 @@ export interface CpaApiKeysResponse {
 
 export interface CpaApiKeySettingsResponse {
   items: CpaApiKeySettingsItem[]
+  hideApiKeyPlaintext: boolean
 }
 
 export interface CpaApiKeyOptionsResponse {
@@ -998,12 +1065,15 @@ export interface CpaApiKeyOptionsResponse {
 
 export type PricingStyle = 'openai' | 'claude'
 
+export type PricingCacheWriteTier = 'short' | 'long'
+
 // 完整模型配置与后端保存合同一致；条件只携带当前 type 允许的字段。
 export interface PricingBasePrices {
   input: number
   output: number
   cache_read: number
   cache_write: number
+  cache_write_long?: number | null
 }
 
 export interface PricingConditionalMultiplier {
@@ -1036,6 +1106,7 @@ export interface ModelPricingConfig {
   model: string
   pricing_style: PricingStyle
   base_prices: PricingBasePrices
+  cache_write_default_tier?: PricingCacheWriteTier | null
   model_multiplier: number
   conditional_multipliers: PricingConditionalMultiplier[]
   branches: PricingPriceBranch[]
@@ -1115,6 +1186,7 @@ export interface PricingSyncFetchMatch {
   provider: string
   pricing_style: PricingStyle
   base_prices: PricingBasePrices
+  cache_write_unquoted?: boolean
 }
 
 export interface PricingSyncFetchResponse {
@@ -1128,6 +1200,7 @@ export interface PricingSyncApplyItem {
   model: string
   base_prices: PricingBasePrices
   pricing_style: PricingStyle
+  cache_write_unquoted?: boolean
 }
 
 export interface PricingSyncApplyRequest {

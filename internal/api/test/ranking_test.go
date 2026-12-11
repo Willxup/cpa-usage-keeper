@@ -46,7 +46,9 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 		case "/v1/leaderboards/usage/week":
 			boardCalls.Add(1)
 			io.WriteString(w, board)
-		case "/v1/leaderboards/overall/week":
+		case "/v1/leaderboards/cost/today":
+			io.WriteString(w, `{"board":"cost","period":"today","entries":[{"client_id":"55","metric":"89.10"}]}`)
+		case "/v1/leaderboards/cache/week":
 			w.WriteHeader(503)
 			io.WriteString(w, `{"error":{"code":"leaderboard_unavailable"}}`)
 		case "/avatars/catalog.json":
@@ -93,6 +95,9 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 		if res.Code != 200 || res.Body.String() != board {
 			t.Fatal("nonpublic board data", res.Code, res.Body.String())
 		}
+		if costRes := serveAPIGet(router, root+"/leaderboards/cost/today", cookies...); costRes.Code != 200 || !strings.Contains(costRes.Body.String(), `"board":"cost"`) {
+			t.Fatal("cost board proxy failed", costRes.Code, costRes.Body.String())
+		}
 		res = serveAPIGet(router, root+"/avatars/catalog", cookies...)
 		if res.Code != 200 || res.Header().Get("ETag") != `"catalog"` {
 			t.Fatal("catalog", res.Code)
@@ -116,9 +121,12 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 			t.Fatal("conditional get", res.Code)
 		}
 	}
-	res := serveAPIGet(router, root+"/leaderboards/overall/week", viewer)
+	res := serveAPIGet(router, root+"/leaderboards/cache/week", viewer)
 	if res.Code != 503 || !strings.Contains(res.Body.String(), `"code":"leaderboard_unavailable"`) {
 		t.Fatal(res.Code, res.Body.String())
+	}
+	if invalidRes := serveAPIGet(router, root+"/leaderboards/overall/today", viewer); invalidRes.Code != 400 || !strings.Contains(invalidRes.Body.String(), `"code":"invalid_request"`) {
+		t.Fatal("removed overall board accepted", invalidRes.Code, invalidRes.Body.String())
 	}
 	if serveAPIGet(router, root+"/status", viewer).Code != 403 {
 		t.Fatal("viewer read management status")
@@ -156,6 +164,13 @@ func TestRankingAPIRegistrationResponses(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/clients/register/start":
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode start body: %v", err)
+			}
+			if _, ok := body["return_to"]; ok {
+				t.Error("start body included return_to")
+			}
 			io.WriteString(w, `{"request_id":"req","authorize_url":"https://ranking.example/auth"}`)
 		case "/v1/clients/withdraw":
 			w.WriteHeader(http.StatusUnauthorized)
@@ -185,7 +200,7 @@ func TestRankingAPIRegistrationResponses(t *testing.T) {
 	}
 	start := func() {
 		t.Helper()
-		res := post("register/start", `{"return_to":"http://localhost:8080/ranking"}`)
+		res := post("register/start", "{}")
 		var out ranking.Authorization
 		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &out) != nil || out.AuthorizeURL == "" || out.ExpiresAt.IsZero() {
 			t.Fatal("bad start response", res.Code)

@@ -21,8 +21,9 @@ func (transport liteLLMCatalogTransport) RoundTrip(request *http.Request) (*http
 	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{
 		"gpt-test":{"litellm_provider":"openai","mode":"chat","input_cost_per_token":0.0000025,"output_cost_per_token":0.000015,"cache_read_input_token_cost":0.00000025},
+		"gpt-6":{"litellm_provider":"openai","mode":"responses","input_cost_per_token":0.00001,"output_cost_per_token":0.00003,"cache_read_input_token_cost":0.000001,"cache_creation_input_token_cost":0.0000125,"cache_creation_input_token_cost_above_12hr":0.000025},
 		"azure/gpt-test":{"litellm_provider":"azure","mode":"chat","input_cost_per_token":0.000099,"output_cost_per_token":0.000099},
-		"claude-test":{"litellm_provider":"anthropic","mode":"chat","input_cost_per_token":0.000003,"output_cost_per_token":0.000015,"cache_creation_input_token_cost":0.00000375},
+		"claude-test":{"litellm_provider":"anthropic","mode":"chat","input_cost_per_token":0.000003,"output_cost_per_token":0.000015,"cache_creation_input_token_cost":0.00000375,"cache_creation_input_token_cost_above_1hr":0.000006},
 		"overflow":{"litellm_provider":"openai","mode":"chat","input_cost_per_token":1e308,"output_cost_per_token":1}
 	}`))}, nil
 }
@@ -32,22 +33,29 @@ func TestPricingSyncLiteLLMUsesSharedMatchingAndZeroCacheDefaults(t *testing.T) 
 	http.DefaultTransport = liteLLMCatalogTransport{t}
 	t.Cleanup(func() { http.DefaultTransport = transport })
 	provider := newPricingTestProvider(t, openUsageServiceTestDatabase(t), emptyPricingCatalogForTest(), stubModelsFetcher{result: &response.ModelsResult{Payload: models.ModelsResponse{Data: []models.ModelInfo{
-		{ID: "custom/gpt-test"}, {ID: "claude-test"}, {ID: "overflow"},
+		{ID: "custom/gpt-test"}, {ID: "gpt-6"}, {ID: "claude-test"}, {ID: "overflow"},
 	}}}})
 	preview, err := provider.FetchPricingSync(context.Background(), "litellm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.Source != "litellm" || len(preview.Matches) != 2 || len(preview.UnmatchedModels) != 1 {
+	if preview.Source != "litellm" || len(preview.Matches) != 3 || len(preview.UnmatchedModels) != 1 {
 		t.Fatalf("unexpected preview: %+v", preview)
 	}
 	for _, match := range preview.Matches {
-		if match.Model == "custom/gpt-test" {
-			if match.Provider != "openai" || math.Abs(match.BasePrices.Input-2.5) > 1e-10 || match.BasePrices.CacheWrite != 0 {
+		switch match.Model {
+		case "custom/gpt-test":
+			if match.Provider != "openai" || math.Abs(match.BasePrices.Input-2.5) > 1e-10 || match.BasePrices.CacheWrite != 0 || match.BasePrices.CacheWriteLong != nil {
 				t.Errorf("unexpected OpenAI match: %+v", match)
 			}
-		} else if match.PricingStyle != "claude" || math.Abs(match.BasePrices.CacheWrite-3.75) > 1e-10 || match.BasePrices.CacheRead != 0 {
-			t.Errorf("unexpected Claude match: %+v", match)
+		case "gpt-6":
+			if match.PricingStyle != "openai" || math.Abs(match.BasePrices.CacheWrite-12.5) > 1e-10 || match.BasePrices.CacheWriteLong == nil || math.Abs(*match.BasePrices.CacheWriteLong-25) > 1e-10 {
+				t.Errorf("unexpected OpenAI 12h match: %+v", match)
+			}
+		default:
+			if match.PricingStyle != "claude" || math.Abs(match.BasePrices.CacheWrite-3.75) > 1e-10 || match.BasePrices.CacheRead != 0 || match.BasePrices.CacheWriteLong == nil || math.Abs(*match.BasePrices.CacheWriteLong-6) > 1e-10 {
+				t.Errorf("unexpected Claude match: %+v", match)
+			}
 		}
 	}
 	prices, err := provider.ListPricingModels(context.Background())

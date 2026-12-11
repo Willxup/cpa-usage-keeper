@@ -1,0 +1,467 @@
+$modal-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+.modalBody {
+  min-height: 0;
+}
+
+.modalFooter {
+  flex: 0 0 auto;
+}
+
+.modalFooter .footerButton {
+  width: auto;
+}
+
+.viewport {
+  overflow-x: clip;
+  will-change: height;
+}
+
+.body {
+  padding: 24px 24px 20px;
+  color: var(--text-primary);
+  font-size: var(--keeper-body-font-size);
+}
+
+.stepPanel {
+  min-width: 0;
+
+  &[data-direction='forward'] {
+    animation: import-step-forward 260ms $modal-motion-ease backwards;
+  }
+
+  &[data-direction='backward'] {
+    animation: import-step-backward 260ms $modal-motion-ease backwards;
+  }
+}
+
+.introHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.intro {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--keeper-body-font-size);
+  line-height: 1.55;
+}
+
+.templateActions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.templateButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 124px;
+  padding: 22px 18px;
+  border: 1px dashed var(--border-primary);
+  border-radius: var(--keeper-subcard-radius);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 6%, var(--bg-secondary));
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  &[data-dragging='true'] {
+    border-color: var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 10%, var(--bg-secondary));
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+}
+
+.dropzoneIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--keeper-radius-pill);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+.dropzoneTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.dropzoneHint {
+  color: var(--text-secondary);
+  font-size: var(--keeper-body-font-size);
+}
+
+.selectedFileCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--keeper-subcard-radius);
+  background: var(--bg-secondary);
+  transition: border-color 160ms ease, background-color 160ms ease;
+
+  &[data-invalid='true'] {
+    border-color: var(--failure-badge-border);
+  }
+
+  &[data-dragging='true'] {
+    border-style: dashed;
+    border-color: var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-secondary));
+  }
+}
+
+.selectedFileMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.selectedFileIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--keeper-radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+}
+
+.selectedFileText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.selectedFileName {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.selectedFileSize {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.selectedFileActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fields {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.fieldLabel {
+  color: var(--text-secondary);
+  font-size: var(--keeper-body-font-size);
+  font-weight: 600;
+}
+
+.notice {
+  margin-top: 12px;
+}
+
+.noticeEnter {
+  animation: import-fade-in 180ms ease backwards;
+}
+
+.syncNoticeContent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+}
+
+// 结果数字沿用凭证巡检弹窗的无边框写法：灰色小标题 + 大号数字，下方一条细分隔线。
+.resultMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0 0;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.resultMetric {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+
+  dt {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  dd.resultMetricImported {
+    color: var(--success-badge-text);
+  }
+}
+
+// 跳过的行默认折叠，使用受控 grid-template-rows 双向平滑过渡，避免原生 details 瞬时弹跳。
+.skippedRows {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.skippedRowsTrigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--keeper-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  > svg {
+    margin-left: auto;
+    color: var(--text-secondary);
+    transition: transform 220ms $modal-motion-ease;
+  }
+}
+
+.skippedRowsOpen .skippedRowsTrigger > svg {
+  transform: rotate(180deg);
+}
+
+.skippedRowsPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 240ms $modal-motion-ease,
+    opacity 180ms ease,
+    visibility 0s linear 240ms;
+}
+
+.skippedRowsOpen .skippedRowsPanel {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 240ms $modal-motion-ease,
+    opacity 180ms ease 40ms,
+    visibility 0s linear 0s;
+}
+
+.skippedRowsPanelInner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.skippedRowList {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--keeper-subcard-radius);
+  background: var(--keeper-surface-subtle);
+  list-style: none;
+}
+
+.skippedRow {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 12px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.skippedRowNumber {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.skippedRowsMore {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.syncNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 16px 0 0;
+  color: var(--text-secondary);
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+
+  &[data-direction='forward'],
+  &[data-direction='backward'] {
+    animation: import-fade-in 200ms ease backwards;
+  }
+}
+
+@keyframes import-step-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes import-step-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes import-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 399px) {
+  .body {
+    padding-inline: 16px;
+  }
+
+  .resultMetrics {
+    gap: 8px;
+  }
+
+  .resultMetric dd {
+    font-size: 20px;
+  }
+}
+
+@media (pointer: coarse) {
+  .footerButton,
+  .templateButton,
+  .fileActionButton,
+  .skippedRowsTrigger {
+    min-height: var(--keeper-touch-target-min);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dropzone,
+  .selectedFileCard,
+  .skippedRowsTrigger > svg,
+  .skippedRowsPanel,
+  .skippedRowsOpen .skippedRowsPanel {
+    transition: none;
+  }
+
+  .stepPanel[data-direction='forward'],
+  .stepPanel[data-direction='backward'],
+  .footer[data-direction='forward'],
+  .footer[data-direction='backward'],
+  .noticeEnter {
+    animation: none;
+  }
+}

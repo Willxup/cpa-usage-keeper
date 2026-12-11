@@ -80,6 +80,8 @@ describe('AiProviderCredentialsSection', () => {
     expect(html).toContain('usage_stats.credentials_sort_priority')
     expect(html).toContain('aria-label="usage_stats.credentials_sort_label: usage_stats.credentials_sort_priority"')
     expect(html).toContain('usage_stats.credentials_sort_last_used')
+    // 订阅到期只属于认证文件分区，AI 供应商的排序下拉里不出现。
+    expect(html).not.toContain('usage_stats.credentials_sort_subscription_period_end')
     expect(html).not.toContain('usage_stats.credentials_column_quota')
     expect(html).not.toContain('usage_stats.credentials_display_mode_quota')
     expect(html).not.toContain('usage_stats.credentials_display_mode_health')

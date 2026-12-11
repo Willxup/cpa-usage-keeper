@@ -11,9 +11,10 @@ import { useCredentialPages } from './useCredentialPages'
 import { useQuotaCache } from './useQuotaCache'
 import { useQuotaInspection } from './useQuotaInspection'
 import { useQuotaReset, type CredentialResetState } from './useQuotaReset'
+import type { SubscriptionRenewal } from './CredentialSubscriptionTimer'
 import { useCredentialMutations } from './useCredentialMutations'
 import { type CredentialStatusKind, type UsageIdentityPageSort } from '@/lib/api'
-import type { UsageIdentity, UsageIdentityTypeCount, UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse } from '@/lib/types'
+import type { UsageIdentity, UsageIdentityTypeCount, UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 import { quotaRefreshDisplayError, useQuotaRefreshTasks, type QuotaState } from './useQuotaRefreshTasks'
 import type { CredentialProviderFilterKey } from './credentialProviderFilters'
 import type { CredentialViewMode } from './credentialListPreferences'
@@ -78,10 +79,14 @@ export interface CredentialsTabData {
   refresh: () => Promise<void>
   refreshAfterRecalculation: () => Promise<void>
   saveCredentialField: (kind: CredentialStatusKind, id: string, authIndex: string, change: CredentialEditChange) => Promise<void>
+  /** 撤销窗口内的续订，按 identity id 索引；卡片、列表和详情抽屉共用。 */
+  subscriptionRenewals: Readonly<Record<string, SubscriptionRenewal>>
+  renewCredentialSubscription: (identity: UsageIdentity) => Promise<SubscriptionRenewal | null>
+  undoCredentialSubscriptionRenewal: (identity: UsageIdentity, renewal: SubscriptionRenewal) => Promise<void>
   resetUsageIdentityStats: (id: string) => Promise<UsageIdentity>
   refreshQuotaForCurrentCredentialPage: () => Promise<void>
   refreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-  resetQuotaForAuthIndex: (authIndex: string, grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void>
+  resetQuotaForAuthIndex: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   refreshQuotaInspectionStatus: () => Promise<void>
   startQuotaInspection: () => Promise<void>
 }
@@ -143,7 +148,8 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
   }, [enabledCredentials, refreshQuotaCache, refreshQuotaInspectionStatus, resetQuotaCache, resetQuotaInspection, resetQuotaRefreshTasks])
 
   const { credentialStatusPendingIdentityIds, toggleCredentialStatus, toggleAiProviderStatus,
-    saveCredentialPriority, saveAiProviderPriority, saveCredentialField } = useCredentialMutations({
+    saveCredentialPriority, saveAiProviderPriority, saveCredentialField,
+    subscriptionRenewals, renewCredentialSubscription, undoCredentialSubscriptionRenewal } = useCredentialMutations({
     refreshCredentialPages, replaceUsageIdentity: credentialPages.replaceUsageIdentity, onAuthRequired, onNotice, onPrioritySaved,
   })
 
@@ -196,6 +202,9 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     refresh: refresh,
     refreshAfterRecalculation,
     saveCredentialField,
+    subscriptionRenewals,
+    renewCredentialSubscription,
+    undoCredentialSubscriptionRenewal,
     resetUsageIdentityStats: credentialPages.resetStats,
     refreshQuotaForCurrentCredentialPage: quotaRefreshTasks.refreshQuotaForCurrentCredentialPage,
     refreshQuotaForAuthIndex: quotaRefreshTasks.refreshQuotaForAuthIndex,

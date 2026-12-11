@@ -21,6 +21,8 @@ var modelPriceSettingColumns = []string{
 	"completion_price_per1_m",
 	"cache_read_price_per1_m",
 	"cache_creation_price_per1_m",
+	"cache_creation_long_price_per1_m",
+	"cache_write_default_tier",
 	"price_multiplier",
 	"branches_json",
 	"created_at",
@@ -95,10 +97,12 @@ func UpsertModelPriceSetting(db *gorm.DB, input dto.ModelPriceSettingInput) (*en
 		return nil, err
 	}
 
+	isNew := false
 	setting := &entities.ModelPriceSetting{}
 	// upsert 的存在性查询属于写命令，使用官方 Write clause 避免被自动分流到 reader。
 	if err := db.Clauses(dbresolver.Write).Select(modelPriceSettingColumns).Where("model = ?", modelName).First(setting).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
+			isNew = true
 			setting = &entities.ModelPriceSetting{Model: modelName}
 		} else {
 			return nil, fmt.Errorf("load pricing setting: %w", err)
@@ -111,6 +115,25 @@ func UpsertModelPriceSetting(db *gorm.DB, input dto.ModelPriceSettingInput) (*en
 	setting.CompletionPricePer1M = input.CompletionPricePer1M
 	setting.CacheReadPricePer1M = input.CacheReadPricePer1M
 	setting.CacheWritePricePer1M = input.CacheWritePricePer1M
+	if input.SetCacheWriteLongPrice || input.CacheWriteLongPricePer1M != nil {
+		setting.CacheWriteLongPricePer1M = input.CacheWriteLongPricePer1M
+	}
+	// 显式设置默认档时，无论 Claude 还是 OpenAI 均允许保存 nil（关闭分层）、short 或 long；
+	// 仅新建且未显式指定时按风格兜底（Claude 为 short，OpenAI 保持 nil）。
+	if input.SetCacheWriteDefaultTier || input.CacheWriteDefaultTier != nil {
+		if input.CacheWriteDefaultTier == nil {
+			setting.CacheWriteDefaultTier = nil
+		} else {
+			tier := strings.TrimSpace(*input.CacheWriteDefaultTier)
+			if tier != entities.CacheWriteTierShort && tier != entities.CacheWriteTierLong {
+				return nil, fmt.Errorf("cache_write_default_tier must be short or long")
+			}
+			setting.CacheWriteDefaultTier = &tier
+		}
+	} else if isNew && pricingStyle == entities.ModelPricingStyleClaude {
+		tier := entities.CacheWriteTierShort
+		setting.CacheWriteDefaultTier = &tier
+	}
 	multiplier, err := modelPriceMultiplierInputValue(input.PriceMultiplier)
 	if err != nil {
 		return nil, err

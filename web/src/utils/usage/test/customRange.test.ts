@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCustomDaySlots,
   buildCustomHourSlots,
-  buildCustomWeekdayLabels,
   buildDefaultCustomRange,
   formatCustomRangeLabel,
   parseStoredUsageRangeState,
@@ -23,11 +22,6 @@ describe('custom usage range slots', () => {
     expect(slots).toHaveLength(count);
     expect(slots[0].value).toBe(firstDay);
     expect(slots.at(-1)!.value).toBe('2026-07-17');
-  });
-
-  it('localizes the custom calendar weekday headings', () => {
-    expect(buildCustomWeekdayLabels('en-US')).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
-    expect(buildCustomWeekdayLabels('zh-CN')).toEqual(['周日', '周一', '周二', '周三', '周四', '周五', '周六']);
   });
 
   it('builds exactly 24 project-timezone hour slots including the current hour', () => {

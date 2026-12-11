@@ -44,6 +44,10 @@ $shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1);
 $transition-fast: 150ms ease;
 $transition-normal: 300ms ease;
 $transition-slow: 500ms ease;
+$ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+$enter-duration: 360ms;
+$enter-stagger: 45ms;
+$enter-distance: 10px;
 
 // 断点
 $breakpoint-mobile: 768px;

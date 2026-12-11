@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialEnterSave } from './useCredentialEnterSave'
 import { Modal } from '@/components/ui/Modal'
@@ -10,6 +10,7 @@ import { ApiError } from '@/lib/api'
 import { parseCredentialPriority } from './CredentialPriorityEditor'
 import { isCredentialStatusToggleSupported } from './CredentialStatusToggle'
 import type { CredentialDetailSelection, CredentialEditChange } from './credentialViewModels'
+import { CredentialSubscriptionEditor, subscriptionBillingDraftInput, subscriptionBillingDraftOf } from './CredentialSubscriptionEditor'
 import styles from './CredentialSections.module.scss'
 
 interface CredentialEditModalProps {
@@ -18,50 +19,81 @@ interface CredentialEditModalProps {
   onSaveField: (change: CredentialEditChange) => Promise<void>
   onSaved: () => void
   fallbackFocusRef?: RefObject<HTMLElement | null>
+  /** 项目时区，订阅到期时间按它理解和展示。 */
+  timeZone?: string
 }
 
 // 弹框挂在页面层，保存导致列表重新排序或过滤掉当前行时仍保留草稿。
-export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, fallbackFocusRef }: CredentialEditModalProps) {
-  const { t } = useTranslation()
+export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, fallbackFocusRef, timeZone }: CredentialEditModalProps) {
+  const { t, i18n } = useTranslation()
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // 入口在另一个仍打开的弹层（例如详情抽屉）里时，入口随保存卸载后焦点留在该弹层，不落到被遮住的页面。
+    const openerDialog = opener?.closest<HTMLElement>('[role="dialog"][aria-modal="true"]') ?? null
     const fallback = fallbackFocusRef?.current
     // 在公共 Modal 转移焦点之前记住入口；等卸载所在的提交完成后再判断入口是否仍存在。
     return () => {
       queueMicrotask(() => {
-        const target = opener?.isConnected ? opener : fallback?.isConnected ? fallback : null
+        const target = opener?.isConnected ? opener : openerDialog?.isConnected ? openerDialog : fallback?.isConnected ? fallback : null
         target?.focus()
       })
     }
   }, [fallbackFocusRef])
   const { identity, displayName } = selection.row
-  const [saved, setSaved] = useState({ alias: identity.alias ?? '', priority: identity.priority ?? 0, disabled: identity.disabled ?? false })
+  const subscriptionSupported = selection.kind === 'credential'
+  const [saved, setSaved] = useState({
+    alias: identity.alias ?? '',
+    priority: identity.priority ?? 0,
+    disabled: identity.disabled ?? false,
+    subscription_billing: subscriptionBillingDraftInput(subscriptionBillingDraftOf(identity.subscription_billing)) ?? null,
+  })
+  const [subscriptionDraft, setSubscriptionDraft] = useState(() => subscriptionBillingDraftOf(identity.subscription_billing))
+  // 草稿所依据的到期时间（未设置为 null）；保存时带回，他人已续订、修改或首次设置时后端拒绝，旧草稿不会覆盖对方的结果。
+  const [subscriptionExpectedPeriodEnd] = useState(() => identity.subscription_billing?.current_period_end ?? null)
   const [alias, setAlias] = useState(saved.alias)
   const [priority, setPriority] = useState(String(saved.priority))
   const [enabled, setEnabled] = useState(!saved.disabled)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [partial, setPartial] = useState(false)
+  // 自定义天数刚切换出来时先不标红，提交被拦下后再标出问题字段。
+  const [cycleSubmitRejected, setCycleSubmitRejected] = useState(false)
   const busyRef = useRef(false)
+  const errorRef = useRef<HTMLDivElement | null>(null)
+  // 错误提示在表单最底部；手机宽度或日期面板展开时可能在可视区外，出现时滚进可视区。
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
   const statusSupported = selection.kind === 'credential' || isCredentialStatusToggleSupported(identity.type)
   const readOnly = Boolean(identity.is_deleted)
   const parsedPriority = parseCredentialPriority(priority)
-  const dirty = alias.trim() !== saved.alias.trim() || parsedPriority !== saved.priority || (statusSupported && !enabled !== saved.disabled)
+  // undefined 表示自定义天数无效：算作有改动，保存时给出提示而不是静默忽略。
+  const subscriptionInput = subscriptionBillingDraftInput(subscriptionDraft)
+  const subscriptionDirty = subscriptionSupported && (subscriptionInput === undefined || JSON.stringify(subscriptionInput) !== JSON.stringify(saved.subscription_billing))
+  const dirty = alias.trim() !== saved.alias.trim() || parsedPriority !== saved.priority || (statusSupported && !enabled !== saved.disabled) || subscriptionDirty
 
   const save = async () => {
     if (busyRef.current || readOnly || !dirty) return
     if (parsedPriority === null) { setError(t('usage_stats.credentials_priority_invalid')); return }
+    if (subscriptionDirty && subscriptionInput === undefined) {
+      setCycleSubmitRejected(true)
+      setError(t('usage_stats.credentials_subscription_billing_invalid_cycle'))
+      return
+    }
     const changes: CredentialEditChange[] = []
     if (alias.trim() !== saved.alias.trim()) changes.push({ field: 'alias', value: alias.trim() })
     if (parsedPriority !== saved.priority) changes.push({ field: 'priority', value: parsedPriority })
     if (statusSupported && !enabled !== saved.disabled) changes.push({ field: 'disabled', value: !enabled })
+    if (subscriptionDirty && subscriptionInput !== undefined) changes.push({ field: 'subscription_billing', value: subscriptionInput, expectedPeriodEnd: subscriptionInput ? subscriptionExpectedPeriodEnd : undefined })
     busyRef.current = true
     setSaving(true)
     setError('')
     let completed = 0
+    let failedField: CredentialEditChange['field'] | null = null
     try {
       // 各字段使用现有独立接口，逐项记住成功结果；失败后只重试未保存部分。
       for (const change of changes) {
+        failedField = change.field
         await onSaveField(change)
         setSaved((current) => ({ ...current, [change.field]: change.value }))
         completed += 1
@@ -69,7 +101,9 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
       onSaved()
     } catch (cause) {
       setPartial((current) => current || completed > 0)
-      const key = cause instanceof ApiError && cause.status === 404
+      const key = failedField === 'subscription_billing' && cause instanceof ApiError && cause.status === 409
+        ? 'usage_stats.credentials_subscription_billing_conflict'
+        : cause instanceof ApiError && cause.status === 404
         ? 'usage_stats.credentials_priority_stale_target'
         : cause instanceof ApiError && cause.status === 412
           ? 'usage_stats.credentials_config_changed'
@@ -113,8 +147,22 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
           hint={t('usage_stats.credentials_priority_order_hint')} onChange={(event) => setPriority(event.target.value)} />
         {selection.kind === 'ai-provider' && identity.type.trim().toLowerCase() === 'openai' &&
           <p className={styles.credentialEditHint}>{t('usage_stats.credentials_priority_openai_scope')}</p>}
+        {subscriptionSupported && (
+          <CredentialSubscriptionEditor
+            draft={subscriptionDraft}
+            onChange={(draft) => {
+              setSubscriptionDraft(draft)
+              // 改动草稿后，天数校验的报错随之清除；其他错误（如保存冲突）保留到下次保存。
+              if (cycleSubmitRejected) { setCycleSubmitRejected(false); setError('') }
+            }}
+            showCycleError={cycleSubmitRejected}
+            disabled={saving || readOnly}
+            timeZone={timeZone}
+            locale={i18n.language}
+          />
+        )}
         {partial && <InlineNotice variant="warning" role="status">{t('usage_stats.credentials_edit_partial')}</InlineNotice>}
-        {error && <InlineNotice variant="danger" role="alert">{error}</InlineNotice>}
+        {error && <div ref={errorRef}><InlineNotice variant="danger" role="alert">{error}</InlineNotice></div>}
       </form>
     </Modal>
   )

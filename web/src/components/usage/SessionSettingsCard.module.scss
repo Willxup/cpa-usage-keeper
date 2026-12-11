@@ -25,6 +25,7 @@
 }
 
 .sessionSettingsCard:global(.card) {
+  @include section-enter(0);
   height: auto;
   min-height: auto;
   overflow: visible;

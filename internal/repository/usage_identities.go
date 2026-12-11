@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"cpa-usage-keeper/internal/timeutil"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/plugin/dbresolver"
 )
 
@@ -104,11 +106,13 @@ const (
 	UsageIdentityPageSortTotalRequests = "total_requests"
 	UsageIdentityPageSortTotalTokens   = "total_tokens"
 	UsageIdentityPageSortLastUsedAt    = "last_used_at"
+	// UsageIdentityPageSortSubscriptionPeriodEnd 按认证文件订阅到期时间排序，只对 Credentials 分区开放。
+	UsageIdentityPageSortSubscriptionPeriodEnd = "subscription_period_end"
 )
 
-const usageIdentityReadColumns = "id, name, alias, auth_type, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, subscription_plan, subscription_tier_id, subscription_tier_name, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_updated_at, is_deleted, created_at, updated_at, deleted_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
+const usageIdentityReadColumns = "id, name, alias, auth_type, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, subscription_plan, subscription_tier_id, subscription_tier_name, subscription_billing_auto_renew, subscription_billing_interval, subscription_billing_interval_count, subscription_billing_anchor_day, subscription_billing_period_end, subscription_billing_last_renewed_at, subscription_billing_last_renewed_by, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_updated_at, is_deleted, created_at, updated_at, deleted_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
 
-const usageIdentityAggregationColumns = "id, auth_type, identity, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at"
+const usageIdentityAggregationColumns = "id, auth_type, identity, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
 
 // UsageIdentityAggregationBatchSize 限制单个 Identity 写事务最多处理 25 行。
 const UsageIdentityAggregationBatchSize = 25
@@ -356,6 +360,14 @@ func applyUsageIdentityPageSort(query *gorm.DB, sort string, authType *entities.
 		return query.Order("(total_tokens - reset_total_tokens) DESC").Order("id ASC")
 	case UsageIdentityPageSortLastUsedAt:
 		return query.Order("last_used_at IS NULL ASC").Order("last_used_at DESC").Order("id ASC")
+	case UsageIdentityPageSortSubscriptionPeriodEnd:
+		// 手动续订需要用户处理，排在自动续订之前；未设置的排最后。到期列是固定宽度 UTC 文本，可直接升序。
+		// GORM 合并多次 Order 时会丢弃带参数的表达式，所以完整排序放在同一个表达式里。
+		return query.Order(clause.OrderBy{Expression: clause.Expr{
+			SQL:                "CASE WHEN subscription_billing_period_end IS NULL THEN 2 WHEN subscription_billing_auto_renew = ? THEN 1 ELSE 0 END ASC, subscription_billing_period_end ASC, id ASC",
+			Vars:               []any{true},
+			WithoutParentheses: true,
+		}})
 	default:
 		return query.Order("(total_requests - reset_total_requests) DESC").Order("id ASC")
 	}
@@ -566,6 +578,32 @@ func aggregateUsageIdentityRows(tx *gorm.DB, identities []entities.UsageIdentity
 			// 每行 cursor 只推进到该 identity delta 的最大事件 ID。
 			"last_aggregated_usage_event_id": delta.MaxUsageEventID,
 		}
+		// 若凭证已设置重置点，在同一 UPDATE 中补齐早于重置点的增量基线，避免追平前出现负数周期统计。
+		if identity.StatsResetAt != nil {
+			preResetDelta, err := aggregateUsageIdentityPreResetDelta(tx, identity, delta.MaxUsageEventID)
+			if err != nil {
+				return 0, err
+			}
+			if preResetDelta.TotalRequests > 0 {
+				for _, counter := range []struct {
+					column         string
+					current, delta int64
+				}{
+					{"reset_total_requests", identity.ResetTotalRequests, preResetDelta.TotalRequests},
+					{"reset_success_count", identity.ResetSuccessCount, preResetDelta.SuccessCount},
+					{"reset_failure_count", identity.ResetFailureCount, preResetDelta.FailureCount},
+					{"reset_input_tokens", identity.ResetInputTokens, preResetDelta.InputTokens},
+					{"reset_cache_read_tokens", identity.ResetCacheReadTokens, preResetDelta.CacheReadTokens},
+					{"reset_total_tokens", identity.ResetTotalTokens, preResetDelta.TotalTokens},
+				} {
+					nextValue, ok := addInt64Checked(counter.current, counter.delta)
+					if !ok {
+						return 0, fmt.Errorf("usage identity reset baseline overflow for %q", identity.Identity)
+					}
+					updates[counter.column] = nextValue
+				}
+			}
+		}
 		// 单行 update 与该页其它 identities 共用事务，失败时整页回滚。
 		if err := tx.Model(&entities.UsageIdentity{}).Where("id = ?", identity.ID).Updates(updates).Error; err != nil {
 			return 0, fmt.Errorf("update usage identity stats for %q: %w", identity.Identity, err)
@@ -606,6 +644,75 @@ func aggregateUsageIdentityDelta(tx *gorm.DB, identity entities.UsageIdentity) (
 		return delta, fmt.Errorf("aggregate usage identity stats for %q: %w", identity.Identity, err)
 	}
 	return delta, nil
+}
+
+// aggregateUsageIdentityPreResetDelta 按精确解析后的事件时间统计本次增量区间内早于重置点的基线差额。
+func aggregateUsageIdentityPreResetDelta(tx *gorm.DB, identity entities.UsageIdentity, maxUsageEventID int64) (dto.UsageIdentityStatsDelta, error) {
+	var delta dto.UsageIdentityStatsDelta
+	if identity.StatsResetAt == nil || maxUsageEventID <= identity.LastAggregatedUsageEventID {
+		return delta, nil
+	}
+	query, ok := usageIdentityEventsQuery(tx.Model(&entities.UsageEvent{}), identity)
+	if !ok {
+		return delta, nil
+	}
+	rows, err := query.
+		Select("timestamp, COALESCE(failed, false), COALESCE(input_tokens, 0), COALESCE(cache_read_tokens, 0), COALESCE(total_tokens, 0)").
+		Where("id > ? AND id <= ?", identity.LastAggregatedUsageEventID, maxUsageEventID).
+		Rows()
+	if err != nil {
+		return delta, fmt.Errorf("load pre-reset usage events for %q: %w", identity.Identity, err)
+	}
+	defer rows.Close()
+
+	resetAt := *identity.StatsResetAt
+	for rows.Next() {
+		var (
+			rawTimestamp                              string
+			failed                                    bool
+			inputTokens, cacheReadTokens, totalTokens int64
+		)
+		if err := rows.Scan(&rawTimestamp, &failed, &inputTokens, &cacheReadTokens, &totalTokens); err != nil {
+			return delta, fmt.Errorf("scan pre-reset usage event for %q: %w", identity.Identity, err)
+		}
+		ts, err := timeutil.ParseStorageTime(rawTimestamp)
+		if err != nil {
+			return delta, fmt.Errorf("parse pre-reset usage event timestamp for %q: %w", identity.Identity, err)
+		}
+		if !ts.Before(resetAt) {
+			continue
+		}
+		nextRequests, okReq := addInt64Checked(delta.TotalRequests, 1)
+		nextInput, okIn := addInt64Checked(delta.InputTokens, inputTokens)
+		nextCacheRead, okCache := addInt64Checked(delta.CacheReadTokens, cacheReadTokens)
+		nextTotal, okTotal := addInt64Checked(delta.TotalTokens, totalTokens)
+		if !okReq || !okIn || !okCache || !okTotal {
+			return delta, fmt.Errorf("usage identity pre-reset delta overflow for %q", identity.Identity)
+		}
+		delta.TotalRequests = nextRequests
+		if failed {
+			delta.FailureCount++
+		} else {
+			delta.SuccessCount++
+		}
+		delta.InputTokens = nextInput
+		delta.CacheReadTokens = nextCacheRead
+		delta.TotalTokens = nextTotal
+	}
+	if err := rows.Err(); err != nil {
+		return delta, fmt.Errorf("iterate pre-reset usage events for %q: %w", identity.Identity, err)
+	}
+	return delta, nil
+}
+
+func addInt64Checked(base, delta int64) (int64, bool) {
+	if delta > 0 && base > math.MaxInt64-delta {
+		return 0, false
+	}
+	if delta < 0 && base < math.MinInt64-delta {
+		return 0, false
+	}
+	return base + delta, true
 }
 
 func usageIdentityEventsQuery(query *gorm.DB, identity entities.UsageIdentity) (*gorm.DB, bool) {

@@ -137,7 +137,6 @@ func (c *Client) request(ctx context.Context, method, path, secret string, body 
 
 type StartRequest struct {
 	ServerID string `json:"server_id"`
-	ReturnTo string `json:"return_to,omitempty"`
 	AvatarID string `json:"avatar_id,omitempty"`
 }
 type StartResponse struct {

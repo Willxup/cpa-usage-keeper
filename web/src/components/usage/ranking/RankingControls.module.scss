@@ -1,7 +1,7 @@
 @use '@/styles/variables' as *;
 @use '@/styles/mixins' as *;
 
-$spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+$spring-ease: $ease-spring;
 
 // 头部右侧控制区：复用原生 PillSwitcher(toolbar) 与 MainActionButton，1:1 对齐 40px 外高、30px 内高与 12px 字号。
 .headerControls {
@@ -202,12 +202,12 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-.lensOverall {
-  --lens-accent: #6366f1;
-}
-
 .lensUsage {
   --lens-accent: #8b5cf6;
+}
+
+.lensCost {
+  --lens-accent: #f43f5e;
 }
 
 .lensCache {
@@ -650,12 +650,12 @@ $spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
   }
 
-  .lensOverall {
-    --lens-accent: #818cf8;
-  }
-
   .lensUsage {
     --lens-accent: #a78bfa;
+  }
+
+  .lensCost {
+    --lens-accent: #fb7185;
   }
 
   .lensCache {

@@ -2,13 +2,55 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
+import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
+import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
+import realtimeStyles from '@/components/usage/OverviewRealtime.module.scss';
+import { buildUsageActivityFixture } from '@/components/usage/test/activityFixtures';
 import i18n from '@/i18n';
 import { isKeyViewerPath, KEY_VIEWER_PAGE_PATHS } from '@/features/key-viewer/navigation';
+import { ApiError } from '@/lib/api';
+import type { OverviewRealtimeBlock, UsageOverviewResponse } from '@/lib/types';
 
 const api = vi.hoisted(() => ({ fetchKeyOverview: vi.fn(), fetchKeyOverviewRealtime: vi.fn(), fetchKeyActivity: vi.fn(), fetchUsageOverviewComparisons: vi.fn() }));
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), ...api }));
 vi.mock('react-chartjs-2', () => ({ Bar: () => null, Chart: () => null, Doughnut: () => null, Line: () => null, Scatter: () => null }));
 import { KeyOverviewPage } from '../KeyOverviewPage';
+
+const buildKeyOverviewSnapshot = (totalRequests = 12, totalCost = 1.25) => ({
+  timezone: 'UTC',
+  usage: {
+    total_requests: totalRequests,
+    success_count: totalRequests,
+    failure_count: 0,
+    total_tokens: totalRequests * 20,
+  },
+  summary: {
+    total_requests: totalRequests,
+    success_count: totalRequests,
+    failure_count: 0,
+    input_tokens: totalRequests * 12,
+    output_tokens: totalRequests * 8,
+    reasoning_tokens: 0,
+    cache_read_tokens: 0,
+    cache_creation_tokens: 0,
+    total_tokens: totalRequests * 20,
+    total_cost: totalCost,
+    cost_available: true,
+  },
+}) as unknown as UsageOverviewResponse;
+
+const buildRealtimeSnapshot = (window: '15m' | '30m' | '60m'): OverviewRealtimeBlock => ({
+  window,
+  timezone: 'UTC',
+  bucket_seconds: 30,
+  window_start: '2026-06-09T11:55:00Z',
+  window_end: '2026-06-09T12:10:00Z',
+  token_velocity: [{ bucket: '2026-06-09T11:55:00Z', tokens_per_minute: 120, tokens: 60, cost: 0.01 }],
+  latency_scatter: { points: [{ ttft_ms: 120, latency_ms: 480 }], total_points: 1, p95_ttft_ms: 120, p95_latency_ms: 480, max_ttft_ms: 120, max_latency_ms: 480 },
+  current_usage: { models: [{ key: 'gpt-5', label: 'gpt-5', tokens: 60, requests: 1, share: 100, cost: 0.01 }], api_keys: [], credentials: [], ai_providers: [] },
+  request_level: [{ bucket: '2026-06-09T11:55:00Z', requests_per_minute: 2, requests: 1 }],
+  cache_level: [{ bucket: '2026-06-09T11:55:00Z', cache_read_rate: 25, cache_read_tokens: 10, cache_creation_tokens: 0, input_tokens: 40 }],
+} as OverviewRealtimeBlock);
 
 it('routes and loads only the selected Key Viewer tab and cancels inactive requests', async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,4 +84,193 @@ it('routes and loads only the selected Key Viewer tab and cancels inactive reque
     expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledTimes(2);
     expect(api.fetchKeyOverviewRealtime).toHaveBeenCalledOnce();
   } finally { await act(async () => root.unmount()); container.remove(); localStorage.clear(); }
+});
+
+it('holds Key Viewer overview pending behind the loading overlay before fetch settles, keeps enterReady stable on range switches, and reveals COSTS_BUSY without deadlocking', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  await i18n.changeLanguage('en');
+  localStorage.clear();
+  api.fetchKeyOverview.mockReset();
+  api.fetchKeyOverviewRealtime.mockReset();
+  api.fetchKeyActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
+  api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({ models: [], api_keys: [], credentials: [], ai_providers: [] });
+
+  const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
+  const rangeSwitchOverview = Promise.withResolvers<UsageOverviewResponse>();
+  api.fetchKeyOverview
+    .mockReturnValueOnce(initialOverview.promise)
+    .mockReturnValueOnce(rangeSwitchOverview.promise);
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const observedSectionStates: string[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'attributes' && record.target instanceof HTMLElement && record.target.hasAttribute('data-section-enter')) {
+        observedSectionStates.push(record.target.dataset.sectionEnter ?? '');
+      }
+      if (record.type === 'childList') {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement) {
+            for (const section of node.matches('[data-section-enter]') ? [node] : Array.from(node.querySelectorAll<HTMLElement>('[data-section-enter]'))) {
+              observedSectionStates.push(`add:${section.dataset.sectionEnter ?? ''}`);
+            }
+          }
+        }
+      }
+    }
+  });
+  observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-section-enter'] });
+
+  try {
+    await act(async () => root.render(<KeyOverviewPage onNavigate={() => undefined} />));
+
+    // 首帧挂载即进入 pending 与毛玻璃遮罩，不得先以 ready 态闪出 0 值卡片。
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+    const pendingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(pendingSections).toHaveLength(3);
+    expect(pendingSections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
+    expect(pendingSections.every((node) => node.classList.contains(overviewStyles.overviewEnterPending))).toBe(true);
+    expect(observedSectionStates.some((entry) => entry.endsWith('ready'))).toBe(false);
+
+    await act(async () => {
+      initialOverview.resolve(buildKeyOverviewSnapshot(12, 1.25));
+      await initialOverview.promise;
+    });
+
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    observedSectionStates.length = 0;
+
+    // 同页切换时间范围时维持 enterReady=ready，避免整页退回 opacity: 0 重播入场。
+    const trigger = container.querySelector<HTMLButtonElement>('[data-time-range-trigger]')!;
+    await act(async () => trigger.click());
+    const yesterdayButton = document.body.querySelector<HTMLButtonElement>('[data-time-range-mode="yesterday"]')!;
+    await act(async () => yesterdayButton.click());
+
+    expect(api.fetchKeyOverview).toHaveBeenCalledTimes(2);
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+    expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(observedSectionStates).toEqual([]);
+
+    await act(async () => {
+      rangeSwitchOverview.resolve(buildKeyOverviewSnapshot(24, 2.5));
+      await rangeSwitchOverview.promise;
+    });
+
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(observedSectionStates).toEqual([]);
+
+    // 卸载重进（如从分析/榜单页返回）遇到首次 COSTS_BUSY 时，先 pending 遮罩，失败后揭开提示且不再回退 pending。
+    await act(async () => root.unmount());
+    const busyInitial = Promise.withResolvers<UsageOverviewResponse>();
+    const busyRefresh = Promise.withResolvers<UsageOverviewResponse>();
+    api.fetchKeyOverview
+      .mockReturnValueOnce(busyInitial.promise)
+      .mockReturnValueOnce(busyRefresh.promise);
+    const remountRoot = createRoot(container);
+    observedSectionStates.length = 0;
+
+    try {
+      await act(async () => remountRoot.render(<KeyOverviewPage onNavigate={() => undefined} />));
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+      expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
+      expect(observedSectionStates.some((entry) => entry.endsWith('ready'))).toBe(false);
+
+      await act(async () => {
+        busyInitial.reject(new ApiError('Cost statistics are being updated', 503, 'costs_busy'));
+        await busyInitial.promise.catch(() => undefined);
+      });
+
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+      expect(container.textContent).toContain('updated');
+      expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+
+      observedSectionStates.length = 0;
+      const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
+      await act(async () => refreshButton.click());
+      expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+      expect(observedSectionStates).toEqual([]);
+
+      await act(async () => {
+        busyRefresh.reject(new ApiError('Cost statistics are being updated', 503, 'costs_busy'));
+        await busyRefresh.promise.catch(() => undefined);
+      });
+    } finally {
+      await act(async () => remountRoot.unmount());
+    }
+  } finally {
+    observer.disconnect();
+    container.remove();
+    localStorage.clear();
+  }
+});
+
+it('holds Key Viewer realtime in loading state before initial fetch and across window switches', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  await i18n.changeLanguage('en');
+  localStorage.clear();
+  api.fetchKeyOverview.mockReset();
+  api.fetchKeyOverviewRealtime.mockReset();
+  api.fetchKeyActivity.mockReset();
+  api.fetchUsageOverviewComparisons.mockReset();
+
+  const initialRealtime = Promise.withResolvers<OverviewRealtimeBlock>();
+  const switchedRealtime = Promise.withResolvers<OverviewRealtimeBlock>();
+  api.fetchKeyOverviewRealtime
+    .mockReturnValueOnce(initialRealtime.promise)
+    .mockReturnValueOnce(switchedRealtime.promise);
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  let sawGridBeforeResolve = false;
+  const observer = new MutationObserver(() => {
+    if (container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)) {
+      sawGridBeforeResolve = true;
+    }
+  });
+  observer.observe(container, { childList: true, subtree: true });
+
+  try {
+    await act(async () => root.render(<KeyOverviewPage page="realtime" onNavigate={() => undefined} />));
+
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
+    expect(sawGridBeforeResolve).toBe(false);
+
+    await act(async () => {
+      initialRealtime.resolve(buildRealtimeSnapshot('15m'));
+      await initialRealtime.promise;
+    });
+
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
+
+    // 切换时间窗口时直接进入加载占位，不得在 useEffect 启动前先闪出空 5 卡网格。
+    sawGridBeforeResolve = false;
+    const window30mButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === '30m')!;
+    expect(window30mButton).toBeDefined();
+    await act(async () => window30mButton.click());
+
+    expect(api.fetchKeyOverviewRealtime).toHaveBeenCalledTimes(2);
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
+    expect(sawGridBeforeResolve).toBe(false);
+
+    await act(async () => {
+      switchedRealtime.resolve(buildRealtimeSnapshot('30m'));
+      await switchedRealtime.promise;
+    });
+
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
+  } finally {
+    observer.disconnect();
+    await act(async () => root.unmount());
+    container.remove();
+    localStorage.clear();
+  }
 });
