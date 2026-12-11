@@ -1,32 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Chart as ChartJS, type ChartData, type ChartOptions, type Plugin } from 'chart.js';
+import { Chart as ChartJS, type ChartData, type ChartDataset, type ChartOptions, type Plugin } from 'chart.js';
 import '@/lib/chartjs';
 import { Line } from '../charts/UsageChart';
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import { IconChevronLeft, IconChevronRight } from '@/components/ui/icons';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { useThemeStore } from '@/stores';
-import { buildUsageChartTooltipStyle, getUsageChartTheme } from '@/utils/usage/chartConfig';
+import { getUsageChartTheme } from '@/utils/usage/chartConfig';
 import {
-  POOL_BURN_HOURS, POOL_OFFSET_LIMITS, POOL_PROVIDERS, POOL_USAGE_MULTIPLIERS, formatPoolDuration, poolAccountBurn, poolAccountSteps, poolClipSteps,
-  poolHorizon, poolRange, poolRecordedDrain, poolRecordedSeries, poolRefills, poolValueAt, projectPool,
-  type PoolProjection, type PoolRefill, type PoolSample, type PoolWindow,
+  POOL_BURN_HOURS, POOL_DEFAULT_BURN_HOURS, POOL_OFFSET_LIMITS, POOL_PROVIDERS, POOL_USAGE_MULTIPLIERS, formatPoolDuration, poolAccountBurn, poolAccountSteps,
+  poolClipSteps, poolHorizon, poolRange, poolRecordedDrain, poolRecordedSeries, poolRefills, poolValueAt, projectPool,
+  type PoolProjection, type PoolRefill, type PoolSample, type PoolStep, type PoolWindow,
 } from './quotaPool';
-import { useQuotaPoolHistory, type PoolAccountHistory } from './useQuotaPoolHistory';
+import { POOL_OUTSIDE, POOL_PENDING, mergePoolAllocations, poolAllocationDrain, poolAllocationTotals, poolAttribute, type PoolKeyUsage } from './quotaPoolKeys';
+import { useQuotaPoolHistory, useQuotaPoolKeyUsage, type PoolAccountHistory, type PoolKeyUsageState } from './useQuotaPoolHistory';
 import { useQuotaClock } from './useQuotaClock';
 import styles from './QuotaPoolSection.module.scss';
 
 const hour = 3_600_000;
 type PoolMode = 'remaining' | 'drain';
+type Range = { start: number; end: number; ticks: number[] };
+type Translate = (key: string, options?: Record<string, unknown>) => string;
 const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex' };
 const PROVIDER_COLORS: Record<string, string> = { claude: '#d97757', codex: '#7c8cf5' };
+const KEY_COLORS = ['#5b8def', '#e0a03a', '#3fb39b', '#c26fd6', '#e0607e', '#8ab34a', '#4bb0d8', '#d98a4f'];
+const OUTSIDE_COLOR = '#8b8680';
+const PENDING_COLOR = '#b9b4ad';
 
 export interface PoolView {
   provider: string;
   total: number;
   labels: Map<string, string>;
   included: number;
+  includedSteps: [string, PoolStep[]][];
   capacity: number;
   current: number | null;
   burn: number | null;
@@ -57,6 +64,7 @@ export function buildPoolView(provider: string, accounts: PoolAccountHistory[], 
     total: members.length,
     labels: new Map(members.map((account) => [account.id, account.label])),
     included: included.length,
+    includedSteps: included.map((account) => [account.id, account.steps]),
     capacity: included.length * 100,
     current: included.length > 0 ? included.reduce((sum, account) => sum + poolValueAt(account.steps, now)!, 0) : null,
     burn: included.length > 0 ? rates.reduce((sum, rate) => sum + rate, 0) : null,
@@ -68,7 +76,36 @@ export function buildPoolView(provider: string, accounts: PoolAccountHistory[], 
   };
 }
 
+export interface PoolKeyView {
+  /** Keys ordered by recent share, then outside/pending. */
+  keys: { id: string; label: string; color: string; total: number }[];
+  drain: { xs: number[]; series: Map<string, number[]> };
+  tokenWeighted: number;
+  windowTotal: number;
+}
+
+export function buildPoolKeyView(view: PoolView, usage: PoolKeyUsage, now: number, range: { start: number; end: number }, window: PoolWindow, burnHours: number, t: Translate): PoolKeyView {
+  const attributed = view.includedSteps.map(([id, steps]) => poolAttribute(steps, usage.byAccount.get(id) ?? [], usage.usageThrough));
+  const allocation = mergePoolAllocations(attributed.map((item) => item.allocation));
+  const windowMs = (window === 'weekly' ? 168 : 5) * hour;
+  const totals = poolAllocationTotals(allocation, now - windowMs, now + hour);
+  const visible = poolAllocationTotals(allocation, range.start - burnHours * hour, Math.min(now, range.end) + hour);
+  const special = new Set([POOL_OUTSIDE, POOL_PENDING]);
+  const ids = [...new Set([...totals.keys(), ...visible.keys()])].filter((id) => !special.has(id))
+    .sort((left, right) => (totals.get(right) ?? 0) - (totals.get(left) ?? 0) || (visible.get(right) ?? 0) - (visible.get(left) ?? 0) || left.localeCompare(right));
+  const keys = ids.map((id, index) => ({ id, label: usage.labels.get(id) ?? id, color: KEY_COLORS[index % KEY_COLORS.length], total: totals.get(id) ?? 0 }));
+  if (totals.has(POOL_OUTSIDE) || visible.has(POOL_OUTSIDE)) keys.push({ id: POOL_OUTSIDE, label: t('key_quota.pool_outside'), color: OUTSIDE_COLOR, total: totals.get(POOL_OUTSIDE) ?? 0 });
+  if (totals.has(POOL_PENDING) || visible.has(POOL_PENDING)) keys.push({ id: POOL_PENDING, label: t('key_quota.pool_pending'), color: PENDING_COLOR, total: totals.get(POOL_PENDING) ?? 0 });
+  return {
+    keys,
+    drain: range.start < now ? poolAllocationDrain(allocation, keys.map((key) => key.id), range.start, Math.min(now, range.end), burnHours * hour) : { xs: [], series: new Map() },
+    tokenWeighted: attributed.reduce((sum, item) => sum + item.tokenWeighted, 0),
+    windowTotal: [...totals.values()].reduce((sum, value) => sum + value, 0),
+  };
+}
+
 const percent = (value: number, locale?: string) => `${Math.round(value).toLocaleString(locale)}%`;
+const share = (value: number, locale?: string) => value > 0 && value < 1 ? '<1%' : percent(value, locale);
 
 function useFormatters() {
   const { i18n } = useTranslation();
@@ -86,8 +123,9 @@ export function QuotaPoolSection({ clockOffset, onAuthRequired }: { clockOffset?
   const { t } = useTranslation();
   const [window, setWindow] = useState<PoolWindow>('weekly');
   const [mode, setMode] = useState<PoolMode>('remaining');
-  const [burnHours, setBurnHours] = useState<number>(6);
+  const [burnHours, setBurnHours] = useState<number>(POOL_DEFAULT_BURN_HOURS.weekly);
   const [multiplier, setMultiplier] = useState<number>(1);
+  const [byKey, setByKey] = useState(false);
   const [offset, setOffset] = useState(0);
   // The pool sits below the credential list: read history only once it nears the viewport.
   const sectionRef = useRef<HTMLElement>(null);
@@ -101,6 +139,7 @@ export function QuotaPoolSection({ clockOffset, onAuthRequired }: { clockOffset?
     return () => observer.disconnect();
   }, [visible]);
   const { state, reload } = useQuotaPoolHistory(window, visible, onAuthRequired);
+  const keyUsage = useQuotaPoolKeyUsage(state.accounts, byKey && visible && state.status === 'ready');
   const clock = useQuotaClock(clockOffset ?? 0);
   // Pool math and the chart follow a minute clock, not the per-second countdown.
   const now = Math.floor(clock / 60_000) * 60_000;
@@ -130,32 +169,40 @@ export function QuotaPoolSection({ clockOffset, onAuthRequired }: { clockOffset?
     </header>
     <div className={styles.controls}>
       {group(t('key_quota.pool_mode'), ['remaining', 'drain'] as const, mode, setMode, (value) => t(`key_quota.pool_mode_${value}`))}
-      {group(t('key_quota.window_mode'), ['weekly', 'short'] as const, window, (value) => { setWindow(value); setOffset(0); }, (value) => t(`key_quota.window_${value}`))}
+      {group(t('key_quota.window_mode'), ['weekly', 'short'] as const, window, (value) => { setWindow(value); setOffset(0); setBurnHours(POOL_DEFAULT_BURN_HOURS[value]); }, (value) => t(`key_quota.window_${value}`))}
       <span className={styles.controlLabel}>{t('key_quota.pool_burn_window')}</span>
       {group(t('key_quota.pool_burn_window'), POOL_BURN_HOURS, burnHours, setBurnHours, (value) => `${value}h`)}
       <span className={styles.controlLabel}>{t('key_quota.pool_future_usage')}</span>
       {group(t('key_quota.pool_future_usage'), POOL_USAGE_MULTIPLIERS, multiplier, setMultiplier, (value) => value === 1 ? t('key_quota.pool_same_as_now') : `${value}×`)}
+      <div className={styles.group}>
+        <button type="button" aria-pressed={byKey} onClick={() => setByKey((value) => !value)}>{t('key_quota.pool_by_key')}</button>
+      </div>
     </div>
     {state.status === 'busy' && <p className={styles.notice} role="status">{t('key_quota.pool_costs_busy')}</p>}
     {state.status === 'error' && <p className={styles.notice} role="alert">{t('key_quota.pool_error')}</p>}
     {state.status === 'loading' && views.length === 0 && <p className={styles.notice}>{t('key_quota.pool_loading')}</p>}
     {state.status === 'ready' && views.length === 0 && <p className={styles.notice}>{t('key_quota.pool_empty')}</p>}
-    {views.map((view) => <QuotaPoolCard key={view.provider} view={view} mode={mode} now={now} range={range} window={window} burnHours={burnHours} />)}
+    {views.map((view) => <QuotaPoolCard key={view.provider} view={view} mode={mode} now={now} range={range} window={window} burnHours={burnHours} keyUsage={byKey ? keyUsage : null} />)}
   </section>;
 }
 
-function QuotaPoolCard({ view, mode, now, range, window, burnHours }: { view: PoolView; mode: PoolMode; now: number; range: { start: number; end: number; ticks: number[] }; window: PoolWindow; burnHours: number }) {
+function QuotaPoolCard({ view, mode, now, range, window, burnHours, keyUsage }: { view: PoolView; mode: PoolMode; now: number; range: Range; window: PoolWindow; burnHours: number; keyUsage: PoolKeyUsageState | null }) {
   const { t } = useTranslation();
   const { locale, when, date } = useFormatters();
   const isDark = useThemeStore((store) => store.resolvedTheme) === 'dark';
   const { projection } = view;
   const unknown = view.total - view.included;
-  const firstEmptyLabel = projection.firstEmpty ? view.labels.get(projection.firstEmpty.id) : undefined;
   const relative = (at: number) => at <= now ? t('key_quota.now') : t('key_quota.pool_in', { duration: formatPoolDuration(at - now) });
-  const chart = useMemo(() => buildPoolChart(view, mode, now, range, window, isDark, t, locale), [view, mode, now, range, window, isDark, t, locale]);
+  const usage = keyUsage?.status === 'ready' ? keyUsage.usage : null;
+  const keyView = useMemo(() => usage && view.included > 0 ? buildPoolKeyView(view, usage, now, range, window, burnHours, t) : null, [view, usage, now, range, window, burnHours, t]);
+  const chart = useMemo(() => buildPoolChart(view, mode, now, range, window, isDark, t, locale, keyView), [view, mode, now, range, window, isDark, t, locale, keyView]);
+  const firstEmptyLabel = projection.firstEmpty ? view.labels.get(projection.firstEmpty.id) : undefined;
+  // With one account, or when both coincide, First empty repeats Pool empty.
+  const showFirstEmpty = view.included > 1 && !(projection.firstEmpty && projection.poolEmpty != null && Math.abs(projection.firstEmpty.at - projection.poolEmpty) < 60_000);
+  const notBy = t('key_quota.pool_not_by', { date: date(view.horizon) });
   const stats: { label: string; value: string; title?: string }[] = view.included === 0 ? [] : [
-    { label: t('key_quota.pool_empty_at'), value: projection.poolEmpty != null ? `${when(projection.poolEmpty, now)}` : t('key_quota.pool_not_by', { date: date(view.horizon) }), title: projection.poolEmpty != null ? relative(projection.poolEmpty) : undefined },
-    { label: t('key_quota.pool_first_empty'), value: projection.firstEmpty ? relative(projection.firstEmpty.at) : t('key_quota.pool_not_by', { date: date(view.horizon) }), title: firstEmptyLabel ? `${firstEmptyLabel} · ${when(projection.firstEmpty!.at, now)}` : undefined },
+    { label: t('key_quota.pool_empty_at'), value: projection.poolEmpty != null ? when(projection.poolEmpty, now) : notBy, title: projection.poolEmpty != null ? relative(projection.poolEmpty) : undefined },
+    ...(showFirstEmpty ? [{ label: t('key_quota.pool_first_empty'), value: projection.firstEmpty ? `${firstEmptyLabel ? `${firstEmptyLabel} · ` : ''}${relative(projection.firstEmpty.at)}` : notBy, title: projection.firstEmpty ? when(projection.firstEmpty.at, now) : undefined }] : []),
     { label: t('key_quota.pool_next_reset'), value: projection.nextReset ? `+${percent(projection.nextReset.delta, locale)} ${when(projection.nextReset.at, now)}` : t('key_quota.unknown') },
     { label: t('key_quota.pool_burn', { hours: burnHours }), value: view.burn != null ? `${view.burn.toLocaleString(locale, { maximumFractionDigits: 1 })}%/h` : t('key_quota.unknown') },
   ];
@@ -185,76 +232,178 @@ function QuotaPoolCard({ view, mode, now, range, window, burnHours }: { view: Po
         <span><i className={styles.legendRecorded} />{t('key_quota.pool_recorded')}</span>
         <span><i className={styles.legendProjected} />{t('key_quota.pool_projected')}</span>
       </div>
+      {keyUsage && <PoolKeyBreakdown state={keyUsage} keyView={keyView} window={window} locale={locale} />}
     </>}
   </article>;
 }
 
+function PoolKeyBreakdown({ state, keyView, window, locale }: { state: PoolKeyUsageState; keyView: PoolKeyView | null; window: PoolWindow; locale?: string }) {
+  const { t } = useTranslation();
+  if (state.status === 'busy') return <p className={styles.notice} role="status">{t('key_quota.pool_costs_busy')}</p>;
+  if (state.status === 'error') return <p className={styles.notice} role="alert">{t('key_quota.pool_by_key_error')}</p>;
+  if (!keyView) return <p className={styles.notice}>{t('key_quota.pool_by_key_loading')}</p>;
+  const shown = keyView.keys.filter((key) => key.total > 0);
+  return <div className={styles.breakdown} data-pool-breakdown>
+    <div className={styles.breakdownTitle}>
+      <strong>{t(`key_quota.pool_by_key_window_${window}`)}</strong>
+      <QuestionMarkHelp label={t('key_quota.pool_by_key')} description={t('key_quota.pool_by_key_note')}>{t('key_quota.pool_by_key_note')}</QuestionMarkHelp>
+    </div>
+    {shown.length === 0 ? <span className={styles.breakdownEmpty}>{t('key_quota.pool_by_key_none')}</span> : <ul>
+      {shown.map((key) => <li key={key.id} data-key-id={key.id}><i style={{ background: key.color }} />{key.label}<strong>{share(key.total, locale)}</strong></li>)}
+    </ul>}
+    {keyView.tokenWeighted > 0 && <span className={styles.breakdownNote}>{t('key_quota.pool_token_weighted')}</span>}
+  </div>;
+}
+
 export interface PoolMarkers {
-  now: { x: number; text: string } | null;
+  now: { x: number; y: number | null; text: string } | null;
   labels: { x: number; y: number; text: string }[];
   empty: { x: number; text: string } | null;
+  color: string;
   text: string;
   strong: string;
   line: string;
 }
-type PoolChart = { data: ChartData<'line', { x: number; y: number | null }[]>; options: ChartOptions<'line'>; markers: PoolMarkers };
+
+type PoolHover = { x: number; y: number | null; text: string };
+const POOL_HOVER = new WeakMap<object, PoolHover>();
+
+type Point = { x: number; y: number | null };
+type PoolChart = { data: ChartData<'line', Point[]>; options: ChartOptions<'line'>; markers: PoolMarkers };
+
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
+}
+
+// Text on a small pill in the card background so labels stay readable over lines.
+function pillText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign, fill: string, background: string) {
+  const width = ctx.measureText(text).width + 8;
+  const left = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
+  ctx.fillStyle = background;
+  roundedRect(ctx, left, y - 9, width, 16, 4);
+  ctx.fill();
+  ctx.fillStyle = fill;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, left + width / 2, y + 3);
+}
 
 // react-chartjs-2 registers plugins only when a chart is created, so the plugin
-// is constant and receives the current markers as its (updated) plugin options.
+// is constant: markers arrive as (updated) plugin options, hover via a WeakMap.
 const POOL_PLUGINS: Plugin<'line'>[] = [{
-    id: 'quotaPoolMarkers',
-    afterDatasetsDraw(chart, _args, options) {
-      const markers = options as unknown as PoolMarkers;
-      if (!markers?.labels) return;
-      const { ctx, chartArea: area, scales: { x, y } } = chart;
-      if (!x || !y) return;
-      ctx.save();
-      ctx.font = `600 11px ${ChartJS.defaults.font.family ?? 'sans-serif'}`;
-      ctx.textAlign = 'center';
-      if (markers.now) {
-        const px = x.getPixelForValue(markers.now.x);
-        ctx.strokeStyle = markers.line;
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(px, area.top); ctx.lineTo(px, area.bottom); ctx.stroke();
-        ctx.fillStyle = markers.text;
-        ctx.fillText(markers.now.text, px, area.top - 6);
-      }
-      let lastLabel = -Infinity;
+  id: 'quotaPoolMarkers',
+  afterEvent(chart, args) {
+    if ((args.event.type === 'mouseout' || !args.inChartArea) && POOL_HOVER.delete(chart)) args.changed = true;
+  },
+  afterDatasetsDraw(chart, _args, options) {
+    const markers = options as unknown as PoolMarkers;
+    if (!markers?.labels) return;
+    const { ctx, chartArea: area, scales: { x, y } } = chart;
+    if (!x || !y) return;
+    const background = getComputedStyle(chart.canvas).getPropertyValue('--bg-primary').trim() || '#1c1b1a';
+    ctx.save();
+    ctx.font = `600 11px ${ChartJS.defaults.font.family ?? 'sans-serif'}`;
+    const nowX = markers.now ? x.getPixelForValue(markers.now.x) : null;
+    if (markers.now && nowX != null) {
+      ctx.strokeStyle = markers.line;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(nowX, area.top); ctx.lineTo(nowX, area.bottom); ctx.stroke();
       ctx.fillStyle = markers.text;
-      for (const label of markers.labels) {
-        const px = x.getPixelForValue(label.x);
-        if (px - lastLabel < 34) continue;
-        lastLabel = px;
-        ctx.fillText(label.text, px, Math.max(area.top + 10, y.getPixelForValue(label.y) - 8));
-      }
-      if (markers.empty) {
-        const px = x.getPixelForValue(markers.empty.x);
-        const py = y.getPixelForValue(0);
-        ctx.strokeStyle = markers.strong;
+      ctx.textAlign = 'center';
+      ctx.fillText(markers.now.text, nowX, area.top - 22);
+      if (markers.now.y != null) {
+        ctx.fillStyle = markers.color;
+        ctx.strokeStyle = background;
         ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = markers.strong;
-        ctx.textAlign = px > area.right - 70 ? 'right' : px < area.left + 70 ? 'left' : 'center';
-        ctx.fillText(markers.empty.text, px, py - 12);
+        ctx.beginPath(); ctx.arc(nowX, y.getPixelForValue(markers.now.y), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
-      ctx.restore();
-    },
+    }
+    // Refill labels sit above each step; skip ones that would collide with
+    // Now or a previous label.
+    let lastLabel = -Infinity;
+    for (const label of markers.labels) {
+      let px = x.getPixelForValue(label.x);
+      // Shift a label off the Now marker rather than dropping it.
+      if (nowX != null && Math.abs(px - nowX) < 30) px = label.x >= (markers.now?.x ?? 0) ? nowX + 30 : nowX - 30;
+      if (px - lastLabel < 40) continue;
+      lastLabel = px;
+      pillText(ctx, label.text, px, Math.max(area.top - 8, y.getPixelForValue(label.y) - 12), 'center', markers.text, background);
+    }
+    if (markers.empty) {
+      const px = x.getPixelForValue(markers.empty.x);
+      const py = y.getPixelForValue(0);
+      ctx.strokeStyle = markers.strong;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.stroke();
+      // Place the label beside the marker, away from the descending line.
+      const right = px < area.right - 140;
+      pillText(ctx, markers.empty.text, right ? px + 10 : px - 10, py - 16, right ? 'left' : 'right', markers.strong, background);
+    }
+    const hover = POOL_HOVER.get(chart);
+    if (hover && hover.x >= x.min && hover.x <= x.max) {
+      const px = x.getPixelForValue(hover.x);
+      ctx.strokeStyle = markers.line;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(px, area.top); ctx.lineTo(px, area.bottom); ctx.stroke();
+      ctx.setLineDash([]);
+      if (hover.y != null) {
+        ctx.fillStyle = markers.color;
+        ctx.strokeStyle = background;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px, y.getPixelForValue(hover.y), 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.font = `500 12px ${ChartJS.defaults.font.family ?? 'sans-serif'}`;
+      const width = ctx.measureText(hover.text).width + 16;
+      ctx.fillStyle = background;
+      ctx.strokeStyle = markers.line;
+      ctx.lineWidth = 1;
+      roundedRect(ctx, area.right - width, area.top - 32, width, 22, 6);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = markers.strong;
+      ctx.textAlign = 'right';
+      ctx.fillText(hover.text, area.right - 8, area.top - 17);
+    }
+    ctx.restore();
+  },
 }];
 
-export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, range: { start: number; end: number; ticks: number[] }, window: PoolWindow, isDark: boolean, t: (key: string, options?: Record<string, unknown>) => string, locale?: string): PoolChart {
+function seriesAt(points: Point[], at: number, stepped: boolean): number | null {
+  let previous: Point | null = null;
+  for (const point of points) {
+    if (point.x > at) {
+      if (!stepped && previous?.y != null && point.y != null && point.x > previous.x) return previous.y + (point.y - previous.y) * (at - previous.x) / (point.x - previous.x);
+      break;
+    }
+    previous = point;
+  }
+  return previous?.y ?? null;
+}
+
+export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, range: Range, window: PoolWindow, isDark: boolean, t: Translate, locale?: string, keyView?: PoolKeyView | null): PoolChart {
   const theme = getUsageChartTheme(isDark);
   const color = PROVIDER_COLORS[view.provider] ?? '#8b8680';
   const remaining = mode === 'remaining';
-  const recorded = remaining ? view.recorded : view.recordedDrain;
-  const projected = (remaining ? view.projection.remaining : view.projection.drain).filter((point) => point.x <= range.end + hour);
-  const assumed = new Set(recorded.filter((point) => point.assumed).map((point) => point.x));
-  const peak = Math.max(1, ...recorded.map((point) => point.y ?? 0), ...projected.map((point) => point.y ?? 0));
+  const stacked = !remaining && keyView != null;
+  const recorded: Point[] = (remaining ? view.recorded : view.recordedDrain).map(({ x, y }) => ({ x, y }));
+  const projected: Point[] = (remaining ? view.projection.remaining : view.projection.drain).filter((point) => point.x <= range.end + hour).map(({ x, y }) => ({ x, y }));
+  const assumed = new Set(view.recorded.filter((point) => point.assumed).map((point) => point.x));
+  const keyPoints = stacked ? keyView.keys.map((key) => ({ key, points: keyView.drain.xs.map((x, index) => ({ x, y: keyView.drain.series.get(key.id)?.[index] ?? 0 })) })) : [];
+  const stackTop = stacked ? keyView.drain.xs.map((_, index) => keyPoints.reduce((sum, item) => sum + (item.points[index].y ?? 0), 0)) : [];
+  const peak = Math.max(1, ...recorded.map((point) => point.y ?? 0), ...projected.map((point) => point.y ?? 0), ...stackTop);
   const time = (value: number) => new Date(value).toLocaleString(locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const format = (value: number) => remaining ? `${Math.round(value).toLocaleString(locale)}%` : `${value.toLocaleString(locale, { maximumFractionDigits: 1 })}%/h`;
+  const nowValue = remaining ? view.current : seriesAt(recorded, now, true);
   const markers: PoolMarkers = {
-    now: now >= range.start && now <= range.end ? { x: now, text: t('key_quota.now') } : null,
+    now: now >= range.start && now <= range.end ? { x: now, y: nowValue, text: t('key_quota.now') } : null,
     labels: remaining ? [...view.recordedRefills, ...view.projection.refills]
       .filter((refill) => refill.x >= range.start && refill.x <= range.end && refill.delta >= 1)
+      .sort((left, right) => left.x - right.x)
       .map((refill) => ({
         x: refill.x,
         y: [...view.recorded, ...view.projection.remaining].filter((point) => point.x === refill.x).reduce((max, point) => Math.max(max, point.y ?? 0), 0),
@@ -263,67 +412,85 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
     empty: remaining && view.projection.poolEmpty != null && view.projection.poolEmpty >= range.start && view.projection.poolEmpty <= range.end
       ? { x: view.projection.poolEmpty, text: t('key_quota.pool_empty_marker', { time: new Date(view.projection.poolEmpty).toLocaleString(locale, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }) }
       : null,
+    color,
     text: theme.textSecondary,
     strong: theme.textPrimary,
     line: theme.averageLine,
   };
+  const hoverAt = (at: number): PoolHover => {
+    if (stacked && at <= now) {
+      const index = keyView.drain.xs.findIndex((x) => x >= at);
+      const values = keyPoints.map(({ key, points }) => ({ key, value: points[index < 0 ? points.length - 1 : index]?.y ?? 0 })).filter((item) => item.value >= 0.05).sort((left, right) => right.value - left.value);
+      const parts = values.slice(0, 3).map(({ key, value }) => `${key.label} ${format(value)}`);
+      return { x: at, y: null, text: `${time(at)} · ${parts.length ? parts.join(' · ') : format(0)}` };
+    }
+    const isRecorded = at <= now;
+    const value = isRecorded ? seriesAt(recorded, at, remaining) : seriesAt(projected, at, false);
+    const kind = isRecorded ? t('key_quota.pool_recorded') : t('key_quota.pool_projected');
+    const suffix = isRecorded && remaining && assumed.has(view.recorded.filter((point) => point.x <= at).at(-1)?.x ?? NaN) ? ` · ${t('key_quota.pool_assumed_full')}` : '';
+    return { x: at, y: value, text: `${time(at)} · ${value == null ? t('key_quota.unknown') : `${format(value)}${remaining ? ` ${t('key_quota.pool_left')}` : ''}`} · ${kind.toLocaleLowerCase(locale)}${suffix}` };
+  };
+  const lineDataset = (label: string, data: Point[], projectedLine: boolean): ChartDataset<'line', Point[]> => ({
+    label,
+    data,
+    borderColor: color,
+    backgroundColor: projectedLine ? `${color}14` : `${color}33`,
+    borderDash: projectedLine ? [6, 5] : undefined,
+    fill: stacked ? false : 'origin',
+    // Default stepping holds each recorded value until the next observation.
+    stepped: !projectedLine && remaining,
+    tension: 0,
+    pointRadius: 0,
+    pointHitRadius: 0,
+    borderWidth: 2,
+    spanGaps: false,
+    // Stacking keys by x would corrupt the projection's repeated boundary
+    // points, so it uses its own unstacked axis with the same scale. Set the
+    // axis every time: react-chartjs-2 merges into reused dataset objects.
+    yAxisID: stacked && projectedLine ? 'projection' : 'y',
+  });
+  const datasets: ChartDataset<'line', Point[]>[] = stacked
+    ? [
+      ...keyPoints.map(({ key, points }, index) => ({
+        label: key.label,
+        data: points,
+        borderColor: key.color,
+        backgroundColor: `${key.color}${key.id === POOL_PENDING ? '40' : '99'}`,
+        fill: index === 0 ? 'origin' as const : '-1' as const,
+        tension: 0,
+        pointRadius: 0,
+        pointHitRadius: 0,
+        borderWidth: 1,
+        stack: 'keys',
+        yAxisID: 'y',
+      })),
+      lineDataset(t('key_quota.pool_projected'), projected, true),
+    ]
+    : [lineDataset(t('key_quota.pool_recorded'), recorded, false), lineDataset(t('key_quota.pool_projected'), projected, true)];
   return {
-    data: {
-      datasets: [
-        {
-          label: t('key_quota.pool_recorded'),
-          data: recorded.map(({ x, y }) => ({ x, y })),
-          borderColor: color,
-          backgroundColor: `${color}33`,
-          fill: 'origin',
-          // Default stepping holds each value until the next observation.
-          stepped: remaining ? true : false,
-          tension: 0,
-          pointRadius: 0,
-          pointHitRadius: 6,
-          borderWidth: 2,
-          spanGaps: false,
-        },
-        {
-          label: t('key_quota.pool_projected'),
-          data: projected.map(({ x, y }) => ({ x, y })),
-          borderColor: color,
-          backgroundColor: `${color}14`,
-          borderDash: [6, 5],
-          fill: 'origin',
-          tension: 0,
-          pointRadius: 0,
-          pointHitRadius: 6,
-          borderWidth: 2,
-        },
-      ],
-    },
+    data: { datasets },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       parsing: false,
       normalized: true,
-      layout: { padding: { top: 22, right: 8 } },
+      layout: { padding: { top: 38, right: 8 } },
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      onHover: (event, _elements, chart) => {
+        if (event.x == null) return;
+        const at = chart.scales.x?.getValueForPixel(event.x);
+        if (at == null || !Number.isFinite(at)) return;
+        POOL_HOVER.set(chart, hoverAt(at));
+        chart.draw();
+      },
       plugins: {
         legend: { display: false },
-        tooltip: {
-          ...buildUsageChartTooltipStyle(theme),
-          filter: (item) => (item.raw as { y: number | null }).y != null,
-          callbacks: {
-            title: (items) => items.length ? time((items[0].raw as { x: number }).x) : '',
-            label: (item) => {
-              const raw = item.raw as { x: number; y: number };
-              const kind = item.datasetIndex === 0 ? t('key_quota.pool_recorded') : t('key_quota.pool_projected');
-              const suffix = item.datasetIndex === 0 && assumed.has(raw.x) ? ` · ${t('key_quota.pool_assumed_full')}` : '';
-              return `${format(raw.y)}${remaining ? ` ${t('key_quota.remaining')}` : ''} · ${kind}${suffix}`;
-            },
-          },
-        },
+        tooltip: { enabled: false },
         // Plain data only: Chart.js resolves plugin options and would call functions.
         ...{ quotaPoolMarkers: markers },
       } as NonNullable<ChartOptions<'line'>['plugins']>,
       scales: {
+        projection: { type: 'linear', axis: 'y', display: false, min: 0, max: remaining ? Math.max(100, view.capacity) : Math.ceil(peak * 1.15), stacked: false },
         x: {
           type: 'linear',
           min: range.start,
@@ -335,15 +502,19 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
             color: theme.textSecondary,
             maxRotation: 0,
             autoSkip: true,
-            callback: (value) => window === 'weekly'
-              ? new Date(Number(value)).toLocaleDateString(locale, { weekday: 'short', day: 'numeric' })
-              : new Date(Number(value)).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }),
+            callback: (value) => {
+              const at = new Date(Number(value));
+              return window === 'weekly'
+                ? `${at.toLocaleDateString(locale, { weekday: 'short' })} ${at.getDate()}`
+                : at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+            },
           },
         },
         y: {
           type: 'linear',
           min: 0,
           max: remaining ? Math.max(100, view.capacity) : Math.ceil(peak * 1.15),
+          stacked,
           grid: { color: theme.grid },
           border: { display: false },
           afterBuildTicks: remaining ? (scale) => { scale.ticks = [0, view.capacity / 2, view.capacity].map((value) => ({ value })); } : undefined,

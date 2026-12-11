@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
 import type { CodexQuotaHistoryCycle, CodexQuotaHistoryResponse, UsageIdentity } from '@/lib/types';
 
-const mocks = vi.hoisted(() => ({ fetchUsageIdentities: vi.fn(), fetchCodexQuotaHistory: vi.fn(), chartProps: [] as unknown[] }));
-// Only the two read endpoints exist in this module mock; any refresh, reset or
-// cache call would hit the real implementation and fail without a server.
+const mocks = vi.hoisted(() => ({ fetchUsageIdentities: vi.fn(), fetchCodexQuotaHistory: vi.fn(), apiFetch: vi.fn(), chartProps: [] as unknown[] }));
+// Only the read endpoints exist in this module mock (apiFetch serves the
+// key-usage read); any refresh, reset or cache call would fail without a server.
 vi.mock('@/lib/api', async (original) => ({
   ...await original<typeof import('@/lib/api')>(),
   fetchUsageIdentities: mocks.fetchUsageIdentities,
   fetchCodexQuotaHistory: mocks.fetchCodexQuotaHistory,
+  apiFetch: mocks.apiFetch,
 }));
 vi.mock('react-chartjs-2', () => ({ Line: (props: unknown) => { mocks.chartProps.push(props); return <div data-testid="pool-chart" />; } }));
 vi.mock('react-i18next', () => ({
@@ -67,7 +68,7 @@ describe('QuotaPoolSection', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.setSystemTime(now);
-    mocks.fetchUsageIdentities.mockReset(); mocks.fetchCodexQuotaHistory.mockReset(); mocks.chartProps.length = 0;
+    mocks.fetchUsageIdentities.mockReset(); mocks.fetchCodexQuotaHistory.mockReset(); mocks.apiFetch.mockReset(); mocks.chartProps.length = 0;
     observed.visible = true;
     vi.stubGlobal('IntersectionObserver', class {
       constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
@@ -97,8 +98,9 @@ describe('QuotaPoolSection', () => {
     expect(text()).toContain('key_quota.pool_of:{"capacity":"200%"}');
     expect(text()).toContain('key_quota.pool_unknown:{"count":1}');
     expect(text()).toContain('key_quota.pool_accounts:{"count":3}');
-    // 20 points (a) + 50 points (b) over the default six hours.
-    expect(text()).toContain('11.7%/h');
+    // Weekly defaults to a 24-hour burn: 20 points (a) + 50 points (b) over 24 hours.
+    expect(text()).toContain('2.9%/h');
+    expect(text()).toContain('key_quota.pool_first_empty');
     expect(container.querySelectorAll('[data-quota-pool]')).toHaveLength(1);
     expect(container.querySelector('[data-testid="pool-chart"]')).not.toBeNull();
   });
@@ -148,6 +150,47 @@ describe('QuotaPoolSection', () => {
     expect(mocks.fetchUsageIdentities).not.toHaveBeenCalled();
     expect(mocks.fetchCodexQuotaHistory).not.toHaveBeenCalled();
     expect(text()).toContain('key_quota.pool_loading');
+  });
+
+  it('hides First empty for one account and reads usage by API key only when toggled', async () => {
+    mocks.fetchUsageIdentities.mockResolvedValue({ identities: [identity('a', 'claude')] });
+    mocks.fetchCodexQuotaHistory.mockResolvedValue(history([weeklyCycle([[90, now - 24 * hour], [70, now - 2 * hour]])]));
+    mocks.apiFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({
+      generated_at: iso(now), range_start: iso(now - 30 * 24 * hour), usage_through: iso(now),
+      keys: [{ id: 'key-7', label: 'Alice' }, { id: 'key-8', label: 'Bob' }],
+      hours: [
+        { hour: iso(now - 5 * hour), auth_index: 'a', key_id: 'key-7', requests: 1, tokens: 100, cost_usd: 3 },
+        { hour: iso(now - 4 * hour), auth_index: 'a', key_id: 'key-8', requests: 1, tokens: 100, cost_usd: 1 },
+      ],
+    }) });
+    await render();
+    expect(text()).not.toContain('key_quota.pool_first_empty');
+    expect(mocks.apiFetch).not.toHaveBeenCalled();
+    const click = async (label: string) => {
+      const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === label);
+      await act(async () => { button!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    };
+    await click('key_quota.pool_by_key');
+    expect(String(mocks.apiFetch.mock.calls[0][0])).toContain('/quota/pool/key-usage?auth_index=a&days=30');
+    // Drop 100->90 had no proxy traffic; 90->70 is split 3:1 by cost.
+    const chip = (id: string) => container.querySelector(`[data-key-id="${id}"]`)?.textContent;
+    expect(chip('key-7')).toBe('Alice15%');
+    expect(chip('key-8')).toBe('Bob5%');
+    expect(chip('outside')).toBe('key_quota.pool_outside10%');
+    await click('key_quota.pool_mode_drain');
+    const props = mocks.chartProps.at(-1) as { data: { datasets: { label: string; stack?: string }[] }; options: { scales: { y: { stacked: boolean } } } };
+    expect(props.options.scales.y.stacked).toBe(true);
+    expect(props.data.datasets.filter((dataset) => dataset.stack === 'keys').map((dataset) => dataset.label)).toEqual(['Alice', 'Bob', 'key_quota.pool_outside']);
+    const stackedProjection = props.data.datasets.find((dataset) => dataset.label === 'key_quota.pool_projected') as { yAxisID?: string } | undefined;
+    expect(stackedProjection?.yAxisID).toBe('projection');
+    await click('key_quota.pool_by_key');
+    expect(container.querySelector('[data-pool-breakdown]')).toBeNull();
+    // react-chartjs-2 merges into reused datasets, so the axis must be reset explicitly.
+    const plain = mocks.chartProps.at(-1) as { data: { datasets: { label: string; yAxisID?: string }[] }; options: { scales: { y: { stacked: boolean }; projection: { axis: string } } } };
+    expect(plain.options.scales.y.stacked).toBe(false);
+    expect(plain.options.scales.projection.axis).toBe('y');
+    expect(plain.data.datasets.map((dataset) => dataset.yAxisID)).toEqual(['y', 'y']);
   });
 
   it('shows an empty state when no supported credential exists', async () => {

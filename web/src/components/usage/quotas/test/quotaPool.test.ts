@@ -149,13 +149,17 @@ describe('quota pool projection', () => {
 });
 
 describe('quota pool range and formatting', () => {
-  it('uses fourteen local days for weekly windows and a 24-hour range for five-hour windows', () => {
+  it('keeps Now near the left: three past local days of fourteen, or six hours of twenty-four', () => {
     const weekly = poolRange(now, 'weekly', 0);
     expect(weekly.ticks).toHaveLength(15);
+    const date = new Date(now);
+    expect(weekly.start).toBe(new Date(date.getFullYear(), date.getMonth(), date.getDate() - 3).getTime());
+    expect(weekly.ticks.every((tick) => new Date(tick).getHours() === 0)).toBe(true);
+    expect(poolRange(now, 'weekly', 1).start).toBe(new Date(date.getFullYear(), date.getMonth(), date.getDate() + 11).getTime());
     const short = poolRange(now, 'short', 0);
     expect(short.end - short.start).toBe(24 * hour);
     expect(short.ticks).toHaveLength(9);
-    expect(short.start).toBe(now - 12 * hour);
+    expect(short.start).toBe(now - 6 * hour);
   });
 
   it('formats remaining durations compactly', () => {

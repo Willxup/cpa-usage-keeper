@@ -22,3 +22,11 @@
 .card[data-provider='claude'] .legend i { color: #d97757; }
 .card[data-provider='codex'] .legend i { color: #7c8cf5; }
 @include mobile { .card { padding: 14px 12px 12px; } .headline strong { font-size: 2rem; } .chart { height: 240px; } .stats { gap: 8px 18px; } }
+.breakdown { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color); font-size: 0.78rem; color: var(--text-secondary);
+  ul { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+  li { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); }
+  li i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  li strong { font-variant-numeric: tabular-nums; font-weight: 650; }
+}
+.breakdownTitle { display: inline-flex; align-items: center; gap: 6px; strong { color: var(--text-primary); font-weight: 600; } }
+.breakdownEmpty, .breakdownNote { color: var(--text-secondary); }

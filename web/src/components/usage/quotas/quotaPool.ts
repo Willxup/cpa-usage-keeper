@@ -1,5 +1,4 @@
 import type { CodexQuotaHistoryResponse } from '@/lib/types';
-import { quotaTimelineRange } from './QuotaWindowTimeline';
 
 // Pure admin pool math over upstream's read-only quota history. Each account
 // counts as 100%; plans are not weighted and unknown values are never summed.
@@ -232,14 +231,24 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
   return projection;
 }
 
+// Rolling ranges keep Now near the left so most of the view is projection:
+// weekly shows 3 past and 11 future local days; five-hour shows 6 + 18 hours.
 export function poolRange(now: number, window: PoolWindow, offset: number) {
-  if (window === 'weekly') return quotaTimelineRange(now, false, offset);
-  const start = Math.floor(now / hour) * hour - 12 * hour + offset * 24 * hour;
+  if (window === 'weekly') {
+    const date = new Date(now);
+    const first = date.getDate() - 3 + offset * 14;
+    // Construct each midnight independently so DST days keep local midnights.
+    const ticks = Array.from({ length: 15 }, (_, index) => new Date(date.getFullYear(), date.getMonth(), first + index).getTime());
+    return { start: ticks[0], end: ticks[14], ticks };
+  }
+  const start = Math.floor(now / hour) * hour - 6 * hour + offset * 24 * hour;
   return { start, end: start + 24 * hour, ticks: Array.from({ length: 9 }, (_, index) => start + index * 3 * hour) };
 }
 
 // Offsets keep the view inside the 30-day recorded range and a bounded projection.
 export const POOL_OFFSET_LIMITS: Record<PoolWindow, { min: number; max: number }> = { weekly: { min: -2, max: 2 }, short: { min: -29, max: 13 } };
+// A daily average suits weekly windows; five-hour windows follow the last hour.
+export const POOL_DEFAULT_BURN_HOURS: Record<PoolWindow, number> = { weekly: 24, short: 1 };
 
 export function poolHorizon(now: number, window: PoolWindow, rangeEnd: number) {
   return Math.min(now + 45 * 24 * hour, Math.max(rangeEnd, now + (window === 'weekly' ? 14 * 24 : 48) * hour));

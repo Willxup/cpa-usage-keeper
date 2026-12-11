@@ -82,10 +82,11 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
 
 ### Admin quota pool
 
-- The pool chart is admin-only and frontend-only. It reads `/usage/identities`
-  and upstream's `GET /quota/history/:auth_index` through upstream's
-  `fetchCodexQuotaHistory`; it never reads the quota cache, queues refreshes or
-  writes data. Unlike the timeline, the **Recorded** line is usage history:
+- The pool chart is admin-only. It reads `/usage/identities` and upstream's
+  `GET /quota/history/:auth_index` through upstream's `fetchCodexQuotaHistory`;
+  only the **By API key** toggle adds the fork's read-only
+  `GET /quota/pool/key-usage`. It never reads the quota cache, queues refreshes
+  or writes data. Unlike the timeline, the **Recorded** line is usage history:
   upstream's persisted 1% segments, drawn as steps.
 - Membership is every enabled, nondeleted Claude/Codex credential, independent
   of the Credentials page, filter and sort. Antigravity (per-group pools) and
@@ -103,11 +104,32 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   100% and repeat each window; accounts without a pending reset start a window
   when first drained. Pool empty, First empty and Next reset come from this
   estimate, which is not a CPA routing prediction.
-- Weekly shows the timeline's fourteen local days; five-hour shows 24 hours.
+- Weekly shows fourteen local days starting three days before today; five-hour
+  shows 24 hours starting six hours ago, so most of the view is projection.
+  Burn defaults to 24 hours for weekly and one hour for five-hour windows.
   Navigation stays within the 30-day history and a 45-day projection, and never
   rereads history. History is first read when the section nears the viewport;
-  then Reload, foreground return and visible polling every five minutes reread it. Cost recalculation (`costs_busy`) and read
-  failures clear the chart; a single account's failure only makes it unknown.
+  then Reload, foreground return and visible polling every five minutes reread
+  it. Cost recalculation (`costs_busy`) and read failures clear the chart; a
+  single account's failure only makes it unknown. First empty is hidden when it
+  repeats Pool empty, including single-account pools.
+- **By API key** attributes recorded quota drops to API keys. Request usage per
+  key comes from upstream's Overview hourly rollup and is exact; the split of
+  quota is an estimate because providers do not report quota per request. A drop
+  first seen at t1, after the previous value was first seen at t0, is shared by
+  the keys' stored cost in (t0, t1], prorating partial hours, or by tokens when
+  any price in the interval is missing (noted in the UI). Drops with no proxy
+  traffic are **Outside proxy**; drops newer than the rollup's last processed
+  request are **Not yet attributed**. Drain rate stacks the per-key rates;
+  Remaining shows the last window's totals in pool percentage points. The
+  projection stays pooled. Attribution never reaches the API-key viewer.
+- `GET /quota/pool/key-usage?auth_index=…&days=…` (admin route, 1–100 active
+  credentials, at most 30 days, `no-store`) returns hourly requests, tokens and
+  cost per credential and key, the rollup watermark, and keys as opaque IDs
+  with masked labels; raw API keys never leave the server, consistent with
+  `HIDE_API_KEY_PLAINTEXT`. It holds a cost-read permit, so cost recalculation
+  returns `costs_busy`. Deleted and AI-provider identities are filtered
+  server-side.
 
 The LedgiFi patch adds no collector, provider integration, role/password system,
 schema migration, leaderboard, viewer-visible teammate charts, compatibility routes or
@@ -230,8 +252,12 @@ missing percentages and explicit zero resets; other normalization is unchanged.
 - Keep viewer meters, shared freshness and timeline logic in
   `web/src/components/usage/quotas/`. The admin pool keeps its math in
   `quotas/quotaPool.ts`, history reads in `quotas/useQuotaPoolHistory.ts` and
-  presentation in `quotas/QuotaPoolSection.tsx`; the Credentials adapter mounts
-  it beside the timeline. It adds no backend code. The card and quota list layouts use
+  presentation in `quotas/QuotaPoolSection.tsx`; API-key attribution math and
+  its fetch live in `quotas/quotaPoolKeys.ts`. The Credentials adapter mounts it
+  beside the timeline. Its only backend is the attribution read:
+  `internal/api/quota_pool_usage.go` (route), `internal/quota/pool_key_usage.go`
+  (DTO and key masking) and `internal/repository/quota_pool_key_usage.go`
+  (rollup query), hooked in with two lines in `router.go`. The card and quota list layouts use
   `quotas/credentialQuotaPresentation.tsx` to add freshness above the upstream
   quota panel. The same adapter renders the timeline beside either layout. The
   detail drawer keeps its upstream Overview, Quota History and tooltip lifecycle. Pass the
@@ -293,6 +319,7 @@ Keep future merges focused on these integration points.
 | Admin cache response and viewer route registration | `internal/api/quota_display.go`, `internal/api/key_quota.go` | Cached metadata stays additive; active-key authorization, default-off capability and DTO allowlist remain enforced. |
 | Quota cache and normalization | `PeekCachedQuota`, presence checks, scheduler-based freshness | Retire each safeguard only when upstream supplies equivalent behavior and its existing regression tests pass against that behavior. |
 | Quota history endpoint and client | `quotas/quotaPool.ts`, `quotas/useQuotaPoolHistory.ts` | `fetchCodexQuotaHistory` name, window roles, cycle effective bounds, first percentage and transition `interval_*` fields, `costs_busy` gating and the 30-day range. |
+| Overview hourly rollup and API keys | `quota/pool_key_usage.go`, `repository/quota_pool_key_usage.go`, `quotas/quotaPoolKeys.ts` | `usage_overview_hourly_stats` dimensions and cost columns, `overviewBucketRead`, the `overview` checkpoint, `cpa_api_keys` labels (`CPAAPIKeyDisplayName`) and the cost-read gate. Upstream `main` (unreleased) persists subscription plans; revisit plan weighting when it ships. |
 
 In v2.2.1, upstream cache reads still prune task state and zero-valued normalized
 Claude/Codex percentages still lose presence. Both local safeguards remain
@@ -331,7 +358,11 @@ plans, failed/stale/no cache, absolute/relative resets, countdowns, timeline fil
 projections, range clipping, DST and both page integrations. Pool tests cover
 history parsing, unknown versus zero, assumed refills, misaligned sums, burn,
 projection shifting and multipliers, role fallback, membership, `costs_busy`
-and navigation without history rereads. On this 8-GB VM use
+and navigation without history rereads. Attribution tests cover cost and token
+splits, partial hours, outside and pending drops, merging, rolling rates,
+lazy loading, stacked drain and the breakdown; Go tests cover the rollup query,
+deleted/AI-provider filtering, masked opaque keys, the watermark, read-only
+table counts, validation, admin-only access and `costs_busy`. On this 8-GB VM use
 bounded workers and allow 15 seconds for the large virtualized-list tests:
 
 ```sh
