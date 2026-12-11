@@ -221,6 +221,7 @@ describe('demo endpoint contracts', () => {
       ['DELETE /credentials', () => ['/credentials', write('DELETE', { names: ['codex-expired.json'] })]],
       ['GET /usage/analysis', () => ['/usage/analysis?range=7d']],
       ['GET /usage/analysis/latency', () => ['/usage/analysis/latency?range=7d']],
+      ['GET /usage/analysis/subscription-quotas', () => ['/usage/analysis/subscription-quotas']],
       ['GET /usage/api-keys/options', () => ['/usage/api-keys/options?scope=overview&range=7d']],
       ['GET /usage/api-keys', () => ['/usage/api-keys']],
       ['GET /usage/api-keys/settings', () => ['/usage/api-keys/settings']],
@@ -335,6 +336,9 @@ describe('demo endpoint contracts', () => {
     expect((await apiClient.fetchUsageActivity({ request: { window: 'week' } })).blocks).toHaveLength(364)
     expect((await apiClient.fetchAnalysis({ range: '7d' })).timezone).toBe('UTC')
     expect((await apiClient.fetchAnalysisLatency({ range: '7d' })).points.length).toBeGreaterThan(0)
+    expect(await apiClient.fetchAnalysisSubscriptionQuotas()).toEqual({
+      generated_at: '2026-11-13T12:00:00.000Z', timezone: 'UTC', items: [],
+    })
     expect((await apiClient.fetchUsageEvents({ range: '7d' }, undefined, { pageSize: 20 })).events.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageEventModelFilterOptions()).models.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageEventSourceFilterOptions()).sources.length).toBeGreaterThan(0)

@@ -6,11 +6,11 @@ import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts'
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
 import { useState, useMemo, useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, appPath, createUsageEventRequestLogDownloadURL, exportUsageEvents, fetchAnalysis, fetchAnalysisLatency, fetchAuthSessions, fetchCpaApiKeyOptions, fetchCpaApiKeySettings, fetchStatus, fetchUpdateCheck, fetchUsageEventModelFilterOptions, fetchUsageEventRequestLog, fetchUsageEventSourceFilterOptions, fetchUsageIdentity, fetchVersion, isCostsBusy, isUsageRangeBoundsConflict, logout, revokeAuthSession, updateAuthSessionAlias, updateCpaApiKeyAlias, type UsageEventsExportFormat, type CpaApiKeyOptionsRequest } from '@/lib/api';
+import { ApiError, appPath, createUsageEventRequestLogDownloadURL, exportUsageEvents, fetchAnalysis, fetchAnalysisLatency, fetchAnalysisSubscriptionQuotas, fetchAuthSessions, fetchCpaApiKeyOptions, fetchCpaApiKeySettings, fetchStatus, fetchUpdateCheck, fetchUsageEventModelFilterOptions, fetchUsageEventRequestLog, fetchUsageEventSourceFilterOptions, fetchUsageIdentity, fetchVersion, isCostsBusy, isUsageRangeBoundsConflict, logout, revokeAuthSession, updateAuthSessionAlias, updateCpaApiKeyAlias, type UsageEventsExportFormat, type CpaApiKeyOptionsRequest } from '@/lib/api';
 import { useScopedAPIKeyOptions } from '@/components/usage/hooks/useScopedAPIKeyOptions';
 import { useRequestEventsFeed } from '@/components/usage/useRequestEventsFeed';
 import { useModelPricingData } from '@/components/usage/hooks/useModelPricingData';
-import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionItem, CpaApiKeyOption, CpaApiKeySettingsResponse, OverviewRealtimeWindow, StatusResponse, UsageCustomRange, UsageEvent, UsageEventRequestLogResponse, UsageEventsImportResponse, UsageIdentity, UsageSourceFilterOption, UsageTimeRange, VersionResponse } from '@/lib/types';
+import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionItem, CpaApiKeyOption, CpaApiKeySettingsResponse, OverviewRealtimeWindow, StatusResponse, SubscriptionQuotaAnalysisResponse, UsageCustomRange, UsageEvent, UsageEventRequestLogResponse, UsageEventsImportResponse, UsageIdentity, UsageSourceFilterOption, UsageTimeRange, VersionResponse } from '@/lib/types';
 import { getUsageTabPath, handleUsageTabKeyActivation, resolveInitialUsageTab, shouldHandleUsageNavigation, USAGE_TAB_OPTIONS, type UsageTab } from '@/lib/usageNavigation';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
@@ -979,6 +979,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [analysisLatencyError, setAnalysisLatencyError] = useState('');
   const [analysisLatencyData, setAnalysisLatencyData] = useState<AnalysisLatencyDiagnostics | null>(null);
   const analysisRequestControllerRef = useRef<AbortController | null>(null);
+  const [subscriptionQuotasLoading, setSubscriptionQuotasLoading] = useState(false);
+  const [subscriptionQuotasError, setSubscriptionQuotasError] = useState('');
+  const [subscriptionQuotasData, setSubscriptionQuotasData] = useState<SubscriptionQuotaAnalysisResponse | null>(null);
+  const subscriptionQuotasRequestControllerRef = useRef<AbortController | null>(null);
 
   const tabOptions = useMemo(
     () => getUsageTabOptions(t, rankingEnabled),
@@ -1248,6 +1252,38 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       analysisRequestControllerRef.current = null;
     }
   }, [apiKeyFilterReady, onAuthRequired, recoverRangeBoundsConflict, requestApiKeyId, usageRangeQuery, markChartLoaded, markLatencyLoaded]);
+
+  // 订阅限额等效价值按各自周周期独立统计，不随时间范围或 API Key 筛选重拉，也不塞入 loadAnalysisSections。
+  const loadSubscriptionQuotas = useCallback(async () => {
+    subscriptionQuotasRequestControllerRef.current?.abort();
+    const controller = new AbortController();
+    subscriptionQuotasRequestControllerRef.current = controller;
+
+    setSubscriptionQuotasLoading(true);
+    setSubscriptionQuotasError('');
+
+    try {
+      const response = await fetchAnalysisSubscriptionQuotas(controller.signal);
+      if (subscriptionQuotasRequestControllerRef.current !== controller) return;
+      setSubscriptionQuotasData(response);
+    } catch (error) {
+      if (controller.signal.aborted || subscriptionQuotasRequestControllerRef.current !== controller) return;
+      if (error instanceof ApiError && error.status === 401) {
+        onAuthRequired?.();
+        return;
+      }
+      setSubscriptionQuotasError(
+        isCostsBusy(error)
+          ? 'COSTS_BUSY'
+          : error instanceof Error ? error.message : 'SUBSCRIPTION_QUOTAS_LOAD_FAILED',
+      );
+    } finally {
+      if (subscriptionQuotasRequestControllerRef.current === controller) {
+        subscriptionQuotasRequestControllerRef.current = null;
+        setSubscriptionQuotasLoading(false);
+      }
+    }
+  }, [onAuthRequired]);
 
   useEffect(() => {
     try {
@@ -1649,7 +1685,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       return;
     }
     if (activeTab === 'analysis') {
-      await loadAnalysis(true);
+      await Promise.all([loadAnalysis(true), loadSubscriptionQuotas()]);
       return;
     }
     if (activeTab === 'models') {
@@ -1661,7 +1697,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       return;
     }
     await Promise.all([loadUsage(markOverviewLoaded), loadActivity(), loadComparisons({ onLoaded: markComparisonsLoaded })]);
-  }, [activeTab, apiKeyFilterReady, credentialSectionVisibility.enabled, loadActivity, loadAnalysis, loadApiKeySettings, loadAuthSessions, loadComparisons, loadEventFilterOptions, loadEvents, loadRealtime, loadUsage, refreshCredentialDetail, refreshCredentials, markOverviewLoaded, markComparisonsLoaded]);
+  }, [activeTab, apiKeyFilterReady, credentialSectionVisibility.enabled, loadActivity, loadAnalysis, loadApiKeySettings, loadAuthSessions, loadComparisons, loadEventFilterOptions, loadEvents, loadRealtime, loadSubscriptionQuotas, loadUsage, refreshCredentialDetail, refreshCredentials, markOverviewLoaded, markComparisonsLoaded]);
 
   const refreshActiveTab = useCallback(async () => {
     if (activeTab === 'ranking') {
@@ -1802,6 +1838,20 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       analysisRequestControllerRef.current = null;
     };
   }, [activeTab, loadAnalysis]);
+
+  useEffect(() => {
+    if (activeTab !== 'analysis') {
+      subscriptionQuotasRequestControllerRef.current?.abort();
+      subscriptionQuotasRequestControllerRef.current = null;
+      setSubscriptionQuotasLoading(false);
+      return;
+    }
+    void loadSubscriptionQuotas();
+    return () => {
+      subscriptionQuotasRequestControllerRef.current?.abort();
+      subscriptionQuotasRequestControllerRef.current = null;
+    };
+  }, [activeTab, loadSubscriptionQuotas]);
 
   useEffect(() => {
     if (activeTab !== 'settings') {
@@ -2245,6 +2295,15 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   latencyDiagnostics={loadedLatencyScopeRef.current === JSON.stringify([usageRangeQuery, requestApiKeyId]) ? analysisLatencyData : null}
                   latencyLoading={analysisLatencyLoading}
                   latencyError={analysisLatencyError}
+                  subscriptionQuotas={subscriptionQuotasData}
+                  subscriptionQuotasLoading={subscriptionQuotasLoading}
+                  subscriptionQuotasError={
+                    subscriptionQuotasError === 'COSTS_BUSY'
+                      ? t('usage_stats.costs_busy')
+                      : subscriptionQuotasError === 'SUBSCRIPTION_QUOTAS_LOAD_FAILED'
+                        ? t('usage_stats.analysis_subscription_quota_load_failed')
+                        : subscriptionQuotasError
+                  }
                   isDark={isDark}
                   isMobile={isMobile}
                 />

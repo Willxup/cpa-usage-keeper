@@ -12,7 +12,7 @@ import type {
   ModelPricingConfig, PricingBasePrices, PricingErrorResponse, PricingModelOptionsResponse,
   PricingModelsResponse, PricingRecalculationOptions, PricingRecalculationTask,
   PricingSyncApplyResponse, PricingSyncFetchResponse, QuotaAutoRefreshSchedule, QuotaAutoRefreshSettings,
-  SavePricingModelResponse, StartPricingRecalculationResponse, StatusResponse,
+  SavePricingModelResponse, StartPricingRecalculationResponse, StatusResponse, SubscriptionQuotaAnalysisResponse,
   UpdateCheckResponse, UsageEventModelFilterOptionsResponse,
   UsageEventSourceFilterOptionsResponse, UsageIdentitiesPageResponse,
   UsageIdentitiesResponse, UsageIdentity, UsageQuotaCacheItem,
@@ -515,6 +515,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (method === 'GET' && (path === '/usage/activity' || path === '/key-activity')) return json(data.activity(p, viewerScope))
       if (method === 'GET' && (path === '/usage/analysis' || path === '/key-analysis')) return json(data.analysis(p, viewerScope))
       if (method === 'GET' && (path === '/usage/analysis/latency' || path === '/key-analysis/latency')) return json(data.latency(data.query(p, viewerScope)))
+      if (method === 'GET' && path === '/usage/analysis/subscription-quotas') {
+        // 用空结果演示尚未积累订阅周期结算数据的场景。
+        return json({ generated_at: iso(clock()), timezone: DEMO_TIMEZONE, items: [] } satisfies SubscriptionQuotaAnalysisResponse)
+      }
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
       if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() } satisfies UsageEventModelFilterOptionsResponse)

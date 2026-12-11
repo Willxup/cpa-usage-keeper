@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/helper"
 	"cpa-usage-keeper/internal/repository/dto"
 	"cpa-usage-keeper/internal/timeutil"
 
@@ -109,7 +110,7 @@ const (
 	UsageIdentityPageSortSubscriptionPeriodEnd = "subscription_period_end"
 )
 
-const usageIdentityReadColumns = "id, name, alias, auth_type, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, subscription_billing_auto_renew, subscription_billing_interval, subscription_billing_interval_count, subscription_billing_anchor_day, subscription_billing_period_end, subscription_billing_last_renewed_at, subscription_billing_last_renewed_by, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_updated_at, is_deleted, created_at, updated_at, deleted_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
+const usageIdentityReadColumns = "id, name, alias, auth_type, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, subscription_plan, subscription_tier_id, subscription_tier_name, subscription_billing_auto_renew, subscription_billing_interval, subscription_billing_interval_count, subscription_billing_anchor_day, subscription_billing_period_end, subscription_billing_last_renewed_at, subscription_billing_last_renewed_by, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_updated_at, is_deleted, created_at, updated_at, deleted_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
 
 const usageIdentityAggregationColumns = "id, auth_type, identity, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
 
@@ -763,6 +764,9 @@ func normalizeUsageIdentities(identities []entities.UsageIdentity, authType enti
 		identity.AccountID = trimOptionalString(identity.AccountID)
 		identity.ProjectID = trimOptionalString(identity.ProjectID)
 		identity.PlanType = trimOptionalString(identity.PlanType)
+		identity.SubscriptionPlan = nil
+		identity.SubscriptionTierID = nil
+		identity.SubscriptionTierName = nil
 		identity.IsDeleted = false
 		identity.ActiveStart = normalizeStorageTimePtr(identity.ActiveStart)
 		identity.ActiveUntil = normalizeStorageTimePtr(identity.ActiveUntil)
@@ -994,6 +998,15 @@ func usageIdentityMetadataDiff(existing, incoming entities.UsageIdentity) map[st
 	if !optionalEqual(existing.AccountID, incoming.AccountID) {
 		fields["account_id"] = incoming.AccountID
 	}
+	oldAccountID := trimOptionalString(existing.AccountID)
+	if incoming.AuthType == entities.UsageIdentityAuthTypeCredential &&
+		((oldAccountID != nil && incoming.AccountID != nil && *oldAccountID != *incoming.AccountID) ||
+			(strings.TrimSpace(existing.Name) != "" && incoming.Name != "" && strings.TrimSpace(existing.Name) != incoming.Name)) {
+		// 同一个 auth_index 换号时清除上一个账号的官方套餐。
+		fields["subscription_plan"] = nil
+		fields["subscription_tier_id"] = nil
+		fields["subscription_tier_name"] = nil
+	}
 	if !optionalEqual(existing.ProjectID, incoming.ProjectID) {
 		fields["project_id"] = incoming.ProjectID
 	}
@@ -1061,4 +1074,34 @@ func UpdateCodexUsageIdentityActiveUntil(ctx context.Context, db *gorm.DB, ident
 	return db.WithContext(ctx).Model(&entities.UsageIdentity{}).
 		Where("id = ? AND auth_type = ? AND identity = ? AND account_id = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", identity.ID, entities.UsageIdentityAuthTypeCredential, identity.Identity, *identity.AccountID, "codex", false).
 		Update("active_until", timeutil.FormatStorageTime(activeUntil)).Error
+}
+
+// UpdateUsageIdentitySubscription 只更新主动刷新对应的活跃凭证。
+func UpdateUsageIdentitySubscription(ctx context.Context, db *gorm.DB, identity entities.UsageIdentity, provider, plan, tierID, tierName string) error {
+	query := db.WithContext(ctx).Model(&entities.UsageIdentity{}).
+		Where("id = ? AND auth_type = ? AND identity = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", identity.ID, entities.UsageIdentityAuthTypeCredential, identity.Identity, provider, false)
+	if provider == "codex" && trimOptionalString(identity.AccountID) != nil {
+		query = query.Where("account_id = ?", *identity.AccountID)
+	}
+	return query.Updates(map[string]any{
+		"subscription_plan":      plan,
+		"subscription_tier_id":   trimOptionalString(&tierID),
+		"subscription_tier_name": trimOptionalString(&tierName),
+	}).Error
+}
+
+func usageIdentitySubscriptionPlan(identity entities.UsageIdentity, provider string) string {
+	plan := trimOptionalString(identity.SubscriptionPlan)
+	if provider == "codex" {
+		if plan == nil {
+			plan = trimOptionalString(identity.PlanType)
+		}
+		if plan != nil {
+			return helper.NormalizeCodexSubscriptionPlan(*plan)
+		}
+	}
+	if plan != nil {
+		return strings.ToLower(*plan)
+	}
+	return ""
 }

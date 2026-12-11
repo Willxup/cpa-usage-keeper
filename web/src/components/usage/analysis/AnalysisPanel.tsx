@@ -7,7 +7,7 @@ import { Interaction, Tooltip } from 'chart.js';
 import type { Chart, ChartData, ChartOptions, InteractionItem, InteractionModeFunction, Plugin, ScriptableContext, TooltipModel, TooltipPositionerFunction } from 'chart.js';
 import { Bar, Doughnut, Scatter } from '../charts/UsageChart';
 import { ChartSurface } from '@/components/ui';
-import type { AnalysisCompositionItem, AnalysisCostSummary, AnalysisHeatmapCell, AnalysisLatencyDiagnostics, AnalysisModelEfficiencyItem, AnalysisModelUsagePayload, AnalysisResponse, AnalysisTokenUsageBucket } from '@/lib/types';
+import type { AnalysisCompositionItem, AnalysisCostSummary, AnalysisHeatmapCell, AnalysisLatencyDiagnostics, AnalysisModelEfficiencyItem, AnalysisModelUsagePayload, AnalysisResponse, AnalysisTokenUsageBucket, SubscriptionQuotaAnalysisResponse } from '@/lib/types';
 import { calculateDisplayInputTokens, calculateDisplayOutputTokens, formatCompactNumber, formatDurationMs, formatUsd } from '@/utils/usage';
 import { buildUsageChartTooltipStyle, getUsageChartTheme, toUsageChartGradientFill as toGradientFill, USAGE_CHART_TOKEN_COLORS as TOKEN_COLORS, type UsageChartGradientColor, type UsageChartTheme } from '@/utils/usage/chartConfig';
 import { createCompositionLabelsPlugin } from './compositionLabels';
@@ -19,6 +19,7 @@ import styles from './AnalysisPanel.module.scss';
 import { AnalysisModelSpeedCard } from '../model-speed/AnalysisModelSpeedCard';
 import type { ModelSpeedRefreshSignal } from '../model-speed/modelSpeedAnimation';
 import { LatencyScatterChart } from '../LatencyScatterChart';
+import { SubscriptionQuotaValueCard } from './SubscriptionQuotaValueCard';
 
 interface AnalysisPanelProps {
   analysis: AnalysisResponse | null;
@@ -26,6 +27,9 @@ interface AnalysisPanelProps {
   latencyDiagnostics?: AnalysisLatencyDiagnostics | null;
   latencyLoading?: boolean;
   latencyError?: string;
+  subscriptionQuotas?: SubscriptionQuotaAnalysisResponse | null;
+  subscriptionQuotasLoading?: boolean;
+  subscriptionQuotasError?: string;
   isDark: boolean;
   isMobile: boolean;
   compositionDimensions?: readonly AnalysisCompositionDimension[];
@@ -1716,6 +1720,9 @@ export function AnalysisPanel({
   latencyDiagnostics,
   latencyLoading = false,
   latencyError = '',
+  subscriptionQuotas,
+  subscriptionQuotasLoading,
+  subscriptionQuotasError,
   isDark,
   isMobile,
   compositionDimensions = DEFAULT_COMPOSITION_DIMENSIONS,
@@ -1808,6 +1815,13 @@ export function AnalysisPanel({
         <ModelEfficiencyCard rows={analysis?.model_efficiency ?? []} loading={loading} isDark={isDark} isMobile={isMobile} />
       </div>
       <Heatmap cells={analysis?.heatmap?.cells ?? []} apiKeys={analysis?.heatmap?.api_keys ?? []} apiKeyLabels={analysis?.heatmap?.api_key_labels ?? {}} models={analysis?.heatmap?.models ?? []} loading={loading} isDark={isDark} />
+      {(subscriptionQuotas !== undefined || subscriptionQuotasLoading !== undefined || subscriptionQuotasError !== undefined) && (
+        <SubscriptionQuotaValueCard
+          data={subscriptionQuotas}
+          loading={subscriptionQuotasLoading ?? false}
+          error={subscriptionQuotasError}
+        />
+      )}
     </div>
     </ChartLifecycleProvider>
   );
