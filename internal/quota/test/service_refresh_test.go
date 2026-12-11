@@ -931,6 +931,30 @@ func TestInspectionStatusClassifiesLimitReachedByKnownCredentialType(t *testing.
 		wantLimitReached int
 	}{
 		{
+			name:       "zcode five-hour window exhausted",
+			identity:   entities.UsageIdentity{Identity: "zcode-auth", Type: "zcode", AuthType: entities.UsageIdentityAuthTypeCredential},
+			quota:      []QuotaRow{{Key: "zcode.5h", RemainingFraction: floatPtr(0)}, {Key: "zcode.weekly", RemainingFraction: floatPtr(0.5)}},
+			wantStatus: "limit_reached", wantLimitReached: 1,
+		},
+		{
+			name:       "zcode weekly window exhausted",
+			identity:   entities.UsageIdentity{Identity: "zcode-auth", Type: " ZCode ", AuthType: entities.UsageIdentityAuthTypeCredential},
+			quota:      []QuotaRow{{Key: "zcode.5h", RemainingFraction: floatPtr(0.5)}, {Key: "zcode.weekly", RemainingFraction: floatPtr(0)}},
+			wantStatus: "limit_reached", wantLimitReached: 1,
+		},
+		{
+			name:       "zcode both windows available",
+			identity:   entities.UsageIdentity{Identity: "zcode-auth", Type: "zcode", AuthType: entities.UsageIdentityAuthTypeCredential},
+			quota:      []QuotaRow{{Key: "zcode.5h", RemainingFraction: floatPtr(0.5)}, {Key: "zcode.weekly", RemainingFraction: floatPtr(0.001)}},
+			wantStatus: "normal", wantNormal: 1,
+		},
+		{
+			name:       "zcode missing fractions are not exhausted",
+			identity:   entities.UsageIdentity{Identity: "zcode-auth", Type: "zcode", AuthType: entities.UsageIdentityAuthTypeCredential},
+			quota:      []QuotaRow{{Key: "zcode.weekly"}},
+			wantStatus: "normal", wantNormal: 1,
+		},
+		{
 			name:     "codex limitReached flag",
 			identity: entities.UsageIdentity{Identity: "codex-auth", Name: "Codex", Provider: "codex", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential},
 			quota: []QuotaRow{{

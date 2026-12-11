@@ -334,6 +334,13 @@ func inspectionQuotaLimitReached(identity entities.UsageIdentity, task *RefreshT
 		return kimiInspectionLimitReached(rows)
 	case "xai":
 		return xaiInspectionLimitReached(rows)
+	case "zcode":
+		for _, row := range rows {
+			if quotaRowRemainingFractionAtMost(row, 0) {
+				return true
+			}
+		}
+		return false
 	default:
 		return false
 	}
@@ -349,7 +356,7 @@ func inspectionQuotaProvider(identity entities.UsageIdentity, task *RefreshTaskR
 	for _, value := range []string{taskType, identity.Type} {
 		normalized := strings.ToLower(strings.TrimSpace(value))
 		switch normalized {
-		case "antigravity", "codex", "gemini-cli", "claude", "kimi", "kimi-ai", "kimi.ai", "kimi.com", "meta", "xai":
+		case "antigravity", "codex", "gemini-cli", "claude", "kimi", "kimi-ai", "kimi.ai", "kimi.com", "meta", "xai", "zcode":
 			return normalized
 		}
 	}
