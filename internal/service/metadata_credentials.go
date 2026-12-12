@@ -61,6 +61,10 @@ var credentialUsageIdentityExtensions = map[string]credentialUsageIdentityExtens
 func credentialUsageIdentity(file credentials.Credential) entities.UsageIdentity {
 	// identity 从所有 Credentials 共用字段开始构造。
 	identity := baseCredentialUsageIdentity(file)
+	// 仅保留 CPA 本次声明可用的限额插件；明确禁用优先于同时出现的 ID。
+	if file.SupportsQuota == nil || *file.SupportsQuota {
+		identity.QuotaPluginID = stringValue(strings.TrimSpace(file.QuotaPluginID))
+	}
 	// type 只用于选择专属字段解析，原始 Type 字段仍保存在 identity。
 	if extend, ok := credentialUsageIdentityExtensions[strings.ToLower(strings.TrimSpace(file.Type))]; ok {
 		// 专属扩展只修改自己负责的 nullable 字段。
