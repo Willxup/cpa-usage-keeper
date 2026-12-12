@@ -86,6 +86,8 @@ func pluginSubscription(provider string) subscriptionResolver {
 
 func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRow {
 	switch provider {
+	case "workbuddy":
+		return workBuddyRows(data)
 	case "zcode":
 		return zcodeRows(data)
 	}
@@ -95,6 +97,8 @@ func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRo
 // 成功响应也可能只有套餐或信息项；空状态沿用已有 unknown 计数。
 func pluginInspection(provider string, rows []QuotaRow) InspectionResultStatus {
 	switch provider {
+	case "workbuddy":
+		return inspectWorkBuddy(rows)
 	case "zcode":
 		windows := 0
 		for _, row := range rows {

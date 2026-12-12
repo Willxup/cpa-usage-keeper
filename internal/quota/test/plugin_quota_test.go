@@ -67,6 +67,22 @@ func TestPluginQuotaInspectionAndCapabilityLoss(t *testing.T) {
 	}
 }
 
+func TestWorkBuddyPrepaidIsNotAnAmount(t *testing.T) {
+	s := pluginService(t, "workbuddy", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"subscription":{"plan":"Paid plan"},"summary":[{"key":"total_credits","label":"Total credits","value":0,"unit":"credits"},{"key":"prepaid_credits","label":"Prepaid credits","value":1,"unit":"credits"}],"groups":[{"buckets":[{"window":"Total credits","description":"0 / 540.50 credits left"},{"window":"Prepaid credits","description":"1 / 1 credits left"}]}]}`)
+	})
+	if _, err := s.StartInspection(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows := waitForRefreshTask(t, s, "test", RefreshTaskStatusCompleted).Quota.Quota
+	if len(rows) != 2 || rows[0].DisplayLimit != "540.5" || *rows[0].Remaining != 0 || rows[1].Remaining != nil || rows[1].Metric != "present" {
+		t.Fatalf("balances: %+v", rows)
+	}
+	if status, err := s.GetInspectionStatus(t.Context()); err != nil || status.Unknown != 1 || status.LimitReached != 0 {
+		t.Fatalf("inspection: %+v %v", status, err)
+	}
+}
+
 func TestZCodeHistoryUsesPaidWindowClock(t *testing.T) {
 	var data pluginquota.Response
 	if err := json.Unmarshal([]byte(`{"serverTimeOffsetMs":86400000,"groups":[{"buckets":[{"window":"5h","remainingFraction":0.68,"resetTime":"2026-12-12T03:00:00Z"},{"window":"Weekly","remainingFraction":0.42},{"window":"Gift · model","remainingFraction":0,"description":"100 tokens; 未开始"}]}]}`), &data); err != nil {

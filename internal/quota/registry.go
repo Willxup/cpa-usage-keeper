@@ -19,6 +19,7 @@ func NewDefaultProviderRegistry(caller ManagementClient, configs ProviderConfigs
 		"kimi.com":    kimi,
 		"meta":        NewMetaProvider(caller),
 		"zcode":       pluginProvider{caller},
+		"workbuddy":   pluginProvider{caller},
 		"xai":         NewXAIProvider(caller, configs.XAIWeekly, configs.XAIMonthly),
 	})
 }

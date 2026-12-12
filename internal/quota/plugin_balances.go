@@ -1,0 +1,102 @@
+package quota
+
+import (
+	"regexp"
+	"strings"
+
+	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
+)
+
+var creditAmounts = regexp.MustCompile(`^[0-9,]+(?:\.[0-9]+)? / ([0-9,]+(?:\.[0-9]+)?) credits left$`)
+
+// 当前插件的 summary 与桶有相同的名称和顺序；不匹配时只用结构化余额。
+func balanceBucket(data *pluginquota.Response, i int) pluginquota.Bucket {
+	if len(data.Groups) == 1 && i < len(data.Groups[0].Buckets) {
+		bucket := data.Groups[0].Buckets[i]
+		if bucket.Window == data.Summary[i].Label {
+			return bucket
+		}
+	}
+	return pluginquota.Bucket{}
+}
+
+func creditLimitText(bucket pluginquota.Bucket) string {
+	amounts := creditAmounts.FindStringSubmatch(bucket.Description)
+	if amounts == nil {
+		return ""
+	}
+	text := amounts[1]
+	if strings.Contains(text, ".") {
+		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+	}
+	return text
+}
+
+func workBuddyRows(data *pluginquota.Response) []QuotaRow {
+	enterprise := data.Subscription != nil && data.Subscription.Plan == "Enterprise"
+	split := false
+	for _, metric := range data.Summary {
+		if metric.Key == "total_credits" {
+			split = true
+		}
+	}
+	var rows []QuotaRow
+	for i, metric := range data.Summary {
+		if metric.Value == nil || metric.Unit != "credits" {
+			continue
+		}
+		bucket := balanceBucket(data, i)
+		key := metric.Key
+		switch key {
+		case "prepaid_credits":
+			// v0.1.14 用 1/1 表示存在预付余额，并非剩余 1 积分。
+			if *metric.Value > 0 {
+				rows = append(rows, pluginFact("workbuddy.prepaid", "present", nil))
+			}
+			continue
+		case "credits":
+			if !split {
+				key = "total_credits"
+				if enterprise {
+					key = "enterprise"
+					if *metric.Value == 0 && bucket.Description == "0 credits left" {
+						rows = append(rows, pluginFact("workbuddy.enterprise", "unknown", nil))
+						continue
+					}
+				}
+			}
+		case "total_credits", "extra_credits":
+		default:
+			continue
+		}
+		row := pluginFact("workbuddy."+key, "credits", metric.Value)
+		row.ResetAt = bucket.ResetTime
+		if key == "total_credits" || key == "enterprise" {
+			row.DisplayLimit = creditLimitText(bucket)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func inspectWorkBuddy(rows []QuotaRow) InspectionResultStatus {
+	var exhausted, prepaid bool
+	for _, row := range rows {
+		switch row.Key {
+		case "workbuddy.prepaid":
+			prepaid = true
+		case "workbuddy.total_credits", "workbuddy.enterprise":
+			if row.Remaining == nil {
+				continue
+			}
+			if *row.Remaining > 0 {
+				return InspectionResultStatusNormal
+			}
+			exhausted = *row.Remaining == 0
+		}
+	}
+	if exhausted && !prepaid {
+		return InspectionResultStatusLimitReached
+	}
+	return ""
+}

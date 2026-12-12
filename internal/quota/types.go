@@ -63,26 +63,28 @@ type QuotaUsageBreakdown struct {
 }
 
 type QuotaRow struct {
-	UsageBreakdown    []QuotaUsageBreakdown `json:"usageBreakdown,omitempty"`
-	Key               string                `json:"key"`
-	Label             string                `json:"label,omitempty"`
-	Scope             string                `json:"scope,omitempty"`
-	Metric            string                `json:"metric,omitempty"`
-	GroupKey          string                `json:"groupKey,omitempty"`
-	GroupLabel        string                `json:"groupLabel,omitempty"`
-	GroupDescription  string                `json:"groupDescription,omitempty"`
-	Used              *float64              `json:"used,omitempty"`
-	Limit             *float64              `json:"limit,omitempty"`
-	Remaining         *float64              `json:"remaining,omitempty"`
-	UsedPercent       *float64              `json:"usedPercent,omitempty"`
-	RemainingFraction *float64              `json:"remainingFraction,omitempty"`
-	Allowed           *bool                 `json:"allowed,omitempty"`
-	LimitReached      *bool                 `json:"limitReached,omitempty"`
-	Window            *QuotaWindow          `json:"window,omitempty"`
-	ResetAt           string                `json:"resetAt,omitempty"`
-	ResetAfterSeconds *int64                `json:"resetAfterSeconds,omitempty"`
-	WindowUsageTokens *int64                `json:"window_usage_tokens,omitempty"`
-	WindowUsageCost   *float64              `json:"window_usage_cost,omitempty"`
+	UsageBreakdown   []QuotaUsageBreakdown `json:"usageBreakdown,omitempty"`
+	Key              string                `json:"key"`
+	Label            string                `json:"label,omitempty"`
+	Scope            string                `json:"scope,omitempty"`
+	Metric           string                `json:"metric,omitempty"`
+	GroupKey         string                `json:"groupKey,omitempty"`
+	GroupLabel       string                `json:"groupLabel,omitempty"`
+	GroupDescription string                `json:"groupDescription,omitempty"`
+	Used             *float64              `json:"used,omitempty"`
+	Limit            *float64              `json:"limit,omitempty"`
+	Remaining        *float64              `json:"remaining,omitempty"`
+	// 插件展示文本中的分母不参与进度、金额或限额判断。
+	DisplayLimit      string       `json:"displayLimit,omitempty"`
+	UsedPercent       *float64     `json:"usedPercent,omitempty"`
+	RemainingFraction *float64     `json:"remainingFraction,omitempty"`
+	Allowed           *bool        `json:"allowed,omitempty"`
+	LimitReached      *bool        `json:"limitReached,omitempty"`
+	Window            *QuotaWindow `json:"window,omitempty"`
+	ResetAt           string       `json:"resetAt,omitempty"`
+	ResetAfterSeconds *int64       `json:"resetAfterSeconds,omitempty"`
+	WindowUsageTokens *int64       `json:"window_usage_tokens,omitempty"`
+	WindowUsageCost   *float64     `json:"window_usage_cost,omitempty"`
 }
 
 type AntigravityQuotaBucket struct {
