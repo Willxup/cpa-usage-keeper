@@ -7,6 +7,7 @@ import quotaCostIcon from '@/assets/icons/quota-cost.svg'
 import quotaTokenIcon from '@/assets/icons/quota-token.svg'
 import styles from './CredentialQuota.module.scss'
 import { capitalize } from '../credentialMetrics'
+import type { UsageQuotaRow } from '@/lib/types'
 import type { CredentialRow, DisplayQuota } from '../credentialViewModels'
 import { credentialQuotaPanelItems, formatQuotaErrorDisplay, formatQuotaResetDuration, formatQuotaResetLabel, formatQuotaWindowUsageAriaLabel, formatQuotaBillingUsageAriaLabel, formatQuotaBillingUsageText, quotaWindowUsageForMode, type AntigravityQuotaGroupItem } from './quotaPresentation'
 
@@ -51,14 +52,23 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
       </div>}
       {facts.length > 0 && (
         <dl className={styles.credentialQuotaFacts}>
-          {facts.map((fact) => (
-            <div key={fact.key} data-quota-key={fact.key}>
-              <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
-              <dd>{t(`usage_stats.credentials_quota_value_${fact.metric}`, { value: fact.remaining?.toLocaleString('en-US', { maximumFractionDigits: 6 }) })}</dd>
-            </div>
-          ))}
+          {facts.map((fact) => <QuotaFact key={fact.key} fact={fact} timeZone={timeZone} />)}
         </dl>
       )}
+    </div>
+  )
+}
+
+// 余额和补充信息不进入窗口进度、用量或预估逻辑。分母仅用于展示。
+function QuotaFact({ fact, timeZone }: { fact: UsageQuotaRow; timeZone?: string }) {
+  const { t } = useTranslation()
+  const amount = fact.remaining?.toLocaleString('en-US', { maximumFractionDigits: 6 })
+  const value = fact.displayLimit && amount ? `${amount} / ${fact.displayLimit}` : amount
+  const reset = fact.resetAt ? formatQuotaResetLabel(fact.resetAt, timeZone) : ''
+  return (
+    <div data-quota-key={fact.key} title={reset ? t('usage_stats.credentials_quota_resets_at', { time: reset }) : undefined}>
+      <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
+      <dd>{t(`usage_stats.credentials_quota_value_${fact.metric}`, { value })}</dd>
     </div>
   )
 }

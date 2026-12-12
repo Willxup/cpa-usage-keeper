@@ -12,3 +12,9 @@ The following SVG additions are vendored from [Lobe Icons](https://github.com/lo
 Avatar values follow upstream `src/{DeepSeek,Muse,Qwen,ZAI}/style.ts`. `ProviderBrandIcon.module.scss` applies the shared circular container, background, scale, and white foreground inversion. The Muse SVG replaces `currentColor` with upstream `AVATAR_COLOR` (`#0082FB`) because external SVG images cannot inherit the surrounding text color. The other three SVGs are unchanged.
 
 Muse is the Meta Muse model family, distinct from the existing generic Meta icon. GLM model entries use the Z.ai brand icon.
+
+## OMC credential icons
+
+The following plugin assets are distributed under the [OMC MIT license](LICENSE.omc):
+
+- [WorkBuddy](https://github.com/omc-community/omc-workbuddy-oauth/blob/v0.1.14/assets/workbuddy.svg)

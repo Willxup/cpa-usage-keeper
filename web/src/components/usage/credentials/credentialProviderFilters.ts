@@ -22,6 +22,7 @@ const CREDENTIAL_PROVIDER_FILTERS: KnownCredentialProviderFilter[] = [
   { key: 'antigravity', labelKey: 'usage_stats.credentials_filter_antigravity', types: ['antigravity'] },
   { key: 'claude', labelKey: 'usage_stats.credentials_filter_claude', types: ['claude'] },
   { key: 'codex', labelKey: 'usage_stats.credentials_filter_codex', types: ['codex'] },
+  { key: 'workbuddy', labelKey: 'usage_stats.credentials_filter_workbuddy', types: ['workbuddy'] },
   { key: 'zcode', labelKey: 'usage_stats.credentials_filter_zcode', types: ['zcode'] },
   { key: 'devin', labelKey: 'usage_stats.credentials_filter_devin', types: ['devin'] },
   // Gemini Credential 兼容 CPA 的原始与 CLI type，并统一复用 Gemini 品牌筛选。

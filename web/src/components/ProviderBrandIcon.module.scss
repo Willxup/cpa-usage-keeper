@@ -82,6 +82,11 @@
   background: #4285f4;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] {
+  --provider-brand-icon-avatar-scale: 1;
+  background: #fff;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #000;
