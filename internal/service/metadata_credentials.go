@@ -14,7 +14,7 @@ import (
 )
 
 // syncCredentials 将 CPA credentials 映射为 OAuth 类 usage identities，并按 auth_type 整体替换。
-func syncCredentials(ctx context.Context, db *gorm.DB, result *response.CredentialsResult, fetchErr error, now time.Time) error {
+func syncCredentials(ctx context.Context, db *gorm.DB, result *response.CredentialsResult, fetchErr error, now time.Time, onSynced func([]entities.UsageIdentity)) error {
 	// fetch failure 没有完整新列表，必须保留所有本地 Credential identities。
 	if fetchErr != nil {
 		// 保持原有来源错误包装。
@@ -42,7 +42,10 @@ func syncCredentials(ctx context.Context, db *gorm.DB, result *response.Credenti
 		// repository failure 使用原 service 上下文包装。
 		return fmt.Errorf("sync credential usage identities: %w", err)
 	}
-	// 本轮 Credentials 写入完成。
+	// 只有完整快照写入成功后才可淘汰失去能力的旧任务。
+	if onSynced != nil {
+		onSynced(identities)
+	}
 	return nil
 }
 
