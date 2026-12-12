@@ -199,7 +199,7 @@ const resources = {
         pool_unattributed: "Unattributed",
         pool_used: "{{used}} used",
         pool_share_of_used: "{{share}} of the quota used so far",
-        pool_by_key_note: "Shows who used the current quota window, restarting at each reset. Each recorded quota drop is shared among the API keys that used this account since the previous observation, by their stored cost (or tokens when a price is missing). Request usage per key is exact; the split of quota is an estimate because providers do not report quota per request. On Remaining, the used area above the line is split by key. Outside proxy means quota dropped with no proxy traffic, for example direct use of the subscription. Not yet attributed covers drops newer than processed usage. Unattributed is quota used before Keeper's first reading in the window. Values are percentage points of the pool.",
+        pool_by_key_note: "Shows who used the current quota window, restarting at each reset. Each recorded quota drop is shared among the API keys that used this account since the previous observation, by their stored cost (or tokens when a price is missing). Request usage per key is exact; the split of quota is an estimate because providers do not report quota per request. On Remaining, the used area above the line is split by key. Outside proxy means quota dropped with no proxy traffic, for example direct use of the subscription. Not yet attributed covers drops newer than processed usage. Each window starts at 100% at its reset, so quota used before Keeper's first reading is attributed too; Unattributed remains only where a window's start is unknown. Values are percentage points of the pool.",
       },
       key_overview: {
         eyebrow: 'Key overview',
@@ -1316,7 +1316,7 @@ const resources = {
         pool_unattributed: "未归属",
         pool_used: "已用 {{used}}",
         pool_share_of_used: "占目前已用额度的 {{share}}",
-        pool_by_key_note: "显示当前额度窗口由谁使用，每次重置后重新计算。每次记录到的额度下降，按自上次观察以来使用该账号的各 API Key 的已存费用（缺少价格时按 Token）分摊。各 Key 的请求用量是精确的；额度分摊是估算，因为提供方不按请求报告额度。在剩余视图中，线上方的已用区域按 Key 划分。代理之外表示额度下降期间没有代理流量，例如直接使用订阅。尚未归属表示晚于已处理用量的下降。未归属表示窗口内 Keeper 首次读数之前已用的额度。数值为额度池的百分点。",
+        pool_by_key_note: "显示当前额度窗口由谁使用，每次重置后重新计算。每次记录到的额度下降，按自上次观察以来使用该账号的各 API Key 的已存费用（缺少价格时按 Token）分摊。各 Key 的请求用量是精确的；额度分摊是估算，因为提供方不按请求报告额度。在剩余视图中，线上方的已用区域按 Key 划分。代理之外表示额度下降期间没有代理流量，例如直接使用订阅。尚未归属表示晚于已处理用量的下降。每个窗口在重置时从 100% 开始，因此 Keeper 首次读数之前已用的额度也会归属；只有窗口起点未知时才会出现未归属。数值为额度池的百分点。",
       },
       key_overview: {
         eyebrow: 'API Key 概览',
@@ -2433,7 +2433,7 @@ const resources = {
         pool_unattributed: "未歸屬",
         pool_used: "已用 {{used}}",
         pool_share_of_used: "占目前已用額度的 {{share}}",
-        pool_by_key_note: "顯示目前額度視窗由誰使用，每次重設後重新計算。每次記錄到的額度下降，依自上次觀察以來使用該帳號的各 API Key 的已存費用（缺少價格時依 Token）分攤。各 Key 的請求用量是精確的；額度分攤是估算，因為提供者不依請求回報額度。在剩餘檢視中，線上方的已用區域依 Key 劃分。代理之外表示額度下降期間沒有代理流量，例如直接使用訂閱。尚未歸屬表示晚於已處理用量的下降。未歸屬表示視窗內 Keeper 首次讀數之前已用的額度。數值為額度池的百分點。",
+        pool_by_key_note: "顯示目前額度視窗由誰使用，每次重設後重新計算。每次記錄到的額度下降，依自上次觀察以來使用該帳號的各 API Key 的已存費用（缺少價格時依 Token）分攤。各 Key 的請求用量是精確的；額度分攤是估算，因為提供者不依請求回報額度。在剩餘檢視中，線上方的已用區域依 Key 劃分。代理之外表示額度下降期間沒有代理流量，例如直接使用訂閱。尚未歸屬表示晚於已處理用量的下降。每個視窗在重設時從 100% 開始，因此 Keeper 首次讀數之前已用的額度也會歸屬；只有視窗起點未知時才會出現未歸屬。數值為額度池的百分點。",
       },
       key_overview: {
         eyebrow: 'API Key 總覽',

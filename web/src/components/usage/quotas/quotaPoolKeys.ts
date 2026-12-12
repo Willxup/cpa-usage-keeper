@@ -76,7 +76,11 @@ export function poolAttribute(steps: PoolStep[], usage: PoolKeyHour[], usageThro
   let tokenWeighted = 0;
   let previous: PoolStep | null = null;
   for (const step of steps) {
-    if (step.v == null) { previous = null; continue; }
+    // A window's start is 100% by definition, so quota used before Keeper's
+    // first reading in that window is attributed like any other drop.
+    const value = step.v ?? (step.windowStart ? 100 : null);
+    if (value == null) { previous = null; continue; }
+    if (step.v == null) { previous = { ...step, v: value }; continue; }
     if (previous?.v != null && step.v < previous.v && step.t > previous.t) {
       const drop = previous.v - step.v;
       const from = previous.t;

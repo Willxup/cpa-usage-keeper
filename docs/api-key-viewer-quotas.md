@@ -122,8 +122,10 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   traffic are **Outside proxy**; drops newer than the rollup's last processed
   request are **Not yet attributed**. Remaining splits the used area of each
   window (between capacity and the recorded line) into per-key bands that
-  restart at every reset; quota used before Keeper's first reading in a window
-  is **Unattributed**, so the bands always meet the line. Drain rate stacks the
+  restart at every reset. Attribution starts each window at 100% at its reset,
+  so quota used before Keeper's first reading is attributed to the keys active
+  in that gap (the line itself stays unknown there); anything left over is
+  **Unattributed**, so the bands always meet the line. Drain rate stacks the
   per-key rates. The breakdown covers the current window since its reset (or
   the current windows, for multi-account pools) in pool percentage points, so
   it never exceeds capacity. The projection stays pooled. Attribution never
@@ -365,7 +367,8 @@ history parsing, unknown versus zero, assumed refills, misaligned sums, burn,
 projection shifting and multipliers, role fallback, membership, `costs_busy`
 and navigation without history rereads. Attribution tests cover cost and token
 splits, partial hours, outside and pending drops, merging, rolling rates,
-window totals that restart at resets, bands meeting the line, lazy loading,
+window totals that restart at resets, attributing the gap before a window's
+first reading, bands meeting the line, lazy loading,
 stacked drain and the breakdown; Go tests cover the rollup query,
 deleted/AI-provider filtering, masked opaque keys, the watermark, read-only
 table counts, validation, admin-only access and `costs_busy`. On this 8-GB VM use

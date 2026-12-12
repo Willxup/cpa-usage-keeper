@@ -13,7 +13,9 @@ const hour = 3_600_000;
 
 export interface PoolPoint { t: number; v: number }
 export interface PoolCycle { start: number; end: number; reset: number; windowMs: number; points: PoolPoint[] }
-export interface PoolStep { t: number; v: number | null; assumed?: boolean }
+// windowStart marks a window's first step: its value may be unknown for the
+// line, but every window starts at 100% at its reset.
+export interface PoolStep { t: number; v: number | null; assumed?: boolean; windowStart?: boolean }
 export interface PoolSample { x: number; y: number | null; assumed?: boolean }
 export interface PoolRefill { x: number; delta: number }
 
@@ -56,7 +58,7 @@ export function poolAccountSteps(cycles: PoolCycle[]): PoolStep[] {
   };
   cycles.forEach((cycle, index) => {
     const inside = cycle.points.filter((point) => point.t >= cycle.start && point.t < cycle.end);
-    push({ t: cycle.start, v: inside[0]?.v === 100 ? 100 : null });
+    push({ t: cycle.start, v: inside[0]?.v === 100 ? 100 : null, windowStart: true });
     for (const point of inside) push({ t: point.t, v: point.v });
     const next = cycles[index + 1];
     if (!next || next.start > cycle.end) {

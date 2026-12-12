@@ -100,3 +100,32 @@ describe('current-window attribution', () => {
     expect(bands.bands.get(POOL_UNATTRIBUTED)![at(20)]).toBe(10);
   });
 });
+
+describe('quota used before the first reading of a window', () => {
+  // Reset at 0h; Keeper first reads 99% at 2.5h, then 90% at 4h.
+  const windowSteps = [{ t: t0, v: null, windowStart: true }, { t: t0 + 2.5 * hour, v: 99 }, { t: t0 + 4 * hour, v: 90 }];
+
+  it('starts every window at 100% and attributes the gap to the keys active in it', () => {
+    const { allocation, drops } = poolAttribute(windowSteps, [usage(2, 'sebastian', 60), usage(0, 'benja', 0.16)], null);
+    // Gap (0h, 2.5h]: Benja's full hour 0 vs half of Sebastian's hour 2 (cost 30) -> nearly all Sebastian.
+    expect(drops[0].at).toBe(t0 + 2.5 * hour);
+    expect(drops[0].shares.get('sebastian')).toBeCloseTo(30 / 30.16);
+    expect(totals(allocation)).toEqual({ sebastian: expect.closeTo(9 + 30 / 30.16, 6), benja: expect.closeTo(0.16 / 30.16, 6) });
+  });
+
+  it('marks the gap outside the proxy when nobody used the account then', () => {
+    const { allocation } = poolAttribute(windowSteps, [usage(3, 'sebastian', 1)], null);
+    expect(totals(allocation)).toEqual({ [POOL_OUTSIDE]: 1, sebastian: 9 });
+  });
+
+  it('leaves the bands with nothing unattributed once the window start is known', () => {
+    const cycles: PoolCycle[] = [{ start: t0, end: t0 + 168 * hour, reset: t0 + 168 * hour, windowMs: 168 * hour, points: [] }];
+    const { drops } = poolAttribute(windowSteps, [usage(2, 'sebastian', 60)], null);
+    const bands = poolKeyBands([{ cycles, steps: windowSteps, drops }], ['sebastian'], t0, t0 + 5 * hour);
+    expect(bands.remaining.at(-1)).toBe(90);
+    expect(bands.bands.get('sebastian')!.at(-1)).toBeCloseTo(10);
+    expect(bands.bands.get(POOL_UNATTRIBUTED)!.at(-1)).toBeCloseTo(0);
+    // The line itself stays unknown until the first reading.
+    expect(bands.remaining[0]).toBeNull();
+  });
+});
