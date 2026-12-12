@@ -91,8 +91,12 @@ func pluginQuotaErrorMessage(response *pluginquota.Response) string {
 		}
 	case http.StatusBadGateway:
 		switch body.Error {
-		case "failed to fetch quota: invalid zcode credential":
+		case "failed to fetch quota: invalid zcode credential",
+			"failed to fetch quota: invalid WorkBuddy credential":
 			return "Incomplete credential"
+		case "failed to fetch quota: WorkBuddy sign-in has expired; sign in again",
+			"failed to fetch quota: WorkBuddy AI sign-in has expired; sign in again":
+			return "Credential sign-in expired"
 		}
 	}
 	return failed
@@ -111,6 +115,8 @@ func pluginSubscription(provider string) subscriptionResolver {
 
 func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRow {
 	switch provider {
+	case "workbuddy":
+		return workBuddyRows(data)
 	case "zcode":
 		return zcodeRows(data)
 	}
@@ -120,6 +126,8 @@ func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRo
 // 成功响应也可能只有套餐或信息项；空状态沿用已有 unknown 计数。
 func pluginInspection(provider string, rows []QuotaRow) InspectionResultStatus {
 	switch provider {
+	case "workbuddy":
+		return inspectWorkBuddy(rows)
 	case "zcode":
 		// 老套餐只有 5h；按实际返回的有效窗口判断，任一耗尽优先。
 		hasWindow := false
