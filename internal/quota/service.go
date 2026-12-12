@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
 
@@ -424,17 +425,25 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 	return response, statsAttached, nil
 }
 
-func (s *Service) resolveQuotaHandler(provider string, identityType string) (string, ProviderHandler, bool) {
-	for _, candidate := range resolveQuotaIdentityTypes(provider, identityType) {
+func (s *Service) resolveQuotaHandlerForIdentity(identity entities.UsageIdentity) (string, ProviderHandler, bool) {
+	if supported := PluginQuotaSupported(identity); supported != nil {
+		if !*supported {
+			return "", nil, false
+		}
+		key := normalizeIdentityType(identity.Type)
+		handler, ok := s.registry.Provider(key)
+		return key, handler, ok
+	}
+	for _, candidate := range resolveQuotaIdentityTypes(identity.Provider, identity.Type) {
+		// provider 别名不能将一个非插件凭证送入插件接口。
+		if pluginquota.ID(candidate) != "" {
+			continue
+		}
 		if handler, ok := s.registry.Provider(candidate); ok {
 			return candidate, handler, true
 		}
 	}
 	return "", nil, false
-}
-
-func (s *Service) resolveQuotaHandlerForIdentity(identity entities.UsageIdentity) (string, ProviderHandler, bool) {
-	return s.resolveQuotaHandler(identity.Provider, identity.Type)
 }
 
 func resolveQuotaIdentityTypes(provider string, identityType string) []string {

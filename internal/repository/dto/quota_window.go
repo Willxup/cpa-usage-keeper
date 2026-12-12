@@ -30,6 +30,10 @@ var quotaHistoryProviderSpecs = []QuotaHistoryProviderSpec{
 	claudeQuotaHistoryProviderSpec,
 	antigravityQuotaHistoryProviderSpec,
 	xaiQuotaHistoryProviderSpec,
+	{Provider: "zcode", Windows: []QuotaWindowSpec{
+		{WindowRole: "primary", QuotaKey: "five_hour", Order: 0},
+		{WindowRole: "secondary", QuotaKey: "seven_day", Order: 1},
+	}},
 }
 
 var (

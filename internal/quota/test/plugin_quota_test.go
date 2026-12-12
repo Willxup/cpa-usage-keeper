@@ -1,0 +1,85 @@
+package test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"cpa-usage-keeper/internal/cpa"
+	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
+	"cpa-usage-keeper/internal/entities"
+	. "cpa-usage-keeper/internal/quota"
+)
+
+func pluginService(t *testing.T, provider string, serve http.HandlerFunc) *Service {
+	t.Helper()
+	db := openQuotaTestDatabase(t)
+	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "test", Type: provider, AuthType: entities.UsageIdentityAuthTypeCredential, QuotaPluginID: new(pluginquota.ID(provider))})
+	srv := httptest.NewServer(serve)
+	t.Cleanup(srv.Close)
+	s := NewServiceWithOptions(db, cpa.NewClient(srv.URL, "test", time.Second, false), ServiceOptions{QuotaUpstreamResponsesEnabled: true})
+	s.SetRefreshContext(t.Context())
+	t.Cleanup(s.StopRefreshTasks)
+	setRefreshCooldown(s, func(time.Duration) {})
+	return s
+}
+
+func TestPluginQuotaInspectionAndCapabilityLoss(t *testing.T) {
+	for _, tt := range []struct {
+		name                             string
+		code                             int
+		body                             string
+		limited, unknown, failed, normal int
+	}{
+		{"five hour", 200, `{"groups":[{"buckets":[{"window":"5h","remainingFraction":0},{"window":"Weekly","remainingFraction":0.25}]}]}`, 1, 0, 0, 0},
+		{"weekly", 200, `{"groups":[{"buckets":[{"window":"5h","remainingFraction":0.75},{"window":"Weekly","remainingFraction":0}]}]}`, 1, 0, 0, 0},
+		{"MCP", 200, `{"groups":[{"buckets":[{"window":"5h","remainingFraction":0.5},{"window":"Weekly","remainingFraction":0.25},{"window":"MCP","remainingFraction":0}]}]}`, 0, 0, 0, 1},
+		{"gift", 200, `{"subscription":{"plan":"Gift","tierName":"Gift"},"summary":[{"key":"gift_tokens_remaining","value":80000}]}`, 0, 1, 0, 0},
+		{"management", 401, `{"error":"invalid management key"}`, 0, 0, 1, 0},
+		{"wrapped", 502, `{"error":"failed to fetch quota: 401"}`, 0, 0, 1, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := pluginService(t, "zcode", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tt.code); fmt.Fprint(w, tt.body) })
+			if _, err := s.StartInspection(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			status := RefreshTaskStatusCompleted
+			if tt.failed > 0 {
+				status = RefreshTaskStatusFailed
+			}
+			task := waitForRefreshTask(t, s, "test", status)
+			if len(task.UpstreamResponses) != 1 || task.UpstreamResponses[0].Body != tt.body || task.UpstreamResponses[0].StatusCode != tt.code {
+				t.Fatalf("unexpected diagnostics: %+v", task)
+			}
+			got, err := s.GetInspectionStatus(t.Context())
+			if err != nil || !got.Completed || got.Unknown != tt.unknown || got.Normal != tt.normal || got.OtherFailed != tt.failed || got.LimitReached != tt.limited || got.Unauthorized401402 != 0 {
+				t.Fatalf("inspection: %+v %v", got, err)
+			}
+			s.ReconcilePluginQuotas([]entities.UsageIdentity{{Identity: "test", Type: "zcode", QuotaPluginID: new("other")}})
+			if _, err := s.GetRefreshTaskByAuthIndex(t.Context(), "test"); !errors.Is(err, ErrTaskNotFound) {
+				t.Fatalf("stale plugin task: %v", err)
+			}
+		})
+	}
+}
+
+func TestZCodeHistoryUsesPaidWindowClock(t *testing.T) {
+	var data pluginquota.Response
+	if err := json.Unmarshal([]byte(`{"serverTimeOffsetMs":86400000,"groups":[{"buckets":[{"window":"5h","remainingFraction":0.68,"resetTime":"2026-12-12T03:00:00Z"},{"window":"Weekly","remainingFraction":0.42},{"window":"Gift · model","remainingFraction":0,"description":"100 tokens; 未开始"}]}]}`), &data); err != nil {
+		t.Fatal(err)
+	}
+	out := ProviderOutput{Provider: "zcode", Result: &data}
+	rows := NormalizeQuotaRows(out)
+	if len(rows) != 3 || rows[1].ResetAt != "" || rows[2].Metric != "pending" {
+		t.Fatalf("rows: %+v", rows)
+	}
+	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	obs := BuildQuotaHistoryObservations("zcode", "test", out, now)
+	if len(obs) != 1 || !obs[0].ResetAt.Equal(now.Add(2*time.Hour)) || obs[0].RemainingPercent != 68 || obs[0].WindowSeconds != 18000 {
+		t.Fatalf("observations: %+v", obs)
+	}
+}

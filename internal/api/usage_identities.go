@@ -69,6 +69,7 @@ type usageIdentityResponse struct {
 	UseSIWC                    *bool                          `json:"use_siwc"`
 	SIWCStatus                 *string                        `json:"siwc_status"`
 	SIWCExpiresAt              *time.Time                     `json:"siwc_expires_at"`
+	PluginQuotaSupported       *bool                          `json:"plugin_quota_supported,omitempty"`
 	Subscription               *quota.SubscriptionInfo        `json:"subscription,omitempty"`
 	ActiveStart                *time.Time                     `json:"active_start,omitempty"`
 	ActiveUntil                *time.Time                     `json:"active_until,omitempty"`
@@ -372,6 +373,7 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 		UseSIWC:                    item.UseSIWC,
 		SIWCStatus:                 item.SIWCStatus,
 		SIWCExpiresAt:              item.SIWCExpiresAt,
+		PluginQuotaSupported:       quota.PluginQuotaSupported(item),
 		Subscription:               quota.ResolveIdentitySubscription(item),
 		ActiveStart:                item.ActiveStart,
 		ActiveUntil:                item.ActiveUntil,

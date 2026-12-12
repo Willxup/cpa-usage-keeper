@@ -10,6 +10,7 @@ import (
 
 	"cpa-usage-keeper/internal/cpa/dto/apicall"
 	"cpa-usage-keeper/internal/cpa/dto/credentials"
+	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
 )
 
 // UpstreamResponse 是 CPA api-call 返回的上游响应快照；刻意不保存任何请求 Header。
@@ -75,6 +76,19 @@ func (c upstreamResponseRecordingCaller) CallManagementAPI(ctx context.Context, 
 	// 在 provider 解析前记录，因此非 2xx 或无法解析的真实上游响应仍可从刷新任务排查。
 	if collector := upstreamResponseCollectorFromContext(ctx); collector != nil {
 		collector.record(request, response)
+	}
+	return response, err
+}
+
+func (c upstreamResponseRecordingCaller) FetchPluginQuota(ctx context.Context, provider, authIndex string) (*pluginquota.Response, error) {
+	client, ok := c.ManagementClient.(pluginQuotaClient)
+	if !ok {
+		return nil, ErrUnsupportedType
+	}
+	response, err := client.FetchPluginQuota(ctx, provider, authIndex)
+	if response != nil && response.StatusCode != 0 {
+		// 记录管理接口路径与响应，不把 CPA 请求头或认证信息带入排障数据。
+		upstreamResponseCollectorFromContext(ctx).record(apicall.Request{Method: "POST", URL: response.Path}, &apicall.Response{StatusCode: response.StatusCode, Body: response.Body})
 	}
 	return response, err
 }

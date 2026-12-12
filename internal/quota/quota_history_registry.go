@@ -15,6 +15,7 @@ var quotaHistoryExtractors = map[string]QuotaHistoryExtractor{
 	"claude":      extractClaudeQuotaHistoryObservations,
 	"antigravity": extractAntigravityQuotaHistoryObservations,
 	"xai":         extractXAIQuotaHistoryObservations,
+	"zcode":       extractZCodeQuotaHistoryObservations,
 }
 
 func hasQuotaHistoryProvider(provider string) bool {

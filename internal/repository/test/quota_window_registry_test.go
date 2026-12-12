@@ -8,7 +8,7 @@ import (
 )
 
 func TestQuotaHistoryProviderRegistryLookupAndDeterministicOrder(t *testing.T) {
-	wantProviders := []string{"codex", "claude", "antigravity", "xai"}
+	wantProviders := []string{"codex", "claude", "antigravity", "xai", "zcode"}
 	providers := repositorydto.SupportedQuotaHistoryProviders()
 	if !slices.Equal(providers, wantProviders) {
 		t.Fatalf("unexpected supported quota history providers: %v", providers)
