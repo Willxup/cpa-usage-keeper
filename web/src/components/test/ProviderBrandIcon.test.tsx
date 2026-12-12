@@ -25,7 +25,7 @@ describe('ProviderBrandIcon', () => {
     expect(html).toContain(`aria-label="${providerType}"`)
   })
 
-  it.each(['glm', 'chatglm', 'zai', 'z.ai', 'z-ai', 'zhipu'])('uses the Z.ai avatar for %s', (providerType) => {
+  it.each(['glm', 'chatglm', 'zai', 'z.ai', 'z-ai', 'zhipu', 'zcode'])('uses the Z.ai avatar for %s', (providerType) => {
     expect(providerBrandIconKey(` ${providerType.toUpperCase()} `)).toBe('zai')
     expect(renderToStaticMarkup(<ProviderBrandIcon providerType={providerType} size={30} />)).toContain('data-provider-brand-icon="zai"')
   })

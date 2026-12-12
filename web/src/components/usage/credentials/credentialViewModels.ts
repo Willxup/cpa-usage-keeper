@@ -159,7 +159,7 @@ export function credentialSIWCState(identity: UsageIdentity): CredentialSIWCStat
 
 export function selectQuotaEligibleAuthIndexes(identities: UsageIdentity[]): string[] {
   return identities
-    .filter((identity) => identity.auth_type === 1 && !identity.is_deleted)
+    .filter((identity) => identity.auth_type === 1 && !identity.is_deleted && identity.plugin_quota_supported !== false)
     .map((identity) => identity.identity)
 }
 
@@ -185,10 +185,12 @@ export function buildCredentialRows(
   quotaStates: Map<string, Pick<CredentialRow, 'quotaLoading' | 'quotaError' | 'refreshStatus' | 'quotaResetting'>> = new Map(),
 ): CredentialRow[] {
   return identities.map((identity) => {
-    const quotaResponse = quotas.get(identity.identity)
+    // 元数据刷新可能先于缓存清理到达，失去能力时不再读取旧额度和错误。
+    const enabled = identity.plugin_quota_supported !== false
+    const quotaResponse = enabled ? quotas.get(identity.identity) : undefined
     const quota = quotaResponse?.quota ?? []
-    const state = quotaStates.get(identity.identity)
-    const displayQuotas = quota.map(toDisplayQuota).filter(isDisplayableQuota)
+    const state = enabled ? quotaStates.get(identity.identity) : undefined
+    const displayQuotas = quota.filter((item) => item.scope !== 'balance').map(toDisplayQuota).filter(isDisplayableQuota)
     const subscriptionBadge = resolveCredentialSubscriptionBadge(quotaResponse?.subscription ?? identity.subscription)
     const brand = credentialBrandOverride(identity.type)
     const providerLabel = credentialProviderLabel(identity)

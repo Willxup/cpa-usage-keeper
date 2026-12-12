@@ -1,6 +1,7 @@
 import type { UsageSubscriptionInfo } from '@/lib/types'
 
 export type SubscriptionBadgeKind =
+  | 'neutral'
   | 'codex-free'
   | 'codex-plus'
   | 'codex-team'
@@ -73,6 +74,14 @@ const PRESENTATIONS_BY_PROVIDER = new Map([
   ['antigravity', ANTIGRAVITY_PRESENTATIONS],
 ])
 
+const ZCODE_PLANS = new Map<string, SubscriptionBadgeModel>([
+  ['glm coding lite', { kind: 'codex-plus', fallbackLabel: 'Lite' }],
+  ['glm coding pro', { kind: 'codex-pro10x', fallbackLabel: 'Pro' }],
+  ['coding pro', { kind: 'codex-pro10x', fallbackLabel: 'Pro' }],
+  ['glm coding max', { kind: 'codex-pro50x', fallbackLabel: 'Max' }],
+  ['glm coding team', { kind: 'codex-team', fallbackLabel: 'Team' }],
+])
+
 export function resolveSubscriptionBadge(subscription?: UsageSubscriptionInfo): SubscriptionBadgeModel | undefined {
   const provider = subscription?.provider.trim().toLowerCase()
   const displayPlan = subscription?.plan.trim()
@@ -80,5 +89,14 @@ export function resolveSubscriptionBadge(subscription?: UsageSubscriptionInfo): 
     return undefined
   }
 
+  const plan = displayPlan.toLowerCase().replace(/\s+/g, ' ')
+  if (provider === 'zcode') {
+    // 礼赠活动和未识别的商品名保留原文，不根据名称片段推断付费档位。
+    if (subscription?.tierName?.trim().toLowerCase() === 'coding plan') {
+      const known = ZCODE_PLANS.get(plan)
+      if (known) return known
+    }
+    return { kind: 'neutral', fallbackLabel: displayPlan }
+  }
   return PRESENTATIONS_BY_PROVIDER.get(provider)?.get(displayPlan.toLowerCase())
 }

@@ -72,7 +72,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
               </>
             )}
             health={<CredentialHealthPanel variant="compact" showCompactMeta displayName={row.displayName} health={row.credentialHealth} lastUsedAt={row.identity.last_used_at} windowCacheReadRate={row.windowCacheReadRate} />}
-            quota={<CredentialQuotaPanel variant="compact" row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />}
+            quota={row.identity.plugin_quota_supported !== false && <CredentialQuotaPanel variant="compact" row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />}
             footerLeft={(siwcState || subscriptionBilling) && (
               // 底栏左侧是状态区：SIWC 与订阅到期并排，不占用右侧操作按钮的位置。
               <span className={cardStyles.credentialCardFooterMeta}>
@@ -104,7 +104,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
                       onConfirm={(selection) => onResetQuotaForAuthIndex(row.identity.identity, selection)}
                     />
                   )}
-                  <CredentialCardActionTooltip label={t('usage_stats.credentials_quota_refresh_action')}>
+                  {row.identity.plugin_quota_supported !== false && <CredentialCardActionTooltip label={t('usage_stats.credentials_quota_refresh_action')}>
                     {(tooltipId) => <button
                       type="button"
                       className={`${styles.credentialRowRefreshButton} ${styles.credentialCardActionButton} ${rowRefreshing ? styles.credentialRowRefreshButtonLoading : ''}`.trim()}
@@ -116,7 +116,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
                     >
                       {rowRefreshing ? <LoadingSpinner size={15} /> : <IconRefreshCw size={15} />}
                     </button>}
-                  </CredentialCardActionTooltip>
+                  </CredentialCardActionTooltip>}
               </>
             )}
           />

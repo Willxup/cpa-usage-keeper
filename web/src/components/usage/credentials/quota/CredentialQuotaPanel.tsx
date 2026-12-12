@@ -8,11 +8,12 @@ import quotaTokenIcon from '@/assets/icons/quota-token.svg'
 import styles from './CredentialQuota.module.scss'
 import { capitalize } from '../credentialMetrics'
 import type { CredentialRow, DisplayQuota } from '../credentialViewModels'
-import { credentialQuotaPanelItems, formatQuotaErrorDisplay, formatQuotaResetDuration, formatQuotaResetLabel, formatQuotaWindowUsageAriaLabel, formatQuotaBillingUsageAriaLabel, formatQuotaBillingUsageText, quotaWindowUsageForMode, type AntigravityQuotaGroupItem } from './quotaPresentation'
+import { overviewQuotaFacts } from './credentialQuotaFacts'
+import { credentialQuotaPanelItems, formatPluginQuotaErrorDisplay, formatQuotaErrorDisplay, formatQuotaResetDuration, formatQuotaResetLabel, formatQuotaWindowUsageAriaLabel, formatQuotaBillingUsageAriaLabel, formatQuotaBillingUsageText, quotaWindowUsageForMode, type AntigravityQuotaGroupItem } from './quotaPresentation'
 
 export type QuotaUsageMode = 'current' | 'estimated'
 
-export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 'full', tooltipEnabled = true }: { row: CredentialRow; quotaUsageMode: QuotaUsageMode; timeZone?: string; variant?: 'full' | 'compact'; tooltipEnabled?: boolean }) {
+export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 'full', tooltipEnabled = true }: { row: CredentialRow; quotaUsageMode: QuotaUsageMode; timeZone?: string; variant?: 'full' | 'compact' | 'detail'; tooltipEnabled?: boolean }) {
   const { t } = useTranslation()
   const compact = variant === 'compact'
 
@@ -21,7 +22,9 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
     return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaState}>{t('usage_stats.credentials_quota_loading')}</div></div>
   }
   if (row.quotaError) {
-    const errorDisplay = formatQuotaErrorDisplay(row.quotaError)
+    const errorDisplay = row.identity.plugin_quota_supported
+      ? formatPluginQuotaErrorDisplay(row.quotaError, t)
+      : formatQuotaErrorDisplay(row.quotaError)
     return (
       <div className={styles.credentialQuotaStateSlot}>
         <div className={styles.credentialQuotaErrorSummary} title={errorDisplay.title}>
@@ -34,19 +37,31 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
   if (row.refreshStatus === 'queued' || row.refreshStatus === 'running') {
     return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaRefreshStatus}>{t(`usage_stats.credentials_refresh_status_${row.refreshStatus}`)}</div></div>
   }
-  if (row.displayQuotas.length === 0) {
+  const balances = row.quota.filter((item) => item.scope === 'balance')
+  const facts = variant === 'detail' ? balances : overviewQuotaFacts(balances)
+  if (row.displayQuotas.length === 0 && facts.length === 0) {
     return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaState}>{t('usage_stats.credentials_quota_unavailable')}</div></div>
   }
 
   const items = credentialQuotaPanelItems(row.displayQuotas)
   return (
     <div className={`${styles.credentialQuotaPanel} ${compact ? styles.credentialQuotaCompact : ''}`.trim()} data-credential-quota-variant={variant}>
-      <div className={styles.credentialQuotaBars}>
+      {items.length > 0 && <div className={styles.credentialQuotaBars}>
         {/* 只有 canonical Antigravity 组提升为共享标题；其它 provider 继续沿用原始扁平 QuotaBar。 */}
         {items.map((item, index) => item.kind === 'group'
           ? <AntigravityQuotaGroup key={item.renderKey} compact={compact} tooltipEnabled={tooltipEnabled} group={item} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />
           : <QuotaBar key={item.quota.key} tooltipEnabled={tooltipEnabled} fullWidth={compact && !item.tooltipAlignRight && items[index + 1]?.kind !== 'quota'} quota={item.quota} quotaUsageMode={quotaUsageMode} timeZone={timeZone} tooltipAlignRight={item.tooltipAlignRight} />)}
-      </div>
+      </div>}
+      {facts.length > 0 && (
+        <dl className={styles.credentialQuotaFacts}>
+          {facts.map((fact) => (
+            <div key={fact.key} data-quota-fact={fact.key}>
+              <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
+              <dd>{t(`usage_stats.credentials_quota_value_${fact.metric}`, { value: fact.remaining?.toLocaleString('en-US', { maximumFractionDigits: 6 }) })}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   )
 }
