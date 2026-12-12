@@ -469,7 +469,7 @@ func (s *Service) listAutoRefreshCredentials(ctx context.Context) ([]entities.Us
 	var identities []entities.UsageIdentity
 	// 自动刷新只扫描未删除且未禁用的 Credentials；AI Provider 和用户停用的 Credential 都不应产生后台请求。
 	err := s.db.WithContext(ctx).
-		Select("id, name, alias, identity, provider, type, file_name, auth_type, is_deleted, disabled").
+		Select("id, name, alias, identity, provider, type, quota_plugin_id, file_name, auth_type, is_deleted, disabled").
 		Where("auth_type = ? AND is_deleted = ? AND (disabled IS NULL OR disabled = ?)", entities.UsageIdentityAuthTypeCredential, false, false).
 		Order("priority IS NULL ASC").
 		Order("priority DESC").
