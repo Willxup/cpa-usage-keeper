@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  POOL_OUTSIDE, POOL_PENDING, mergePoolAllocations, parsePoolKeyUsage, poolAllocationDrain, poolAllocationTotals, poolAttribute,
+  POOL_OUTSIDE, POOL_PENDING, POOL_UNATTRIBUTED, mergePoolAllocations, parsePoolKeyUsage, poolAllocationDrain, poolAllocationTotals, poolAttribute,
+  poolKeyBands, poolWindowUsed,
 } from '@/components/usage/quotas/quotaPoolKeys';
+import type { PoolCycle } from '@/components/usage/quotas/quotaPool';
 
 const hour = 3_600_000;
 const t0 = Date.parse('2026-10-14T00:00:00Z');
@@ -57,5 +59,44 @@ describe('quota attribution to API keys', () => {
     expect(parsed.usageThrough).toBeNull();
     expect(parsed.labels.get('key-7')).toBe('Alice');
     expect(parsed.byAccount.get('a')).toEqual([{ hour: t0, keyId: 'key-7', cost: 0.5, tokens: 10 }, { hour: t0 + hour, keyId: 'key-7', cost: null, tokens: 0 }]);
+  });
+});
+
+describe('current-window attribution', () => {
+  const week = 168 * hour;
+  // Window A: Tue 0h..; drops 100->70 (alice) then reset; window B from 10h: first reading 90 (10 unattributed), then 90->60 (bob).
+  const cycles: PoolCycle[] = [
+    { start: t0, end: t0 + 10 * hour, reset: t0 + 10 * hour, windowMs: week, points: [] },
+    { start: t0 + 10 * hour, end: t0 + week, reset: t0 + week, windowMs: week, points: [] },
+  ];
+  const accountSteps = steps([[0, 100], [3, 70], [10, null], [12, 90], [15, 60]]);
+  const attributed = poolAttribute(accountSteps, [usage(1, 'alice', 2), usage(13, 'bob', 1)], null);
+
+  it('records each drop with its shares', () => {
+    expect(attributed.drops.map((drop) => [drop.at - t0, Object.fromEntries(drop.shares)])).toEqual([[3 * hour, { alice: 30 }], [15 * hour, { bob: 30 }]]);
+  });
+
+  it('restarts totals at each reset so a window never exceeds its capacity', () => {
+    expect(Object.fromEntries(poolWindowUsed(cycles, attributed.drops, t0 + 5 * hour).used)).toEqual({ alice: 30 });
+    const later = poolWindowUsed(cycles, attributed.drops, t0 + 20 * hour);
+    expect(later.since).toBe(t0 + 10 * hour);
+    expect(Object.fromEntries(later.used)).toEqual({ bob: 30 });
+    expect(poolWindowUsed(cycles, attributed.drops, t0 + 2 * week).since).toBeNull();
+  });
+
+  it('builds bands that meet the remaining line, with quota before the first reading unattributed', () => {
+    const bands = poolKeyBands([{ cycles, steps: accountSteps, drops: attributed.drops }], ['alice', 'bob'], t0, t0 + 20 * hour);
+    // Step series: a value holds from its sample until the next one.
+    const at = (time: number) => bands.xs.filter((x) => x <= t0 + time * hour).length - 1;
+    expect(bands.remaining[at(5)]).toBe(70);
+    expect(bands.bands.get('alice')![at(5)]).toBe(30);
+    expect(bands.bands.get(POOL_UNATTRIBUTED)![at(5)]).toBe(0);
+    // Unknown between the reset and the first reading of the new window.
+    expect(bands.remaining[at(10)]).toBeNull();
+    expect(bands.bands.get('alice')![at(10)]).toBeNull();
+    expect(bands.remaining[at(20)]).toBe(60);
+    expect(bands.bands.get('alice')![at(20)]).toBe(0);
+    expect(bands.bands.get('bob')![at(20)]).toBe(30);
+    expect(bands.bands.get(POOL_UNATTRIBUTED)![at(20)]).toBe(10);
   });
 });

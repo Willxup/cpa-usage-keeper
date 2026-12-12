@@ -173,15 +173,24 @@ describe('QuotaPoolSection', () => {
     };
     await click('key_quota.pool_by_key');
     expect(String(mocks.apiFetch.mock.calls[0][0])).toContain('/quota/pool/key-usage?auth_index=a&days=30');
-    // Drop 100->90 had no proxy traffic; 90->70 is split 3:1 by cost.
+    // Current window (since its start): 100->90 had no proxy traffic; 90->70 is split 3:1 by cost.
     const chip = (id: string) => container.querySelector(`[data-key-id="${id}"]`)?.textContent;
     expect(chip('key-7')).toBe('Alice15%');
     expect(chip('key-8')).toBe('Bob5%');
     expect(chip('outside')).toBe('key_quota.pool_outside10%');
+    expect(chip('unattributed')).toBeUndefined();
+    expect(text()).toContain('key_quota.pool_by_key_since:');
+    expect(text()).toContain('"used":"30%"');
+    // Remaining splits the used area above the line into per-key bands.
+    const banded = mocks.chartProps.at(-1) as { data: { datasets: { label: string; data: { x: number; y: number | null }[] }[] } };
+    const labels = banded.data.datasets.map((dataset) => dataset.label);
+    expect(labels).toEqual(['band:capacity', 'band:key-7', 'band:key-8', 'band:outside', 'band:unattributed', 'key_quota.pool_recorded', 'key_quota.pool_projected']);
+    const lastY = (label: string) => banded.data.datasets.find((dataset) => dataset.label === label)!.data.at(-1)!.y;
+    expect([lastY('band:key-7'), lastY('band:key-8'), lastY('band:outside'), lastY('band:unattributed')]).toEqual([85, 80, 70, 70]);
     await click('key_quota.pool_mode_drain');
     const props = mocks.chartProps.at(-1) as { data: { datasets: { label: string; stack?: string }[] }; options: { scales: { y: { stacked: boolean } } } };
     expect(props.options.scales.y.stacked).toBe(true);
-    expect(props.data.datasets.filter((dataset) => dataset.stack === 'keys').map((dataset) => dataset.label)).toEqual(['Alice', 'Bob', 'key_quota.pool_outside']);
+    expect(props.data.datasets.filter((dataset) => dataset.stack === 'keys').map((dataset) => dataset.label)).toEqual(['rate:key-7', 'rate:key-8', 'rate:outside']);
     const stackedProjection = props.data.datasets.find((dataset) => dataset.label === 'key_quota.pool_projected') as { yAxisID?: string } | undefined;
     expect(stackedProjection?.yAxisID).toBe('projection');
     await click('key_quota.pool_by_key');

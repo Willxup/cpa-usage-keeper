@@ -1,5 +1,5 @@
 import { ApiError, apiFetch, apiPath } from '@/lib/api';
-import type { PoolStep } from './quotaPool';
+import { poolValueAt, type PoolCycle, type PoolStep } from './quotaPool';
 
 // Admin-only attribution of recorded quota drops to API keys. Request usage per
 // key is exact (hourly rollup); the split of each quota drop is an estimate:
@@ -22,6 +22,9 @@ export interface PoolKeyHour { hour: number; keyId: string; cost: number | null;
 export interface PoolKeyUsage { labels: Map<string, string>; byAccount: Map<string, PoolKeyHour[]>; usageThrough: number | null }
 /** Quota percentage points allocated per hour start, per key (or outside/pending). */
 export type PoolAllocation = Map<number, Map<string, number>>;
+/** One recorded drop at the time it was first seen, split by key. */
+export interface PoolDrop { at: number; shares: Map<string, number> }
+export const POOL_UNATTRIBUTED = 'unattributed';
 
 export async function fetchPoolKeyUsage(authIndexes: string[], signal?: AbortSignal): Promise<PoolKeyUsageResponse> {
   const params = new URLSearchParams();
@@ -57,15 +60,18 @@ export function parsePoolKeyUsage(response: PoolKeyUsageResponse): PoolKeyUsage 
   return { labels: new Map(response.keys.map((key) => [key.id, key.label])), byAccount, usageThrough: Number.isFinite(through) ? through : null };
 }
 
-export function poolAttribute(steps: PoolStep[], usage: PoolKeyHour[], usageThrough: number | null): { allocation: PoolAllocation; tokenWeighted: number } {
+export function poolAttribute(steps: PoolStep[], usage: PoolKeyHour[], usageThrough: number | null): { allocation: PoolAllocation; drops: PoolDrop[]; tokenWeighted: number } {
   const byHour = new Map<number, PoolKeyHour[]>();
   for (const row of usage) byHour.set(row.hour, [...(byHour.get(row.hour) ?? []), row]);
   const allocation: PoolAllocation = new Map();
+  const drops: PoolDrop[] = [];
+  let shares = new Map<string, number>();
   const add = (at: number, key: string, value: number) => {
     if (!(value > 0)) return;
     const bucket = allocation.get(at) ?? new Map<string, number>();
     bucket.set(key, (bucket.get(key) ?? 0) + value);
     allocation.set(at, bucket);
+    shares.set(key, (shares.get(key) ?? 0) + value);
   };
   let tokenWeighted = 0;
   let previous: PoolStep | null = null;
@@ -75,6 +81,8 @@ export function poolAttribute(steps: PoolStep[], usage: PoolKeyHour[], usageThro
       const drop = previous.v - step.v;
       const from = previous.t;
       const to = step.t;
+      shares = new Map<string, number>();
+      drops.push({ at: to, shares });
       if (usageThrough != null && to > usageThrough) {
         // Usage for this drop is not in the rollup yet.
         add(Math.floor(to / hour) * hour, POOL_PENDING, drop);
@@ -100,7 +108,57 @@ export function poolAttribute(steps: PoolStep[], usage: PoolKeyHour[], usageThro
     }
     previous = step;
   }
-  return { allocation, tokenWeighted };
+  return { allocation, drops, tokenWeighted };
+}
+
+/** Points used per key in the account's window containing `at`, up to `at`. */
+export function poolWindowUsed(cycles: PoolCycle[], drops: PoolDrop[], at: number): { since: number | null; used: Map<string, number> } {
+  const used = new Map<string, number>();
+  const cycle = cycles.find((candidate) => candidate.start <= at && at < candidate.end);
+  if (!cycle) return { since: null, used };
+  for (const drop of drops) {
+    if (drop.at <= cycle.start || drop.at > at) continue;
+    for (const [key, value] of drop.shares) used.set(key, (used.get(key) ?? 0) + value);
+  }
+  return { since: cycle.start, used };
+}
+
+export interface PoolBandAccount { cycles: PoolCycle[]; steps: PoolStep[]; drops: PoolDrop[] }
+
+/**
+ * Quota used in each account's current window, per key, summed over accounts.
+ * Unattributed is the rest of the used quota (drops before Keeper's first
+ * reading in a window), so the bands always meet the remaining line. Samples
+ * are null where any account is unknown.
+ */
+export function poolKeyBands(accounts: PoolBandAccount[], keys: string[], from: number, to: number) {
+  const times = new Set<number>([from, to]);
+  for (const account of accounts) {
+    for (const drop of account.drops) if (drop.at > from && drop.at < to) times.add(drop.at);
+    for (const step of account.steps) if (step.t > from && step.t < to) times.add(step.t);
+    for (const cycle of account.cycles) for (const edge of [cycle.start, cycle.end]) if (edge > from && edge < to) times.add(edge);
+  }
+  const xs = [...times].sort((left, right) => left - right).filter((x) => x <= to);
+  const bands = new Map<string, (number | null)[]>([...keys, POOL_UNATTRIBUTED].map((key) => [key, []]));
+  const remaining: (number | null)[] = [];
+  for (const x of xs) {
+    let total: number | null = 0;
+    const used = new Map<string, number>();
+    let residual = 0;
+    for (const account of accounts) {
+      const value = poolValueAt(account.steps, x);
+      if (value == null || total == null) { total = null; continue; }
+      total += value;
+      const window = poolWindowUsed(account.cycles, account.drops, x).used;
+      let attributed = 0;
+      for (const [key, points] of window) { used.set(key, (used.get(key) ?? 0) + points); attributed += points; }
+      residual += Math.max(0, 100 - value - attributed);
+    }
+    remaining.push(total);
+    for (const key of keys) bands.get(key)!.push(total == null ? null : used.get(key) ?? 0);
+    bands.get(POOL_UNATTRIBUTED)!.push(total == null ? null : residual);
+  }
+  return { xs, bands, remaining };
 }
 
 export function mergePoolAllocations(allocations: PoolAllocation[]): PoolAllocation {

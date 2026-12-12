@@ -120,9 +120,14 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   the keys' stored cost in (t0, t1], prorating partial hours, or by tokens when
   any price in the interval is missing (noted in the UI). Drops with no proxy
   traffic are **Outside proxy**; drops newer than the rollup's last processed
-  request are **Not yet attributed**. Drain rate stacks the per-key rates;
-  Remaining shows the last window's totals in pool percentage points. The
-  projection stays pooled. Attribution never reaches the API-key viewer.
+  request are **Not yet attributed**. Remaining splits the used area of each
+  window (between capacity and the recorded line) into per-key bands that
+  restart at every reset; quota used before Keeper's first reading in a window
+  is **Unattributed**, so the bands always meet the line. Drain rate stacks the
+  per-key rates. The breakdown covers the current window since its reset (or
+  the current windows, for multi-account pools) in pool percentage points, so
+  it never exceeds capacity. The projection stays pooled. Attribution never
+  reaches the API-key viewer.
 - `GET /quota/pool/key-usage?auth_index=…&days=…` (admin route, 1–100 active
   credentials, at most 30 days, `no-store`) returns hourly requests, tokens and
   cost per credential and key, the rollup watermark, and keys as opaque IDs
@@ -360,7 +365,8 @@ history parsing, unknown versus zero, assumed refills, misaligned sums, burn,
 projection shifting and multipliers, role fallback, membership, `costs_busy`
 and navigation without history rereads. Attribution tests cover cost and token
 splits, partial hours, outside and pending drops, merging, rolling rates,
-lazy loading, stacked drain and the breakdown; Go tests cover the rollup query,
+window totals that restart at resets, bands meeting the line, lazy loading,
+stacked drain and the breakdown; Go tests cover the rollup query,
 deleted/AI-provider filtering, masked opaque keys, the watermark, read-only
 table counts, validation, admin-only access and `costs_busy`. On this 8-GB VM use
 bounded workers and allow 15 seconds for the large virtualized-list tests:

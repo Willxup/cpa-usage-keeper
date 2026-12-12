@@ -11,9 +11,9 @@ import { getUsageChartTheme } from '@/utils/usage/chartConfig';
 import {
   POOL_BURN_HOURS, POOL_DEFAULT_BURN_HOURS, POOL_OFFSET_LIMITS, POOL_PROVIDERS, POOL_USAGE_MULTIPLIERS, formatPoolDuration, poolAccountBurn, poolAccountSteps,
   poolClipSteps, poolHorizon, poolRange, poolRecordedDrain, poolRecordedSeries, poolRefills, poolValueAt, projectPool,
-  type PoolProjection, type PoolRefill, type PoolSample, type PoolStep, type PoolWindow,
+  type PoolCycle, type PoolProjection, type PoolRefill, type PoolSample, type PoolStep, type PoolWindow,
 } from './quotaPool';
-import { POOL_OUTSIDE, POOL_PENDING, mergePoolAllocations, poolAllocationDrain, poolAllocationTotals, poolAttribute, type PoolKeyUsage } from './quotaPoolKeys';
+import { POOL_OUTSIDE, POOL_PENDING, POOL_UNATTRIBUTED, mergePoolAllocations, poolAllocationDrain, poolAllocationTotals, poolAttribute, poolKeyBands, poolWindowUsed, type PoolKeyUsage } from './quotaPoolKeys';
 import { useQuotaPoolHistory, useQuotaPoolKeyUsage, type PoolAccountHistory, type PoolKeyUsageState } from './useQuotaPoolHistory';
 import { useQuotaClock } from './useQuotaClock';
 import styles from './QuotaPoolSection.module.scss';
@@ -27,13 +27,14 @@ const PROVIDER_COLORS: Record<string, string> = { claude: '#d97757', codex: '#7c
 const KEY_COLORS = ['#5b8def', '#e0a03a', '#3fb39b', '#c26fd6', '#e0607e', '#8ab34a', '#4bb0d8', '#d98a4f'];
 const OUTSIDE_COLOR = '#8b8680';
 const PENDING_COLOR = '#b9b4ad';
+const UNATTRIBUTED_COLOR = '#6f6a64';
 
 export interface PoolView {
   provider: string;
   total: number;
   labels: Map<string, string>;
   included: number;
-  includedSteps: [string, PoolStep[]][];
+  includedAccounts: { id: string; cycles: PoolCycle[]; steps: PoolStep[] }[];
   capacity: number;
   current: number | null;
   burn: number | null;
@@ -64,7 +65,7 @@ export function buildPoolView(provider: string, accounts: PoolAccountHistory[], 
     total: members.length,
     labels: new Map(members.map((account) => [account.id, account.label])),
     included: included.length,
-    includedSteps: included.map((account) => [account.id, account.steps]),
+    includedAccounts: included.map((account) => ({ id: account.id, cycles: account.cycles ?? [], steps: account.steps })),
     capacity: included.length * 100,
     current: included.length > 0 ? included.reduce((sum, account) => sum + poolValueAt(account.steps, now)!, 0) : null,
     burn: included.length > 0 ? rates.reduce((sum, rate) => sum + rate, 0) : null,
@@ -77,30 +78,49 @@ export function buildPoolView(provider: string, accounts: PoolAccountHistory[], 
 }
 
 export interface PoolKeyView {
-  /** Keys ordered by recent share, then outside/pending. */
+  /** Keys ordered by use in the current window, then outside/pending. */
   keys: { id: string; label: string; color: string; total: number }[];
   drain: { xs: number[]; series: Map<string, number[]> };
+  bands: ReturnType<typeof poolKeyBands>;
   tokenWeighted: number;
-  windowTotal: number;
+  /** Quota used in the current windows (points), and the part before Keeper's first reading. */
+  used: number;
+  unattributed: number;
+  /** Start of the current window when the pool has one account. */
+  since: number | null;
 }
 
-export function buildPoolKeyView(view: PoolView, usage: PoolKeyUsage, now: number, range: { start: number; end: number }, window: PoolWindow, burnHours: number, t: Translate): PoolKeyView {
-  const attributed = view.includedSteps.map(([id, steps]) => poolAttribute(steps, usage.byAccount.get(id) ?? [], usage.usageThrough));
-  const allocation = mergePoolAllocations(attributed.map((item) => item.allocation));
-  const windowMs = (window === 'weekly' ? 168 : 5) * hour;
-  const totals = poolAllocationTotals(allocation, now - windowMs, now + hour);
+export function buildPoolKeyView(view: PoolView, usage: PoolKeyUsage, now: number, range: { start: number; end: number }, burnHours: number, t: Translate): PoolKeyView {
+  const accounts = view.includedAccounts.map((account) => ({ ...account, ...poolAttribute(account.steps, usage.byAccount.get(account.id) ?? [], usage.usageThrough) }));
+  const allocation = mergePoolAllocations(accounts.map((account) => account.allocation));
+  // Current windows only: totals restart at each reset, so they never exceed capacity.
+  const current = new Map<string, number>();
+  let used = 0;
+  let unattributed = 0;
+  const windows = accounts.map((account) => poolWindowUsed(account.cycles, account.drops, now));
+  accounts.forEach((account, index) => {
+    const value = poolValueAt(account.steps, now) ?? 100;
+    let attributed = 0;
+    for (const [key, points] of windows[index].used) { current.set(key, (current.get(key) ?? 0) + points); attributed += points; }
+    used += 100 - value;
+    unattributed += Math.max(0, 100 - value - attributed);
+  });
   const visible = poolAllocationTotals(allocation, range.start - burnHours * hour, Math.min(now, range.end) + hour);
   const special = new Set([POOL_OUTSIDE, POOL_PENDING]);
-  const ids = [...new Set([...totals.keys(), ...visible.keys()])].filter((id) => !special.has(id))
-    .sort((left, right) => (totals.get(right) ?? 0) - (totals.get(left) ?? 0) || (visible.get(right) ?? 0) - (visible.get(left) ?? 0) || left.localeCompare(right));
-  const keys = ids.map((id, index) => ({ id, label: usage.labels.get(id) ?? id, color: KEY_COLORS[index % KEY_COLORS.length], total: totals.get(id) ?? 0 }));
-  if (totals.has(POOL_OUTSIDE) || visible.has(POOL_OUTSIDE)) keys.push({ id: POOL_OUTSIDE, label: t('key_quota.pool_outside'), color: OUTSIDE_COLOR, total: totals.get(POOL_OUTSIDE) ?? 0 });
-  if (totals.has(POOL_PENDING) || visible.has(POOL_PENDING)) keys.push({ id: POOL_PENDING, label: t('key_quota.pool_pending'), color: PENDING_COLOR, total: totals.get(POOL_PENDING) ?? 0 });
+  const ids = [...new Set([...current.keys(), ...visible.keys()])].filter((id) => !special.has(id))
+    .sort((left, right) => (current.get(right) ?? 0) - (current.get(left) ?? 0) || (visible.get(right) ?? 0) - (visible.get(left) ?? 0) || left.localeCompare(right));
+  const keys = ids.map((id, index) => ({ id, label: usage.labels.get(id) ?? id, color: KEY_COLORS[index % KEY_COLORS.length], total: current.get(id) ?? 0 }));
+  if (current.has(POOL_OUTSIDE) || visible.has(POOL_OUTSIDE)) keys.push({ id: POOL_OUTSIDE, label: t('key_quota.pool_outside'), color: OUTSIDE_COLOR, total: current.get(POOL_OUTSIDE) ?? 0 });
+  if (current.has(POOL_PENDING) || visible.has(POOL_PENDING)) keys.push({ id: POOL_PENDING, label: t('key_quota.pool_pending'), color: PENDING_COLOR, total: current.get(POOL_PENDING) ?? 0 });
+  const to = Math.min(now, range.end);
   return {
     keys,
-    drain: range.start < now ? poolAllocationDrain(allocation, keys.map((key) => key.id), range.start, Math.min(now, range.end), burnHours * hour) : { xs: [], series: new Map() },
-    tokenWeighted: attributed.reduce((sum, item) => sum + item.tokenWeighted, 0),
-    windowTotal: [...totals.values()].reduce((sum, value) => sum + value, 0),
+    drain: range.start < now ? poolAllocationDrain(allocation, keys.map((key) => key.id), range.start, to, burnHours * hour) : { xs: [], series: new Map() },
+    bands: range.start < now ? poolKeyBands(accounts, keys.map((key) => key.id), range.start, to) : { xs: [], bands: new Map(), remaining: [] },
+    tokenWeighted: accounts.reduce((sum, account) => sum + account.tokenWeighted, 0),
+    used,
+    unattributed,
+    since: accounts.length === 1 ? windows[0].since : null,
   };
 }
 
@@ -194,7 +214,7 @@ function QuotaPoolCard({ view, mode, now, range, window, burnHours, keyUsage }: 
   const unknown = view.total - view.included;
   const relative = (at: number) => at <= now ? t('key_quota.now') : t('key_quota.pool_in', { duration: formatPoolDuration(at - now) });
   const usage = keyUsage?.status === 'ready' ? keyUsage.usage : null;
-  const keyView = useMemo(() => usage && view.included > 0 ? buildPoolKeyView(view, usage, now, range, window, burnHours, t) : null, [view, usage, now, range, window, burnHours, t]);
+  const keyView = useMemo(() => usage && view.included > 0 ? buildPoolKeyView(view, usage, now, range, burnHours, t) : null, [view, usage, now, range, burnHours, t]);
   const chart = useMemo(() => buildPoolChart(view, mode, now, range, window, isDark, t, locale, keyView), [view, mode, now, range, window, isDark, t, locale, keyView]);
   const firstEmptyLabel = projection.firstEmpty ? view.labels.get(projection.firstEmpty.id) : undefined;
   // With one account, or when both coincide, First empty repeats Pool empty.
@@ -232,24 +252,30 @@ function QuotaPoolCard({ view, mode, now, range, window, burnHours, keyUsage }: 
         <span><i className={styles.legendRecorded} />{t('key_quota.pool_recorded')}</span>
         <span><i className={styles.legendProjected} />{t('key_quota.pool_projected')}</span>
       </div>
-      {keyUsage && <PoolKeyBreakdown state={keyUsage} keyView={keyView} window={window} locale={locale} />}
+      {keyUsage && <PoolKeyBreakdown state={keyUsage} keyView={keyView} now={now} />}
     </>}
   </article>;
 }
 
-function PoolKeyBreakdown({ state, keyView, window, locale }: { state: PoolKeyUsageState; keyView: PoolKeyView | null; window: PoolWindow; locale?: string }) {
+function PoolKeyBreakdown({ state, keyView, now }: { state: PoolKeyUsageState; keyView: PoolKeyView | null; now: number }) {
   const { t } = useTranslation();
+  const { locale, when } = useFormatters();
   if (state.status === 'busy') return <p className={styles.notice} role="status">{t('key_quota.pool_costs_busy')}</p>;
   if (state.status === 'error') return <p className={styles.notice} role="alert">{t('key_quota.pool_by_key_error')}</p>;
   if (!keyView) return <p className={styles.notice}>{t('key_quota.pool_by_key_loading')}</p>;
-  const shown = keyView.keys.filter((key) => key.total > 0);
+  const shown = [
+    ...keyView.keys.filter((key) => key.total > 0),
+    ...(keyView.unattributed >= 0.5 ? [{ id: POOL_UNATTRIBUTED, label: t('key_quota.pool_unattributed'), color: UNATTRIBUTED_COLOR, total: keyView.unattributed }] : []),
+  ];
+  const used = percent(keyView.used, locale);
+  const title = keyView.since != null ? t('key_quota.pool_by_key_since', { time: when(keyView.since, now), used }) : t('key_quota.pool_by_key_current', { used });
   return <div className={styles.breakdown} data-pool-breakdown>
     <div className={styles.breakdownTitle}>
-      <strong>{t(`key_quota.pool_by_key_window_${window}`)}</strong>
+      <strong>{title}</strong>
       <QuestionMarkHelp label={t('key_quota.pool_by_key')} description={t('key_quota.pool_by_key_note')}>{t('key_quota.pool_by_key_note')}</QuestionMarkHelp>
     </div>
     {shown.length === 0 ? <span className={styles.breakdownEmpty}>{t('key_quota.pool_by_key_none')}</span> : <ul>
-      {shown.map((key) => <li key={key.id} data-key-id={key.id}><i style={{ background: key.color }} />{key.label}<strong>{share(key.total, locale)}</strong></li>)}
+      {shown.map((key) => <li key={key.id} data-key-id={key.id} title={keyView.used > 0 ? t('key_quota.pool_share_of_used', { share: percent(key.total / keyView.used * 100, locale) }) : undefined}><i style={{ background: key.color }} />{key.label}<strong>{share(key.total, locale)}</strong></li>)}
     </ul>}
     {keyView.tokenWeighted > 0 && <span className={styles.breakdownNote}>{t('key_quota.pool_token_weighted')}</span>}
   </div>;
@@ -390,6 +416,19 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
   const color = PROVIDER_COLORS[view.provider] ?? '#8b8680';
   const remaining = mode === 'remaining';
   const stacked = !remaining && keyView != null;
+  // Remaining + By API key: the used part of each window (between capacity and
+  // the remaining line) is split into per-key bands that restart at resets.
+  const banded = remaining && keyView != null && keyView.bands.xs.length > 1;
+  const bandOrder = banded ? [...keyView.keys, { id: POOL_UNATTRIBUTED, label: t('key_quota.pool_unattributed'), color: UNATTRIBUTED_COLOR, total: keyView.unattributed }] : [];
+  const bandLines: { key: (typeof bandOrder)[number]; points: Point[]; used: (number | null)[] }[] = [];
+  if (banded) {
+    let cumulative: (number | null)[] = keyView.bands.remaining.map((value) => value == null ? null : 0);
+    for (const key of bandOrder) {
+      const values = keyView.bands.bands.get(key.id) ?? [];
+      cumulative = cumulative.map((sum, index) => sum == null ? null : sum + (values[index] ?? 0));
+      bandLines.push({ key, used: values, points: keyView.bands.xs.map((x, index) => ({ x, y: cumulative[index] == null ? null : Math.max(0, view.capacity - cumulative[index]!) })) });
+    }
+  }
   const recorded: Point[] = (remaining ? view.recorded : view.recordedDrain).map(({ x, y }) => ({ x, y }));
   const projected: Point[] = (remaining ? view.projection.remaining : view.projection.drain).filter((point) => point.x <= range.end + hour).map(({ x, y }) => ({ x, y }));
   const assumed = new Set(view.recorded.filter((point) => point.assumed).map((point) => point.x));
@@ -418,6 +457,15 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
     line: theme.averageLine,
   };
   const hoverAt = (at: number): PoolHover => {
+    if (banded && at <= now) {
+      let index = -1;
+      for (let candidate = 0; candidate < keyView.bands.xs.length && keyView.bands.xs[candidate] <= at; candidate++) index = candidate;
+      const left = index < 0 ? null : keyView.bands.remaining[index];
+      if (left != null) {
+        const parts = bandLines.map(({ key, used }) => ({ key, value: used[index] ?? 0 })).filter((item) => item.value >= 0.5).sort((a, b) => b.value - a.value).slice(0, 3).map(({ key, value }) => `${key.label} ${format(value)}`);
+        return { x: at, y: left, text: `${time(at)} · ${t('key_quota.pool_used', { used: format(view.capacity - left) })}${parts.length ? ` · ${parts.join(' · ')}` : ''}` };
+      }
+    }
     if (stacked && at <= now) {
       const index = keyView.drain.xs.findIndex((x) => x >= at);
       const values = keyPoints.map(({ key, points }) => ({ key, value: points[index < 0 ? points.length - 1 : index]?.y ?? 0 })).filter((item) => item.value >= 0.05).sort((left, right) => right.value - left.value);
@@ -441,7 +489,7 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
     stepped: !projectedLine && remaining,
     tension: 0,
     pointRadius: 0,
-    pointHitRadius: 0,
+    pointHitRadius: 0, pointHoverRadius: 0,
     borderWidth: 2,
     spanGaps: false,
     // Stacking keys by x would corrupt the projection's repeated boundary
@@ -452,21 +500,44 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
   const datasets: ChartDataset<'line', Point[]>[] = stacked
     ? [
       ...keyPoints.map(({ key, points }, index) => ({
-        label: key.label,
+        label: `rate:${key.id}`,
         data: points,
         borderColor: key.color,
         backgroundColor: `${key.color}${key.id === POOL_PENDING ? '40' : '99'}`,
         fill: index === 0 ? 'origin' as const : '-1' as const,
         tension: 0,
         pointRadius: 0,
-        pointHitRadius: 0,
+        pointHitRadius: 0, pointHoverRadius: 0,
         borderWidth: 1,
+        stepped: false,
         stack: 'keys',
         yAxisID: 'y',
       })),
       lineDataset(t('key_quota.pool_projected'), projected, true),
     ]
-    : [lineDataset(t('key_quota.pool_recorded'), recorded, false), lineDataset(t('key_quota.pool_projected'), projected, true)];
+    : [
+      ...(banded ? [
+        // Invisible capacity line that the first band fills down from.
+        { label: 'band:capacity', data: keyView.bands.xs.map((x, index) => ({ x, y: keyView.bands.remaining[index] == null ? null : view.capacity })), borderWidth: 0, borderColor: 'transparent', backgroundColor: 'transparent', fill: false, stepped: true, tension: 0, pointRadius: 0, pointHitRadius: 0, pointHoverRadius: 0, spanGaps: false, stack: 'band', yAxisID: 'y' },
+        ...bandLines.map(({ key, points }) => ({
+          label: `band:${key.id}`,
+          data: points,
+          borderWidth: 0,
+          borderColor: 'transparent',
+          backgroundColor: `${key.color}${key.id === POOL_PENDING || key.id === POOL_UNATTRIBUTED ? '55' : 'b3'}`,
+          fill: '-1' as const,
+          stepped: true,
+          tension: 0,
+          pointRadius: 0,
+          pointHitRadius: 0, pointHoverRadius: 0,
+          spanGaps: false,
+          stack: 'band',
+          yAxisID: 'y',
+        })),
+      ] : []),
+      lineDataset(t('key_quota.pool_recorded'), recorded, false),
+      lineDataset(t('key_quota.pool_projected'), projected, true),
+    ];
   return {
     data: { datasets },
     options: {
