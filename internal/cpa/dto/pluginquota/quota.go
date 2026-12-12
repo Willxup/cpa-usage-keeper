@@ -5,6 +5,8 @@ func ID(provider string) string {
 	switch provider {
 	case "qoder":
 		return "omc-qoder-oauth"
+	case "trae":
+		return "omc-trae-oauth"
 	case "workbuddy":
 		return "omc-workbuddy-oauth"
 	case "zcode":

@@ -62,11 +62,14 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
 // 余额和补充信息不进入窗口进度、用量或预估逻辑。分母仅用于展示。
 function QuotaFact({ fact, timeZone }: { fact: UsageQuotaRow; timeZone?: string }) {
   const { t } = useTranslation()
-  const amount = fact.remaining?.toLocaleString('en-US', { maximumFractionDigits: 6 })
+  const amount = fact.remaining?.toLocaleString('en-US', fact.metric === 'usd'
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumFractionDigits: 6 })
   const value = fact.displayLimit && amount ? `${amount} / ${fact.displayLimit}` : amount
-  const reset = fact.resetAt ? formatQuotaResetLabel(fact.resetAt, timeZone) : ''
+  const time = formatQuotaResetLabel(fact.expiresAt || fact.resetAt || '', timeZone)
+  const title = fact.expiresAt ? t('usage_stats.credentials_expiry_tooltip', { value: time }) : t('usage_stats.credentials_quota_resets_at', { time })
   return (
-    <div data-quota-key={fact.key} title={reset ? t('usage_stats.credentials_quota_resets_at', { time: reset }) : undefined}>
+    <div data-quota-key={fact.key} title={time ? title : undefined}>
       <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
       <dd>{fact.key.startsWith('qoder.') && fact.metric !== 'credits'
         ? `${value} ${fact.metric}`

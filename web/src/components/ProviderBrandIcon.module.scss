@@ -82,6 +82,11 @@
   background: #4285f4;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='trae'] {
+  --provider-brand-icon-avatar-scale: 0.86;
+  background: #fff;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='qoder'],
 .providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] {
   --provider-brand-icon-avatar-scale: 1;

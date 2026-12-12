@@ -23,6 +23,7 @@ const CREDENTIAL_PROVIDER_FILTERS: KnownCredentialProviderFilter[] = [
   { key: 'claude', labelKey: 'usage_stats.credentials_filter_claude', types: ['claude'] },
   { key: 'codex', labelKey: 'usage_stats.credentials_filter_codex', types: ['codex'] },
   { key: 'qoder', labelKey: 'usage_stats.credentials_filter_qoder', types: ['qoder'] },
+  { key: 'trae', labelKey: 'usage_stats.credentials_filter_trae', types: ['trae'] },
   { key: 'workbuddy', labelKey: 'usage_stats.credentials_filter_workbuddy', types: ['workbuddy'] },
   { key: 'zcode', labelKey: 'usage_stats.credentials_filter_zcode', types: ['zcode'] },
   { key: 'devin', labelKey: 'usage_stats.credentials_filter_devin', types: ['devin'] },

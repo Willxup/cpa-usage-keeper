@@ -90,6 +90,8 @@ func pluginSubscription(provider string) subscriptionResolver {
 
 func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRow {
 	switch provider {
+	case "trae":
+		return traeRows(data)
 	case "qoder":
 		return qoderRows(data)
 	case "workbuddy":
@@ -103,6 +105,15 @@ func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRo
 // 成功响应也可能只有套餐或信息项；空状态沿用已有 unknown 计数。
 func pluginInspection(provider string, rows []QuotaRow) InspectionResultStatus {
 	switch provider {
+	case "trae":
+		for _, row := range rows {
+			if row.Metric == "unlimited" || (row.Remaining != nil && *row.Remaining > 0) {
+				return InspectionResultStatusNormal
+			}
+			if row.Remaining != nil && *row.Remaining == 0 {
+				return InspectionResultStatusLimitReached
+			}
+		}
 	case "qoder":
 		// 企业只返回套餐；所有可见池归零也不足以断言账号已被限流。
 		for _, row := range rows {

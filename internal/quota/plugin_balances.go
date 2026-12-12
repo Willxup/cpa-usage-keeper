@@ -79,6 +79,32 @@ func workBuddyRows(data *pluginquota.Response) []QuotaRow {
 	return rows
 }
 
+func traeRows(data *pluginquota.Response) []QuotaRow {
+	// 国内/国际站共用 type；结构化余额本身决定单位，美元不是 cents。
+	for i, metric := range data.Summary {
+		if metric.Value == nil {
+			continue
+		}
+		switch {
+		case metric.Key == "credits" && metric.Unit == "credits", metric.Key == "usd" && metric.Unit == "usd" && metric.Currency == "USD":
+			row := pluginFact("trae."+metric.Key, metric.Unit, metric.Value)
+			row.ExpiresAt = balanceBucket(data, i).ResetTime
+			return []QuotaRow{row}
+		}
+	}
+	// 无限包不返回 summary；不能只凭 100% 判断（未使用的有限包也是 1）。
+	for _, group := range data.Groups {
+		for _, bucket := range group.Buckets {
+			if bucket.Window == "Credits" && bucket.Description == "unlimited credits" {
+				row := pluginFact("trae.credits", "unlimited", nil)
+				row.ExpiresAt = bucket.ResetTime
+				return []QuotaRow{row}
+			}
+		}
+	}
+	return nil
+}
+
 func qoderRows(data *pluginquota.Response) []QuotaRow {
 	rows := make([]QuotaRow, 0, len(data.Summary))
 	for i, metric := range data.Summary {
