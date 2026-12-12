@@ -68,9 +68,11 @@ function QuotaFact({ fact, timeZone }: { fact: UsageQuotaRow; timeZone?: string 
   const value = fact.displayLimit && amount ? `${amount} / ${fact.displayLimit}` : amount
   const time = formatQuotaResetLabel(fact.expiresAt || fact.resetAt || '', timeZone)
   const title = fact.expiresAt ? t('usage_stats.credentials_expiry_tooltip', { value: time }) : t('usage_stats.credentials_quota_resets_at', { time })
+  const card = fact.key === 'doubaowork.card'
+  const label = card ? t('usage_stats.credentials_quota_doubaowork_card') : fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)
   return (
     <div data-quota-key={fact.key} title={time ? title : undefined}>
-      <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
+      <dt title={card ? fact.label : undefined}>{label}</dt>
       <dd>{fact.key.startsWith('qoder.') && fact.metric !== 'credits'
         ? `${value} ${fact.metric}`
         : t(`usage_stats.credentials_quota_value_${fact.metric}`, { value })}</dd>

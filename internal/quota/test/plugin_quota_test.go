@@ -67,6 +67,20 @@ func TestPluginQuotaInspectionAndCapabilityLoss(t *testing.T) {
 	}
 }
 
+func TestDoubaoWorkSeparatesCreditWindowsAndCards(t *testing.T) {
+	var data pluginquota.Response
+	if err := json.Unmarshal([]byte(`{
+		"subscription":{"plan":"标准套餐 (Gift)","tierName":"Doubao Work"},
+		"summary":[{"key":"subscription_0_0","label":"活动赠送额度","unit":"credits","value":4000},{"key":"bonus_0_0","label":"Bonus","unit":"credits","value":0},{"key":"card_0","label":"活动卡","unit":"uses","value":5}],
+		"groups":[{"buckets":[{"window":"活动赠送额度","description":"4,000 / 4,800 credits left","resetTime":"2026-12-31T00:00:00Z"},{"window":"Bonus","description":"0 credits left"},{"window":"活动卡","description":"5 uses left","resetTime":"2026-12-31T00:00:00Z"},{"window":"Other","description":"Active card","remainingFraction":1}]}]}`), &data); err != nil {
+		t.Fatal(err)
+	}
+	rows := NormalizeQuotaRows(ProviderOutput{Provider: "doubaowork", Result: &data})
+	if len(rows) != 4 || rows[0].DisplayLimit != "4,800" || rows[0].ResetAt == "" || rows[1].Remaining != nil || *rows[2].Remaining != 5 || rows[2].Label != "活动卡" || rows[2].ResetAt != "" || rows[2].ExpiresAt != "" || rows[3].Metric != "unknown" {
+		t.Fatalf("balances: %+v", rows)
+	}
+}
+
 func TestTraeDistinguishesFullUnlimitedAndDollars(t *testing.T) {
 	for _, tt := range []struct {
 		body, metric string

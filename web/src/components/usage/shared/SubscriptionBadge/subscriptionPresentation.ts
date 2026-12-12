@@ -109,6 +109,12 @@ export function resolveSubscriptionBadge(subscription?: UsageSubscriptionInfo): 
   }
 
   const plan = displayPlan.toLowerCase().replace(/\s+/g, ' ')
+  if (provider === 'doubaowork') {
+    if (displayPlan.endsWith(' (Gift)')) {
+      return { kind: 'neutral', labelKey: 'usage_stats.credentials_doubaowork_gift', fallbackLabel: displayPlan.slice(0, -7) }
+    }
+    return { kind: 'neutral', fallbackLabel: displayPlan }
+  }
   const pluginPlans = PLUGIN_PLANS.get(provider)
   if (pluginPlans) return pluginPlans.get(plan) ?? { kind: 'neutral', fallbackLabel: displayPlan }
   if (provider === 'zcode') {

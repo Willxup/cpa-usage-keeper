@@ -67,7 +67,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
               <>
                 <MetricPill label={t('usage_stats.credentials_metric_requests')} value={<RequestMetric total={row.totalRequests} success={row.successCount} failure={row.failureCount} />} />
                 <MetricPill label={t('usage_stats.credentials_metric_success')} value={<TonePercent value={row.successRate} tone={successRateTone(row.successRate)} />} />
-                <MetricPill label={t('usage_stats.credentials_metric_tokens')} value={formatCredentialNumber(row.totalTokens)} />
+                <MetricPill label={t(row.tokensEstimated ? 'usage_stats.credentials_estimated_tokens' : 'usage_stats.credentials_metric_tokens')} value={formatCredentialNumber(row.totalTokens)} />
                 <MetricPill label={t('usage_stats.credentials_metric_cache')} value={<TonePercent value={row.cacheReadRate} tone={cacheReadRateTone(row.cacheReadRate)} />} />
               </>
             )}

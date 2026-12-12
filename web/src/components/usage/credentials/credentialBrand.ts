@@ -8,6 +8,7 @@ const META_CREDENTIAL_BRAND = {
 export function credentialBrandOverride(type: string | null | undefined) {
   switch (type?.trim().toLowerCase()) {
     case 'meta': return META_CREDENTIAL_BRAND
+    case 'doubaowork': return { iconType: 'doubaowork', name: 'Doubao Work', filterLabelKey: 'usage_stats.credentials_filter_doubaowork' }
     case 'qoder': return { iconType: 'qoder', name: 'Qoder', filterLabelKey: 'usage_stats.credentials_filter_qoder' }
     case 'trae': return { iconType: 'trae', name: 'Trae', filterLabelKey: 'usage_stats.credentials_filter_trae' }
     case 'workbuddy': return { iconType: 'workbuddy', name: 'WorkBuddy', filterLabelKey: 'usage_stats.credentials_filter_workbuddy' }

@@ -102,7 +102,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
               <>
                 <ListMetric value={<RequestMetric total={row.totalRequests} success={row.successCount} failure={row.failureCount} />} />
                 <ListMetric value={<TonePercent value={row.successRate} tone={successRateTone(row.successRate)} />} />
-                <ListMetric value={formatCredentialNumber(row.totalTokens)} />
+                <ListMetric value={row.tokensEstimated ? <span title={t('usage_stats.credentials_plugin_estimate')}>≈{formatCredentialNumber(row.totalTokens)}</span> : formatCredentialNumber(row.totalTokens)} />
                 <ListMetric value={<TonePercent value={row.cacheReadRate} tone={cacheReadRateTone(row.cacheReadRate)} />} />
               </>
             )}

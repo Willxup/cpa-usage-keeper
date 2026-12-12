@@ -3,6 +3,7 @@ import claudeIcon from '@/assets/icons/claude.svg'
 import codexIcon from '@/assets/icons/codex.svg'
 import deepseekIcon from '@/assets/icons/deepseek.svg'
 import devinIcon from '@/assets/icons/devin.svg'
+import doubaoWorkIcon from '@/assets/icons/doubaowork.png'
 import geminiIcon from '@/assets/icons/gemini.svg'
 import grokIcon from '@/assets/icons/grok.svg'
 import kimiIcon from '@/assets/icons/kimi.svg'
@@ -23,6 +24,7 @@ export const PROVIDER_BRAND_ICON_KEYS = [
   'codex',
   'deepseek',
   'devin',
+  'doubaowork',
   'gemini',
   'kimi',
   'meta',
@@ -53,6 +55,7 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   codex: 'codex',
   deepseek: 'deepseek',
   devin: 'devin',
+  doubaowork: 'doubaowork',
   gemini: 'gemini',
   'gemini-cli': 'gemini',
   'gemini-interactions': 'gemini',
@@ -85,6 +88,7 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   codex: codexIcon,
   deepseek: deepseekIcon,
   devin: devinIcon,
+  doubaowork: doubaoWorkIcon,
   gemini: geminiIcon,
   kimi: kimiIcon,
   meta: metaIcon,

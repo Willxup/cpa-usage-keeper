@@ -613,7 +613,7 @@ export function CredentialDetailDrawer({
               )}
             />
             <DetailMetric
-              label={t('usage_stats.total_tokens')}
+              label={t(selection.kind === 'credential' && selection.row.tokensEstimated ? 'usage_stats.credentials_plugin_estimate' : 'usage_stats.total_tokens')}
               value={formatCredentialNumber(row.totalTokens)}
               detail={<>{t('usage_stats.input_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.inputTokens)}</span></>}
             />

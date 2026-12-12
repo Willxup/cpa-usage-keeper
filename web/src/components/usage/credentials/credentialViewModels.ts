@@ -67,6 +67,7 @@ export interface CredentialRow {
   cacheReadRate: number | null
   /** 最近 5h 滚动窗口内的缓存率，与终身 cacheReadRate 同公式、不同作用域。 */
   windowCacheReadRate: number | null
+  tokensEstimated?: boolean
   quota: UsageQuotaRow[]
   quotaResetCreditsAvailableCount?: number | null
   claudeResetGrants?: ClaudeResetGrantStatus
@@ -208,6 +209,7 @@ export function buildCredentialRows(
       expiresAtLabel: formatCredentialTimestamp(identity.active_until),
       ...credentialUsageStats(identity),
       windowCacheReadRate: windowCacheReadRate(identity.credential_health),
+      tokensEstimated: identity.type?.trim().toLowerCase() === 'doubaowork',
       quota,
       quotaResetCreditsAvailableCount: quotaResponse?.rateLimitResetCreditsAvailableCount,
       claudeResetGrants: quotaResponse?.claudeResetGrants,

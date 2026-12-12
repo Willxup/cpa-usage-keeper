@@ -3,6 +3,8 @@ package pluginquota
 // ID 只接受已接入渠道，不能直接将凭证里的任意插件名拼入管理 API 路径。
 func ID(provider string) string {
 	switch provider {
+	case "doubaowork":
+		return "omc-doubaowork-oauth"
 	case "qoder":
 		return "omc-qoder-oauth"
 	case "trae":

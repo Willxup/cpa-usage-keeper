@@ -15,6 +15,7 @@ var subscriptionResolvers = map[string]subscriptionResolver{
 	"meta":        resolveMetaSubscription,
 	"zcode":       pluginSubscription("zcode"),
 	"workbuddy":   pluginSubscription("workbuddy"),
+	"doubaowork":  pluginSubscription("doubaowork"),
 	"qoder":       pluginSubscription("qoder"),
 	"trae":        pluginSubscription("trae"),
 }
