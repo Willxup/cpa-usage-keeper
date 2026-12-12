@@ -63,6 +63,28 @@ describe('credential compact card data', () => {
     }
   })
 
+  async function renderBalances(type: string, facts: UsageQuotaRow[], variant: 'compact' | 'full' | 'detail' = 'compact') {
+    const identity = createSectionIdentity({ type, plugin_quota_supported: true })
+    const quota = facts.map((fact) => ({ scope: 'balance', metric: 'credits', ...fact }))
+    const [row] = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota }]]))
+    await act(async () => root.render(<CredentialQuotaPanel row={row} variant={variant} quotaUsageMode="current" />))
+    return Array.from(container.querySelectorAll('dl > div'), (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent])
+  }
+
+  it('shows only the WorkBuddy total unless prepaid is the remaining option', async () => {
+    const facts = [
+      { key: 'workbuddy.total_credits', remaining: 415, displayLimit: '540.5' },
+      { key: 'workbuddy.credits', remaining: 400 },
+      { key: 'workbuddy.extra_credits', remaining: 15 },
+      { key: 'workbuddy.prepaid', metric: 'present' },
+    ]
+    const details = await renderBalances('workbuddy', facts, 'detail')
+    expect(details.map(([, value]) => value)).toEqual(['415 / 540.5 credits', '400 credits', '15 credits', 'Available'])
+    expect(await renderBalances('workbuddy', facts)).toEqual(details.slice(0, 1))
+    expect(await renderBalances('workbuddy', facts, 'full')).toEqual(details.slice(0, 1))
+    expect(await renderBalances('workbuddy', [{ key: 'workbuddy.total_credits', remaining: 0 }, facts[3]])).toContainEqual(details[3])
+  })
+
   it('shows ZCode windows and active gifts in summaries, with supplemental balances only in details', async () => {
     const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
     const facts = ['gift', 'mcp', 'pending_claims', 'five_hour_resets'].map((key) => ({ key: `zcode.${key}`, scope: 'balance', metric: 'tokens', remaining: 100 }))

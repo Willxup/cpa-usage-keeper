@@ -600,6 +600,7 @@ export interface UsageQuotaWindow {
 }
 
 export interface UsageQuotaRow {
+  displayLimit?: string
   usageBreakdown?: { product: string; usedPercent?: number }[]
   key: string
   label?: string
