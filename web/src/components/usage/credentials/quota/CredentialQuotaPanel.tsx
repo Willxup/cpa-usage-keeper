@@ -68,7 +68,9 @@ function QuotaFact({ fact, timeZone }: { fact: UsageQuotaRow; timeZone?: string 
   return (
     <div data-quota-key={fact.key} title={reset ? t('usage_stats.credentials_quota_resets_at', { time: reset }) : undefined}>
       <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
-      <dd>{t(`usage_stats.credentials_quota_value_${fact.metric}`, { value })}</dd>
+      <dd>{fact.key.startsWith('qoder.') && fact.metric !== 'credits'
+        ? `${value} ${fact.metric}`
+        : t(`usage_stats.credentials_quota_value_${fact.metric}`, { value })}</dd>
     </div>
   )
 }

@@ -9,6 +9,7 @@ import kimiIcon from '@/assets/icons/kimi.svg'
 import metaIcon from '@/assets/icons/meta.svg'
 import museIcon from '@/assets/icons/muse.svg'
 import openaiIcon from '@/assets/icons/openai.svg'
+import qoderIcon from '@/assets/icons/qoder.png'
 import qwenIcon from '@/assets/icons/qwen.svg'
 import vertexIcon from '@/assets/icons/vertex.svg'
 import workbuddyIcon from '@/assets/icons/workbuddy.svg'
@@ -26,6 +27,7 @@ export const PROVIDER_BRAND_ICON_KEYS = [
   'meta',
   'muse',
   'openai',
+  'qoder',
   'qwen',
   'vertex',
   'workbuddy',
@@ -59,6 +61,7 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   meta: 'meta',
   muse: 'muse',
   openai: 'openai',
+  qoder: 'qoder',
   qwen: 'qwen',
   vertex: 'vertex',
   workbuddy: 'workbuddy',
@@ -84,6 +87,7 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   meta: metaIcon,
   muse: museIcon,
   openai: openaiIcon,
+  qoder: qoderIcon,
   qwen: qwenIcon,
   vertex: vertexIcon,
   workbuddy: workbuddyIcon,

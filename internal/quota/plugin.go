@@ -80,12 +80,18 @@ func pluginSubscription(provider string) subscriptionResolver {
 			return nil
 		}
 		sub := data.Subscription
+		// 缺少套餐名时插件回退到渠道名，不能覆盖凭证已存套餐。
+		if provider == "qoder" && strings.EqualFold(strings.TrimSpace(sub.Plan), "Qoder") {
+			return nil
+		}
 		return &SubscriptionInfo{Provider: provider, Plan: sub.Plan, TierName: sub.TierName, TierID: sub.TierID}
 	}
 }
 
 func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRow {
 	switch provider {
+	case "qoder":
+		return qoderRows(data)
 	case "workbuddy":
 		return workBuddyRows(data)
 	case "zcode":
@@ -97,6 +103,13 @@ func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRo
 // 成功响应也可能只有套餐或信息项；空状态沿用已有 unknown 计数。
 func pluginInspection(provider string, rows []QuotaRow) InspectionResultStatus {
 	switch provider {
+	case "qoder":
+		// 企业只返回套餐；所有可见池归零也不足以断言账号已被限流。
+		for _, row := range rows {
+			if row.Remaining != nil && *row.Remaining > 0 {
+				return InspectionResultStatusNormal
+			}
+		}
 	case "workbuddy":
 		return inspectWorkBuddy(rows)
 	case "zcode":

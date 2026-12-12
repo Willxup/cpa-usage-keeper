@@ -17,4 +17,5 @@ Muse is the Meta Muse model family, distinct from the existing generic Meta icon
 
 The following plugin assets are distributed under the [OMC MIT license](LICENSE.omc):
 
+- [Qoder](https://github.com/omc-community/omc-qoder-oauth/blob/v0.2.8/assets/logo.png), resized to 88×88
 - [WorkBuddy](https://github.com/omc-community/omc-workbuddy-oauth/blob/v0.1.14/assets/workbuddy.svg)

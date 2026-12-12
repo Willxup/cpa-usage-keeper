@@ -79,6 +79,31 @@ func workBuddyRows(data *pluginquota.Response) []QuotaRow {
 	return rows
 }
 
+func qoderRows(data *pluginquota.Response) []QuotaRow {
+	rows := make([]QuotaRow, 0, len(data.Summary))
+	for i, metric := range data.Summary {
+		if metric.Value == nil {
+			continue
+		}
+		row := pluginFact("qoder."+metric.Key, "credits", metric.Value)
+		switch metric.Key {
+		case "credits", "addon_credits", "shared_credits", "dedicated_credits":
+		default:
+			// 多个专属包保留各自名称和编号，不合并余额。
+			if !strings.HasPrefix(metric.Key, "dedicated_credits_") {
+				continue
+			}
+			row.Label = firstNonEmpty(metric.Label, metric.Key)
+		}
+		if metric.Unit != "" && !strings.EqualFold(metric.Unit, "credits") {
+			row.Metric = metric.Unit
+		}
+		row.ResetAt = balanceBucket(data, i).ResetTime
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 func inspectWorkBuddy(rows []QuotaRow) InspectionResultStatus {
 	var exhausted, prepaid bool
 	for _, row := range rows {
