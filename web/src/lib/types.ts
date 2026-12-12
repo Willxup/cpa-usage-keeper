@@ -544,6 +544,7 @@ export interface UsageIdentity {
   priority?: number
   disabled: boolean
   note?: string
+  plugin_quota_supported?: boolean
   siwc_bind_supported?: boolean | null
   siwc_bound?: boolean | null
   use_siwc?: boolean | null

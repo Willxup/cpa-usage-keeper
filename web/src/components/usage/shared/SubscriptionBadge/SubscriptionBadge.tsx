@@ -8,6 +8,7 @@ type BadgePresentation = {
 }
 
 const BADGE_PRESENTATIONS: Record<SubscriptionBadgeKind, BadgePresentation> = {
+  neutral: { className: '', hasPremiumMotion: false },
   'codex-free': { className: styles.credentialPlanBadgeFree, hasPremiumMotion: false },
   'codex-plus': { className: styles.credentialPlanBadgePlus, hasPremiumMotion: true },
   'codex-team': { className: styles.credentialPlanBadgeTeam, hasPremiumMotion: true },

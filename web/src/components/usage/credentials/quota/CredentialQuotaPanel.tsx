@@ -22,11 +22,12 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
   }
   if (row.quotaError) {
     const errorDisplay = formatQuotaErrorDisplay(row.quotaError)
+    const managementAuth = row.identity.plugin_quota_supported && errorDisplay.code === '401'
     return (
       <div className={styles.credentialQuotaStateSlot}>
         <div className={styles.credentialQuotaErrorSummary} title={errorDisplay.title}>
           {errorDisplay.code && <span className={styles.credentialQuotaErrorCode}>{errorDisplay.code}</span>}
-          <span className={styles.credentialQuotaErrorMessage}>{errorDisplay.message}</span>
+          <span className={styles.credentialQuotaErrorMessage}>{managementAuth ? t('usage_stats.credentials_quota_management_auth') : errorDisplay.message}</span>
         </div>
       </div>
     )
@@ -34,19 +35,30 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
   if (row.refreshStatus === 'queued' || row.refreshStatus === 'running') {
     return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaRefreshStatus}>{t(`usage_stats.credentials_refresh_status_${row.refreshStatus}`)}</div></div>
   }
-  if (row.displayQuotas.length === 0) {
+  const facts = row.quota.filter((item) => item.scope === 'balance')
+  if (row.displayQuotas.length === 0 && facts.length === 0) {
     return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaState}>{t('usage_stats.credentials_quota_unavailable')}</div></div>
   }
 
   const items = credentialQuotaPanelItems(row.displayQuotas)
   return (
     <div className={`${styles.credentialQuotaPanel} ${compact ? styles.credentialQuotaCompact : ''}`.trim()} data-credential-quota-variant={variant}>
-      <div className={styles.credentialQuotaBars}>
+      {items.length > 0 && <div className={styles.credentialQuotaBars}>
         {/* 只有 canonical Antigravity 组提升为共享标题；其它 provider 继续沿用原始扁平 QuotaBar。 */}
         {items.map((item, index) => item.kind === 'group'
           ? <AntigravityQuotaGroup key={item.renderKey} compact={compact} tooltipEnabled={tooltipEnabled} group={item} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />
           : <QuotaBar key={item.quota.key} tooltipEnabled={tooltipEnabled} fullWidth={compact && !item.tooltipAlignRight && items[index + 1]?.kind !== 'quota'} quota={item.quota} quotaUsageMode={quotaUsageMode} timeZone={timeZone} tooltipAlignRight={item.tooltipAlignRight} />)}
-      </div>
+      </div>}
+      {facts.length > 0 && (
+        <dl className={styles.credentialQuotaFacts}>
+          {facts.map((fact) => (
+            <div key={fact.key} data-quota-key={fact.key}>
+              <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
+              <dd>{t(`usage_stats.credentials_quota_value_${fact.metric}`, { value: fact.remaining?.toLocaleString('en-US', { maximumFractionDigits: 6 }) })}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   )
 }

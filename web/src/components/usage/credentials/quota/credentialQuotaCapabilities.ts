@@ -1,7 +1,7 @@
 import type { CredentialDetailSelection, CredentialRow } from '../credentialViewModels'
 
 const QUOTA_PROVIDER_TYPES = new Set(['antigravity', 'codex', 'gemini-cli', 'claude', 'kimi', 'meta', 'xai'])
-const QUOTA_HISTORY_PROVIDER_TYPES = new Set(['codex', 'claude', 'antigravity', 'xai'])
+const QUOTA_HISTORY_PROVIDER_TYPES = new Set(['codex', 'claude', 'antigravity', 'xai', 'zcode'])
 
 export function isRowRefreshing(row: CredentialRow): boolean {
   return row.refreshStatus === 'queued' || row.refreshStatus === 'running'
@@ -23,5 +23,9 @@ export function resolveCredentialQuotaHistoryProvider(identity: Pick<CredentialR
 
 export function supportsCredentialQuotaHistory(selection: CredentialDetailSelection | null | undefined): boolean {
   if (selection?.kind !== 'credential') return false
-  return resolveCredentialQuotaHistoryProvider(selection.row.identity) !== undefined
+  const { identity, quota } = selection.row
+  if (identity.type?.trim().toLowerCase() === 'zcode') {
+    return identity.plugin_quota_supported === true && quota.some((item) => item.scope === 'window')
+  }
+  return resolveCredentialQuotaHistoryProvider(identity) !== undefined
 }

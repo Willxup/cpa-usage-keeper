@@ -6,5 +6,9 @@ const META_CREDENTIAL_BRAND = {
 } as const
 
 export function credentialBrandOverride(type: string | null | undefined) {
-  return type?.trim().toLowerCase() === 'meta' ? META_CREDENTIAL_BRAND : undefined
+  switch (type?.trim().toLowerCase()) {
+    case 'meta': return META_CREDENTIAL_BRAND
+    case 'zcode': return { iconType: 'zai', name: 'ZCode', filterLabelKey: 'usage_stats.credentials_filter_zcode' }
+    default: return undefined
+  }
 }
