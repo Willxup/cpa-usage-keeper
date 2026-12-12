@@ -502,8 +502,8 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
       ...keyPoints.map(({ key, points }, index) => ({
         label: `rate:${key.id}`,
         data: points,
-        borderColor: key.color,
-        backgroundColor: `${key.color}${key.id === POOL_PENDING ? '40' : '99'}`,
+        borderColor: `${key.color}b3`,
+        backgroundColor: `${key.color}${key.id === POOL_PENDING ? '14' : '33'}`,
         fill: index === 0 ? 'origin' as const : '-1' as const,
         tension: 0,
         pointRadius: 0,
@@ -522,9 +522,11 @@ export function buildPoolChart(view: PoolView, mode: PoolMode, now: number, rang
         ...bandLines.map(({ key, points }) => ({
           label: `band:${key.id}`,
           data: points,
-          borderWidth: 0,
-          borderColor: 'transparent',
-          backgroundColor: `${key.color}${key.id === POOL_PENDING || key.id === POOL_UNATTRIBUTED ? '55' : 'b3'}`,
+          // Light tints with a thin edge in the key's color keep the recorded
+          // line the focus; Unattributed and pending stay fainter and edgeless.
+          borderWidth: key.id === POOL_PENDING || key.id === POOL_UNATTRIBUTED ? 0 : 1.25,
+          borderColor: key.id === POOL_PENDING || key.id === POOL_UNATTRIBUTED ? 'transparent' : `${key.color}b3`,
+          backgroundColor: `${key.color}${key.id === POOL_PENDING || key.id === POOL_UNATTRIBUTED ? '14' : '29'}`,
           fill: '-1' as const,
           stepped: true,
           tension: 0,
