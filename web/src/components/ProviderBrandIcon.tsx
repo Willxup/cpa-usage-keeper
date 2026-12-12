@@ -9,6 +9,7 @@ import grokIcon from '@/assets/icons/grok.svg'
 import kimiIcon from '@/assets/icons/kimi.svg'
 import metaIcon from '@/assets/icons/meta.svg'
 import museIcon from '@/assets/icons/muse.svg'
+import zenFreeIcon from '@/assets/icons/opencode-zen-free.png'
 import openaiIcon from '@/assets/icons/openai.svg'
 import qoderIcon from '@/assets/icons/qoder.png'
 import qwenIcon from '@/assets/icons/qwen.svg'
@@ -29,6 +30,7 @@ export const PROVIDER_BRAND_ICON_KEYS = [
   'kimi',
   'meta',
   'muse',
+  'opencode-zen-free',
   'openai',
   'qoder',
   'qwen',
@@ -65,6 +67,7 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   'kimi.com': 'kimi',
   meta: 'meta',
   muse: 'muse',
+  'opencode-zen-free': 'opencode-zen-free',
   openai: 'openai',
   qoder: 'qoder',
   qwen: 'qwen',
@@ -93,6 +96,7 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   kimi: kimiIcon,
   meta: metaIcon,
   muse: museIcon,
+  'opencode-zen-free': zenFreeIcon,
   openai: openaiIcon,
   qoder: qoderIcon,
   qwen: qwenIcon,

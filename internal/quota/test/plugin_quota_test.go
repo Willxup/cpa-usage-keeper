@@ -67,6 +67,23 @@ func TestPluginQuotaInspectionAndCapabilityLoss(t *testing.T) {
 	}
 }
 
+func TestZenFreeNeverQueriesQuota(t *testing.T) {
+	identity := entities.UsageIdentity{Identity: "zen", Type: "opencode-zen-free", QuotaPluginID: new("omc-opencode-zen-free"), AuthType: entities.UsageIdentityAuthTypeCredential}
+	if supported := PluginQuotaSupported(identity); supported == nil || *supported {
+		t.Fatal("Zen Free is display-only even when CPA declares quota support")
+	}
+	db := openQuotaTestDatabase(t)
+	seedUsageIdentity(t, db, identity)
+	s := NewService(db, nil)
+	if _, err := s.Check(t.Context(), CheckRequest{AuthIndex: "zen", Source: RefreshSourceManual}); !errors.Is(err, ErrUnsupportedType) {
+		t.Fatalf("direct request: %v", err)
+	}
+	status, err := s.StartInspection(t.Context())
+	if err != nil || status.Total != 0 {
+		t.Fatalf("inspection: %+v %v", status, err)
+	}
+}
+
 func TestDoubaoWorkSeparatesCreditWindowsAndCards(t *testing.T) {
 	var data pluginquota.Response
 	if err := json.Unmarshal([]byte(`{
