@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QuotaResetAction } from '../quota/QuotaResetAction'
-import type { UsageQuotaResetCreditsResponse } from '@/lib/types'
+import type { UsageQuotaResetCreditsResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -33,9 +33,11 @@ describe('QuotaResetAction reset credit details', () => {
 
   const dialogElement = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
   const confirmButton = () => document.body.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-busy]')!
+  const radios = () => Array.from(dialogElement()?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])
 
   const renderAction = async (
     fetchResetCredits: (authIndex: string, signal?: AbortSignal) => Promise<UsageQuotaResetCreditsResponse>,
+    onConfirm: (selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void> = async () => undefined,
   ) => {
     await act(async () => {
       root.render(
@@ -45,7 +47,7 @@ describe('QuotaResetAction reset credit details', () => {
           disabled={false}
           loading={false}
           fetchResetCredits={fetchResetCredits}
-          onConfirm={async () => undefined}
+          onConfirm={onConfirm}
         />,
       )
     })
@@ -58,16 +60,19 @@ describe('QuotaResetAction reset credit details', () => {
 
   const renderOpenAction = async (
     fetchResetCredits: (authIndex: string, signal?: AbortSignal) => Promise<UsageQuotaResetCreditsResponse>,
+    onConfirm?: Parameters<typeof renderAction>[1],
   ) => {
-    const trigger = await renderAction(fetchResetCredits)
+    const trigger = await renderAction(fetchResetCredits, onConfirm)
     await openAction(trigger)
     return trigger
   }
 
-  it('opens immediately, loads details, and gates confirmation until the request succeeds', async () => {
+  it('preselects the earliest expiry and redeems the chosen card only on confirmation', async () => {
     const request = Promise.withResolvers<UsageQuotaResetCreditsResponse>()
     const fetchResetCredits = vi.fn(() => request.promise)
-    const trigger = await renderAction(fetchResetCredits)
+    const redemption = Promise.withResolvers<UsageQuotaResetResponse>()
+    const onConfirm = vi.fn(() => redemption.promise)
+    const trigger = await renderAction(fetchResetCredits, onConfirm)
     expect(fetchResetCredits).not.toHaveBeenCalled()
     await openAction(trigger)
     expect(fetchResetCredits).toHaveBeenCalledExactlyOnceWith('codex-auth', expect.any(AbortSignal))
@@ -80,8 +85,8 @@ describe('QuotaResetAction reset credit details', () => {
         authIndex: 'codex-auth',
         availableCount: 2,
         credits: [
+          { id: 'credit-2', status: 'available', expiresAt: '2026-07-19T18:00:00-07:00' },
           { id: 'credit-1', status: 'available', expiresAt: '2026-07-20T00:00:00Z' },
-          { id: 'credit-2', status: 'available', expiresAt: '2026-07-21T00:00:00Z' },
         ],
       })
       await request.promise
@@ -91,6 +96,44 @@ describe('QuotaResetAction reset credit details', () => {
     expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_item:1')
     expect(dialogElement()?.textContent).toContain('2026-07-20 08:00:00')
     expect(confirmButton().disabled).toBe(false)
+    expect(radios().find((radio) => radio.checked)?.value).toBe('credit-1')
+    expect(onConfirm).not.toHaveBeenCalled()
+
+    await act(async () => radios().find((radio) => radio.value === 'credit-2')!.click())
+    expect(radios().find((radio) => radio.checked)?.value).toBe('credit-2')
+    expect(onConfirm).not.toHaveBeenCalled()
+
+    await act(async () => { confirmButton().click(); confirmButton().click() })
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ creditId: 'credit-2' })
+    expect(confirmButton().disabled).toBe(true)
+    expect(radios().every((radio) => radio.disabled)).toBe(true)
+    await act(async () => redemption.resolve({ authIndex: 'codex-auth', code: 'reset' }))
+    expect(dialogElement()).toBeNull()
+  })
+
+  it('reloads unavailable credits and requires a fresh selection before another reset', async () => {
+    const first = { id: 'expired-credit', status: 'available', expiresAt: '2026-07-20T00:00:00Z' }
+    const second = { id: 'remaining-credit', status: 'available', expiresAt: '2026-07-21T00:00:00Z' }
+    const fetchResetCredits = vi.fn()
+      .mockResolvedValueOnce({ authIndex: 'codex-auth', availableCount: 2, credits: [first, second] })
+      .mockResolvedValueOnce({ authIndex: 'codex-auth', availableCount: 1, credits: [second] })
+    const onConfirm = vi.fn()
+      .mockResolvedValueOnce({ authIndex: 'codex-auth', code: 'no_credit' })
+      .mockResolvedValueOnce({ authIndex: 'codex-auth', code: 'reset' })
+    await renderOpenAction(fetchResetCredits, onConfirm)
+
+    await act(async () => confirmButton().click())
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ creditId: first.id })
+    expect(fetchResetCredits).toHaveBeenCalledTimes(2)
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_credit_unavailable')
+    expect(radios().map((radio) => [radio.value, radio.checked])).toEqual([[second.id, false]])
+    expect(confirmButton().disabled).toBe(true)
+
+    await act(async () => radios()[0].click())
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    await act(async () => confirmButton().click())
+    expect(onConfirm).toHaveBeenNthCalledWith(2, { creditId: second.id })
+    expect(dialogElement()).toBeNull()
   })
 
   it('keeps confirmation disabled when the live response reports no credits', async () => {
@@ -118,17 +161,20 @@ describe('QuotaResetAction reset credit details', () => {
 
     const dialog = dialogElement()
     expect(dialog?.textContent).toContain('2usage_stats.credentials_quota_reset_message_suffix')
-    expect(dialog?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(dialog?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
     expect(dialog?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
     expect(confirmButton().disabled).toBe(false)
   })
 
   it('allows confirmation with a warning when the count is positive but no expiry rows are returned', async () => {
-    await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] }))
+    const onConfirm = vi.fn(async () => undefined)
+    await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] }), onConfirm)
 
-    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
     expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
     expect(confirmButton().disabled).toBe(false)
+    await act(async () => confirmButton().click())
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(undefined)
   })
 
   it('shows available expiry rows with a warning when the response omits some details', async () => {
@@ -151,7 +197,7 @@ describe('QuotaResetAction reset credit details', () => {
       request.reject(new Error('lookup failed'))
     })
 
-    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
     expect(confirmButton().disabled).toBe(false)
   })
 
@@ -172,7 +218,7 @@ describe('QuotaResetAction reset credit details', () => {
       })
 
       expect(lookupSignal?.aborted).toBe(true)
-      expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+      expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
       expect(confirmButton().disabled).toBe(false)
     } finally {
       vi.useRealTimers()

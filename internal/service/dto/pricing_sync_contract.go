@@ -17,11 +17,12 @@ type PricingSyncFetchResponse struct {
 }
 
 type PricingSyncFetchMatch struct {
-	Model        string             `json:"model"`
-	MatchedModel string             `json:"matched_model"`
-	Provider     string             `json:"provider"`
-	PricingStyle string             `json:"pricing_style"`
-	BasePrices   pricing.BasePrices `json:"base_prices"`
+	Model              string             `json:"model"`
+	MatchedModel       string             `json:"matched_model"`
+	Provider           string             `json:"provider"`
+	PricingStyle       string             `json:"pricing_style"`
+	BasePrices         pricing.BasePrices `json:"base_prices"`
+	CacheWriteUnquoted bool               `json:"cache_write_unquoted,omitempty"`
 }
 
 type PricingSyncApplyRequest struct {
@@ -62,17 +63,19 @@ func (request *PricingSyncApplyRequest) UnmarshalJSON(data []byte) error {
 }
 
 type PricingSyncApplyItem struct {
-	Model        string             `json:"model"`
-	BasePrices   pricing.BasePrices `json:"base_prices"`
-	PricingStyle string             `json:"pricing_style"`
+	Model              string             `json:"model"`
+	BasePrices         pricing.BasePrices `json:"base_prices"`
+	PricingStyle       string             `json:"pricing_style"`
+	CacheWriteUnquoted bool               `json:"cache_write_unquoted,omitempty"`
 }
 
 // UnmarshalJSON 要求来源项显式给出模型、风格和四项价格，零价不能被误判为缺失。
 func (item *PricingSyncApplyItem) UnmarshalJSON(data []byte) error {
 	var wire struct {
-		Model        *string         `json:"model"`
-		BasePrices   json.RawMessage `json:"base_prices"`
-		PricingStyle *string         `json:"pricing_style"`
+		Model              *string         `json:"model"`
+		BasePrices         json.RawMessage `json:"base_prices"`
+		PricingStyle       *string         `json:"pricing_style"`
+		CacheWriteUnquoted bool            `json:"cache_write_unquoted"`
 	}
 	if err := decodePricingSyncObject(data, &wire); err != nil {
 		return err
@@ -90,7 +93,7 @@ func (item *PricingSyncApplyItem) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(wire.BasePrices, &prices); err != nil {
 		return pricingSyncFieldError("base_prices", err)
 	}
-	*item = PricingSyncApplyItem{Model: *wire.Model, BasePrices: prices, PricingStyle: *wire.PricingStyle}
+	*item = PricingSyncApplyItem{Model: *wire.Model, BasePrices: prices, PricingStyle: *wire.PricingStyle, CacheWriteUnquoted: wire.CacheWriteUnquoted}
 	return nil
 }
 

@@ -32,6 +32,8 @@ const USAGE_EVENT_IMPORT_TEMPLATE_COLUMNS: ReadonlyArray<readonly [column: strin
   ['output_tokens', '350'],
   ['cache_read_tokens', '400'],
   ['cache_creation_tokens', '0'],
+  ['cache_creation_short_tokens', ''],
+  ['cache_creation_long_tokens', ''],
   ['reasoning_tokens', '100'],
   ['provider', 'openai'],
   ['endpoint', 'POST /v1/responses'],
@@ -70,7 +72,7 @@ const SKIP_REASON_KEY_MAP: Record<UsageEventImportSkipReason, string> = {
   duplicate: 'usage_stats.request_events_import_skip_reason_duplicate',
 }
 
-export function buildUsageEventImportTemplateCSV(): string {
+function buildUsageEventImportTemplateCSV(): string {
   const headers = USAGE_EVENT_IMPORT_TEMPLATE_COLUMNS.map(([column]) => column).join(',')
   const sampleRow = USAGE_EVENT_IMPORT_TEMPLATE_COLUMNS.map(([, sample]) => sample).join(',')
   return `\uFEFF${headers}\r\n${sampleRow}\r\n`

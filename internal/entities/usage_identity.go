@@ -38,9 +38,22 @@ type UsageIdentity struct {
 	SIWCStatus        *string    `gorm:"column:siwc_status"`
 	SIWCExpiresAt     *time.Time `gorm:"column:siwc_expires_at;serializer:storageTime"`
 
-	ActiveStart *time.Time `gorm:"serializer:storageTime"`
-	ActiveUntil *time.Time `gorm:"serializer:storageTime"`
-	PlanType    *string
+	ActiveStart          *time.Time `gorm:"serializer:storageTime"`
+	ActiveUntil          *time.Time `gorm:"serializer:storageTime"`
+	PlanType             *string
+	SubscriptionPlan     *string
+	SubscriptionTierID   *string
+	SubscriptionTierName *string
+
+	// 用户在 Keeper 本地维护的订阅计费信息，与服务商上报的套餐档位分开；CPA 同步不写这些列。
+	// 到期列使用可排序 UTC 文本，排序和自动续订顺延可以直接按 TEXT 比较。
+	SubscriptionBillingAutoRenew     *bool      `gorm:"column:subscription_billing_auto_renew"`
+	SubscriptionBillingInterval      *string    `gorm:"column:subscription_billing_interval"`
+	SubscriptionBillingIntervalCount *int       `gorm:"column:subscription_billing_interval_count"`
+	SubscriptionBillingAnchorDay     *int       `gorm:"column:subscription_billing_anchor_day"`
+	SubscriptionBillingPeriodEnd     *time.Time `gorm:"column:subscription_billing_period_end;serializer:sortableTime"`
+	SubscriptionBillingLastRenewedAt *time.Time `gorm:"column:subscription_billing_last_renewed_at;serializer:storageTime"`
+	SubscriptionBillingLastRenewedBy *string    `gorm:"column:subscription_billing_last_renewed_by"`
 
 	TotalRequests   int64
 	SuccessCount    int64

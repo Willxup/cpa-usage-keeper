@@ -280,29 +280,25 @@ func registerQuotaRoutes(router gin.IRoutes, provider QuotaProvider) {
 			return
 		}
 
-		var request struct {
-			AuthIndex      string `json:"auth_index"`
-			GrantID        string `json:"grant_id"`
-			OrganizationID string `json:"organization_id"`
-		}
+		var request quota.ResetRequest
 		if err := c.ShouldBindJSON(&request); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "auth_index is required"})
 			return
 		}
-		authIndex := strings.TrimSpace(request.AuthIndex)
-		if authIndex == "" {
+		request.AuthIndex = strings.TrimSpace(request.AuthIndex)
+		if request.AuthIndex == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "auth_index is required"})
 			return
 		}
 
-		response, err := provider.Reset(c.Request.Context(), quota.ResetRequest{AuthIndex: authIndex, GrantID: request.GrantID, OrganizationID: request.OrganizationID})
+		response, err := provider.Reset(c.Request.Context(), request)
 		if err != nil {
 			switch {
-			case errors.Is(err, quota.ErrValidation):
+			case errors.Is(err, quota.ErrValidation) && request.CreditID == nil:
 				c.JSON(http.StatusBadRequest, gin.H{"error": "auth_index is required"})
 			case errors.Is(err, quota.ErrNotFound):
 				writeQuotaResetError(c, http.StatusNotFound, err)
-			case errors.Is(err, quota.ErrUnsupportedType):
+			case errors.Is(err, quota.ErrValidation), errors.Is(err, quota.ErrUnsupportedType):
 				writeQuotaResetError(c, http.StatusBadRequest, err)
 			case errors.Is(err, quota.ErrResetInProgress):
 				writeQuotaResetError(c, http.StatusConflict, err)

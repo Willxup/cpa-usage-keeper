@@ -745,7 +745,7 @@ func TestUsageEventsExportCSVReturnsFilteredRowsWithoutPagination(t *testing.T) 
 	if !contains(body, "cpa_api_key_id") || !contains(body, "auth_index") || !contains(body, "model_alias") || !contains(body, "response_model") || !contains(body, "response_service_tier") || !contains(body, "executor_type") || !contains(body, "is_identity_deleted") {
 		t.Fatalf("expected cpa_api_key_id, auth_index, model_alias, response_model, response_service_tier, executor_type, and is_identity_deleted columns, got %s", body)
 	}
-	if !contains(body, "cache_read_tokens,cache_creation_tokens,cache_read_rate") || !contains(body, ",3,4,30,") || contains(body, "cached_tokens") {
+	if !contains(body, "cache_read_tokens,cache_creation_tokens,cache_creation_short_tokens,cache_creation_long_tokens,cache_read_rate") || !contains(body, ",3,4,,,30,") || contains(body, "cached_tokens") {
 		t.Fatalf("expected canonical cache token fields in csv export, got %s", body)
 	}
 	if !regexp.MustCompile(`(?m)^id,timestamp,api_key,api_key_alias,cpa_api_key_id,source,source_type,auth_index,is_identity_deleted,model,model_alias,response_model,reasoning_effort,`).MatchString(body) {
@@ -930,6 +930,8 @@ func TestUsageEventsExportJSONIncludesAllExportFields(t *testing.T) {
 		TotalTokens:          14,
 		CostAvailable:        true,
 		PricingStyle:         "openai",
+
+		CacheCreationLongTokens: new(int64(0)),
 	}}}
 	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{
 		CPAAPIKeys: &authCPAAPIKeyStub{row: entities.CPAAPIKey{
@@ -958,7 +960,8 @@ func TestUsageEventsExportJSONIncludesAllExportFields(t *testing.T) {
 		`"reasoning_effort":""`, `"ttft_ms":null`, `"speed_tps":10`,
 		`"service_tier":"auto"`, `"effective_service_tier":"ultrafast"`, `"response_service_tier":"default"`, `"client_ip":"192.0.2.11"`,
 		`"x_forwarded_for":"203.0.113.6"`, `"user_agent":"json-client/1.0"`, `"cache_read_tokens":3`,
-		`"cache_creation_tokens":4`, `"cache_read_rate":33.33333333333333`, `"status_code":200`, `"stream":true`,
+		`"cache_creation_tokens":4`, `"cache_creation_short_tokens":null`, `"cache_creation_long_tokens":0`,
+		`"cache_read_rate":33.33333333333333`, `"status_code":200`, `"stream":true`,
 	} {
 		if !contains(body, fragment) {
 			t.Fatalf("missing JSON field/value %s in %s", fragment, body)

@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import i18n from '@/i18n'
 import { resetUsageQuota } from '@/lib/api'
-import type { UsageQuotaResetResponse } from '@/lib/types'
+import type { UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 
 export interface CredentialResetState { quotaResetting?: boolean }
 export function useQuotaReset({ refreshQuotaForAuthIndex, onNotice }: {
@@ -9,16 +9,16 @@ export function useQuotaReset({ refreshQuotaForAuthIndex, onNotice }: {
   onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void
 }) {
   const [quotaResetStateByAuthIndex, setQuotaResetStateByAuthIndex] = useState<Record<string, CredentialResetState>>({})
-  const resetQuotaForAuthIndex = useCallback(async (authIndex: string, grantId?: string, organizationId?: string) => {
+  const resetQuotaForAuthIndex = useCallback(async (authIndex: string, selection?: UsageQuotaResetSelection) => {
     setQuotaResetStateByAuthIndex((current) => ({
       ...current,
       [authIndex]: { quotaResetting: true },
     }))
     try {
       const outcome = await runQuotaResetForAuthIndex(authIndex, {
-        resetUsageQuota: grantId ? (value) => resetUsageQuota(value, undefined, grantId, organizationId) : resetUsageQuota,
+        resetUsageQuota: selection ? (value) => resetUsageQuota(value, undefined, selection) : resetUsageQuota,
         refreshQuotaForAuthIndex,
-        grantId,
+        selection,
       })
       setQuotaResetStateByAuthIndex((current) => ({
         ...current,
@@ -53,24 +53,30 @@ export async function runQuotaResetForAuthIndex(
   deps: {
     resetUsageQuota: (authIndex: string) => Promise<UsageQuotaResetResponse>
     refreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-    grantId?: string
+    selection?: UsageQuotaResetSelection
   },
 ): Promise<QuotaResetOutcome> {
+  const isClaude = deps.selection && 'grantId' in deps.selection
   let result: UsageQuotaResetResponse
   try {
     // 后端在官方重置后恢复 CPA 路由；只有官方重置失败才中止额度刷新。
     result = await deps.resetUsageQuota(authIndex)
   } catch {
-    if (deps.grantId) return { kind: 'warning', message: i18n.t('usage_stats.claude_reset_unknown'), result: { authIndex, code: 'unknown' } }
+    if (isClaude) return { kind: 'warning', message: i18n.t('usage_stats.claude_reset_unknown'), result: { authIndex, code: 'unknown' } }
     return {
       kind: 'error',
       message: quotaResetDisplayError(),
     }
   }
 
-  const response = deps.grantId ? { result } : {}
-  if (deps.grantId && result.code !== 'reset' && result.code !== 'already_used') {
+  const response = isClaude ? { result } : {}
+  if (isClaude && result.code !== 'reset' && result.code !== 'already_used') {
     return { kind: 'warning', message: i18n.t(`usage_stats.claude_reset_${claudeResetResultKey(result.code)}`), ...response }
+  }
+  if (result.code === 'no_credit') {
+    return deps.selection
+      ? { kind: 'warning', message: i18n.t('usage_stats.credentials_quota_reset_credit_unavailable'), result }
+      : { kind: 'error', message: quotaResetDisplayError() }
   }
 
   try {

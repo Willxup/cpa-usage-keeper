@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
+import { ApiError } from '@/lib/api';
 import { triggerHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import type { UsageCredentialHealth, UsageIdentity } from '@/lib/types';
 
@@ -15,6 +16,7 @@ const api = vi.hoisted(() => ({
   updateUsageIdentityAlias: vi.fn(),
   setCredentialPriority: vi.fn(),
   setCredentialDisabled: vi.fn(),
+  renewUsageIdentitySubscriptionBilling: vi.fn(),
 }));
 
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -245,6 +247,30 @@ describe('UsagePage credential detail statistics', () => {
     expect(signal?.aborted).toBe(true);
     await act(async () => pending.resolve(identity(2, 10)));
     expect(metric()).toBe('0');
+  });
+
+  it('reloads the drawer after a renewal conflict even when the row left the page', async () => {
+    window.history.replaceState(null, '', '/credentials');
+    const billing = (end: string) => ({
+      auto_renew: false, interval: 'month', interval_count: 1,
+      current_period_start: '2026-11-20T12:00:00+08:00', current_period_end: end,
+      remind_at: '2026-12-13T12:00:00+08:00', urgent_at: '2026-12-17T12:00:00+08:00', last_renewed_at: null, last_renewed_by: null,
+    }) as UsageIdentity['subscription_billing'];
+    const stale = { ...identity(1, 10), subscription_billing: billing('2026-12-20T12:00:00+08:00') };
+    const updated = { ...stale, subscription_billing: billing('2027-01-20T12:00:00+08:00') };
+    api.fetchUsageIdentitiesPage.mockResolvedValue({ identities: [stale, identity(1, 20, '2')], total_count: 2, total_pages: 1 });
+    api.fetchUsageIdentity.mockResolvedValue(stale);
+    await act(async () => root.render(<UsagePage />));
+    await open();
+    const subscription = () => document.querySelector('[data-credential-overview-section="subscription"]')!;
+    expect(subscription().textContent).toContain('2026-12-20 12:00');
+
+    // 另一位管理员已改过到期时间，凭证也离开了当前页：续订返回冲突后，抽屉按 ID 重新读取详情。
+    api.renewUsageIdentitySubscriptionBilling.mockRejectedValue(new ApiError('subscription billing changed', 409, 'subscription_billing_conflict'));
+    api.fetchUsageIdentitiesPage.mockResolvedValue({ identities: [identity(1, 20, '2')], total_count: 1, total_pages: 1 });
+    api.fetchUsageIdentity.mockResolvedValue(updated);
+    await act(async () => subscription().querySelector<HTMLButtonElement>('[data-subscription-renew]')!.click());
+    expect(subscription().textContent).toContain('2027-01-20 12:00');
   });
 
   it('cancels the previous identity request when opening another credential', async () => {

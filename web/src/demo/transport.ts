@@ -2,6 +2,7 @@ import { decodeLiveCursor, DemoData, encodeLiveCursor, LIVE_MAX_CURSOR_AGE_MS, l
 import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent, pricingRuleFields } from './pricing'
 import { createRankingProxy, demoRankingStatus, type RankingFetch } from './ranking'
+import { compareDemoSubscriptionExpiry, demoSubscriptionBillingView, handleDemoSubscriptionBilling, type DemoSubscriptionBilling } from './subscriptionBilling'
 import { DEMO_TIMEZONE } from './timezone'
 import type {
   AuthManagedSessionItem, AuthManagedSessionsResponse, AuthRole, AuthSessionResponse,
@@ -11,13 +12,13 @@ import type {
   ModelPricingConfig, PricingBasePrices, PricingErrorResponse, PricingModelOptionsResponse,
   PricingModelsResponse, PricingRecalculationOptions, PricingRecalculationTask,
   PricingSyncApplyResponse, PricingSyncFetchResponse, QuotaAutoRefreshSchedule, QuotaAutoRefreshSettings,
-  SavePricingModelResponse, StartPricingRecalculationResponse, StatusResponse,
+  SavePricingModelResponse, StartPricingRecalculationResponse, StatusResponse, SubscriptionQuotaAnalysisResponse,
   UpdateCheckResponse, UsageEventModelFilterOptionsResponse,
   UsageEventSourceFilterOptionsResponse, UsageIdentitiesPageResponse,
   UsageIdentitiesResponse, UsageIdentity, UsageQuotaCacheItem,
   UsageQuotaCacheResponse, UsageQuotaCheckResponse, UsageQuotaInspectionResult,
   UsageQuotaInspectionStatusResponse, UsageQuotaRefreshRejectedAuthIndex,
-  UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse, UsageQuotaResetCreditsResponse,
+  UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse, UsageQuotaResetCredit, UsageQuotaResetCreditsResponse,
   UsageQuotaResetResponse, UsageQuotaRow, VersionResponse,
 } from '@/lib/types'
 import type { AvailableModel, CredentialPriorityResponse, CredentialStatusResponse } from '@/lib/api'
@@ -27,7 +28,7 @@ export const DEMO_PASSWORD = 'keeper-demo'
 export const DEMO_API_KEY = 'demo-key-1'
 const AI_PROVIDER_STATUS_SUPPORTED_TYPES = new Set(['codex', 'xai', 'gemini', 'gemini-interactions', 'claude', 'vertex'])
 const AI_PROVIDER_PRIORITY_SUPPORTED_TYPES = new Set([...AI_PROVIDER_STATUS_SUPPORTED_TYPES, 'meta', 'openai'])
-type IdentityState = { alias: string | null; priority: number; disabled: boolean; deleted: boolean; resetAt: number }
+type IdentityState = { alias: string | null; priority: number; disabled: boolean; deleted: boolean; resetAt: number; subscriptionBilling?: DemoSubscriptionBilling }
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 const error = (message: string, status: number) => json({ error: message }, status)
 const iso = (time: number) => new Date(time).toISOString()
@@ -77,7 +78,13 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
   const streams = new Set<() => void>(), deletedCycles = new Set<string>()
   const fiveHours = 5 * 3600000, week = 7 * 86400000
   const quotaWindows = new Map<string, { end: number; used: number; previousUsed?: number }>()
-  const codexResetCredits = new Map(demoIdentities.filter(item => item.type === 'codex').map(item => [item.id, item.disabled || item.quotaErrorStatus ? 0 : 2]))
+  const codexResetCredits = new Map<string, UsageQuotaResetCredit[]>(demoIdentities
+    .filter(item => item.type === 'codex')
+    .map(item => [item.id, Array.from({ length: item.disabled || item.quotaErrorStatus ? 0 : 2 }, (_, index) => ({
+      id: `${item.id}-credit-${index + 1}`,
+      status: 'available',
+      expiresAt: iso(sessionStart + (index + 1) * week),
+    }))]))
   const keyItem = (id: string): CpaApiKeyDisplayItem => ({ sourceType: 'native', accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
@@ -102,6 +109,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     return { id, name: id, alias: state.alias, displayName: state.alias || id, auth_type: authType, auth_type_name: authType === 1 ? 'oauth' : 'apikey',
       identity: id, type: definition.type, provider: definition.provider, prefix: '',
       ...(definition.plan ? { subscription: { provider: definition.provider, plan: definition.plan } } : {}),
+      ...(state.subscriptionBilling ? { subscription_billing: demoSubscriptionBillingView(state.subscriptionBilling, end) } : {}),
       ...(authType === 1 ? { file_name: `${id}.json` } : {}), priority: state.priority, disabled: state.disabled, is_deleted: state.deleted, total_requests: rows.length,
       success_count: rows.filter(e => !e.failed).length, failure_count: rows.filter(e => e.failed).length,
       input_tokens: count(e => e.tokens.input_tokens), output_tokens: count(e => e.tokens.output_tokens), reasoning_tokens: count(e => e.tokens.reasoning_tokens),
@@ -217,7 +225,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       id,
       ...(subscription ? { subscription } : {}),
       quota: rows,
-      ...(definition?.type === 'codex' ? { rateLimitResetCreditsAvailableCount: codexResetCredits.get(id) ?? 0 } : {}),
+      ...(definition?.type === 'codex' ? { rateLimitResetCreditsAvailableCount: codexResetCredits.get(id)?.length ?? 0 } : {}),
     } satisfies UsageQuotaCheckResponse
   }
   const inspection = (): UsageQuotaInspectionStatusResponse => {
@@ -507,6 +515,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (method === 'GET' && (path === '/usage/activity' || path === '/key-activity')) return json(data.activity(p, viewerScope))
       if (method === 'GET' && (path === '/usage/analysis' || path === '/key-analysis')) return json(data.analysis(p, viewerScope))
       if (method === 'GET' && (path === '/usage/analysis/latency' || path === '/key-analysis/latency')) return json(data.latency(data.query(p, viewerScope)))
+      if (method === 'GET' && path === '/usage/analysis/subscription-quotas') {
+        // 用空结果演示尚未积累订阅周期结算数据的场景。
+        return json({ generated_at: iso(clock()), timezone: DEMO_TIMEZONE, items: [] } satisfies SubscriptionQuotaAnalysisResponse)
+      }
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
       if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() } satisfies UsageEventModelFilterOptionsResponse)
@@ -524,15 +536,25 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         if (p.get('active_only') === 'true') rows = rows.filter(i => !i.disabled)
         const counts = [...new Set(rows.map(i => i.type))].map(type => ({ type, count: rows.filter(i => i.type === type).length }))
         if (p.getAll('type').length) rows = rows.filter(i => p.getAll('type').includes(i.type))
-        const sort = p.get('sort'); rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
+        const sort = p.get('sort')
+        if (sort === 'subscription_period_end' && p.get('auth_type') === '1') {
+          rows.sort(compareDemoSubscriptionExpiry)
+        } else {
+          rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
+        }
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
         return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse)
       }
-      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset))?$/.exec(path)
+      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset|subscription-billing(?:\/(?:renew|undo))?))?$/.exec(path)
       if (identityMatch) {
         const id = decodeURIComponent(identityMatch[1]), found = activeIdentity(id)
         if (!found) return error('Identity not found', 404)
         const { state, definition } = found
+        const action = identityMatch[2]
+        if (action?.startsWith('subscription-billing')) {
+          if (definition.authType !== 1) return json({ error: 'Subscription billing is only available for credentials', code: 'subscription_billing_unsupported' }, 409)
+          return handleDemoSubscriptionBilling(state, method, action, body, clock(), () => identity(id)!)
+        }
         if (identityMatch[2] === 'models' && method === 'GET') {
           const rangeParam = (p.get('range') ?? '').trim() || '7d'
           if (rangeParam !== 'today' && rangeParam !== '7d' && rangeParam !== '30d') {
@@ -670,13 +692,19 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const found = activeIdentity(id)
         if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
         if (found.definition.type !== 'codex') return error('quota_reset_failed', 400)
-        const available = codexResetCredits.get(id) ?? 0
-        if (available <= 0) return error('quota_reset_failed', 400)
-        codexResetCredits.set(id, available - 1)
+        const creditId = body.credit_id
+        if (creditId != null && (typeof creditId !== 'string' || !creditId.trim() || body.grant_id || body.organization_id)) {
+          return error('quota_reset_failed', 400)
+        }
+        const credits = codexResetCredits.get(id) ?? []
+        const creditIndex = creditId == null ? 0 : credits.findIndex(credit => credit.id === creditId)
+        if (creditIndex < 0) return json({ authIndex: id, code: 'no_credit' } satisfies UsageQuotaResetResponse)
+        if (!credits.length) return error('quota_reset_failed', 400)
+        credits.splice(creditIndex, 1)
         const now = clock()
         quotaWindow(id, fiveHours, now).used = 0
         quotaWindow(id, week, now).used = 0
-        return json({ authIndex: id, windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
+        return json({ authIndex: id, code: 'reset', windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+))?$/.exec(path)
       if (quotaMatch) {
@@ -691,9 +719,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         }
         if (quotaMatch[1] === 'reset-credits' && method === 'GET') {
           if (definition.type !== 'codex') return error('quota_reset_credits_failed', 400)
-          const available = codexResetCredits.get(id) ?? 0
-          const credits = Array.from({ length: available }, (_, idx) => ({ id: `demo-credit-${idx + 1}`, status: 'available', expiresAt: iso(sessionStart + (idx + 1) * 7 * 86400000) }))
-          return json({ authIndex: id, availableCount: available, credits } satisfies UsageQuotaResetCreditsResponse)
+          const credits = codexResetCredits.get(id) ?? []
+          return json({ authIndex: id, availableCount: credits.length, credits } satisfies UsageQuotaResetCreditsResponse)
         }
         if (quotaMatch[1] === 'claude-reset-grants' && method === 'GET') {
           if (definition.type !== 'claude') return error('quota_reset_credits_failed', 400)

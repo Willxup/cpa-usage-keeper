@@ -1,7 +1,8 @@
 import type { PricingBasePrices, PricingContextCondition, PricingDaysCondition, PricingPeriodCondition, PricingPriceBranch } from '@/lib/types'
 
-type PriceKey = keyof PricingBasePrices
-const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+export type RequiredPriceKey = Exclude<keyof PricingBasePrices, 'cache_write_long'>
+export type PricingDraftPrices = Record<RequiredPriceKey, string> & { cache_write_long?: string }
+const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 
 export interface PricingBranchDraft {
   id: string
@@ -9,7 +10,7 @@ export interface PricingBranchDraft {
   days: PricingDaysCondition
   context: { type: PricingContextCondition['type']; threshold: string; min: string; max: string }
   period: { type: PricingPeriodCondition['type']; start: string; end: string }
-  prices: Record<PriceKey, string>
+  prices: PricingDraftPrices
 }
 
 export interface PricingBranchValidation {
@@ -29,7 +30,7 @@ type MinuteInterval = { start: number; end: number }
 // 编辑器显式传入原 ID 或复制后的新 ID；所有数值留作独立字符串草稿。
 export function makePricingBranchDraft(
   branch: PricingPriceBranch | null,
-  defaultPrices: Record<PriceKey, string>,
+  defaultPrices: PricingDraftPrices,
   id: string,
 ): PricingBranchDraft {
   const context = branch?.context
@@ -52,6 +53,7 @@ export function makePricingBranchDraft(
     prices: branch ? {
       input: String(branch.prices.input), output: String(branch.prices.output),
       cache_read: String(branch.prices.cache_read), cache_write: String(branch.prices.cache_write),
+      ...(branch.prices.cache_write_long !== undefined ? { cache_write_long: branch.prices.cache_write_long?.toString() ?? '' } : {}),
     } : { ...defaultPrices },
   }
 }
@@ -129,8 +131,8 @@ function parsePeriod(draft: PricingBranchDraft['period'], days: PricingDaysCondi
   return { type: 'window', start: draft.start, end: draft.end }
 }
 
-// 分支四项单价逐项必填且有限非负，明确的零价保留为零。
-function parsePrices(draft: PricingBranchDraft['prices'], errors: Record<string, string>): PricingBasePrices | null {
+// 分支四项单价逐项必填且有限非负，明确的零价保留为零；长档价仅在开启分层时校验。
+function parsePrices(draft: PricingBranchDraft['prices'], errors: Record<string, string>, tieredEnabled: boolean): PricingBasePrices | null {
   const prices = {} as PricingBasePrices
   for (const key of priceKeys) {
     const raw = draft[key]
@@ -146,7 +148,15 @@ function parsePrices(draft: PricingBranchDraft['prices'], errors: Record<string,
     }
     prices[key] = value
   }
-  return priceKeys.some((key) => errors[`prices.${key}`]) ? null : prices
+  if (draft.cache_write_long !== undefined) {
+    const raw = draft.cache_write_long.trim()
+    const value = raw ? Number(raw) : null
+    if (value !== null && (!Number.isFinite(value) || value < 0)) {
+      // 关闭分层时跳过隐藏的非法长档草稿并省略，重新开启分层时恢复校验。
+      if (tieredEnabled) errors['prices.cache_write_long'] = 'invalid'
+    } else prices.cache_write_long = value
+  }
+  return priceKeys.some((key) => errors[`prices.${key}`]) || errors['prices.cache_write_long'] ? null : prices
 }
 
 // 将上下文条件转为闭区间，gt 从阈值加一开始匹配。
@@ -201,6 +211,7 @@ export function findPricingBranchConflicts(branches: PricingPriceBranch[]): Pric
 export function validatePricingBranchDraft(
   draft: PricingBranchDraft,
   otherBranches: PricingBranchDraft[],
+  tieredEnabled: boolean,
 ): PricingBranchValidation {
   const errors: Record<string, string> = {}
   const id = draft.id.trim()
@@ -211,7 +222,7 @@ export function validatePricingBranchDraft(
   const context = parseContext(draft.context, errors)
   if (!['all', 'weekday', 'weekend'].includes(draft.days)) errors.days = 'invalid'
   const period = parsePeriod(draft.period, draft.days, errors)
-  const prices = parsePrices(draft.prices, errors)
+  const prices = parsePrices(draft.prices, errors, tieredEnabled)
   if (draft.days === 'all' && context?.type === 'all' && period?.type === 'all') {
     errors.context = 'default_conflict'
     errors.period = 'default_conflict'

@@ -66,13 +66,15 @@ describe('Codex SIWC card status', () => {
     const onToggleStatus = vi.fn()
     await act(async () => root.render(<CredentialsSection {...createCredentialSectionProps({ rows: [row], total: 1, onEdit, onRefreshQuotaForAuthIndex, onToggleStatus })} />))
     const card = container.querySelector('[data-credential-identity="enabled"]')!
-    const indicator = card.querySelector('[data-siwc-state="enabled"]')!
-    const footer = indicator.parentElement!
+    const footer = card.querySelector('[data-credential-card-footer]')!
+    expect(footer.querySelector('[data-siwc-state="enabled"]')).not.toBeNull()
     const edit = footer.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('usage_stats.credentials_edit_title')}"]`)!
     const refresh = footer.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('usage_stats.credentials_refresh_single', { name: row.displayName })}"]`)!
     const reset = footer.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('usage_stats.credentials_quota_reset_button', { count: '1' })}"]`)!
     const toggle = card.querySelector<HTMLButtonElement>('[data-credential-status-toggle="true"]')!
     expect(footer.querySelectorAll('button')).toHaveLength(3)
+    // 卡片操作顺序：编辑、重置、刷新，刷新固定在最右侧。
+    expect([...footer.querySelectorAll('button')]).toEqual([edit, reset, refresh])
     expect(reset.disabled).toBe(false)
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     await act(async () => { edit.click(); refresh.click(); toggle.click() })

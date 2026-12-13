@@ -254,3 +254,87 @@ func TestDeleteModelPriceSettingRequiredDeletesOnlyTheTargetModel(t *testing.T) 
 		t.Fatalf("expected empty model validation error, got %v", err)
 	}
 }
+
+func TestUpsertModelPriceSettingTieredCacheWriteStorage(t *testing.T) {
+	db := openTestDatabase(t)
+	shortTier := entities.CacheWriteTierShort
+	longTier := entities.CacheWriteTierLong
+	longPrice := 12.5
+
+	// 新建未显式设置 default_tier：Claude 兜底 short，OpenAI 保持 nil。
+	claudeDefault, err := repository.UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
+		Model: "claude-default", PricingStyle: entities.ModelPricingStyleClaude, CacheWritePricePer1M: 3.75,
+	})
+	if err != nil {
+		t.Fatalf("create default claude: %v", err)
+	}
+	if claudeDefault.CacheWriteDefaultTier == nil || *claudeDefault.CacheWriteDefaultTier != shortTier || claudeDefault.CacheWriteLongPricePer1M != nil {
+		t.Fatalf("unexpected default claude tier: %+v", claudeDefault)
+	}
+	openaiDefault, err := repository.UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
+		Model: "openai-default", PricingStyle: entities.ModelPricingStyleOpenAI, CacheWritePricePer1M: 2.5,
+	})
+	if err != nil {
+		t.Fatalf("create default openai: %v", err)
+	}
+	if openaiDefault.CacheWriteDefaultTier != nil || openaiDefault.CacheWriteLongPricePer1M != nil {
+		t.Fatalf("unexpected default openai tier: %+v", openaiDefault)
+	}
+
+	// SetCacheWriteDefaultTier=true 时，Claude 允许显式存为 nil（关闭分层），OpenAI 允许存 short/long。
+	claudeDisabled, err := repository.UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
+		Model: "claude-default", PricingStyle: entities.ModelPricingStyleClaude, CacheWritePricePer1M: 3.75,
+		SetCacheWriteDefaultTier: true, CacheWriteDefaultTier: nil,
+	})
+	if err != nil {
+		t.Fatalf("disable claude tiered cache: %v", err)
+	}
+	if claudeDisabled.CacheWriteDefaultTier != nil {
+		t.Fatalf("expected claude default tier cleared to nil, got %+v", claudeDisabled.CacheWriteDefaultTier)
+	}
+
+	openaiTiered, err := repository.UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
+		Model: "openai-default", PricingStyle: entities.ModelPricingStyleOpenAI, CacheWritePricePer1M: 2.5,
+		SetCacheWriteLongPrice: true, CacheWriteLongPricePer1M: &longPrice,
+		SetCacheWriteDefaultTier: true, CacheWriteDefaultTier: &longTier,
+	})
+	if err != nil {
+		t.Fatalf("enable openai tiered cache: %v", err)
+	}
+	if openaiTiered.CacheWriteDefaultTier == nil || *openaiTiered.CacheWriteDefaultTier != longTier || openaiTiered.CacheWriteLongPricePer1M == nil || *openaiTiered.CacheWriteLongPricePer1M != longPrice {
+		t.Fatalf("unexpected openai tiered cache: %+v", openaiTiered)
+	}
+
+	// 更新存量模型且未设置 SetCacheWriteDefaultTier / SetCacheWriteLongPrice 时保留原值。
+	preserved, err := repository.UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
+		Model: "openai-default", PricingStyle: entities.ModelPricingStyleOpenAI, CacheWritePricePer1M: 3,
+	})
+	if err != nil {
+		t.Fatalf("preserve existing tiered cache fields: %v", err)
+	}
+	if preserved.CacheWriteDefaultTier == nil || *preserved.CacheWriteDefaultTier != longTier || preserved.CacheWriteLongPricePer1M == nil || *preserved.CacheWriteLongPricePer1M != longPrice {
+		t.Fatalf("existing tiered cache fields were overwritten: %+v", preserved)
+	}
+
+	// 显式清空长档价并关闭 OpenAI 分层。
+	cleared, err := repository.UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
+		Model: "openai-default", PricingStyle: entities.ModelPricingStyleOpenAI, CacheWritePricePer1M: 3,
+		SetCacheWriteLongPrice: true, CacheWriteLongPricePer1M: nil,
+		SetCacheWriteDefaultTier: true, CacheWriteDefaultTier: nil,
+	})
+	if err != nil {
+		t.Fatalf("clear openai tiered cache: %v", err)
+	}
+	if cleared.CacheWriteDefaultTier != nil || cleared.CacheWriteLongPricePer1M != nil {
+		t.Fatalf("expected cleared tiered cache fields, got %+v", cleared)
+	}
+
+	// 非法档位值被拒绝。
+	invalidTier := "1h"
+	if _, err := repository.UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
+		Model: "openai-default", PricingStyle: entities.ModelPricingStyleOpenAI,
+		SetCacheWriteDefaultTier: true, CacheWriteDefaultTier: &invalidTier,
+	}); err == nil || !strings.Contains(err.Error(), "cache_write_default_tier") {
+		t.Fatalf("expected invalid tier error, got %v", err)
+	}
+}

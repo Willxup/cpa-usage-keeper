@@ -19,8 +19,8 @@ import (
 // usageEventProjectionColumns 限制 usage_events 查询列，避免 Overview 和列表页把 RawJSON 等大字段读入内存。
 const usageEventProjectionColumns = "id, api_group_key, provider, auth_type, request_id, client_ip, x_forwarded_for, user_agent, model, model_alias, response_model, reasoning_effort, service_tier, effective_service_tier, response_service_tier, executor_type, endpoint, timestamp, source, auth_index, failed, status_code, stream, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
 
-// usageEventExportProjectionColumns 专供导出流补齐追踪字段，不扩宽列表与实时查询的窄列投影。
-const usageEventExportProjectionColumns = usageEventProjectionColumns + ", execution_id, session_id"
+// usageEventExportProjectionColumns 仅在导出流补齐追踪字段和缓存写入分桶，列表与实时查询保持窄列投影。
+const usageEventExportProjectionColumns = usageEventProjectionColumns + ", execution_id, session_id, cache_creation_short_tokens, cache_creation_long_tokens"
 
 // usageOverviewBoundaryEventProjectionColumns 只包含非 Custom Overview 边界卡片计算需要的字段。
 const usageOverviewBoundaryEventProjectionColumns = "id, api_group_key, model, model_alias, timestamp, failed, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
@@ -67,6 +67,9 @@ type usageEventProjection struct {
 	// 保留 SQL NULL，读取时拒绝未完成费用，不能把它当作零价。
 	CostUSD       *float64
 	CostAvailable *bool
+
+	CacheCreationShortTokens *int64
+	CacheCreationLongTokens  *int64
 }
 
 // ListUsageEventsWithFilter 保留请求时间、身份、结果及 cursor 筛选，按页返回已存费用和可用性。
@@ -296,6 +299,9 @@ func usageEventProjectionToRecord(event usageEventProjection) dto.UsageEventReco
 		CacheReadTokens:     event.CacheReadTokens,
 		CacheCreationTokens: event.CacheCreationTokens,
 		TotalTokens:         event.TotalTokens,
+
+		CacheCreationShortTokens: event.CacheCreationShortTokens,
+		CacheCreationLongTokens:  event.CacheCreationLongTokens,
 	}
 }
 

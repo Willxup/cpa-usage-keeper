@@ -75,6 +75,7 @@ interface TooltipPosition {
   left: number
   top: number
   width?: number
+  maxWidth?: number
   maxHeight?: number
   placement: 'above' | 'below'
 }
@@ -171,6 +172,7 @@ export function QuestionMarkHelp({
       left,
       top: placement === 'above' ? rect.top - offset : rect.bottom + offset,
       width: align === 'start' ? width : undefined,
+      maxWidth: positioning?.maxWidth !== undefined ? width : undefined,
       maxHeight: positioning?.constrainHeight ? (placement === 'above' ? spaceAbove : spaceBelow) : undefined,
       placement,
     })
@@ -209,6 +211,7 @@ export function QuestionMarkHelp({
     left: position.left,
     top: position.top,
     width: position.width,
+    maxWidth: position.maxWidth,
     maxHeight: position.maxHeight,
     transform: position.placement === 'above'
       ? positioning?.align === 'center' ? 'translate(-50%, -100%)' : 'translateY(-100%)'

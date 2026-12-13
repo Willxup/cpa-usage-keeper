@@ -15,12 +15,24 @@ export {
   type ButtonVariant,
 } from './Button';
 export { Card } from './Card';
+export {
+  CalendarMonth,
+  type CalendarMonthDayStateLabels,
+  type CalendarMonthProps,
+  type CalendarMonthSelection,
+} from './CalendarMonth';
 export { ChartSurface, type ChartSurfaceProps } from './ChartSurface';
 export {
   ConfirmModal,
   type ConfirmModalProps,
   type ConfirmModalVariant,
 } from './ConfirmModal';
+export {
+  DateTimeField,
+  parseDateTimeFieldValue,
+  type DateTimeFieldLabels,
+  type DateTimeFieldProps,
+} from './DateTimeField';
 export { EmptyState, type EmptyStateProps, type EmptyStateVariant } from './EmptyState';
 export {
   FilterPillBar,
