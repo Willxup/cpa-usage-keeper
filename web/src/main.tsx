@@ -1,15 +1,12 @@
+import './styles/global.scss';
+// 预先加载基础组件层样式，确保其 CSS Modules 顺序恒定排在业务页面之前，避免等权重覆盖倒置。
+import './components/ui';
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { StartupGate } from './StartupGate';
 import i18n from './i18n';
 import faviconUrl from './assets/keeper-icon.svg';
-import './styles/reset.scss';
-import './styles/variables.scss';
-import './styles/themes.scss';
-import './styles/layout.scss';
-import './styles/components.scss';
-import './styles/global.scss';
 import { useThemeStore } from './stores';
 
 const faviconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.createElement('link');

@@ -57,8 +57,10 @@ export function DashboardHeader({ backToCPA, identity, onLogout, loggingOut = fa
         onChange={(next) => {
           if (isSupportedLanguage(next)) void i18n.changeLanguage(next).then(() => persistLanguage(next));
         }}
+        variant="ghost"
         ariaLabel={`${t('usage_stats.language_switch')}: ${languages.find((option) => option.value === language)?.label}`}
         className={styles.iconSelect}
+        triggerClassName={styles.iconSelectTrigger}
         dropdownMinWidth={160}
         fullWidth={false}
         showChevron={false}

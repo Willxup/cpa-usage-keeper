@@ -48,11 +48,14 @@ func UsageEventsLiveHighID(db *gorm.DB) (int64, error) {
 	return high, nil
 }
 
-// UsageEventsLiveIDBatch 先限制原始 ID 数量，再使用历史列表相同的筛选与轻量投影。
+// UsageEventsLiveIDBatch 先在固定上界内限制原始 ID 数量，再使用历史列表相同的筛选与轻量投影。
 // ID 允许不连续，因此进度取实际扫描到的最后一个 ID，而不是做数值加法。
-func UsageEventsLiveIDBatch(db *gorm.DB, filter dto.UsageQueryFilter, after int64, limit int, snapshot *pricing.Snapshot) ([]dto.UsageEventRecord, int64, int, error) {
+func UsageEventsLiveIDBatch(db *gorm.DB, filter dto.UsageQueryFilter, after int64, upperHigh int64, limit int, snapshot *pricing.Snapshot) ([]dto.UsageEventRecord, int64, int, error) {
+	if upperHigh <= after || limit <= 0 {
+		return nil, after, 0, nil
+	}
 	var ids []int64
-	if err := db.Model(&entities.UsageEvent{}).Where("id > ?", after).Order("id ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
+	if err := db.Model(&entities.UsageEvent{}).Where("id > ? AND id <= ?", after, upperHigh).Order("id ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
 		return nil, after, 0, fmt.Errorf("scan usage event ids: %w", err)
 	}
 	if len(ids) == 0 {

@@ -1,6 +1,8 @@
 import { selectOption } from './selectOption'
 // @vitest-environment happy-dom
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, createRef, forwardRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,7 +11,7 @@ import { ModelCatalog as ModelCatalogView, type ModelCatalogHandle } from '../..
 import { useModelCatalogData } from '../../models/useModelCatalogData'
 import { useModelPricingData } from '../../hooks/useModelPricingData'
 import { PricingSettings as PricingSettingsView, type PricingSettingsHandle, type PricingSettingsProps } from '../PricingSettings'
-import filterStyles from '../../credentials/CredentialSections.module.scss'
+import badgeStyles from '@/components/ui/Badge.module.scss'
 
 vi.mock('react-i18next', () => ({
   Trans: ({ i18nKey, values }: { i18nKey: string; values: Record<string, number> }) => `${i18nKey}:${JSON.stringify(values)}`,
@@ -125,11 +127,11 @@ describe('PricingSettings', () => {
 
   const priceCount = () => container.querySelector('h2')?.nextElementSibling
 
-  it('places the saved price count beside the title using the provider filter badge style', async () => {
+  it('places the saved price count beside the title using the shared CountBadge', async () => {
     await renderSettings()
     expect(container.querySelector('h2')?.textContent).toBe('usage_stats.model_price_settings_title')
     expect(priceCount()?.textContent).toBe('1')
-    expect(priceCount()?.classList.contains(filterStyles.credentialProviderFilterCount)).toBe(true)
+    expect(priceCount()?.classList.contains(badgeStyles.countBadge)).toBe(true)
     expect(container.textContent).not.toContain('usage_stats.saved_prices')
     expect(container.textContent).toContain('usage_stats.pricing_settings_price_unit')
   })
@@ -629,5 +631,70 @@ describe('PricingSettings', () => {
     expect(modelReads()).toBe(2)
     expect(onRecalculationSettled).toHaveBeenCalledTimes(1)
     expect(onRecalculationSettled).toHaveBeenCalledWith(currentTask)
+  })
+
+  it('associates pricing selects via FormField without label wraps or reopen-on-label-click regressions', async () => {
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_add').click())
+
+    const modelTrigger = document.querySelector<HTMLButtonElement>('[data-pricing-field="model"]')!
+    const styleTrigger = document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!
+    for (const [trigger, expectedLabel] of [
+      [modelTrigger, 'usage_stats.pricing_settings_model'],
+      [styleTrigger, 'usage_stats.model_price_style'],
+    ] as const) {
+      expect(trigger.closest('label')).toBeNull()
+      const labelId = trigger.getAttribute('aria-labelledby')
+      expect(labelId).toBeTruthy()
+      const labelEl = document.getElementById(labelId!)!
+      expect(labelEl.textContent).toBe(expectedLabel)
+      expect(labelEl.tagName).not.toBe('LABEL')
+
+      await act(async () => trigger.click())
+      expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+      await act(async () => {
+        labelEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        labelEl.click()
+      })
+      expect(document.querySelector('[role="listbox"]')).toBeNull()
+    }
+
+    await act(async () => button('usage_stats.pricing_settings_add_branch').click())
+    const periodType = document.querySelector<HTMLButtonElement>('[data-pricing-field="period.type"]')!
+    expect(periodType.closest('label')).toBeNull()
+    await selectOption(periodType, 'usage_stats.pricing_settings_period_window')
+
+    const startHour = document.querySelector<HTMLButtonElement>('[data-pricing-field="period.start"]')!
+    const startMinute = document.querySelector<HTMLButtonElement>('[data-pricing-minute="period.start"]')!
+    expect(startHour.closest('label')).toBeNull()
+    expect(startMinute.closest('label')).toBeNull()
+    const timeGroup = startHour.closest<HTMLElement>('[role="group"]')!
+    expect(timeGroup).not.toBeNull()
+    const groupLabel = document.getElementById(timeGroup.getAttribute('aria-labelledby')!)!
+    expect(groupLabel.textContent).toBe('usage_stats.pricing_settings_branch_start')
+    expect(startHour.getAttribute('aria-label')).toBe('usage_stats.pricing_settings_branch_start · HH')
+    expect(startMinute.getAttribute('aria-label')).toBe('usage_stats.pricing_settings_branch_start · mm')
+
+    await act(async () => startHour.click())
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+    await act(async () => {
+      groupLabel.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      groupLabel.click()
+    })
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
+  })
+
+  it('removes global modal/button overrides and dead toolbar select rules from pricing stylesheets', () => {
+    const pricingStyles = readFileSync(resolve(process.cwd(), 'src/components/usage/pricing/PricingSettings.module.scss'), 'utf8')
+    const syncStyles = readFileSync(resolve(process.cwd(), 'src/components/usage/pricing/PricingSyncModal.module.scss'), 'utf8')
+    const recalcStyles = readFileSync(resolve(process.cwd(), 'src/components/usage/pricing/PricingRecalculationModal.module.scss'), 'utf8')
+
+    for (const css of [pricingStyles, syncStyles, recalcStyles]) {
+      expect(css).not.toMatch(/button\[aria-haspopup=['"]listbox['"]\]/)
+      expect(css).not.toMatch(/:global\(\.modal-/)
+      expect(css).not.toMatch(/:global\(\.btn\b/)
+    }
+    expect(syncStyles).not.toMatch(/\.toolbar\s+select\b/)
+    expect(recalcStyles).toMatch(/\.rangeEnd\s*\{[^}]*height:\s*var\(--keeper-control-height-md\);/)
   })
 })

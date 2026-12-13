@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import App from './App'
-import { notifyCPAMCEmbedReady } from './embed/cpamcEmbed'
+import { AppFooter } from './components/AppFooter'
+import { isCPAMCEmbed, notifyCPAMCEmbedReady } from './embed/cpamcEmbed'
 import { MIGRATION_IN_PROGRESS_EVENT, latestApiRequestSequence, type MigrationInProgressEventDetail } from './lib/api'
 import { getStartupStatus, type StartupStatus } from './lib/startup'
 import { StartupPage } from './pages/StartupPage'
@@ -71,5 +72,17 @@ export function StartupGate() {
     }
   }, [ready, retryKey])
 
-  return ready ? <App /> : <StartupPage status={status} connectionIssue={connectionIssue} onRetry={retry} />
+  if (ready) return <App />
+  if (status === null && !connectionIssue) {
+    // 首次启动状态探测未返回前渲染与 App 检查态一致的静默占位壳，避免服务已就绪时每次刷新闪现启动等待页。
+    return (
+      <div className="app-frame" data-embed={isCPAMCEmbed() ? 'cpamc' : undefined}>
+        <main className="app-main">
+          <div className="app-checking" aria-busy="true" />
+        </main>
+        <AppFooter loadVersion={false} />
+      </div>
+    )
+  }
+  return <StartupPage status={status} connectionIssue={connectionIssue} onRetry={retry} />
 }

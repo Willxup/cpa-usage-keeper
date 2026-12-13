@@ -1,3 +1,5 @@
+@use '../styles/mixins' as *;
+
 .shell {
   flex: 1;
   display: flex;
@@ -7,14 +9,32 @@
 }
 
 .frame { width: min(960px, 100%); }
-.header { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+// 顶栏与状态卡仅在 StartupPage 挂载时轻量错峰入场；2.5s 状态轮询原地更新不重播。
+.header {
+  @include section-enter(0, 8px, 240ms);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
 .brand { color: var(--text-primary); font-size: 20px; font-weight: 800; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .themes { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--border-color); border-radius: 999px; background: var(--bg-primary); }
 .themeButton { min-height: 32px; border: 0; border-radius: 999px; padding: 6px 10px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
 .themeButton[aria-pressed='true'] { color: var(--text-primary); background: var(--bg-secondary); }
 .themeButton:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-.card { width: min(620px, 100%); box-sizing: border-box; margin: clamp(48px, 11vh, 120px) auto 0; padding: clamp(24px, 5vw, 44px); border: 1px solid var(--border-color); border-radius: 28px; background: var(--bg-primary); box-shadow: var(--floating-shadow); }
+.card {
+  @include section-enter(1, 8px, 240ms);
+  width: min(620px, 100%);
+  box-sizing: border-box;
+  margin: clamp(48px, 11vh, 120px) auto 0;
+  padding: clamp(24px, 5vw, 44px);
+  border: 1px solid var(--border-color);
+  border-radius: 28px;
+  background: var(--bg-primary);
+  box-shadow: var(--floating-shadow);
+}
 .eyebrow { display: block; color: var(--primary-color); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .phase { display: inline-flex; align-items: center; gap: 9px; margin-top: 18px; color: var(--text-secondary); font-size: 13px; font-weight: 700; }
 .indicator { width: 9px; height: 9px; border-radius: 50%; background: var(--primary-color); }

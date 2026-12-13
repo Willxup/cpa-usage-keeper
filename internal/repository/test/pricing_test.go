@@ -1,6 +1,7 @@
 package test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -9,7 +10,23 @@ import (
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
 	"cpa-usage-keeper/internal/repository/dto"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
+	"gorm.io/plugin/dbresolver"
 )
+
+type sqlCaptureLogger struct {
+	gormlogger.Interface
+	queries []string
+}
+
+func (l *sqlCaptureLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
+	sql, _ := fc()
+	l.queries = append(l.queries, sql)
+	if l.Interface != nil {
+		l.Interface.Trace(ctx, begin, fc, err)
+	}
+}
 
 func TestListUsedModelsNormalizesDirtyModelValuesInMemory(t *testing.T) {
 	db := openTestDatabase(t)
@@ -55,6 +72,87 @@ func TestListUsedModelsReturnsDistinctSortedModels(t *testing.T) {
 	}
 	if len(modelsList) != 2 || modelsList[0] != "claude-haiku" || modelsList[1] != "claude-sonnet" {
 		t.Fatalf("unexpected models: %#v", modelsList)
+	}
+}
+
+func TestListUsedModelsExcludesFailedOnlyModelsAndUsesModelIndex(t *testing.T) {
+	db := openTestDatabase(t)
+
+	events := []entities.UsageEvent{
+		{EventKey: "failed-1", Model: "nonexistent-model", Failed: true, Timestamp: time.Unix(1, 0)},
+		{EventKey: "failed-2", Model: "nonexistent-model", Failed: true, Timestamp: time.Unix(2, 0)},
+		{EventKey: "failed-spaced", Model: " spaced-nonexistent ", Failed: true, Timestamp: time.Unix(3, 0)},
+		{EventKey: "mixed-fail", Model: "mixed-model", Failed: true, Timestamp: time.Unix(4, 0)},
+		{EventKey: "mixed-ok", Model: "mixed-model", Failed: false, Timestamp: time.Unix(5, 0)},
+		{EventKey: "spaced-mixed-fail", Model: "spaced-mixed", Failed: true, Timestamp: time.Unix(6, 0)},
+		{EventKey: "spaced-mixed-ok", Model: " spaced-mixed ", Failed: false, Timestamp: time.Unix(7, 0)},
+		{EventKey: "ok-only", Model: "succeeded-model", Failed: false, Timestamp: time.Unix(8, 0)},
+	}
+	if _, _, err := repository.InsertUsageEvents(db, events); err != nil {
+		t.Fatalf("insert usage events: %v", err)
+	}
+
+	capture := &sqlCaptureLogger{Interface: db.Logger}
+	got, err := repository.ListUsedModels(db.Session(&gorm.Session{Logger: capture}))
+	if err != nil {
+		t.Fatalf("ListUsedModels returned error: %v", err)
+	}
+	want := []string{"mixed-model", "spaced-mixed", "succeeded-model"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("expected models %#v, got %#v", want, got)
+	}
+
+	if len(capture.queries) == 0 {
+		t.Fatal("expected ListUsedModels SQL to be captured")
+	}
+	capturedSQL := capture.queries[len(capture.queries)-1]
+	type queryPlanRow struct {
+		Detail string `gorm:"column:detail"`
+	}
+	var planRows []queryPlanRow
+	if err := db.Raw("EXPLAIN QUERY PLAN " + capturedSQL).Scan(&planRows).Error; err != nil {
+		t.Fatalf("explain ListUsedModels query plan (%s): %v", capturedSQL, err)
+	}
+	var planDetails []string
+	for _, row := range planRows {
+		planDetails = append(planDetails, row.Detail)
+	}
+	joinedPlan := strings.Join(planDetails, "\n")
+	if !strings.Contains(joinedPlan, "USING COVERING INDEX idx_usage_events_model") {
+		t.Fatalf("expected candidate scan to use covering index idx_usage_events_model, got plan:\n%s", joinedPlan)
+	}
+	if !strings.Contains(joinedPlan, "SEARCH") || !strings.Contains(joinedPlan, "idx_usage_events_model (model=?)") {
+		t.Fatalf("expected succeeded check to probe idx_usage_events_model by model, got plan:\n%s", joinedPlan)
+	}
+
+	for _, chained := range []*gorm.DB{
+		db.Clauses(dbresolver.Read),
+		db.Clauses(dbresolver.Write),
+	} {
+		chainedGot, err := repository.ListUsedModels(chained)
+		if err != nil {
+			t.Fatalf("ListUsedModels on chained handle returned error: %v", err)
+		}
+		if !slices.Equal(chainedGot, want) {
+			t.Fatalf("expected chained handle models %#v, got %#v", want, chainedGot)
+		}
+	}
+
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&entities.UsageEvent{EventKey: "tx-ok", Model: "tx-model", Failed: false, Timestamp: time.Unix(9, 0)}).Error; err != nil {
+			return err
+		}
+		txGot, err := repository.ListUsedModels(tx)
+		if err != nil {
+			return err
+		}
+		wantWithTx := []string{"mixed-model", "spaced-mixed", "succeeded-model", "tx-model"}
+		if !slices.Equal(txGot, wantWithTx) {
+			t.Fatalf("expected transaction models %#v, got %#v", wantWithTx, txGot)
+		}
+		return gorm.ErrInvalidTransaction
+	}); err != gorm.ErrInvalidTransaction {
+		t.Fatalf("expected rollback sentinel error, got %v", err)
 	}
 }
 

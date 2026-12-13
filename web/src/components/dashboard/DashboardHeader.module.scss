@@ -24,13 +24,14 @@
 .backShort { display: none; }
 .identity { max-width: 220px; min-width: 0; margin-right: 8px; color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iconSelect { flex: 0 0 44px; width: 44px; height: 44px; }
-.iconSelect > button, .themeToggle, .more {
+.iconSelect .iconSelectTrigger, .themeToggle, .more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 44px;
   width: 44px;
   height: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -41,11 +42,11 @@
   font-weight: 600;
   cursor: pointer;
   box-shadow: none;
-  &:hover, &[aria-expanded='true'] { background: color-mix(in srgb, var(--bg-hover) 70%, transparent); }
+  &:hover:not(:disabled), &[aria-expanded='true'] { border-color: transparent; background: color-mix(in srgb, var(--bg-hover) 70%, transparent); box-shadow: none; }
   &:focus { outline: none; box-shadow: none; }
-  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; box-shadow: none; }
 }
-.iconSelect > button > span, .themeToggle > span { display: inline-flex; align-items: center; justify-content: center; }
+.iconSelect .iconSelectTrigger > span, .themeToggle > span { display: inline-flex; align-items: center; justify-content: center; }
 .iconSelect svg, .themeToggle svg { display: block; }
 .more { position: relative; }
 .updateDot { display: inline-block; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--danger-color); }

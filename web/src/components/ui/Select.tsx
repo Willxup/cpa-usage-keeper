@@ -15,6 +15,9 @@ import { IconChevronDown } from './icons';
 import { MenuScrollArea } from './MenuScrollArea';
 import styles from './Select.module.scss';
 
+export type SelectSize = 'sm' | 'md' | 'lg';
+export type SelectVariant = 'default' | 'subtle' | 'ghost';
+
 export interface SelectOption {
   value: string;
   label: string;
@@ -24,7 +27,7 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-interface SelectProps {
+export interface SelectProps {
   value: string;
   options: ReadonlyArray<SelectOption>;
   onChange: (value: string) => void;
@@ -32,7 +35,10 @@ interface SelectProps {
   selectedOption?: SelectOption;
   placeholder?: string;
   className?: string;
+  triggerClassName?: string;
   dropdownClassName?: string;
+  size?: SelectSize;
+  variant?: SelectVariant;
   disabled?: boolean;
   ariaLabel?: string;
   ariaInvalid?: boolean;
@@ -53,7 +59,18 @@ interface SelectProps {
 const VIEWPORT_MARGIN = 8;
 const DROPDOWN_OFFSET = 8;
 const DROPDOWN_MAX_HEIGHT = 240;
-const DROPDOWN_Z_INDEX = 2010;
+
+const SIZE_CLASS_MAP: Record<SelectSize, string> = {
+  sm: styles.sizeSm,
+  md: styles.sizeMd,
+  lg: styles.sizeLg,
+};
+
+const VARIANT_CLASS_MAP: Record<SelectVariant, string> = {
+  default: styles.variantDefault,
+  subtle: styles.variantSubtle,
+  ghost: styles.variantGhost,
+};
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -102,8 +119,7 @@ const resolveDropdownStyle = (rect: DOMRect, dropdownMinWidth?: number, touch = 
         top: window.scrollY + rect.bottom + DROPDOWN_OFFSET,
         left: window.scrollX + left,
         width,
-        maxHeight,
-        zIndex: DROPDOWN_Z_INDEX
+        maxHeight
       }
     : {
         position: 'absolute',
@@ -111,8 +127,7 @@ const resolveDropdownStyle = (rect: DOMRect, dropdownMinWidth?: number, touch = 
         transform: 'translateY(-100%)',
         left: window.scrollX + left,
         width,
-        maxHeight,
-        zIndex: DROPDOWN_Z_INDEX
+        maxHeight
       };
 };
 
@@ -124,7 +139,10 @@ export function Select({
   selectedOption,
   placeholder,
   className,
+  triggerClassName,
   dropdownClassName,
+  size = 'md',
+  variant = 'default',
   disabled = false,
   ariaLabel,
   ariaInvalid,
@@ -351,11 +369,17 @@ export function Select({
     );
   });
 
+  const sizeClass = SIZE_CLASS_MAP[size];
+  const variantClass = VARIANT_CLASS_MAP[variant];
+  const triggerClasses = [styles.trigger, sizeClass, variantClass, triggerClassName].filter(Boolean).join(' ');
+  const desktopSearchClasses = [styles.trigger, sizeClass, variantClass, styles.searchInput, triggerClassName].filter(Boolean).join(' ');
+  const touchSearchClasses = [styles.trigger, styles.searchInput, styles.touchSearchInput].join(' ');
+
   const searchField = search ? (
     <input
       ref={searchInputRef}
       id={touchSearch ? `${selectId}-search` : selectId}
-      className={`${styles.trigger} ${styles.searchInput} ${touchSearch ? styles.touchSearchInput : ''}`}
+      className={touchSearch ? touchSearchClasses : desktopSearchClasses}
       type="text"
       role="combobox"
       {...dataAttributes}
@@ -400,10 +424,16 @@ export function Select({
             id={searchable ? undefined : listboxId}
             role={searchable ? undefined : 'listbox'}
             aria-label={searchable ? undefined : ariaLabel}
+            aria-labelledby={searchable || ariaLabel ? undefined : ariaLabelledBy}
             style={dropdownStyle}
           >
             {touchSearch && <div className={styles.touchSearchField}>{searchField}</div>}
-            <MenuScrollArea id={searchable ? listboxId : undefined} role={searchable ? 'listbox' : undefined} ariaLabel={searchable ? ariaLabel : undefined}>
+            <MenuScrollArea
+              id={searchable ? listboxId : undefined}
+              role={searchable ? 'listbox' : undefined}
+              ariaLabel={searchable ? ariaLabel : undefined}
+              ariaLabelledBy={searchable && !ariaLabel ? ariaLabelledBy : undefined}
+            >
               {optionButtons}
             </MenuScrollArea>
             {search && visibleOptions.length === 0 ? <div role="status" className={styles.noResults}>{search.noResultsText}</div> : null}
@@ -428,7 +458,7 @@ export function Select({
           ref={triggerRef}
           id={selectId}
           type="button"
-          className={styles.trigger}
+          className={triggerClasses}
           onClick={disabled ? undefined : () => isOpen ? setOpen(false) : openDropdown()}
           onKeyDown={handleKeyDown}
           aria-haspopup="listbox"

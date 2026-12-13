@@ -20,9 +20,9 @@ func TestOpenDatabaseUsesPinnedSQLiteVersion(t *testing.T) {
 		t.Fatalf("read sqlite version: %v", err)
 	}
 
-	// 断言：v1.14.48 固定内嵌 SQLite 3.53.3，防止依赖解析意外回退到旧 WAL bug 版本。
-	if version != "3.53.3" {
-		t.Fatalf("expected SQLite 3.53.3 from go-sqlite3 v1.14.48, got %q", version)
+	// 断言：v1.14.53 内嵌 SQLite 3.54.1，防止构建意外使用旧版 SQLite。
+	if version != "3.54.1" {
+		t.Fatalf("expected SQLite 3.54.1 from go-sqlite3 v1.14.53, got %q", version)
 	}
 }
 

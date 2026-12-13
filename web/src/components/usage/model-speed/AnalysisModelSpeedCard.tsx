@@ -15,7 +15,6 @@ import { useModelSpeedSelection } from './modelSpeedSelection';
 import { MODEL_SPEED_ANIMATION_MS, useModelSpeedAnimation, type ModelSpeedRefreshSignal } from './modelSpeedAnimation';
 import { formatBucketLabels } from '../analysis/analysisTimeLabels';
 import { useAnalysisHighlight } from '../analysis/analysisRanking';
-import panelStyles from '../analysis/AnalysisPanel.module.scss';
 import styles from './ModelSpeedChart.module.scss';
 
 type SpeedPoint = { x: number; y: number | null };
@@ -210,15 +209,15 @@ export function AnalysisModelSpeedCard({ speed: response, granularity = 'hourly'
   })) : [];
   const legendItems = selected.map((model) => ({ model, color: colorAt(colors[model], isDark), mean: modelSpeedCombinedMean(models.get(model)?.samples ?? []) }));
 
-  return <section className={`${panelStyles.analysisCard} ${styles.card} keeper-card-surface`} data-analysis-model-speed>
+  return <section className={`${styles.analysisCard} ${styles.card} keeper-card-surface`} data-analysis-model-speed>
     <div className={`${styles.header} keeper-card-heading`}>
       <div><h2 className="keeper-card-title">{t('usage_stats.analysis_model_speed_title')}</h2></div>
       <ModelSpeedPicker candidates={candidates} selected={selected} onChange={choose} onReset={reset} disabled={initialLoading} onOpenChange={changePickerOpen} />
     </div>
     <div className={styles.body}>
-      {initialLoading ? <div className={`${panelStyles.emptyState} ${styles.empty}`}>{t('common.loading')}</div>
-        : selected.length === 0 ? <div className={`${panelStyles.emptyState} ${styles.empty}`}>{t(candidates.length === 0 ? 'usage_stats.no_data' : 'usage_stats.model_speed_empty_selection')}</div>
-        : speed.buckets.length === 0 ? <div className={`${panelStyles.emptyState} ${styles.empty}`}>{t('usage_stats.no_data')}</div>
+      {initialLoading ? <div className={styles.emptyState}>{t('common.loading')}</div>
+        : selected.length === 0 ? <div className={styles.emptyState}>{t(candidates.length === 0 ? 'usage_stats.no_data' : 'usage_stats.model_speed_empty_selection')}</div>
+        : speed.buckets.length === 0 ? <div className={styles.emptyState}>{t('usage_stats.no_data')}</div>
         : <div className={styles.chart} onPointerDown={(event) => { touchInput.current = event.pointerType === 'touch'; }}
           onPointerMove={(event) => { if (event.pointerType === 'mouse') touchInput.current = false; }}>
           <Scatter data={chartData} options={chartOptions} plugins={[plugin]} />

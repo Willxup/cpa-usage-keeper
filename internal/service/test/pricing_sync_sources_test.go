@@ -56,6 +56,36 @@ func TestPricingSyncLiteLLMUsesSharedMatchingAndZeroCacheDefaults(t *testing.T) 
 	}
 }
 
+func TestPricingSyncExcludesUntrustedProviders(t *testing.T) {
+	for _, source := range []string{"models-dev", "litellm"} {
+		t.Run(source, func(t *testing.T) {
+			// 可信对照项保留各目录的展示名称；另一个模型仅有中转、套餐及本地报价。
+			wantProvider := "Vercel AI Gateway"
+			entries := []string{`"vercel":{"name":"Vercel AI Gateway","models":{"trusted-model":{"cost":{"input":1,"output":2}}}}`}
+			if source == "litellm" {
+				wantProvider = "vercel"
+				entries[0] = `"vercel_ai_gateway/trusted-model":{"litellm_provider":"vercel_ai_gateway","mode":"chat","input_cost_per_token":1e-6,"output_cost_per_token":2e-6}`
+			}
+			for _, tc := range []struct{ id, cost string }{
+				{"kyma", "2"}, {"aihubmix", "2"}, {"abacus", "2"}, {"302ai", "2"}, {"fireworks_ai", "2"},
+				{"kimi-code-plan-cn", "0"}, {"minimax-coding-plan", "2"}, {"github-copilot", "0"},
+				{"ollama", "0"}, {"amd", "0"}, {"lmstudio", "0"},
+			} {
+				if source == "models-dev" {
+					entries = append(entries, fmt.Sprintf(`%q:{"models":{"minimax-m3":{"cost":{"input":%s,"output":%s}}}}`, tc.id, tc.cost, tc.cost))
+				} else {
+					entries = append(entries, fmt.Sprintf(`%q:{"litellm_provider":%q,"mode":"chat","input_cost_per_token":%se-6,"output_cost_per_token":%se-6}`, tc.id+"/minimax-m3", tc.id, tc.cost, tc.cost))
+				}
+			}
+			preview := previewReviewCatalog(t, source, "{"+strings.Join(entries, ",")+"}", "trusted-model", "minimax-m3")
+			if len(preview.UnmatchedModels) != 1 || preview.UnmatchedModels[0] != "minimax-m3" || len(preview.Matches) != 1 ||
+				preview.Matches[0].Model != "trusted-model" || preview.Matches[0].Provider != wantProvider || math.Abs(preview.Matches[0].BasePrices.Input-1) > 1e-10 {
+				t.Fatalf("expected only %s pricing: %+v", wantProvider, preview)
+			}
+		})
+	}
+}
+
 func TestPricingSyncLiteLLMCacheHitPriceFallback(t *testing.T) {
 	for _, tc := range []struct {
 		name, fields string

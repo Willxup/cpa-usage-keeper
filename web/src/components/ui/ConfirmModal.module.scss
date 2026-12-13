@@ -1,0 +1,9 @@
+.description {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.description + * {
+  margin-top: 12px;
+}

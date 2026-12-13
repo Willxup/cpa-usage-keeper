@@ -2,18 +2,11 @@
 @use '../../styles/mixins' as *;
 
 .pageShell {
-  --keeper-page-padding-top: 21px;
-  --keeper-page-padding-x: 24px;
-  --keeper-page-frame-gap: 12px;
   min-height: 100svh;
   display: flex;
   flex-direction: column;
   background: var(--bg-secondary);
   padding: var(--keeper-page-padding-top, 21px) var(--keeper-page-padding-x, 24px) var(--keeper-page-padding-bottom, 48px);
-
-  @include mobile {
-    padding: 21px 20px 48px;
-  }
 }
 
 .pageFrame {
@@ -23,13 +16,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--keeper-page-frame-gap, 12px);
-}
-
-.loadingOverlaySpinner {
-  border-width: 2px;
-  border-color: rgba($primary-color, 0.25);
-  border-top-color: var(--primary-color);
-  box-shadow: 0 0 10px rgba($primary-color, 0.25);
 }
 
 .contentColumn {
@@ -53,39 +39,6 @@
 
 .container > :last-child {
   flex: 1 0 auto;
-}
-
-.errorBox {
-  padding: 10px;
-  background-color: rgba($error-color, 0.1);
-  border: 1px solid var(--error-color);
-  border-radius: $radius-sm;
-  color: var(--error-color);
-  font-size: 12px;
-}
-
-.errorBoxWithAction {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.errorRetryButton {
-  flex: 0 0 auto;
-  border: 0;
-  border-radius: 999px;
-  padding: 6px 10px;
-  background: color-mix(in srgb, var(--danger-color) 14%, var(--bg-primary));
-  color: inherit;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 2px;
-  }
 }
 
 .loadingOverlay {
@@ -112,10 +65,59 @@
   box-shadow: var(--shadow-lg);
 }
 
+.loadingOverlaySpinner {
+  border-width: 2px;
+  border-color: rgba($primary-color, 0.25);
+  border-top-color: var(--primary-color);
+  box-shadow: 0 0 10px rgba($primary-color, 0.25);
+}
+
 .loadingOverlayText {
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 600;
 }
 
-@media (max-width: 360px) { .pageShell { padding-inline: 16px; } }
+.standalone {
+  --keeper-page-padding-top: 21px;
+  --keeper-page-padding-x: 24px;
+  --keeper-page-frame-gap: 12px;
+  background: var(--bg-secondary);
+  padding: var(--keeper-page-padding-top, 21px) var(--keeper-page-padding-x, 24px) var(--keeper-page-padding-bottom, 48px);
+
+  .pageFrame {
+    gap: var(--keeper-page-frame-gap, 12px);
+  }
+
+  .container {
+    padding-top: 0;
+  }
+
+  @include mobile {
+    padding: 21px 20px 48px;
+  }
+
+  @media (max-width: 360px) {
+    padding-inline: 16px;
+  }
+}
+
+.embedded {
+  background:
+    radial-gradient(1200px 520px at 12% -8%, rgba($primary-color, 0.12), transparent 58%),
+    radial-gradient(880px 480px at 100% 0%, rgba(0, 0, 0, 0.06), transparent 52%),
+    var(--bg-secondary);
+  padding: var(--keeper-page-padding-top, 28px) var(--keeper-page-padding-x, 20px) var(--keeper-page-padding-bottom, 48px);
+
+  .pageFrame {
+    gap: var(--keeper-page-frame-gap, 18px);
+  }
+
+  .container {
+    padding-top: 8px;
+  }
+
+  @include mobile {
+    padding: 18px 12px 32px;
+  }
+}

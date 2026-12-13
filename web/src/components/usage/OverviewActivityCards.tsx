@@ -1,7 +1,7 @@
 import type { UsageActivityResponse } from '@/lib/types';
 import { ServiceHealthCard } from './ServiceHealthCard';
 import { TokenActivityCard } from './TokenActivityCard';
-import styles from '@/pages/UsagePage.module.scss';
+import styles from './OverviewActivity.module.scss';
 
 export interface OverviewActivityCardsProps {
   activity: UsageActivityResponse | null;

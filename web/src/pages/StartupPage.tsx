@@ -80,7 +80,7 @@ export function StartupPage({ status, connectionIssue, onRetry }: StartupPagePro
                 <p className={styles.nextStep}>{t('startup.failed_rollback')}</p>
               </>}
               {connectionIssue && <p className={styles.connection} role="alert">{t('startup.connection_issue')}</p>}
-              {(phase === 'failed' || connectionIssue) && <Button type="button" variant="secondary" onClick={onRetry}>
+              {(phase === 'failed' || connectionIssue) && <Button type="button" variant="secondary" size="md" onClick={onRetry}>
                 {t('startup.check_again')}
               </Button>}
             </div>

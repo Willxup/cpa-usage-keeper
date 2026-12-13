@@ -7,7 +7,7 @@ import { Modal } from '@/components/ui/Modal'
 import { IconCheck, IconChevronDown, IconCopy } from '@/components/ui/icons'
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
 import type { UsageEventRequestLogResponse } from '@/lib/types'
-import styles from '@/pages/UsagePage.module.scss'
+import styles from './RequestEvents.module.scss'
 
 const REQUEST_LOG_VIRTUAL_LINE_HEIGHT = 18
 const REQUEST_LOG_VIRTUAL_OVERSCAN = 8
@@ -259,6 +259,9 @@ export function RequestEventLogModal({
       onClose={handleClose}
       width={tooLarge ? 360 : 920}
       className={tooLarge ? styles.requestEventsLargeLogModal : undefined}
+      headerClassName={tooLarge ? styles.requestEventsLargeLogModalHeader : undefined}
+      bodyClassName={tooLarge ? styles.requestEventsLargeLogModalBody : undefined}
+      footerClassName={tooLarge ? styles.requestEventsLargeLogModalFooter : undefined}
       footer={
         tooLarge ? (
           <>

@@ -15,7 +15,7 @@ jobs:
 
   docker:
     needs: release-policy
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
