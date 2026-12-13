@@ -318,6 +318,48 @@ export interface UsageEvent {
   pricing_style?: PricingStyle
 }
 
+export interface UsageSessionSource {
+  id: string
+  source: string
+  source_type: string
+  total_tokens: number
+  record_count: number
+}
+
+export interface UsageSessionModel {
+  model: string
+  model_alias?: string
+  total_tokens: number
+  record_count: number
+}
+
+export interface UsageSession {
+  id: string
+  root_session_id: string
+  last_activity: string
+  api_key: string
+  client: { id: string; name: string } | null
+  total_count: number
+  success_count: number
+  failed_count: number
+  latency_avg_ms: number | null
+  ttft_avg_ms: number | null
+  tokens: UsageEventTokens
+  cache_read_rate: number | null
+  known_cost_usd: number
+  unpriced_count: number
+  sources: UsageSessionSource[]
+  models: UsageSessionModel[]
+}
+
+export interface UsageSessionsResponse {
+  sessions: UsageSession[]
+  total_count: number
+  has_more: boolean
+  next_cursor?: string
+  data_time: string
+}
+
 export interface UsageSourceFilterOption {
   value: string
   label: string

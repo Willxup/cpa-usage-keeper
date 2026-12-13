@@ -50,6 +50,7 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 		{"analysis", http.MethodGet, "/usage/analysis", admin},
 		{"identity models", http.MethodGet, "/usage/identities/1/models", admin},
 		{"events", http.MethodGet, "/usage/events", admin},
+		{"sessions", http.MethodGet, "/usage/sessions", admin},
 		{"CSV export", http.MethodGet, "/usage/events/export?format=csv", admin},
 		{"JSON export", http.MethodGet, "/usage/events/export?format=json", admin},
 		{"quota history", http.MethodGet, "/quota/history/auth-1", admin},
