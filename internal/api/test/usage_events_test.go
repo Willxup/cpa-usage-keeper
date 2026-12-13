@@ -1111,6 +1111,27 @@ func TestUsageEventsMarksDeletedFromAuthIndexIdentityMatch(t *testing.T) {
 	}
 }
 
+func TestUsageEventsPreservesSourceTypeAndDeletedMarkerForDeletedIdentities(t *testing.T) {
+	provider := &usageEventsStub{events: []servicedto.UsageEventRecord{{
+		ID: 47, Timestamp: time.Date(2026, 4, 22, 11, 0, 0, 0, time.UTC),
+		Model: "gemini-4", AuthType: "oauth", Provider: "antigravity", Source: "raw@example.com", AuthIndex: "deleted-cred",
+	}}}
+	alias := "Gemini Ultra Lite"
+	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: usageIdentitiesStub{items: []entities.UsageIdentity{{
+		ID: 15, Name: "raw@example.com", Alias: &alias, AuthType: entities.UsageIdentityAuthTypeCredential, AuthTypeName: "oauth", Identity: "deleted-cred", Type: "antigravity", IsDeleted: true,
+	}}}})
+	resp := serveAPIGet(router, "/api/v1/usage/events?range=24h")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.Code, resp.Body.String())
+	}
+	body := resp.Body.String()
+	for _, want := range []string{`"source":"Gemini Ultra Lite"`, `"source_type":"antigravity"`, `"isDelete":true`} {
+		if !contains(body, want) {
+			t.Fatalf("expected %s in deleted identity event payload, got %s", want, body)
+		}
+	}
+}
+
 func TestUsageEventsKeepsFallbackSourceWhenAuthIndexIsMissing(t *testing.T) {
 	provider := &usageEventsStub{events: []servicedto.UsageEventRecord{{
 		ID:        43,

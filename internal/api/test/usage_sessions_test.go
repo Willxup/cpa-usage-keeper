@@ -39,6 +39,7 @@ func sessionAPISetup(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	usage := service.NewUsageService(db, pricing.NewCatalog(pricing.EmptySnapshot()))
 	router := keeperapi.NewRouter(nil, nil, usage, nil, keeperapi.AuthConfig{}, nil, "", keeperapi.OptionalProviders{CPAAPIKeys: keys, UsageIdentity: usageIdentitiesStub{items: []entities.UsageIdentity{
 		{Identity: "identity-1", AuthType: entities.UsageIdentityAuthTypeCredential, Name: "Friendly credential", Type: "claude"},
+		{Identity: "retired-antigravity", AuthType: entities.UsageIdentityAuthTypeCredential, Name: "Retired Antigravity", Type: "antigravity", IsDeleted: true},
 	}}})
 	return router, db, fmt.Sprint(key.ID)
 }
@@ -47,6 +48,38 @@ func recentSessionTestDay() (time.Time, string) {
 	now := timeutil.NormalizeStorageTime(time.Now()).AddDate(0, 0, -5)
 	noon := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
 	return noon, noon.Format("2006-01-02")
+}
+
+func TestUsageSessionsAPIPreservesBrandTypeForDeletedAndOAuthSources(t *testing.T) {
+	router, db, keyID := sessionAPISetup(t)
+	at, day := recentSessionTestDay()
+	root := "root-icons"
+	events := []entities.UsageEvent{
+		{APIGroupKey: "sk-private-session-caller", SessionID: root, Timestamp: at, AuthType: "oauth", AuthIndex: "retired-antigravity", Provider: "antigravity", Source: "raw@example.com", Model: "gemini-3", TotalTokens: 200, CostUSD: new(0.1), CostAvailable: new(true)},
+		{APIGroupKey: "sk-private-session-caller", SessionID: "child-oauth", ParentSessionID: &root, Timestamp: at.Add(time.Minute), AuthType: "oauth", AuthIndex: "unindexed-codex", Provider: "codex", Source: "user@example.com", Model: "gpt-5", TotalTokens: 100, CostUSD: new(0.1), CostAvailable: new(true)},
+	}
+	if err := db.Create(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	resp := serveAPIGet(router, fmt.Sprintf("/api/v1/usage/sessions?range=custom&unit=day&start=%s&end=%s&api_key_id=%s", day, day, keyID))
+	if resp.Code != 200 {
+		t.Fatalf("%d: %s", resp.Code, resp.Body.String())
+	}
+	var payload struct {
+		Sessions []struct {
+			Sources []struct {
+				Source     string `json:"source"`
+				SourceType string `json:"source_type"`
+			} `json:"sources"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	sources := payload.Sessions[0].Sources
+	if len(sources) != 2 || sources[0].Source != "Retired Antigravity" || sources[0].SourceType != "antigravity" || sources[1].Source != "user@example.com" || sources[1].SourceType != "codex" {
+		t.Fatalf("expected historical/oauth brand types preserved, got %+v", sources)
+	}
 }
 
 func TestUsageSessionsAPICompleteRowsAndContinuation(t *testing.T) {

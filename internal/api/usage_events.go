@@ -230,12 +230,11 @@ func registerUsageEventsRoute(
 			}
 		}
 
-		identities, err := loadUsageResolutionData(c, usageIdentityProvider)
+		resolver, err := loadUsageIdentityResolver(c.Request.Context(), usageIdentityProvider)
 		if err != nil {
 			writeInternalError(c, "load usage resolution data failed", err)
 			return
 		}
-		resolver := newUsageIdentityResolver(identities)
 		apiKeyInfos, err := loadCPAAPIKeyInfos(c, cpaAPIKeyProvider)
 		if err != nil {
 			return
@@ -345,12 +344,11 @@ func registerUsageEventsRoute(
 		filter.PageSize = 0
 		filter.Offset = 0
 
-		identities, err := loadUsageResolutionData(c, usageIdentityProvider)
+		resolver, err := loadUsageIdentityResolver(c.Request.Context(), usageIdentityProvider)
 		if err != nil {
 			writeInternalError(c, "load usage resolution data failed", err)
 			return
 		}
-		resolver := newUsageIdentityResolver(identities)
 		apiKeyInfos, err := loadCPAAPIKeyInfos(c, cpaAPIKeyProvider)
 		if err != nil {
 			return
@@ -534,7 +532,7 @@ func buildUsageEventsPayload(rows []servicedto.UsageEventRecord, resolver usageI
 			ExecutorType:         strings.TrimSpace(row.ExecutorType),
 			Endpoint:             strings.TrimSpace(row.Endpoint),
 			Source:               source,
-			SourceType:           identity.Type,
+			SourceType:           usageEventSourceType(row.AuthType, row.Provider, identity),
 			AuthIndex:            row.AuthIndex,
 			RequestID:            strings.TrimSpace(row.RequestID),
 			IsDelete:             isDelete,
@@ -614,7 +612,7 @@ func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usag
 		APIKey:               usageEventAPIKeyLabel(row.APIGroupKey, apiKeyInfos),
 		CPAAPIKeyID:          usageEventCPAAPIKeyID(row.APIGroupKey, apiKeyInfos),
 		Source:               source,
-		SourceType:           identity.Type,
+		SourceType:           usageEventSourceType(row.AuthType, row.Provider, identity),
 		AuthIndex:            strings.TrimSpace(row.AuthIndex),
 		IsIdentityDeleted:    isIdentityDeleted,
 		Model:                row.Model,
@@ -969,7 +967,7 @@ func usageEventCPAAPIKeyID(apiGroupKey string, apiKeyInfos map[string]analysisAP
 
 func usageEventPublicSource(row servicedto.UsageEventRecord, identity resolvedUsageIdentity, matched bool) (string, bool) {
 	if matched {
-		return identity.DisplayName, false
+		return identity.DisplayName, identity.IsDeleted
 	}
 	isDelete := strings.TrimSpace(row.AuthIndex) != ""
 	switch strings.TrimSpace(row.AuthType) {
@@ -980,6 +978,16 @@ func usageEventPublicSource(row servicedto.UsageEventRecord, identity resolvedUs
 	default:
 		return strings.TrimSpace(row.Provider), isDelete
 	}
+}
+
+func usageEventSourceType(authType, provider string, identity resolvedUsageIdentity) string {
+	if identity.Type != "" {
+		return identity.Type
+	}
+	if strings.EqualFold(strings.TrimSpace(authType), "oauth") {
+		return strings.TrimSpace(provider)
+	}
+	return ""
 }
 
 func loadUsageEventModelFilterOptions(c *gin.Context, usageProvider service.UsageProvider) ([]string, error) {

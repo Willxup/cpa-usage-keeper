@@ -131,7 +131,7 @@ func registerUsageSessionsRoute(router gin.IRoutes, usage service.UsageProvider,
 			writeInternalError(c, "list usage sessions failed", err)
 			return
 		}
-		resolution, err := loadUsageResolutionData(c, identities)
+		resolver, err := loadUsageIdentityResolver(c.Request.Context(), identities)
 		if err != nil {
 			writeInternalError(c, "load usage resolution data failed", err)
 			return
@@ -140,7 +140,6 @@ func registerUsageSessionsRoute(router gin.IRoutes, usage service.UsageProvider,
 		if err != nil {
 			return
 		}
-		resolver := newUsageIdentityResolver(resolution)
 		response := usageSessionsResponse{Sessions: make([]usageSessionPayload, 0, len(page.Sessions)), TotalCount: page.TotalCount, HasMore: page.HasMore, DataTime: timeutil.FormatStorageTime(time.Now())}
 		if filter.AfterTimestamp != nil {
 			response.TotalCount = cursor.Total
@@ -153,7 +152,8 @@ func registerUsageSessionsRoute(router gin.IRoutes, usage service.UsageProvider,
 			for _, source := range row.Sources {
 				identity, matched := resolver.resolveByAuthIndex(source.AuthIndex)
 				name, _ := usageEventPublicSource(servicedto.UsageEventRecord{AuthType: source.AuthType, AuthIndex: source.AuthIndex, Provider: source.Provider, Source: source.Source}, identity, matched)
-				item.Sources = append(item.Sources, usageSessionSourcePayload{ID: usageSessionOpaqueID(source.IdentityKey), Source: name, SourceType: identity.Type, TotalTokens: source.TotalTokens, RecordCount: source.RecordCount})
+				sourceType := usageEventSourceType(source.AuthType, source.Provider, identity)
+				item.Sources = append(item.Sources, usageSessionSourcePayload{ID: usageSessionOpaqueID(source.IdentityKey), Source: name, SourceType: sourceType, TotalTokens: source.TotalTokens, RecordCount: source.RecordCount})
 			}
 			for _, model := range row.Models {
 				item.Models = append(item.Models, usageSessionModelPayload{Model: model.Model, ModelAlias: model.ModelAlias, TotalTokens: model.TotalTokens, RecordCount: model.RecordCount})

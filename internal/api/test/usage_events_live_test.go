@@ -378,6 +378,11 @@ type failingLiveIdentityProvider struct {
 	calls atomic.Int32
 }
 
+func (p *failingLiveIdentityProvider) ListUsageIdentities(context.Context) ([]entities.UsageIdentity, error) {
+	p.calls.Add(1)
+	return nil, errors.New("identity lookup failed")
+}
+
 func (p *failingLiveIdentityProvider) ListActiveUsageIdentities(context.Context) ([]entities.UsageIdentity, error) {
 	p.calls.Add(1)
 	return nil, errors.New("identity lookup failed")
@@ -422,6 +427,13 @@ type blockingLiveIdentityProvider struct {
 	service.UsageIdentityProvider
 	started  chan struct{}
 	canceled chan error
+}
+
+func (p *blockingLiveIdentityProvider) ListUsageIdentities(ctx context.Context) ([]entities.UsageIdentity, error) {
+	close(p.started)
+	<-ctx.Done()
+	p.canceled <- ctx.Err()
+	return nil, ctx.Err()
 }
 
 func (p *blockingLiveIdentityProvider) ListActiveUsageIdentities(ctx context.Context) ([]entities.UsageIdentity, error) {
