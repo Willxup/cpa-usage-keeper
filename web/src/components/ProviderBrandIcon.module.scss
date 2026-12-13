@@ -92,6 +92,28 @@
   background: #000;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='opencode'],
+.providerBrandIconAvatar[data-provider-brand-icon='roocode'],
+.providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'] {
+  --provider-brand-icon-avatar-scale: 0.75;
+  background: #000;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='cline'] {
+  --provider-brand-icon-avatar-scale: 0.6;
+  background: #323b43;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='pi'] {
+  --provider-brand-icon-avatar-scale: 0.65;
+  background: #000;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='opencode'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='cline'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='roocode'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='pi'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='claude'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='deepseek'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='devin'] .providerBrandIconAsset,

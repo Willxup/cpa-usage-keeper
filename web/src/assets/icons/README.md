@@ -12,3 +12,22 @@ The following SVG additions are vendored from [Lobe Icons](https://github.com/lo
 Avatar values follow upstream `src/{DeepSeek,Muse,Qwen,ZAI}/style.ts`. `ProviderBrandIcon.module.scss` applies the shared circular container, background, scale, and white foreground inversion. The Muse SVG replaces `currentColor` with upstream `AVATAR_COLOR` (`#0082FB`) because external SVG images cannot inherit the surrounding text color. The other three SVGs are unchanged.
 
 Muse is the Meta Muse model family, distinct from the existing generic Meta icon. GLM model entries use the Z.ai brand icon.
+
+## Session clients
+
+The following unchanged SVGs are vendored from Lobe Icons revision
+[`34270bc208d7122778dc00b30bd460f97ea03216`](https://github.com/lobehub/lobe-icons/tree/34270bc208d7122778dc00b30bd460f97ea03216), under the same included MIT license:
+
+| Local asset | Upstream path | Avatar background / foreground / scale |
+| --- | --- | --- |
+| `opencode.svg` | `packages/static-svg/icons/opencode.svg` | black / white / `0.75` |
+| `cline.svg` | `packages/static-svg/icons/cline.svg` | `#323B43` / white / `0.6` |
+| `roocode.svg` | `packages/static-svg/icons/roocode.svg` | black / white / `0.75` |
+| `pi.svg` | `packages/static-svg/icons/pi.svg` | black / white / `0.65` |
+| `githubcopilot.svg` | `packages/static-svg/icons/githubcopilot.svg` | black / white / `0.75` |
+
+Avatar values follow upstream `src/{OpenCode,Cline,RooCode,Pi,GithubCopilot}/style.ts`.
+Upstream Pi metadata identifies **Pi Agent / https://pi.dev**; GithubCopilot identifies
+GitHub Copilot, not Microsoft Copilot. DeepSeek Harness reuses the existing DeepSeek
+brand. Zed has no matching resource in this pinned Lobe tree and uses Keeper's generic
+branch icon while retaining its recognized client name. No external icon library is installed.
