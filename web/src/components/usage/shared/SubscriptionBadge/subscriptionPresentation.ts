@@ -81,6 +81,11 @@ const PLUGIN_PLANS = new Map<string, Map<string, SubscriptionBadgeModel>>([
     ['personal_ultra', { kind: 'codex-pro50x', fallbackLabel: 'Ultra' }],
     ['enterprise', { kind: 'codex-team', fallbackLabel: 'Enterprise' }],
   ])],
+  ['trae', new Map<string, SubscriptionBadgeModel>([
+    ['free', { kind: 'codex-free', fallbackLabel: 'Free' }],
+    ['pro', { kind: 'codex-pro10x', fallbackLabel: 'Pro' }],
+    ['credits', { kind: 'neutral', fallbackLabel: 'Credits' }],
+  ])],
   ['workbuddy', new Map<string, SubscriptionBadgeModel>([
     ['free plan', { kind: 'codex-free', fallbackLabel: 'Free' }],
     ['paid plan', { kind: 'codex-plus', fallbackLabel: 'Paid' }],
