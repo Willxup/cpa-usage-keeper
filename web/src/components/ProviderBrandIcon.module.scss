@@ -92,6 +92,7 @@
   background: #000;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='cdpa'],
 .providerBrandIconAvatar[data-provider-brand-icon='opencode'],
 .providerBrandIconAvatar[data-provider-brand-icon='roocode'],
 .providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'] {
@@ -119,6 +120,7 @@
   background: radial-gradient(66.67% 66.67% at 87.5% 102.08%, #2ea99d 0%, #6c4dff 100%);
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='cdpa'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='opencode'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='cline'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='codebuddy'] .providerBrandIconAsset,
@@ -152,6 +154,7 @@
   box-shadow: none;
 }
 
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='cdpa'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='devin'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='kimi'],

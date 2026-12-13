@@ -9,6 +9,9 @@ import (
 
 func TestUsageClientExplicitUserAgents(t *testing.T) {
 	for _, tc := range []struct{ ua, id, name string }{
+		{"CodingProfessionalAgent/1.0.0", "cdpa", "Coding Professional Agent"},
+		{"CodingProfessionalAgent/dev", "cdpa", "Coding Professional Agent"},
+		{"cdpa/1.0.0", "cdpa", "Coding Professional Agent"},
 		{"claude-cli/2.1.0 (external, cli)", "claude-code", "Claude Code"},
 		{"claude-cli/2.1.141 (external, sdk-cli)", "claude-code", "Claude Code"},
 		{"claude-code/1.0.0", "claude-code", "Claude Code"},
@@ -62,7 +65,7 @@ func TestUsageClientExplicitUserAgents(t *testing.T) {
 }
 
 func TestUsageClientDoesNotGuessSDKsOrProductMentions(t *testing.T) {
-	for _, ua := range []string{"", "OpenAI/JS 6.0", "OpenAI/Python 2.0", "Anthropic/JS 0.60", "Fn/JS", "axios/1", "node", "python-httpx/0.28", "connect-es/1.6.1", "ktor-client/3", "Mozilla/5.0", "api/1", "pip/1", "pi extra", "pi ()", "pi/", "pi-cpa-diagnostic", "codex/1", "Codex /1", "Codex Desktop/", "antigravity/", "CLI/1.0.0", "CLI/1.0.0 CodeBuddy/", "grok-pager/", "GitHubCopilotCLI/1", "CloudCodeVSCode/1", "GeminiCLI-/1", "https://pi.dev/pi/1", "Mozilla/5.0 (claude-cli/2.0)", "OpenAI/JS (+https://github.com/deepseek-ai/deepseek-harness)", "opencode note/1", "Cursor", "Antigravity", "Windsurf"} {
+	for _, ua := range []string{"", "OpenAI/JS 6.0", "OpenAI/Python 2.0", "Anthropic/JS 0.60", "Fn/JS", "axios/1", "node", "python-httpx/0.28", "connect-es/1.6.1", "ktor-client/3", "Mozilla/5.0", "cdpa/", "CodingProfessionalAgent/", "cpa/1", "Mozilla/5.0 (CodingProfessionalAgent/dev)", "api/1", "pip/1", "pi extra", "pi ()", "pi/", "pi-cpa-diagnostic", "codex/1", "Codex /1", "Codex Desktop/", "antigravity/", "CLI/1.0.0", "CLI/1.0.0 CodeBuddy/", "grok-pager/", "GitHubCopilotCLI/1", "CloudCodeVSCode/1", "GeminiCLI-/1", "https://pi.dev/pi/1", "Mozilla/5.0 (claude-cli/2.0)", "OpenAI/JS (+https://github.com/deepseek-ai/deepseek-harness)", "opencode note/1", "Cursor", "Antigravity", "Windsurf"} {
 		id, name := helper.UsageClientFromUserAgent(ua)
 		if id != "" || name != "" {
 			t.Errorf("must not guess %q => %q/%q", ua, id, name)

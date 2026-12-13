@@ -33,3 +33,5 @@ Upstream Pi metadata identifies **Pi Agent / https://pi.dev**; GithubCopilot ide
 GitHub Copilot, not Microsoft Copilot. DeepSeek Harness reuses the existing DeepSeek
 brand. Zed has no matching resource in this pinned Lobe tree and uses Keeper's generic
 branch icon while retaining its recognized client name. No external icon library is installed.
+
+`cdpa.svg` preserves the vector path and viewBox of the official [Coding Professional Agent logo](https://github.com/router-for-me/CodingProfessionalAgent/blob/4463e1f3949f95a94f47069844555a6716fb938d/plugins/bundled/cpa.core.home/renderer/components/CodingLogo.tsx), distributed under its [MIT license](LICENSE.cdpa). Keeper displays the monochrome mark in white on a black avatar at `0.75` scale.

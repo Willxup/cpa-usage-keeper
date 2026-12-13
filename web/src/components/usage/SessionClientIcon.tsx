@@ -6,6 +6,7 @@ import brandStyles from '@/components/ProviderBrandIcon.module.scss';
 // 明确品牌归属，不根据请求模型/供应商推断客户端。Zed/Continue/T3 Code 无 Lobe 资源，保留名称并回退。
 const clientBrands: Readonly<Record<string, ProviderBrandIconKey>> = {
   antigravity: 'antigravity',
+  cdpa: 'cdpa',
   'claude-code': 'claude',
   codex: 'codex',
   'codex-cli': 'codex',

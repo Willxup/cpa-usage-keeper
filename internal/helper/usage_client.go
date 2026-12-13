@@ -6,7 +6,7 @@ import "strings"
 // 规则来源：Claude Code issues/72879；Codex default_client.rs & exec/lib.rs & PR#4894；
 // Gemini contentGenerator.ts@4fa64e7；Antigravity Hub/CLI wire fingerprint；
 // Qwen Code buildHeaders；Z.ai ZCode desktop/CLI headers；WorkBuddy/CodeBuddy 实测与 CLI 头；
-// Grok Shell CLIProxyAPI 接入测试；OpenCode v1.2.21 session/llm.ts；
+// Coding Professional Agent version.ts；Grok Shell CLIProxyAPI 接入测试；OpenCode v1.2.21 session/llm.ts；
 // Cline request-headers.ts@4cdfb19；Roo openai-native.ts@b867ec9；Continue PR#8532；
 // Kimi constant.py@9ab1286；Pi identity.ts；DSH attribution.ts@39163dd；
 // Copilot Chat/Zed 公开请求样本：github.com/coder/aibridge/issues/20。
@@ -19,6 +19,8 @@ func UsageClientFromUserAgent(userAgent string) (id, name string) {
 		return "pi", "Pi"
 	}
 	for _, client := range []struct{ prefix, id, name string }{
+		{"codingprofessionalagent/", "cdpa", "Coding Professional Agent"},
+		{"cdpa/", "cdpa", "Coding Professional Agent"},
 		{"claude-cli/", "claude-code", "Claude Code"},
 		{"claude-code/", "claude-code", "Claude Code"},
 		{"codex desktop/", "codex", "Codex Desktop"},

@@ -5,11 +5,11 @@ import { SessionClientIcon } from '../SessionClientIcon';
 describe('SessionClientIcon', () => {
   it.each([
     ['antigravity', 'antigravity'], ['claude-code', 'claude'], ['codex', 'codex'], ['codex-cli', 'codex'],
-    ['codebuddy', 'codebuddy'], ['codegeex', 'zai'], ['gemini-cli', 'gemini'], ['grok-build', 'xai'],
+    ['cdpa', 'cdpa'], ['codebuddy', 'codebuddy'], ['codegeex', 'zai'], ['gemini-cli', 'gemini'], ['grok-build', 'xai'],
     ['qwen-code', 'qwen'], ['opencode', 'opencode'], ['cline', 'cline'], ['roo-code', 'roocode'],
     ['kimi-cli', 'kimi'], ['pi', 'pi'], ['deepseek-harness', 'deepseek'],
     ['github-copilot-chat', 'githubcopilot'], ['workbuddy', 'workbuddy'], ['zcode', 'zai'],
-  ])('maps %s to its explicit Lobe brand %s', (id, brand) => {
+  ])('maps %s to its explicit brand %s', (id, brand) => {
     const html = renderToStaticMarkup(<SessionClientIcon client={{ id, name: id }} fallbackLabel="Session" />);
     expect(html).toContain(`data-provider-brand-icon="${brand}"`);
     expect(html).toContain(`aria-label="${id}"`);

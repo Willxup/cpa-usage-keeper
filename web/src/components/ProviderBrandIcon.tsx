@@ -1,4 +1,5 @@
 import antigravityIcon from '@/assets/icons/antigravity.svg'
+import cdpaIcon from '@/assets/icons/cdpa.svg'
 import claudeIcon from '@/assets/icons/claude.svg'
 import codexIcon from '@/assets/icons/codex.svg'
 import deepseekIcon from '@/assets/icons/deepseek.svg'
@@ -23,6 +24,7 @@ import styles from './ProviderBrandIcon.module.scss'
 
 export const PROVIDER_BRAND_ICON_KEYS = [
   'antigravity',
+  'cdpa',
   'claude',
   'codex',
   'deepseek',
@@ -57,6 +59,7 @@ export interface ProviderBrandIconProps {
 // 映射明确的供应商品牌及别名；模型页先解析模型家族，再与其他页面共用这些图标。
 const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>> = {
   antigravity: 'antigravity',
+  cdpa: 'cdpa',
   claude: 'claude',
   codex: 'codex',
   deepseek: 'deepseek',
@@ -89,9 +92,10 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   workbuddy: 'workbuddy',
 }
 
-// 品牌资源取自 Lobe Icons；统一复用其 Avatar 圆形容器、背景色与缩放比例。
+// 品牌 SVG 的来源见 assets/icons/README.md；统一使用圆形 Avatar。
 const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> = {
   antigravity: antigravityIcon,
+  cdpa: cdpaIcon,
   claude: claudeIcon,
   codex: codexIcon,
   deepseek: deepseekIcon,
