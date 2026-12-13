@@ -75,6 +75,12 @@ const PRESENTATIONS_BY_PROVIDER = new Map([
 ])
 
 const PLUGIN_PLANS = new Map<string, Map<string, SubscriptionBadgeModel>>([
+  ['qoder', new Map<string, SubscriptionBadgeModel>([
+    ['personal_standard', { kind: 'codex-plus', fallbackLabel: 'Standard' }],
+    ['personal_pro', { kind: 'codex-pro10x', fallbackLabel: 'Pro' }],
+    ['personal_ultra', { kind: 'codex-pro50x', fallbackLabel: 'Ultra' }],
+    ['enterprise', { kind: 'codex-team', fallbackLabel: 'Enterprise' }],
+  ])],
   ['workbuddy', new Map<string, SubscriptionBadgeModel>([
     ['free plan', { kind: 'codex-free', fallbackLabel: 'Free' }],
     ['paid plan', { kind: 'codex-plus', fallbackLabel: 'Paid' }],

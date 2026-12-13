@@ -87,6 +87,11 @@
   background: radial-gradient(66.67% 66.67% at 87.5% 102.08%, #94d378 0%, #01c886 100%);
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='qoder'] {
+  --provider-brand-icon-avatar-scale: 0.7;
+  background: #000;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #000;
@@ -127,6 +132,7 @@
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='devin'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='kimi'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='openai'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='qoder'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='xai'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='zai'] {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
