@@ -8,6 +8,7 @@ describe('ProviderBrandIcon', () => {
     'workbuddy',
     'qoder',
     'trae',
+    'doubaowork',
   ])(
     'renders the shared avatar for %s', (providerType) => {
       expect(providerBrandIconKey(providerType)).toBe(providerType)
