@@ -10,6 +10,7 @@ import (
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository/dto"
 	"gorm.io/gorm"
+	"gorm.io/plugin/dbresolver"
 )
 
 // ListUsageSessionsWithFilter 在单次短读取事务中选根、排序并完成当前十行的全部指标。
@@ -19,7 +20,7 @@ func ListUsageSessionsWithFilter(db *gorm.DB, filter dto.UsageSessionQuery) (*dt
 		return nil, fmt.Errorf("database is nil")
 	}
 	page := &dto.UsageSessionsPageRecord{Sessions: []dto.UsageSessionRecord{}}
-	err := db.Transaction(func(tx *gorm.DB) error {
+	err := db.Clauses(dbresolver.Read).Transaction(func(tx *gorm.DB) error {
 		if filter.UpperEventID == 0 {
 			if err := tx.Model(&entities.UsageEvent{}).Select("COALESCE(MAX(id), 0)").Scan(&filter.UpperEventID).Error; err != nil {
 				return fmt.Errorf("load session event upper bound: %w", err)
