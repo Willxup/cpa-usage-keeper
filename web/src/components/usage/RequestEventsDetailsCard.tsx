@@ -16,7 +16,8 @@ import { IconButton } from '@/components/ui/IconButton';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
-import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
+import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon';
+import { modelProvider } from '@/components/usage/models/modelCatalogUtils';
 import { Select } from '@/components/ui/Select';
 import {
   IconArrowDownToLine,
@@ -330,6 +331,7 @@ function RequestEventsModelCell({
   }, [tooltipActions]);
 
   const interactive = tooltipLines.length > 0;
+  const modelIcon = modelProvider(row.model).icon;
   return (
     <td
       ref={cellRef}
@@ -349,13 +351,16 @@ function RequestEventsModelCell({
         ? (event) => tooltipActions.hideOnBlur(event.currentTarget)
         : undefined}
     >
-      <span className={styles.requestEventsStackedPrimary}>{row.model}</span>
+      <span className={styles.requestEventsModelIdentity}>
+        {modelIcon ? <ProviderBrandIcon providerType={modelIcon} size={22} /> : null}
+        <span className={`${styles.requestEventsStackedPrimary} ${styles.requestEventsModelPrimary}`}>{row.model}</span>
+      </span>
       {row.responseModel ? (
-        <span className={styles.requestEventsStackedResponse}>
+        <span className={`${styles.requestEventsStackedResponse} ${modelIcon ? styles.requestEventsModelSubline : ''}`.trim()}>
           <span aria-hidden="true">↳ </span>{upstreamResponseLabel}: {row.responseModel}
         </span>
       ) : null}
-      {row.modelAlias ? <span className={styles.requestEventsStackedSecondary}>{row.modelAlias}</span> : null}
+      {row.modelAlias ? <span className={`${styles.requestEventsStackedSecondary} ${modelIcon ? styles.requestEventsModelSubline : ''}`.trim()}>{row.modelAlias}</span> : null}
     </td>
   );
 }
@@ -1108,11 +1113,11 @@ export function RequestEventsDetailsCard({
           <td className={styles.requestEventsSourceCell} title={row.source}>
             <span className={styles.requestEventsSourceStack}>
               <span className={styles.requestEventsSourceIdentity}>
-                <ProviderBrandIcon providerType={row.sourceType} size={25} />
+                <ProviderBrandIcon providerType={row.sourceType} size={22} />
                 <span className={styles.requestEventsSourceValue}>{row.source}</span>
               </span>
               {row.isDelete ? (
-                <span className={styles.requestEventsSourceTags}>
+                <span className={`${styles.requestEventsSourceTags} ${providerBrandIconKey(row.sourceType) ? styles.requestEventsSourceTagsIndented : ''}`.trim()}>
                   <span className={styles.requestEventsDeletedTag}>{t('usage_stats.deleted')}</span>
                 </span>
               ) : null}

@@ -296,6 +296,7 @@ describe('UsagePage responsive layout and accessibility', () => {
     expect(deletedTagBlock).toContain('white-space: nowrap;')
     expect(requestEventsStyles).toMatch(/\.modelCell\s*\{[\s\S]*?min-width:\s*110px;/)
     expect(requestEventsStyles).toMatch(/\.modelCell\s*\{[\s\S]*?max-width:\s*240px;/)
+    expect(requestEventsStyles).toMatch(/\.requestEventsStackedCell\s*\{[\s\S]*?>\s*\.requestEventsModelIdentity\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*center;/)
   })
 
   it('keeps shared Request Event metric styles non-wrapping', () => {

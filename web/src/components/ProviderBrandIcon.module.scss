@@ -144,7 +144,7 @@
 .providerBrandIconAvatar[data-provider-brand-icon='codex'],
 .providerBrandIconAvatar[data-provider-brand-icon='gemini'],
 .providerBrandIconAvatar[data-provider-brand-icon='muse'] {
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.05) inset;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.09) inset;
 }
 
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='antigravity'],

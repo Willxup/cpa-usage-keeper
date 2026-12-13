@@ -479,6 +479,23 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  > .requestEventsModelIdentity {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.requestEventsModelPrimary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requestEventsModelSubline {
+  margin-left: 28px;
 }
 
 .requestEventsStackedPrimary,
@@ -671,6 +688,10 @@
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+}
+
+.requestEventsSourceTagsIndented {
+  margin-left: 28px;
 }
 
 .requestEventsExecutorCell {
