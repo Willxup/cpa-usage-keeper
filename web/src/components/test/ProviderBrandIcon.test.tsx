@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ProviderBrandIcon, providerBrandIconKey } from '../ProviderBrandIcon'
 
 describe('ProviderBrandIcon', () => {
-  it.each(['antigravity', 'claude', 'codex', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'xai', 'zai'])(
+  it.each(['antigravity', 'claude', 'codex', 'codebuddy', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'workbuddy', 'xai', 'zai'])(
     'renders the shared avatar for %s', (providerType) => {
       expect(providerBrandIconKey(providerType)).toBe(providerType)
       const html = renderToStaticMarkup(<ProviderBrandIcon providerType={providerType} size={30} />)

@@ -109,11 +109,23 @@
   background: #000;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] {
+  --provider-brand-icon-avatar-scale: 1;
+  background: radial-gradient(66.67% 66.67% at 87.5% 102.08%, #94d378 0%, #01c886 100%);
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='codebuddy'] {
+  --provider-brand-icon-avatar-scale: 1;
+  background: radial-gradient(66.67% 66.67% at 87.5% 102.08%, #2ea99d 0%, #6c4dff 100%);
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='opencode'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='cline'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='codebuddy'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='roocode'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='pi'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='claude'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='deepseek'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='devin'] .providerBrandIconAsset,
@@ -141,8 +153,12 @@
 }
 
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='devin'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='kimi'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='openai'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='opencode'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='pi'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='roocode'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='xai'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='zai'] {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset;

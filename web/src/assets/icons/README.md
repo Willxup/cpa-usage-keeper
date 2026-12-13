@@ -25,8 +25,10 @@ The following unchanged SVGs are vendored from Lobe Icons revision
 | `roocode.svg` | `packages/static-svg/icons/roocode.svg` | black / white / `0.75` |
 | `pi.svg` | `packages/static-svg/icons/pi.svg` | black / white / `0.65` |
 | `githubcopilot.svg` | `packages/static-svg/icons/githubcopilot.svg` | black / white / `0.75` |
+| `workbuddy.svg` | `packages/static-svg/icons/workbuddy.svg` | `radial-gradient(#94d378, #01c886)` / white / `1` |
+| `codebuddy.svg` | `packages/static-svg/icons/codebuddy.svg` | `radial-gradient(#2ea99d, #6c4dff)` / white / `1` |
 
-Avatar values follow upstream `src/{OpenCode,Cline,RooCode,Pi,GithubCopilot}/style.ts`.
+Avatar values follow upstream `src/{OpenCode,Cline,RooCode,Pi,GithubCopilot,WorkBuddy,CodeBuddy}/style.ts`.
 Upstream Pi metadata identifies **Pi Agent / https://pi.dev**; GithubCopilot identifies
 GitHub Copilot, not Microsoft Copilot. DeepSeek Harness reuses the existing DeepSeek
 brand. Zed has no matching resource in this pinned Lobe tree and uses Keeper's generic

@@ -13,10 +13,12 @@ import qwenIcon from '@/assets/icons/qwen.svg'
 import vertexIcon from '@/assets/icons/vertex.svg'
 import zaiIcon from '@/assets/icons/zai.svg'
 import clineIcon from '@/assets/icons/cline.svg'
+import codeBuddyIcon from '@/assets/icons/codebuddy.svg'
 import githubCopilotIcon from '@/assets/icons/githubcopilot.svg'
 import opencodeIcon from '@/assets/icons/opencode.svg'
 import piIcon from '@/assets/icons/pi.svg'
 import rooCodeIcon from '@/assets/icons/roocode.svg'
+import workBuddyIcon from '@/assets/icons/workbuddy.svg'
 import styles from './ProviderBrandIcon.module.scss'
 
 export const PROVIDER_BRAND_ICON_KEYS = [
@@ -35,10 +37,12 @@ export const PROVIDER_BRAND_ICON_KEYS = [
   'xai',
   'zai',
   'cline',
+  'codebuddy',
   'githubcopilot',
   'opencode',
   'pi',
   'roocode',
+  'workbuddy',
 ] as const
 
 export type ProviderBrandIconKey = typeof PROVIDER_BRAND_ICON_KEYS[number]
@@ -77,10 +81,12 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   glm: 'zai',
   chatglm: 'zai',
   cline: 'cline',
+  codebuddy: 'codebuddy',
   githubcopilot: 'githubcopilot',
   opencode: 'opencode',
   pi: 'pi',
   roocode: 'roocode',
+  workbuddy: 'workbuddy',
 }
 
 // 品牌资源取自 Lobe Icons；统一复用其 Avatar 圆形容器、背景色与缩放比例。
@@ -100,10 +106,12 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   xai: grokIcon,
   zai: zaiIcon,
   cline: clineIcon,
+  codebuddy: codeBuddyIcon,
   githubcopilot: githubCopilotIcon,
   opencode: opencodeIcon,
   pi: piIcon,
   roocode: rooCodeIcon,
+  workbuddy: workBuddyIcon,
 }
 
 export function providerBrandIconKey(providerType: string | null | undefined): ProviderBrandIconKey | undefined {
