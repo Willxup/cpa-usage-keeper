@@ -12,9 +12,11 @@ interface MenuScrollAreaProps {
   role?: AriaRole;
   ariaLabel?: string;
   ariaLabelledBy?: string;
+  /** 只读内容没有可聚焦项时开启，让键盘能聚焦并滚动列表；带选项的菜单由自身高亮或焦点负责滚动。 */
+  focusable?: boolean;
 }
 
-export function MenuScrollArea({ children, id, role, ariaLabel, ariaLabelledBy }: MenuScrollAreaProps) {
+export function MenuScrollArea({ children, id, role, ariaLabel, ariaLabelledBy, focusable = false }: MenuScrollAreaProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -256,7 +258,8 @@ export function MenuScrollArea({ children, id, role, ariaLabel, ariaLabelledBy }
   }, []);
 
   return <div ref={rootRef} className={styles.root} data-menu-scroll-area>
-    <div ref={viewportRef} className={styles.viewport} id={id} role={role} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy} data-menu-scroll-viewport>
+    <div ref={viewportRef} className={focusable ? `${styles.viewport} ${styles.focusable}` : styles.viewport} id={id} role={role} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}
+      tabIndex={focusable ? 0 : undefined} data-menu-scroll-viewport>
       <div ref={contentRef} className={styles.content}>{children}</div>
     </div>
     <div ref={trackRef} className={styles.track} aria-hidden="true" data-menu-scrollbar hidden>
