@@ -68,6 +68,7 @@
   background: #fff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='opencode-zen-free'],
 .providerBrandIconAvatar[data-provider-brand-icon='openai'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #000;
@@ -112,6 +113,7 @@
 .providerBrandIconAvatar[data-provider-brand-icon='deepseek'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='devin'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='meta'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='opencode-zen-free'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='openai'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='qwen'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='vertex'] .providerBrandIconAsset,
@@ -139,6 +141,7 @@
 
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='devin'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='kimi'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='opencode-zen-free'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='openai'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='qoder'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='trae'],
