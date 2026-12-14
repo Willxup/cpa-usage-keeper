@@ -18,7 +18,12 @@ type pluginProvider struct{ caller ManagementClient }
 
 // PluginQuotaSupported 返回 nil 表示不是插件渠道，沿用原有 provider 选择规则。
 func PluginQuotaSupported(identity entities.UsageIdentity) *bool {
-	id := pluginquota.ID(normalizeIdentityType(identity.Type))
+	provider := normalizeIdentityType(identity.Type)
+	// Zen Free 只返回固定渠道名，没有可刷新的额度，即使 CPA 声明了插件。
+	if provider == "opencode-zen-free" {
+		return new(false)
+	}
+	id := pluginquota.ID(provider)
 	if id == "" {
 		return nil
 	}
