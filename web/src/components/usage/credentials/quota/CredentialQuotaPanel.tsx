@@ -55,7 +55,7 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
       </div>}
       {facts.length > 0 && (
         <dl className={styles.credentialQuotaFacts}>
-          {facts.map((fact) => <QuotaFact key={fact.key} fact={fact} detail={variant === 'detail'} timeZone={timeZone} />)}
+          {facts.map((fact) => <QuotaFact key={fact.key} fact={fact} detail={variant === 'detail'} single={facts.length === 1} timeZone={timeZone} />)}
         </dl>
       )}
     </div>
@@ -63,7 +63,7 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
 }
 
 // 余额和补充信息不进入窗口进度、用量或预估逻辑。分母仅用于展示。
-function QuotaFact({ fact, detail, timeZone }: { fact: UsageQuotaRow; detail: boolean; timeZone?: string }) {
+function QuotaFact({ fact, detail, single, timeZone }: { fact: UsageQuotaRow; detail: boolean; single: boolean; timeZone?: string }) {
   const { t } = useTranslation()
   const dedicated = fact.key.match(/^qoder\.dedicated_credits_(\d+)$/)
   let label = fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)
@@ -78,6 +78,9 @@ function QuotaFact({ fact, detail, timeZone }: { fact: UsageQuotaRow; detail: bo
   const value = fact.displayLimit && amount ? `${amount} / ${fact.displayLimit}` : amount
   const time = formatQuotaResetLabel(fact.expiresAt || fact.resetAt || '', timeZone)
   const title = fact.expiresAt ? t('usage_stats.credentials_expiry_tooltip', { value: time }) : t('usage_stats.credentials_quota_resets_at', { time })
+  if (!detail && single && fact.key.startsWith('doubaowork.card')) {
+    label = t('usage_stats.credentials_quota_doubaowork_card')
+  }
   return (
     <div data-quota-fact={fact.key} title={time ? title : undefined}>
       <dt>{label}</dt>

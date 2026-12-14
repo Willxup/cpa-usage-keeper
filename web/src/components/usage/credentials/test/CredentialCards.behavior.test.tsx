@@ -71,6 +71,22 @@ describe('credential compact card data', () => {
     return Array.from(container.querySelectorAll('dl > div'), (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent])
   }
 
+  it('keeps card names and unknown counts in Doubao Work details without burying credits', async () => {
+    const facts = [
+      { key: 'doubaowork.subscription', remaining: 4000, displayLimit: '4,800' },
+      { key: 'doubaowork.bonus', remaining: 80 },
+      { key: 'doubaowork.card', label: 'Event card', remaining: 5, metric: 'times' },
+      { key: 'doubaowork.card_2', label: 'Invite card', metric: 'unknown' },
+    ]
+    const details = await renderBalances('doubaowork', facts, 'detail')
+    expect(details.slice(2)).toEqual([['Event card', '5 uses'], ['Invite card', 'Unknown']])
+    expect(await renderBalances('doubaowork', facts)).toEqual(details.slice(0, 2))
+    facts[1].remaining = 0
+    expect(await renderBalances('doubaowork', facts, 'full')).toEqual(details.slice(0, 1))
+    expect(await renderBalances('doubaowork', facts.slice(2))).toEqual(details.slice(2))
+    expect(await renderBalances('doubaowork', [facts[2]])).toEqual([['Card remaining', '5 uses']])
+  })
+
   it('renders unknown Trae credits separately from zero dollars and unlimited credits', async () => {
     expect((await renderBalances('trae', [{ key: 'trae.credits', metric: 'unknown' }]))[0][1]).toBe('Unknown')
     expect((await renderBalances('trae', [{ key: 'trae.usd', metric: 'usd', remaining: 0 }]))[0][1]).toBe('$0.00 USD')

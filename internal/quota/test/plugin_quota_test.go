@@ -175,6 +175,41 @@ func TestTraeInspectionDistinguishesMissingPacksFromExhaustion(t *testing.T) {
 	}
 }
 
+func TestDoubaoWorkInspectionUsesCreditsNotCardCounts(t *testing.T) {
+	for _, tt := range []struct {
+		name, summary string
+		unknown       int
+	}{
+		{"card only", `[{"key":"card_0","label":"活动卡","unit":"times","value":5}]`, 1},
+		{"subscription percent", `[{"key":"subscription_0_0","unit":"%","value":62}]`, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := pluginService(t, "doubaowork", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintf(w, `{"summary":%s}`, tt.summary) })
+			if _, err := s.StartInspection(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			rows := waitForRefreshTask(t, s, "test", RefreshTaskStatusCompleted).Quota.Quota
+			if status, err := s.GetInspectionStatus(t.Context()); err != nil || len(rows) != 1 || status.Unknown != tt.unknown || status.Normal != 1-tt.unknown {
+				t.Fatalf("inspection: %+v %+v %v", rows, status, err)
+			}
+		})
+	}
+}
+
+func TestDoubaoWorkSeparatesCreditWindowsAndCards(t *testing.T) {
+	var data pluginquota.Response
+	if err := json.Unmarshal([]byte(`{
+		"subscription":{"plan":"标准套餐 (Gift)","tierName":"Doubao Work"},
+		"summary":[{"key":"subscription_0_0","label":"活动赠送额度","unit":"credits","value":4000},{"key":"bonus_0_0","label":"Bonus","unit":"credits","value":0},{"key":"card_0","label":"活动卡","unit":"uses","value":5}],
+		"groups":[{"buckets":[{"window":"活动赠送额度","description":"4,000 / 4,800 credits left","resetTime":"2026-12-31T00:00:00Z"},{"window":"Bonus","description":"0 credits left"},{"window":"活动卡","description":"5 uses left","resetTime":"2026-12-31T00:00:00Z"},{"window":"Other","description":"Active card","remainingFraction":1}]}]}`), &data); err != nil {
+		t.Fatal(err)
+	}
+	rows := NormalizeQuotaRows(ProviderOutput{Provider: "doubaowork", Result: &data})
+	if len(rows) != 4 || rows[0].DisplayLimit != "4,800" || rows[0].ResetAt == "" || rows[1].Remaining != nil || *rows[2].Remaining != 5 || rows[2].Label != "活动卡" || rows[2].ResetAt != "" || rows[2].ExpiresAt != "" || rows[3].Metric != "unknown" {
+		t.Fatalf("balances: %+v", rows)
+	}
+}
+
 func TestTraeDistinguishesFullUnlimitedAndDollars(t *testing.T) {
 	for _, tt := range []struct {
 		body, metric string

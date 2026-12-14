@@ -19,6 +19,15 @@ export function overviewQuotaFacts(facts: UsageQuotaRow[]): UsageQuotaRow[] {
     const available = facts.filter(hasBalance)
     return available.length ? available : primary.length ? primary : facts.slice(0, 1)
   }
+  if (facts[0]?.key.startsWith('doubaowork.')) {
+    const credits = facts.filter((fact) => !fact.key.startsWith('doubaowork.card'))
+    const primary = credits.filter((fact) => !fact.key.startsWith('doubaowork.bonus') || hasBalance(fact))
+    if (primary.some(hasBalance)) return primary
+    // 卡券次数不能折成积分。没有剩余积分时才用卡券兜底，未知次数不按零处理。
+    const cards = facts.filter((fact) => fact.key.startsWith('doubaowork.card') && fact.remaining !== 0)
+    if (cards.length) return cards
+    return primary.length ? primary : facts.slice(0, 1)
+  }
   return facts
 }
 

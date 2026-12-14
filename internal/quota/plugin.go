@@ -94,11 +94,13 @@ func pluginQuotaErrorMessage(response *pluginquota.Response) string {
 		case "failed to fetch quota: invalid zcode credential",
 			"failed to fetch quota: invalid WorkBuddy credential",
 			"failed to fetch quota: invalid Trae credential",
+			"failed to fetch quota: invalid Doubao Work credential",
 			"failed to fetch quota: invalid Qoder credential",
 			"failed to fetch quota: this Qoder credential has no usage token; sign in again":
 			return "Incomplete credential"
 		case "failed to fetch quota: WorkBuddy sign-in has expired; sign in again",
-			"failed to fetch quota: WorkBuddy AI sign-in has expired; sign in again":
+			"failed to fetch quota: WorkBuddy AI sign-in has expired; sign in again",
+			"failed to fetch quota: Doubao Work sign-in has expired; sign in again":
 			return "Credential sign-in expired"
 		}
 	}
@@ -113,7 +115,8 @@ func pluginSubscription(provider string) subscriptionResolver {
 		}
 		sub := data.Subscription
 		// 缺少套餐名时插件回退到渠道名，不能覆盖凭证已存套餐。
-		if provider == "qoder" && strings.EqualFold(strings.TrimSpace(sub.Plan), "Qoder") {
+		if (provider == "qoder" && strings.EqualFold(strings.TrimSpace(sub.Plan), "Qoder")) ||
+			(provider == "doubaowork" && strings.EqualFold(strings.TrimSpace(sub.Plan), "Doubao Work")) {
 			return nil
 		}
 		return &SubscriptionInfo{Provider: provider, Plan: sub.Plan, TierName: sub.TierName, TierID: sub.TierID}
@@ -122,6 +125,8 @@ func pluginSubscription(provider string) subscriptionResolver {
 
 func normalizePluginQuota(provider string, data *pluginquota.Response) []QuotaRow {
 	switch provider {
+	case "doubaowork":
+		return doubaoWorkRows(data)
 	case "trae":
 		return traeRows(data)
 	case "qoder":
@@ -146,10 +151,10 @@ func pluginInspection(provider string, rows []QuotaRow) InspectionResultStatus {
 				return InspectionResultStatusLimitReached
 			}
 		}
-	case "qoder":
-		// 企业只返回套餐；所有可见池归零也不足以断言账号已被限流。
+	case "qoder", "doubaowork":
+		// 仅套餐、仅卡券或所有可见池归零均不能确认账号已被限流。
 		for _, row := range rows {
-			if row.Remaining != nil && *row.Remaining > 0 {
+			if row.Metric != "times" && row.Remaining != nil && *row.Remaining > 0 {
 				return InspectionResultStatusNormal
 			}
 		}
