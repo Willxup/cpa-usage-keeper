@@ -149,6 +149,59 @@ func TestQoderAvailableDedicatedPool(t *testing.T) {
 	}
 }
 
+func TestTraeInspectionDistinguishesMissingPacksFromExhaustion(t *testing.T) {
+	for _, tt := range []struct {
+		name, body, metric       string
+		limited, unknown, normal int
+	}{
+		{"missing pack", `{"summary":[{"key":"credits","label":"Credits","unit":"credits","value":0}],"groups":[{"buckets":[{"window":"Credits","description":"0 credits left"}]}]}`, "unknown", 0, 1, 0},
+		{"exhausted", `{"summary":[{"key":"credits","label":"Credits","unit":"credits","value":0}],"groups":[{"buckets":[{"window":"Credits","description":"0 / 100 credits left"}]}]}`, "credits", 1, 0, 0},
+		{"zero USD", `{"summary":[{"key":"usd","unit":"usd","currency":"USD","value":0}]}`, "usd", 1, 0, 0},
+		{"unlimited", `{"groups":[{"buckets":[{"window":"Credits","description":"unlimited credits"}]}]}`, "unlimited", 0, 0, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := pluginService(t, "trae", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, tt.body) })
+			if _, err := s.StartInspection(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			rows := waitForRefreshTask(t, s, "test", RefreshTaskStatusCompleted).Quota.Quota
+			if len(rows) != 1 || rows[0].Metric != tt.metric || (tt.unknown == 1 && rows[0].Remaining != nil) {
+				t.Fatalf("balances: %+v", rows)
+			}
+			if status, err := s.GetInspectionStatus(t.Context()); err != nil || status.Unknown != tt.unknown || status.LimitReached != tt.limited || status.Normal != tt.normal {
+				t.Fatalf("inspection: %+v %v", status, err)
+			}
+		})
+	}
+}
+
+func TestTraeDistinguishesFullUnlimitedAndDollars(t *testing.T) {
+	for _, tt := range []struct {
+		body, metric string
+		want         float64
+	}{
+		{`{"summary":[{"key":"credits","unit":"credits","value":100}],"groups":[{"buckets":[{"window":"Credits","remainingFraction":1}]}]}`, "credits", 100},
+		{`{"groups":[{"buckets":[{"window":"Credits","remainingFraction":1,"description":"unlimited credits","resetTime":"2027-01-01T00:00:00Z"}]}]}`, "unlimited", 0},
+		{`{"summary":[{"key":"usd","unit":"usd","currency":"USD","value":10}]}`, "usd", 10},
+	} {
+		var data pluginquota.Response
+		if err := json.Unmarshal([]byte(tt.body), &data); err != nil {
+			t.Fatal(err)
+		}
+		rows := NormalizeQuotaRows(ProviderOutput{Provider: "trae", Result: &data})
+		if len(rows) != 1 || rows[0].Metric != tt.metric || rows[0].ResetAt != "" {
+			t.Fatalf("unexpected rows: %+v", rows)
+		}
+		if tt.metric == "unlimited" {
+			if rows[0].Remaining != nil || rows[0].ExpiresAt == "" {
+				t.Fatalf("unlimited: %+v", rows[0])
+			}
+		} else if *rows[0].Remaining != tt.want {
+			t.Fatalf("remaining: %v", *rows[0].Remaining)
+		}
+	}
+}
+
 func TestQoderSubscriptionFallbackAndEnterpriseInspection(t *testing.T) {
 	plans := make(chan string, 5)
 	for _, plan := range []string{"Qoder", "personal_pro", "Qoder", "personal_ultra", "Enterprise"} {

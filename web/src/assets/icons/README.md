@@ -12,6 +12,7 @@ The following SVG additions are vendored from [Lobe Icons](https://github.com/lo
 | `zai.svg` | `packages/static-svg/icons/zai.svg` | black / white / `0.6` |
 | `workbuddy.svg` | `packages/static-svg/icons/workbuddy.svg` | WorkBuddy radial gradient / white / `1` |
 | `qoder-color.svg` | `packages/static-svg/icons/qoder-color.svg` | black / white and green / `0.7` |
+| `trae-color.svg` | `packages/static-svg/icons/trae-color.svg` | black / `#32F08C` / `0.65` |
 
 Avatar values follow each upstream `src/<brand>/style.ts` and `components/Avatar.tsx`. `ProviderBrandIcon.module.scss` applies the shared circular container, background, scale, and white foreground inversion. External SVG images cannot inherit the surrounding text color, so `muse.svg` uses `#0082FB` in place of `currentColor`.
 The Qoder avatar uses `#fff` in place of `currentColor`, keeping its green accent unchanged.

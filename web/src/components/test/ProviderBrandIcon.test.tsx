@@ -7,6 +7,7 @@ describe('ProviderBrandIcon', () => {
     'antigravity', 'claude', 'codex', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'xai', 'zai',
     'workbuddy',
     'qoder',
+    'trae',
   ])(
     'renders the shared avatar for %s', (providerType) => {
       expect(providerBrandIconKey(providerType)).toBe(providerType)

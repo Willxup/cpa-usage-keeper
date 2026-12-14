@@ -74,6 +74,7 @@ type QuotaRow struct {
 	Used             *float64              `json:"used,omitempty"`
 	Limit            *float64              `json:"limit,omitempty"`
 	Remaining        *float64              `json:"remaining,omitempty"`
+	ExpiresAt        string                `json:"expiresAt,omitempty"`
 	// 插件展示文本中的分母不参与进度、金额或限额判断。
 	DisplayLimit      string       `json:"displayLimit,omitempty"`
 	UsedPercent       *float64     `json:"usedPercent,omitempty"`

@@ -71,6 +71,12 @@ describe('credential compact card data', () => {
     return Array.from(container.querySelectorAll('dl > div'), (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent])
   }
 
+  it('renders unknown Trae credits separately from zero dollars and unlimited credits', async () => {
+    expect((await renderBalances('trae', [{ key: 'trae.credits', metric: 'unknown' }]))[0][1]).toBe('Unknown')
+    expect((await renderBalances('trae', [{ key: 'trae.usd', metric: 'usd', remaining: 0 }]))[0][1]).toBe('$0.00 USD')
+    expect((await renderBalances('trae', [{ key: 'trae.credits', metric: 'unlimited' }]))[0][1]).toBe('Unlimited')
+  })
+
   it('keeps Qoder pool names in details and shows usable alternatives when personal balances run out', async () => {
     const facts = [
       { key: 'qoder.credits', remaining: 0 },

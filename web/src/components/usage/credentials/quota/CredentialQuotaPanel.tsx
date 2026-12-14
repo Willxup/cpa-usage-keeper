@@ -72,11 +72,14 @@ function QuotaFact({ fact, detail, timeZone }: { fact: UsageQuotaRow; detail: bo
   } else if (!detail && fact.key === 'qoder.dedicated_credits') {
     label = t('usage_stats.credentials_quota_qoder_dedicated_credits')
   }
-  const amount = fact.remaining?.toLocaleString('en-US', { maximumFractionDigits: 6 })
+  const amount = fact.remaining?.toLocaleString('en-US', fact.metric === 'usd'
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumFractionDigits: 6 })
   const value = fact.displayLimit && amount ? `${amount} / ${fact.displayLimit}` : amount
-  const reset = fact.resetAt ? formatQuotaResetLabel(fact.resetAt, timeZone) : ''
+  const time = formatQuotaResetLabel(fact.expiresAt || fact.resetAt || '', timeZone)
+  const title = fact.expiresAt ? t('usage_stats.credentials_expiry_tooltip', { value: time }) : t('usage_stats.credentials_quota_resets_at', { time })
   return (
-    <div data-quota-fact={fact.key} title={reset ? t('usage_stats.credentials_quota_resets_at', { time: reset }) : undefined}>
+    <div data-quota-fact={fact.key} title={time ? title : undefined}>
       <dt>{label}</dt>
       <dd>{fact.key.startsWith('qoder.') && fact.metric !== 'credits'
         ? `${value} ${fact.metric}`

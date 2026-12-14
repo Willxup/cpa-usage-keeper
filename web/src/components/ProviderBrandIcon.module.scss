@@ -92,6 +92,11 @@
   background: #000;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='trae'] {
+  --provider-brand-icon-avatar-scale: 0.65;
+  background: #000;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #000;
@@ -133,6 +138,7 @@
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='kimi'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='openai'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='qoder'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='trae'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='xai'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='zai'] {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
