@@ -1,5 +1,7 @@
 @use '@/styles/variables.scss' as *;
 
+$mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+
 .table {
   width: 100%;
   min-width: 1040px;
@@ -35,18 +37,63 @@
 }
 
 .sessionID {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border: 0;
-  border-radius: $radius-sm;
-  padding: $spacing-xs 0;
+  border-radius: 6px;
+  padding: 2px 5px;
+  margin-left: -5px;
   background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-family: $font-mono;
-  font-weight: 700;
+  color: var(--text-secondary);
+  font-family: $mono-stack;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   cursor: pointer;
   white-space: nowrap;
-  &:hover { color: var(--primary-color); }
-  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
+  transition: color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    color: var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 8%, transparent);
+
+    .copyIndicator {
+      opacity: 0.95;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.copyIndicator {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-tertiary);
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.sessionIDCopied {
+  color: var(--success-color);
+  background: color-mix(in srgb, var(--success-color) 10%, transparent);
+
+  .copyIndicator {
+    color: var(--success-color);
+    opacity: 1;
+  }
+}
+
+.sessionIDFailed {
+  color: var(--error-color);
+
+  .copyIndicator {
+    color: var(--error-color);
+    opacity: 1;
+  }
 }
 
 .activity {

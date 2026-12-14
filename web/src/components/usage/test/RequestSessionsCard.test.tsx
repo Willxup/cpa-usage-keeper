@@ -14,7 +14,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 describe('fixed session summary table', () => {
   let root: Root;
   let container: HTMLDivElement;
-  const props = (changes: Partial<RequestSessionsCardProps> = {}): RequestSessionsCardProps => ({ sessions: [sessionFixture()], totalCount: 23, loading: false, loadingMore: false, hasMore: true, error: '', loadMoreError: '', onLoadMore: vi.fn(), onRetry: vi.fn(), ...changes });
+  const props = (changes: Partial<RequestSessionsCardProps> = {}): RequestSessionsCardProps => ({ sessions: [sessionFixture()], totalCount: 23, loading: false, loadingMore: false, hasMore: true, error: '', loadMoreError: '', onLoadMore: vi.fn(), onRetry: vi.fn(), onCopyNotice: vi.fn(), ...changes });
   beforeEach(async () => { await i18n.changeLanguage('en'); container = document.createElement('div'); document.body.append(container); root = createRoot(container); });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); await i18n.changeLanguage('en'); });
 
@@ -22,7 +22,7 @@ describe('fixed session summary table', () => {
     await act(async () => root.render(<RequestSessionsCard {...props()} />));
     expect(Array.from(container.querySelectorAll('th')).map((item) => item.textContent)).toEqual(['Session', 'API Key', 'Source', 'Models', 'Request', 'Latency', 'Tokens', 'Cache', 'Cost']);
     expect(container.querySelectorAll('tbody td')).toHaveLength(9);
-    expect(container.textContent).toContain('root-ses…abcdefgh');
+    expect(container.textContent).toContain('root…efgh');
     expect(container.textContent).toContain('2026/11/10 16:30:00');
     const request = container.querySelectorAll('tbody td')[4];
     expect(request.textContent).toContain('Success 2');
@@ -36,10 +36,15 @@ describe('fixed session summary table', () => {
     expect(container.textContent).not.toContain('Column');
     expect(container.textContent).not.toContain('Export');
     expect(container.textContent).not.toContain('Deleted');
+    const onCopyNotice = vi.fn();
+    await act(async () => root.render(<RequestSessionsCard {...props({ onCopyNotice })} />));
     const copy = container.querySelector<HTMLButtonElement>('button[title="root-session-0123456789-abcdefgh"]')!;
+    expect(copy.dataset.copyState).toBe('idle');
     await act(async () => copy.click());
     expect(copyTextToClipboard).toHaveBeenCalledWith('root-session-0123456789-abcdefgh');
+    expect(copy.dataset.copyState).toBe('copied');
     expect(copy.getAttribute('aria-label')).toContain('Copied session ID:');
+    expect(onCopyNotice).toHaveBeenCalledWith('success', 'Copied session ID: root-session-0123456789-abcdefgh');
   });
 
   it('keeps known zero distinct from unknown and nullable averages from zero', async () => {
