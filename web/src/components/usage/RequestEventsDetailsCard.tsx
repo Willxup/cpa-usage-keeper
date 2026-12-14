@@ -20,14 +20,9 @@ import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBr
 import { modelProvider } from '@/components/usage/models/modelCatalogUtils';
 import { Select } from '@/components/ui/Select';
 import {
-  IconArrowDownToLine,
-  IconArrowUpFromLine,
-  IconBrain,
   IconCheck,
   IconCopy,
   IconChevronDown,
-  IconDatabaseArrowDown,
-  IconDatabaseArrowUp,
   IconDownload,
   IconSettings,
 } from '@/components/ui/icons';
@@ -61,6 +56,7 @@ import {
 import { RequestEventsColumnSettingsModal } from './RequestEventsColumnSettingsModal';
 import { RequestEventLogModal } from './RequestEventLogModal';
 import { RequestEventResultBadge } from './RequestEventResultBadge';
+import { RequestEventsTokenMetric, RequestEventsReasoningMetric, RequestEventsCacheMetric, formatRequestEventTimestamp } from './RequestEventMetrics';
 import { RequestEventRequestCell, RequestEventRequestType } from './RequestEventRequestCell';
 
 export { splitRequestLogVirtualChunks } from './RequestEventLogModal';
@@ -241,78 +237,6 @@ type RequestEventsModelCellProps = {
   upstreamResponseLabel: string;
 };
 
-function RequestEventsTokenMetric({
-  direction,
-  label,
-  value,
-  fullValue,
-}: {
-  direction: 'input' | 'output';
-  label: string;
-  value: string;
-  fullValue: string;
-}) {
-  const Icon = direction === 'input' ? IconArrowUpFromLine : IconArrowDownToLine;
-  return (
-    <span
-      className={`${styles.requestEventsTokenMetric} ${direction === 'input' ? styles.requestEventsTokenMetricInput : styles.requestEventsTokenMetricOutput}`}
-      role="img"
-      aria-label={`${label}: ${fullValue}`}
-      data-token-direction={direction}
-      data-token-flow={direction === 'input' ? 'upload' : 'download'}
-    >
-      <span className={styles.requestEventsMetricIconSlot} aria-hidden="true">
-        <Icon size={14} aria-hidden="true" />
-      </span>
-      <span>{value}</span>
-    </span>
-  );
-}
-
-function RequestEventsReasoningMetric({ label, value, fullValue }: { label: string; value: string; fullValue: string }) {
-  return (
-    <span
-      className={`${styles.requestEventsTokenMetric} ${styles.requestEventsTokenMetricReasoning}`}
-      role="img"
-      aria-label={`${label}: ${fullValue}`}
-      data-token-direction="reasoning"
-    >
-      <span className={styles.requestEventsMetricIconSlot} aria-hidden="true">
-        <IconBrain size={12} aria-hidden="true" />
-      </span>
-      <span>{value}</span>
-    </span>
-  );
-}
-
-function RequestEventsCacheMetric({
-  operation,
-  label,
-  value,
-  fullValue,
-}: {
-  operation: 'read' | 'write';
-  label: string;
-  value: string;
-  fullValue: string;
-}) {
-  const Icon = operation === 'read' ? IconDatabaseArrowUp : IconDatabaseArrowDown;
-  return (
-    <span
-      className={`${styles.requestEventsCacheMetric} ${operation === 'read' ? styles.requestEventsCacheMetricRead : styles.requestEventsCacheMetricWrite}`}
-      role="img"
-      aria-label={`${label}: ${fullValue}`}
-      data-cache-operation={operation}
-      data-cache-flow={operation === 'read' ? 'upload' : 'download'}
-    >
-      <span className={styles.requestEventsMetricIconSlot} aria-hidden="true">
-        <Icon className={styles.requestEventsCacheIcon} size={14} aria-hidden="true" />
-      </span>
-      <span>{value}</span>
-    </span>
-  );
-}
-
 function RequestEventsModelCell({
   row,
   tooltipLines,
@@ -427,15 +351,6 @@ const toNumber = (value: unknown): number => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 0;
   return parsed;
-};
-
-const formatRequestEventTimestamp = (timestamp: string): { time: string; date: string } => {
-  const match = timestamp.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2}):(\d{2})/);
-  if (!match) return { time: timestamp || '-', date: '' };
-  return {
-    time: `${match[4]}:${match[5]}:${match[6]}`,
-    date: `${match[1]}/${match[2]}/${match[3]}`,
-  };
 };
 
 const formatCacheReadRate = (cacheReadTokens: number, inputTokens: number): string => {
