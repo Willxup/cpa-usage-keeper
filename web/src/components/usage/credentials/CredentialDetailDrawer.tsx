@@ -640,10 +640,10 @@ export function CredentialDetailDrawer({
             )}
             <CredentialRecentActivity displayName={row.displayName} health={row.credentialHealth} windowCacheReadRate={row.windowCacheReadRate} />
           </div>
-          {selection.kind === 'credential' ? (
+          {selection.kind === 'credential' && identity.plugin_quota_supported !== false ? (
             <section className={styles.overviewSection} data-credential-overview-section="quota">
               <h3>{t('usage_stats.credentials_detail_quota')}</h3>
-              <div className={styles.quotaRows}><DrawerQuotaPanel key={selectionKey} row={selection.row} quotaUsageMode="current" timeZone={timeZone} /></div>
+              <div className={styles.quotaRows}><DrawerQuotaPanel key={selectionKey} row={selection.row} variant="detail" quotaUsageMode="current" timeZone={timeZone} /></div>
             </section>
           ) : null}
           <DrawerModelUsage identityId={identityId} onAuthRequired={onAuthRequired} />

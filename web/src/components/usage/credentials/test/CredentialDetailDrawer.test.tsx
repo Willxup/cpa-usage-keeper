@@ -351,6 +351,18 @@ describe('CredentialDetailDrawer', () => {
     expect(fetchCodexQuotaHistory).toHaveBeenCalledTimes(callsBeforeMeta)
   })
 
+  it('keeps ZCode history accessible without a cached window or current refresh capability', async () => {
+    const row = { ...credentialRow, identity: { ...credentialRow.identity, type: 'zcode', identity: 'zcode-auth', plugin_quota_supported: true }, quota: [], displayQuotas: [] }
+    await renderDrawer({ selection: { kind: 'credential', row } })
+    const tab = document.body.querySelector<HTMLButtonElement>('[data-credential-detail-tab="quota-history"]')!
+    await act(async () => { tab.click() })
+    expect(fetchCodexQuotaHistory).toHaveBeenCalledWith('zcode-auth', {}, expect.any(AbortSignal))
+    await renderDrawer({ selection: { kind: 'credential', row: { ...row, quotaError: 'HTTP 502: CPA plugin quota request failed' } } })
+    expect(tab.getAttribute('aria-selected')).toBe('true')
+    await renderDrawer({ selection: { kind: 'credential', row: { ...row, identity: { ...row.identity, plugin_quota_supported: false } } } })
+    expect(document.body.querySelector('[data-codex-quota-history-panel="true"]')).not.toBeNull()
+  })
+
   it('loads stored cycle cost again when the Codex history tab is reopened', async () => {
     const historyWithCost = (cost: number) => ({
       ...quotaHistoryResponse,

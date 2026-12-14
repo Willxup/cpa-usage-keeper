@@ -24,6 +24,8 @@ type Credential struct {
 	Email             string                    `json:"email"`
 	Type              string                    `json:"type"`
 	Provider          string                    `json:"provider"`
+	QuotaPluginID     string                    `json:"quota_plugin_id"`
+	SupportsQuota     *bool                     `json:"supports_quota"`
 	Label             string                    `json:"label"`
 	Status            string                    `json:"status"`
 	Source            string                    `json:"source"`

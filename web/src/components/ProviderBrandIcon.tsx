@@ -61,6 +61,7 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   vertex: 'vertex',
   xai: 'xai',
   zai: 'zai',
+  zcode: 'zai',
   'z.ai': 'zai',
   'z-ai': 'zai',
   zhipu: 'zai',

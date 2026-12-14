@@ -48,6 +48,33 @@ describe('credential compact card data', () => {
     container.remove()
   })
 
+  it('never puts plugin error bodies in the message or hover title', async () => {
+    const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
+    const [row] = buildCredentialRows([identity])
+    for (const [error, text] of [
+      ['HTTP 403: CPA management access temporarily restricted', 'CPA management access temporarily restricted'],
+      ['HTTP 502: Credential sign-in expired', 'Sign-in expired. Please sign in again.'],
+      ['HTTP 502: {"error":"private https://example.test/?token=secret"}', 'Quota refresh failed. Please try again later.'],
+    ]) {
+      await act(async () => root.render(<CredentialQuotaPanel row={{ ...row, quotaError: error }} quotaUsageMode="current" />))
+      expect(container.textContent).toContain(text)
+      expect(container.querySelector('[title]')?.getAttribute('title')).toBe(text)
+      expect(container.innerHTML).not.toContain('secret')
+    }
+  })
+
+  it('shows ZCode windows and active gifts in summaries, with supplemental balances only in details', async () => {
+    const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
+    const facts = ['gift', 'mcp', 'pending_claims', 'five_hour_resets'].map((key) => ({ key: `zcode.${key}`, scope: 'balance', metric: 'tokens', remaining: 100 }))
+    const [row] = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota: [quota('five_hour', 18000, { scope: 'window' }), ...facts] }]]))
+    for (const variant of ['compact', 'full', 'detail'] as const) {
+      await act(async () => root.render(<CredentialQuotaPanel row={row} variant={variant} quotaUsageMode="current" />))
+      expect(container.querySelectorAll('[data-quota-key]')).toHaveLength(1)
+      expect(container.querySelectorAll('[data-quota-fact]')).toHaveLength(variant === 'detail' ? 4 : 1)
+      expect(container.querySelector('[data-quota-fact="zcode.gift"]')).not.toBeNull()
+    }
+  })
+
   it('renders Plus with two real windows and each Pro with one Weekly, independently of the health strip', async () => {
     const rows = [
       codexRow('plus', [quota('rate_limit.primary_window', 18_000), quota('rate_limit.secondary_window', 604_800)]),

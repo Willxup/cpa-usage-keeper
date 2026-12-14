@@ -114,6 +114,7 @@ const (
 	// migrationAddUsageIdentitySubscriptionBilling 为认证文件增加本地维护的订阅计费列，旧行保持 NULL。
 	migrationAddUsageIdentitySubscriptionBilling = "20261210_usage_identity_subscription_billing"
 	migrationSubscriptionQuotaFields             = "20261211_subscription_quota_fields"
+	migrationQuotaPluginID                       = "20261212_quota_plugin_id"
 )
 
 type schemaMigration struct {
@@ -339,6 +340,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationAddTieredCacheWritePricing, run: addTieredCacheWritePricingMigration},
 		{version: migrationAddUsageIdentitySubscriptionBilling, run: addUsageIdentitySubscriptionBillingMigration},
 		{version: migrationSubscriptionQuotaFields, run: addSubscriptionQuotaFieldsMigration},
+		{version: migrationQuotaPluginID, run: addQuotaPluginIDMigration},
 	}
 }
 
