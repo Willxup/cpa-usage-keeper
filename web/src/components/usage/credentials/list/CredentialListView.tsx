@@ -102,14 +102,14 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
               <>
                 <ListMetric value={<RequestMetric total={row.totalRequests} success={row.successCount} failure={row.failureCount} />} />
                 <ListMetric value={<TonePercent value={row.successRate} tone={successRateTone(row.successRate)} />} />
-                <ListMetric value={formatCredentialNumber(row.totalTokens)} />
+                <ListMetric value={row.tokensEstimated ? <span title={t('usage_stats.credentials_plugin_estimate')}>≈{formatCredentialNumber(row.totalTokens)}</span> : formatCredentialNumber(row.totalTokens)} />
                 <ListMetric value={<TonePercent value={row.cacheReadRate} tone={cacheReadRateTone(row.cacheReadRate)} />} />
               </>
             )}
             rowClassName={listStyles.credentialsRow}
             side={showHealthMode ? (
               <CredentialHealthPanel displayName={row.displayName} health={row.credentialHealth} lastUsedAt={row.identity.last_used_at} statsUpdatedAt={row.identity.stats_updated_at} windowCacheReadRate={row.windowCacheReadRate} />
-            ) : (
+            ) : row.identity.plugin_quota_supported === false ? null : (
               <div className={listStyles.credentialQuotaSideWithAction}>
                 <CredentialQuotaPanel row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />
                 <div className={listStyles.credentialQuotaActionStack}>

@@ -1,76 +1,82 @@
 package quota
 
 import (
-	"context"
-	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
-	"fmt"
 	"math"
 	"strings"
 	"time"
+
+	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
+	repositorydto "cpa-usage-keeper/internal/repository/dto"
 )
 
-type zcodeQuotaReader interface {
-	FetchZCodeQuota(context.Context, string) (*pluginquota.Quota, error)
-}
-type zcodeProvider struct{ caller ManagementClient }
-type zcodeResult struct {
-	Rows         []QuotaRow
-	Subscription *SubscriptionInfo
-}
-
-func NewZCodeProvider(caller ManagementClient) ProviderHandler { return zcodeProvider{caller: caller} }
-func (p zcodeProvider) Check(ctx context.Context, input ProviderInput) (ProviderOutput, error) {
-	reader, ok := p.caller.(zcodeQuotaReader)
-	if !ok {
-		return ProviderOutput{}, fmt.Errorf("ZCode plugin quota reader is unavailable")
-	}
-	payload, err := reader.FetchZCodeQuota(ctx, input.Identity.Identity)
-	if err != nil {
-		return ProviderOutput{}, err
-	}
-	if payload == nil {
-		return ProviderOutput{}, fmt.Errorf("empty ZCode plugin quota response")
-	}
-	result := zcodeResult{}
-	for _, group := range payload.Groups {
+func zcodeRows(data *pluginquota.Response) []QuotaRow {
+	var rows, facts []QuotaRow
+	pending := false
+	for _, group := range data.Groups {
 		for _, bucket := range group.Buckets {
-			var label, key string
-			var seconds int64
-			switch strings.ToLower(bucket.Window) {
+			key, seconds := "", int64(0)
+			switch bucket.Window {
 			case "5h":
-				label, key, seconds = "5h", "zcode.5h", 5*60*60
-			case "weekly":
-				label, key, seconds = "Weekly", "zcode.weekly", 7*24*60*60
-			default:
-				continue
-			}
-			if bucket.RemainingFraction == nil || math.IsNaN(*bucket.RemainingFraction) || math.IsInf(*bucket.RemainingFraction, 0) {
-				continue
-			}
-			fraction := math.Max(0, math.Min(1, *bucket.RemainingFraction))
-			used := (1 - fraction) * 100
-			resetTime := bucket.ResetTime
-			offset := payload.ServerTimeOffsetMs
-			if offset != 0 && offset >= -7*24*3600*1000 && offset <= 7*24*3600*1000 {
-				if reset, err := time.Parse(time.RFC3339Nano, resetTime); err == nil {
-					resetTime = reset.Add(-time.Duration(offset) * time.Millisecond).UTC().Format(time.RFC3339Nano)
+				key, seconds = "five_hour", quotaWindowFiveHourSeconds
+			case "Weekly":
+				key, seconds = "seven_day", quotaWindowSevenDaySeconds
+			case "MCP":
+				if fraction := bucket.RemainingFraction; fraction != nil {
+					facts = append(facts, pluginFact("zcode.mcp", "percent", floatPtr(*fraction*100)))
 				}
+				continue
+			default:
+				// 礼赠按模型展开，不能相加；未开始的零比例不是耗尽。
+				pending = pending || strings.HasSuffix(bucket.Description, "; 未开始")
+				continue
 			}
-			result.Rows = append(result.Rows, QuotaRow{Key: key, Label: label, Scope: "zcode_window", RemainingFraction: &fraction, UsedPercent: &used, ResetAt: resetTime, Window: &QuotaWindow{Seconds: &seconds}})
+			fraction := bucket.RemainingFraction
+			if fraction == nil || *fraction < 0 || *fraction > 1 {
+				continue
+			}
+			// 付费窗口的绝对时间不受礼赠服务时钟偏移影响。
+			rows = append(rows, QuotaRow{Key: key, Scope: "window", Label: bucket.Window, RemainingFraction: fraction,
+				UsedPercent: floatPtr((1 - *fraction) * 100), Window: &QuotaWindow{Seconds: intPtr(seconds)}, ResetAt: bucket.ResetTime})
 		}
 	}
-	if len(result.Rows) == 0 {
-		return ProviderOutput{}, fmt.Errorf("ZCode plugin returned no supported quota windows")
+	for _, metric := range data.Summary {
+		if metric.Value == nil {
+			continue
+		}
+		switch metric.Key {
+		case "gift_tokens_remaining":
+			facts = append(facts, pluginFact("zcode.gift", "tokens", metric.Value))
+		case "five_hour_resets", "weekly_resets":
+			facts = append(facts, pluginFact("zcode."+metric.Key, "times", metric.Value))
+		case "pending_claims":
+			facts = append(facts, pluginFact("zcode.pending_claims", "plans", metric.Value))
+		}
 	}
-	if sub := payload.Subscription; sub != nil && strings.TrimSpace(sub.Plan) != "" {
-		result.Subscription = &SubscriptionInfo{Provider: "zcode", Plan: sub.Plan, TierName: sub.TierName, TierID: sub.TierID}
+	if pending {
+		facts = append(facts, pluginFact("zcode.next_gift", "pending", nil))
 	}
-	return ProviderOutput{Provider: "zcode", Result: result, ObservedAt: time.Now()}, nil
+	return append(rows, facts...)
 }
-func resolveZCodeSubscription(result any) *SubscriptionInfo {
-	value, ok := result.(zcodeResult)
-	if !ok {
+
+func extractZCodeQuotaHistoryObservations(authIndex string, output ProviderOutput, observedAt time.Time) []repositorydto.CodexMainQuotaObservation {
+	if output.Provider != "zcode" {
 		return nil
 	}
-	return value.Subscription
+	var observations []repositorydto.CodexMainQuotaObservation
+	for _, row := range NormalizeQuotaRows(output) {
+		spec, ok := repositorydto.QuotaWindowSpecByKey("zcode", row.Key)
+		if !ok || row.Window == nil || row.Window.Seconds == nil || row.RemainingFraction == nil {
+			continue
+		}
+		reset, err := time.Parse(time.RFC3339Nano, row.ResetAt)
+		if err != nil || reset.Unix() <= 0 {
+			continue
+		}
+		observations = append(observations, repositorydto.CodexMainQuotaObservation{
+			Provider: "zcode", AuthIndex: authIndex, QuotaKey: row.Key, WindowRole: spec.WindowRole, WindowSeconds: *row.Window.Seconds,
+			ResetAtSource: "absolute", ResetAt: time.Unix(reset.Unix(), 0), RemainingPercent: int(math.Round(*row.RemainingFraction * 100)),
+			FirstObservedAt: observedAt, LastObservedAt: observedAt, ObservationCount: 1, ZeroUsage: *row.RemainingFraction == 1,
+		})
+	}
+	return observations
 }

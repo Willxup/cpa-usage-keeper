@@ -8,6 +8,7 @@ type BadgePresentation = {
 }
 
 const BADGE_PRESENTATIONS: Record<SubscriptionBadgeKind, BadgePresentation> = {
+  neutral: { className: '', hasPremiumMotion: false },
   'codex-free': { className: styles.credentialPlanBadgeFree, hasPremiumMotion: false },
   'codex-plus': { className: styles.credentialPlanBadgePlus, hasPremiumMotion: true },
   'codex-team': { className: styles.credentialPlanBadgeTeam, hasPremiumMotion: true },
@@ -38,7 +39,7 @@ export interface SubscriptionBadgeProps {
 export function SubscriptionBadge({ model, className }: SubscriptionBadgeProps) {
   const { t } = useTranslation()
   const presentation = BADGE_PRESENTATIONS[model.kind]
-  const label = model.labelKey ? t(model.labelKey) : model.fallbackLabel
+  const label = model.labelKey ? t(model.labelKey, { plan: model.fallbackLabel }) : model.fallbackLabel
   if (!label) {
     return null
   }

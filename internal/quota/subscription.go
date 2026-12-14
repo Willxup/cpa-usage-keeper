@@ -12,8 +12,12 @@ var subscriptionResolvers = map[string]subscriptionResolver{
 	"antigravity": resolveAntigravitySubscription,
 	"claude":      resolveClaudeSubscription,
 	"codex":       resolveCodexSubscription,
-	"zcode":       resolveZCodeSubscription,
 	"meta":        resolveMetaSubscription,
+	"zcode":       pluginSubscription("zcode"),
+	"workbuddy":   pluginSubscription("workbuddy"),
+	"doubaowork":  pluginSubscription("doubaowork"),
+	"qoder":       pluginSubscription("qoder"),
+	"trae":        pluginSubscription("trae"),
 }
 
 // NormalizeSubscription 将 provider 已取得的原始结果转换为响应级订阅，不执行任何外部请求。

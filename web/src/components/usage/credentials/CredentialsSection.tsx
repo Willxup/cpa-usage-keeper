@@ -82,7 +82,7 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
     }
     persistCredentialListContentMode(mode)
   }
-  const canRefresh = rows.some((row) => !isRowRefreshing(row) && !row.identity.is_deleted) && !quotaRefreshing
+  const canRefresh = rows.some((row) => row.identity.plugin_quota_supported !== false && !isRowRefreshing(row) && !row.identity.is_deleted) && !quotaRefreshing
   const inspectionTone = inspectionIndicatorTone(quotaInspectionStatus)
   const openInspection = () => {
     setInspectionOpen(true)

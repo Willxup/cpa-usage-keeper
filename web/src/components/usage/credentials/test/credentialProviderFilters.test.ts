@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest'
 import type { UsageIdentityTypeCount } from '@/lib/types'
 import { buildCredentialProviderFilterOptions, credentialProviderFilterTypes } from '../credentialProviderFilters'
 describe('credentialProviderFilters', () => {
+  it('counts Zen Free credentials without grouping unrelated OpenCode types', () => {
+    const options = buildCredentialProviderFilterOptions('credentials', [
+      { type: 'opencode-zen-free', count: 2 }, { type: 'opencode', count: 1 },
+    ])
+    expect(options.map(({ key, count }) => [key, count])).toEqual([['all', 3], ['opencode-zen-free', 2]])
+    expect(credentialProviderFilterTypes('credentials', 'opencode-zen-free')).toEqual(['opencode-zen-free'])
+  })
+
   // 未知类型计入 All；Gemini 合并兼容 type。
   it('keeps CPA built-in Credentials filters and Gemini CLI compatibility', () => {
     const counts: UsageIdentityTypeCount[] = [

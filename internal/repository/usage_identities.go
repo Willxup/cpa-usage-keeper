@@ -110,7 +110,7 @@ const (
 	UsageIdentityPageSortSubscriptionPeriodEnd = "subscription_period_end"
 )
 
-const usageIdentityReadColumns = "id, name, alias, auth_type, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, subscription_plan, subscription_tier_id, subscription_tier_name, subscription_billing_auto_renew, subscription_billing_interval, subscription_billing_interval_count, subscription_billing_anchor_day, subscription_billing_period_end, subscription_billing_last_renewed_at, subscription_billing_last_renewed_by, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_updated_at, is_deleted, created_at, updated_at, deleted_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
+const usageIdentityReadColumns = "id, name, alias, auth_type, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, quota_plugin_id, subscription_plan, subscription_tier_id, subscription_tier_name, subscription_billing_auto_renew, subscription_billing_interval, subscription_billing_interval_count, subscription_billing_anchor_day, subscription_billing_period_end, subscription_billing_last_renewed_at, subscription_billing_last_renewed_by, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_updated_at, is_deleted, created_at, updated_at, deleted_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
 
 const usageIdentityAggregationColumns = "id, auth_type, identity, total_requests, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, total_tokens, last_aggregated_usage_event_id, first_used_at, last_used_at, stats_reset_at, reset_total_requests, reset_success_count, reset_failure_count, reset_input_tokens, reset_cache_read_tokens, reset_total_tokens"
 
@@ -764,6 +764,7 @@ func normalizeUsageIdentities(identities []entities.UsageIdentity, authType enti
 		identity.AccountID = trimOptionalString(identity.AccountID)
 		identity.ProjectID = trimOptionalString(identity.ProjectID)
 		identity.PlanType = trimOptionalString(identity.PlanType)
+		identity.QuotaPluginID = trimOptionalString(identity.QuotaPluginID)
 		identity.SubscriptionPlan = nil
 		identity.SubscriptionTierID = nil
 		identity.SubscriptionTierName = nil
@@ -838,7 +839,7 @@ func normalizeUsageIdentityTypes(identityTypes []string) []string {
 	return types
 }
 
-const usageIdentitySyncColumns = "id, name, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, is_deleted, deleted_at"
+const usageIdentitySyncColumns = "id, name, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, quota_plugin_id, is_deleted, deleted_at"
 
 type usageIdentityUpdate struct {
 	id          int64
@@ -1030,6 +1031,9 @@ func usageIdentityMetadataDiff(existing, incoming entities.UsageIdentity) map[st
 	}
 	if !optionalTimeEqual(existing.ActiveStart, incoming.ActiveStart) {
 		fields["active_start"] = incoming.ActiveStart
+	}
+	if !optionalEqual(existing.QuotaPluginID, incoming.QuotaPluginID) {
+		fields["quota_plugin_id"] = incoming.QuotaPluginID
 	}
 	if !optionalEqual(existing.PlanType, incoming.PlanType) {
 		fields["plan_type"] = incoming.PlanType

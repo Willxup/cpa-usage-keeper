@@ -31,7 +31,7 @@ func (s *SyncService) SyncMetadata(ctx context.Context) error {
 	providerSnapshot, providerFetchErr := providermetadata.Fetch(ctx, s.metadataFetcher)
 	// Credentials 先进入自己的 repository 事务，保持原有写入顺序。
 	authApplied, authSyncErr := s.credentialMetadata.persistSnapshot(credentialVersion, func() error {
-		return syncCredentials(ctx, s.db, credentialsResult, credentialsErr, fetchedAt)
+		return syncCredentials(ctx, s.db, credentialsResult, credentialsErr, fetchedAt, s.onCredentialsSynced)
 	})
 	if !authApplied && credentialsErr != nil {
 		authSyncErr = fmt.Errorf("fetch credentials: %w", credentialsErr)
