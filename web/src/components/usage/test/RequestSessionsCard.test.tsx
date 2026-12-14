@@ -23,7 +23,8 @@ describe('fixed session summary table', () => {
     expect(Array.from(container.querySelectorAll('th')).map((item) => item.textContent)).toEqual(['Session', 'API Key', 'Source', 'Models', 'Request', 'Latency', 'Tokens', 'Cache', 'Cost']);
     expect(container.querySelectorAll('tbody td')).toHaveLength(9);
     expect(container.textContent).toContain('root…efgh');
-    expect(container.textContent).toContain('2026/11/10 16:30:00');
+    expect(container.textContent).toContain('11/10 16:05 – 16:30');
+    expect(container.querySelector('[title="2026/11/10 16:05:12 – 2026/11/10 16:30:00"]')).not.toBeNull();
     const request = container.querySelectorAll('tbody td')[4];
     expect(request.textContent).toContain('Success 2');
     expect(request.textContent).toContain('Failure 1');

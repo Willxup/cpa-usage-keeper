@@ -91,6 +91,9 @@ func usageSessionActivity(db *gorm.DB, groups []dto.UsageSessionMembers, upper i
 			}
 			for _, e := range rows {
 				row := &result[owners[usageSessionKey{api, e.SessionID}]].record
+				if row.FirstActivity.IsZero() || e.Timestamp.Before(row.FirstActivity) {
+					row.FirstActivity = e.Timestamp
+				}
 				if sessionActivityBefore(row.LatestActivity, row.LatestEventID, e.Timestamp, e.ID) {
 					row.LatestActivity = e.Timestamp
 					row.LatestEventID = e.ID

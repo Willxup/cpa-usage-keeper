@@ -336,6 +336,7 @@ export interface UsageSessionModel {
 export interface UsageSession {
   id: string
   root_session_id: string
+  first_activity?: string
   last_activity: string
   api_key: string
   client: { id: string; name: string } | null

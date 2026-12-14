@@ -31,3 +31,48 @@ export const formatRequestEventTimestamp = (timestamp: string): { time: string; 
   if (!match) return { time: timestamp || '-', date: '' };
   return { time: `${match[4]}:${match[5]}:${match[6]}`, date: `${match[1]}/${match[2]}/${match[3]}` };
 };
+
+type ParsedClock = { year: string; month: string; day: string; hour: string; minute: string; second: string };
+
+const parseStorageClock = (timestamp: string | undefined): ParsedClock | null => {
+  if (!timestamp) return null;
+  const match = timestamp.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2}):(\d{2})/);
+  if (!match) return null;
+  return { year: match[1], month: match[2], day: match[3], hour: match[4], minute: match[5], second: match[6] };
+};
+
+export const formatSessionActivityRange = (
+  firstActivity: string | undefined,
+  lastActivity: string,
+): { compact: string; full: string } => {
+  const end = parseStorageClock(lastActivity);
+  if (!end) {
+    return { compact: lastActivity || '-', full: lastActivity || '-' };
+  }
+  const start = parseStorageClock(firstActivity) ?? end;
+  const fullStart = `${start.year}/${start.month}/${start.day} ${start.hour}:${start.minute}:${start.second}`;
+  const fullEnd = `${end.year}/${end.month}/${end.day} ${end.hour}:${end.minute}:${end.second}`;
+  const full = fullStart === fullEnd ? fullEnd : `${fullStart} – ${fullEnd}`;
+
+  const endHM = `${end.hour}:${end.minute}`;
+  const startHM = `${start.hour}:${start.minute}`;
+  const endMD = `${end.month}/${end.day}`;
+  const startMD = `${start.month}/${start.day}`;
+
+  if (start.year === end.year && startMD === endMD) {
+    return {
+      compact: startHM === endHM ? `${endMD} ${endHM}` : `${endMD} ${startHM} – ${endHM}`,
+      full,
+    };
+  }
+  if (start.year === end.year) {
+    return {
+      compact: `${startMD} ${startHM} – ${endMD} ${endHM}`,
+      full,
+    };
+  }
+  return {
+    compact: `${start.year.slice(-2)}/${startMD} ${startHM} – ${end.year.slice(-2)}/${endMD} ${endHM}`,
+    full,
+  };
+};

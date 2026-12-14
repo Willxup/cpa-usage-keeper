@@ -11,7 +11,7 @@ import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainme
 import type { UsageSession } from '@/lib/types';
 import { copyTextToClipboard } from '@/utils/clipboard';
 import { formatCompactTokenValue, formatDurationMs, formatUsd } from '@/utils/usage';
-import { RequestEventsTokenMetric, RequestEventsReasoningMetric, RequestEventsCacheMetric, formatRequestEventTimestamp } from './RequestEventMetrics';
+import { RequestEventsTokenMetric, RequestEventsReasoningMetric, RequestEventsCacheMetric, formatSessionActivityRange } from './RequestEventMetrics';
 import { SessionClientIcon } from './SessionClientIcon';
 import { SessionComposition } from './SessionComposition';
 import shared from './RequestEvents.module.scss';
@@ -104,12 +104,12 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
         <table className={`${shared.table} ${styles.table}`} aria-busy={loading}>
           <thead><tr>{headers.map((key) => <th key={key} scope="col">{t(`usage_stats.${key}`)}</th>)}</tr></thead>
           <tbody>{sessions.map((session) => {
-            const timestamp = formatRequestEventTimestamp(session.last_activity);
+            const activityRange = formatSessionActivityRange(session.first_activity, session.last_activity);
             return <tr key={session.id} data-session-id={session.id}>
               <td>
                 <div className={styles.sessionCell}>
                   <div className={styles.identity}><SessionClientIcon client={session.client} fallbackLabel={t('usage_stats.request_sessions_session')} /><SessionID value={session.root_session_id} onNotify={onCopyNotice} /></div>
-                  <div className={`${shared.requestEventsStackedSecondary} ${styles.activity}`} title={session.last_activity}>{timestamp.date} {timestamp.time}</div>
+                  <div className={`${shared.requestEventsStackedSecondary} ${styles.activity}`} title={activityRange.full}>{activityRange.compact}</div>
                 </div>
               </td>
               <td className={`${shared.requestEventsAPIKeyCell} ${shared.requestEventsPrimaryCell} ${styles.apiKeyCell}`} title={session.api_key}>{session.api_key || '-'}</td>

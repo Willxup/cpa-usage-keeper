@@ -21,7 +21,7 @@ type UsageSessionModel struct {
 
 type UsageSessionRecord struct {
 	APIGroupKey, RootSessionID                                                                    string
-	LatestActivity                                                                                time.Time
+	FirstActivity, LatestActivity                                                                 time.Time
 	LatestEventID                                                                                 int64
 	ClientID, ClientName                                                                          string
 	TotalCount, SuccessCount, FailedCount                                                         int64

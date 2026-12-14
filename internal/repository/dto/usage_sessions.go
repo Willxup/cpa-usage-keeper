@@ -52,6 +52,7 @@ type UsageSessionModel struct {
 type UsageSessionRecord struct {
 	APIGroupKey    string
 	RootSessionID  string
+	FirstActivity  time.Time
 	LatestActivity time.Time
 	LatestEventID  int64
 	RootUserAgent  *string
