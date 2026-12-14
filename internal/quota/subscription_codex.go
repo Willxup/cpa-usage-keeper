@@ -1,6 +1,6 @@
 package quota
 
-import "strings"
+import "cpa-usage-keeper/internal/helper"
 
 func resolveCodexSubscription(result any) *SubscriptionInfo {
 	switch value := result.(type) {
@@ -24,22 +24,9 @@ func codexUsageSubscription(usage *CodexUsagePayload) *SubscriptionInfo {
 }
 
 func newCodexSubscription(rawPlan string) *SubscriptionInfo {
-	displayPlan := strings.TrimSpace(rawPlan)
-	if displayPlan == "" {
+	plan := helper.NormalizeCodexSubscriptionPlan(rawPlan)
+	if plan == "" {
 		return nil
 	}
-	canonicalPlan := strings.ToLower(displayPlan)
-	switch canonicalPlan {
-	case "pro":
-		canonicalPlan = "pro-20x"
-	case "prolite", "pro-lite", "pro_lite", "pro-5x":
-		canonicalPlan = "pro-10x"
-	case "promax":
-		canonicalPlan = "pro-50x"
-	case "free", "go", "plus", "team", "business", "edu", "pro-10x", "pro-20x", "pro-50x", "enterprise":
-		// 已知套餐返回稳定机器值；未知套餐保留上游原始显示值。
-	default:
-		canonicalPlan = displayPlan
-	}
-	return &SubscriptionInfo{Provider: "codex", Plan: canonicalPlan}
+	return &SubscriptionInfo{Provider: "codex", Plan: plan}
 }

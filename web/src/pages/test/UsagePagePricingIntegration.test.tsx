@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
   openUsageEventsLive: vi.fn(),
   fetchAnalysis: vi.fn(),
   fetchAnalysisLatency: vi.fn(),
+  fetchAnalysisSubscriptionQuotas: vi.fn(),
 }))
 
 vi.mock('react-chartjs-2', () => ({ Bar: () => null, Chart: () => null, Doughnut: () => null, Line: () => null, Scatter: () => null }))
@@ -88,6 +89,7 @@ describe('UsagePage complete pricing integration', () => {
       heatmap: { api_keys: [], api_key_labels: {}, models: [], cells: [] },
     })
     api.fetchAnalysisLatency.mockReset().mockResolvedValue({ total_points: 3 })
+    api.fetchAnalysisSubscriptionQuotas.mockReset().mockResolvedValue({ generated_at: '2026-12-01T00:00:00Z', timezone: 'America/New_York', items: [] })
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)

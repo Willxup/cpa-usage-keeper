@@ -509,8 +509,11 @@ func parseCodexResetCreditResponse(response *apicall.Response) (ProviderResetOut
 	if err != nil {
 		return ProviderResetOutput{}, err
 	}
-	// consume 成功必须返回 code=reset 和 windows_reset，避免把未知成功体当成已重置。
 	code := stringField(object, "code")
+	if code == "no_credit" {
+		return ProviderResetOutput{Code: code}, nil
+	}
+	// consume 成功必须返回 code=reset 和 windows_reset，避免把未知成功体当成已重置。
 	if code != "reset" {
 		return ProviderResetOutput{}, fmt.Errorf("unexpected reset credit response code: %s", code)
 	}

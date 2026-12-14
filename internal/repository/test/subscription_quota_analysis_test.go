@@ -1,0 +1,193 @@
+package test
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/repository"
+	"cpa-usage-keeper/internal/repository/dto"
+
+	"gorm.io/gorm"
+)
+
+func TestSubscriptionQuotaAnalysisUsesStoredWeeklyTransitions(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)
+	identities := []entities.UsageIdentity{
+		{Identity: "codex", Type: " CoDeX ", Name: "codex", Alias: new("Codex alias"), PlanType: new("pro")},
+		{Identity: "claude", Type: "claude", Name: "claude", SubscriptionPlan: new("max-5x")},
+		{Identity: "ag", Type: "antigravity", Name: "ag"},
+		{Identity: "free", Type: "antigravity", Name: "free", SubscriptionPlan: new("free")},
+		{Identity: "unknown", Type: "claude", SubscriptionPlan: new("enterprise")},
+		{Identity: "disabled", Type: "claude", SubscriptionPlan: new("pro"), Disabled: new(true)},
+		{Identity: "deleted", Type: "claude", SubscriptionPlan: new("pro"), IsDeleted: true},
+		{Identity: "xai", Type: "xai", SubscriptionPlan: new("pro")},
+		{Identity: "no-cycles", Type: "claude", SubscriptionPlan: new("pro")},
+	}
+	for i := range identities {
+		identities[i].AuthType = entities.UsageIdentityAuthTypeCredential
+	}
+	if err := db.Create(&identities).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	const week = 7 * 24 * time.Hour
+	const codexWindow = "rate_limit.secondary_window"
+	// 两条周周期因官方重置重叠，较早周期由后一周期的起点截断。
+	reset := now.Add(-48 * time.Hour)
+	truncated := seedSubscriptionQuotaCycle(t, db, "codex", "codex", codexWindow,
+		reset.Add(-week), reset, nil, 90, 60, 90, 900, false, true)
+	currentStart := reset.Add(-12 * time.Hour)
+	current := seedSubscriptionQuotaCycle(t, db, "codex", "codex", codexWindow,
+		currentStart, currentStart.Add(week), new("PRO-20X"), 95, 85, 10, 200, false, true)
+	for i := range 5 {
+		end := reset.Add(-time.Duration(i+1) * week)
+		seedSubscriptionQuotaCycle(t, db, "codex", "codex", codexWindow,
+			end.Add(-week), end, new("pro-20x"), 100, 80, 20, 100, false, true)
+	}
+	// 不同套餐和非周窗口有统计值也不能进入汇总。
+	seedSubscriptionQuotaCycle(t, db, "codex", "codex", "rate_limit.primary_window",
+		now.Add(-week), now, new("plus"), 100, 10, 900, 900, false, true)
+	seedSubscriptionQuotaCycle(t, db, "codex", "codex", "rate_limit.primary_window",
+		now.Add(-time.Hour), now.Add(4*time.Hour), nil, 100, 10, 900, 900, false, true)
+
+	claudeStart := now.Add(-72 * time.Hour)
+	seedSubscriptionQuotaCycle(t, db, "claude", "claude", "seven_day",
+		claudeStart, claudeStart.Add(week), nil, 100, 80, 0, 400, true, true)
+	gemini := seedSubscriptionQuotaCycle(t, db, "antigravity", "ag", "bucket.antigravity-gemini-models.weekly",
+		claudeStart, claudeStart.Add(week), nil, 100, 75, 10, 500, true, true)
+	seedSubscriptionQuotaCycle(t, db, "antigravity", "ag", "bucket.antigravity-claude-and-gpt-models.weekly",
+		claudeStart, claudeStart.Add(week), nil, 100, 90, 5, 300, false, false)
+	if err := db.Model(&entities.QuotaCycle{}).Where("id = ?", gemini).Update("cost_stale", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, excluded := range identities[3:8] {
+		provider := excluded.Type
+		spec, _ := dto.LookupQuotaHistoryProvider(provider)
+		seedSubscriptionQuotaCycle(t, db, provider, excluded.Identity, spec.Windows[len(spec.Windows)-1].QuotaKey,
+			claudeStart, claudeStart.Add(week), nil, 100, 90, 50, 100, false, true)
+	}
+
+	trace := &sqlCaptureLogger{}
+	result, err := repository.BuildSubscriptionQuotaAnalysis(context.Background(), db.Session(&gorm.Session{Logger: trace}), now, map[string]dto.SubscriptionInfo{
+		"ag":     {Provider: "antigravity", Plan: "ultra", TierID: "g1-ultra-tier", TierName: "Google AI Ultra"},
+		"free":   {Provider: "antigravity", Plan: "ultra"},
+		"codex":  {Provider: "codex", Plan: "free"},
+		"claude": {Provider: "claude", Plan: "free"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range trace.queries {
+		if strings.Contains(strings.ToLower(query), "usage_events") {
+			t.Fatalf("analysis queried an events table: %s", query)
+		}
+	}
+	if len(trace.queries) != 3 || len(result.Items) != 3 || !result.GeneratedAt.Equal(now) || result.Timezone != time.Local.String() {
+		t.Fatalf("expected three reads and three eligible accounts, got %v and %+v", trace.queries, result)
+	}
+	codex, claude, ag := result.Items[0], result.Items[1], result.Items[2]
+	if codex.DisplayName != "Codex alias" || codex.Subscription.Plan != "pro-20x" || claude.Subscription.Plan != "max-5x" ||
+		ag.Subscription.TierID != "g1-ultra-tier" || ag.Subscription.TierName != "Google AI Ultra" ||
+		len(codex.Pools) != 1 || len(claude.Pools) != 1 || len(ag.Pools) != 2 {
+		t.Fatalf("unexpected account order or subscriptions: %+v", result.Items)
+	}
+
+	pool := codex.Pools[0]
+	if pool.GroupKey != "" || pool.GroupLabel != "" || len(pool.Cycles) != 5 ||
+		pool.Cycles[0].ID != current || pool.Cycles[0].Status != "current" ||
+		pool.Cycles[1].ID != truncated || pool.Cycles[1].Status != "completed" ||
+		!pool.Cycles[1].EffectiveEndedAt.Equal(currentStart) || !pool.Cycles[1].ResetAt.Equal(reset) ||
+		pool.Cycles[1].EffectiveEndedAt.Location() != time.Local {
+		t.Fatalf("unexpected selected Codex cycles: %+v", pool)
+	}
+	if !pool.UsageReady || pool.CostStale || pool.CostIncomplete || pool.SettledPoints != 100 ||
+		pool.SettledTokens != 1400 || math.Abs(pool.SettledCostUSD-160) > 1e-9 ||
+		pool.CostPerPointUSD == nil || math.Abs(*pool.CostPerPointUSD-1.6) > 1e-9 ||
+		pool.TokensPerPoint == nil || math.Abs(*pool.TokensPerPoint-14) > 1e-9 ||
+		pool.AvgUsedPercent == nil || math.Abs(*pool.AvgUsedPercent-25) > 1e-9 ||
+		pool.CurrentUsedPercent == nil || *pool.CurrentUsedPercent != 15 {
+		t.Fatalf("unexpected weighted Codex totals: %+v", pool)
+	}
+	pool = claude.Pools[0]
+	if pool.GroupKey != "" || pool.GroupLabel != "" || pool.AvgUsedPercent != nil || pool.CurrentUsedPercent == nil ||
+		*pool.CurrentUsedPercent != 20 || !pool.CostIncomplete || pool.CostStale ||
+		pool.CostPerPointUSD == nil || math.Abs(*pool.CostPerPointUSD) > 1e-9 || !pool.Cycles[0].CostIncomplete {
+		t.Fatalf("unexpected first Claude week: %+v", pool)
+	}
+	geminiPool, claudeGPT := ag.Pools[0], ag.Pools[1]
+	if geminiPool.GroupKey != dto.AntigravityGeminiGroupKey || geminiPool.GroupLabel != "Gemini" || !geminiPool.CostStale ||
+		geminiPool.CostIncomplete || geminiPool.SettledCostUSD != 0 || geminiPool.CostPerPointUSD != nil || geminiPool.TokensPerPoint == nil ||
+		math.Abs(*geminiPool.TokensPerPoint-20) > 1e-9 || !geminiPool.Cycles[0].CostStale ||
+		claudeGPT.GroupKey != dto.AntigravityClaudeGPTGroupKey || claudeGPT.GroupLabel != "Claude & GPT" ||
+		claudeGPT.UsageReady || claudeGPT.SettledPoints != 0 || claudeGPT.CostPerPointUSD != nil {
+		t.Fatalf("unexpected Antigravity pool order and status: %+v", ag.Pools)
+	}
+}
+
+func TestSubscriptionQuotaAnalysisBatchesIdentitiesAndSelectedCycles(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)
+	const count = 501
+	identities := make([]entities.UsageIdentity, count)
+	cycles := make([]entities.QuotaCycle, count)
+	for i := range identities {
+		authIndex := fmt.Sprintf("auth-%03d", i)
+		identities[i] = entities.UsageIdentity{AuthType: entities.UsageIdentityAuthTypeCredential,
+			Identity: authIndex, Type: "claude", Name: "same label", SubscriptionPlan: new("team")}
+		cycles[i] = entities.QuotaCycle{
+			Provider: "claude", AuthIndex: authIndex, QuotaKey: "seven_day", WindowSeconds: 604800,
+			ResetAtSource: entities.QuotaResetAtSourceAbsolute, ResetAt: now.Add(24 * time.Hour),
+			WindowStartedAt: now.Add(-6 * 24 * time.Hour), FirstObservedAt: now.Add(-time.Hour), LastObservedAt: now.Add(-time.Hour),
+		}
+	}
+	if err := db.CreateInBatches(identities, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateInBatches(cycles, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	trace := &sqlCaptureLogger{}
+	result, err := repository.BuildSubscriptionQuotaAnalysis(context.Background(), db.Session(&gorm.Session{Logger: trace}), now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != count || !slices.IsSortedFunc(result.Items, func(a, b dto.SubscriptionQuotaAccount) int {
+		return int(a.IdentityID - b.IdentityID)
+	}) {
+		t.Fatalf("unexpected account count or numeric ID tie-break: %d", len(result.Items))
+	}
+	if len(trace.queries) != 5 {
+		t.Fatalf("expected one identity query, two cycle batches and two segment batches, got %d", len(trace.queries))
+	}
+}
+
+func seedSubscriptionQuotaCycle(t *testing.T, db *gorm.DB, provider, authIndex, key string, start, end time.Time, plan *string, first, last int, cost float64, tokens int64, missing, ready bool) int64 {
+	t.Helper()
+	cycle := entities.QuotaCycle{
+		Provider: provider, AuthIndex: authIndex, QuotaKey: key, WindowSeconds: int64(end.Sub(start) / time.Second),
+		ResetAtSource: entities.QuotaResetAtSourceAbsolute, WindowStartedAt: start, ResetAt: end,
+		FirstObservedAt: start.Add(time.Minute), LastObservedAt: start.Add(2 * time.Minute), SubscriptionPlan: plan, UsageReady: ready,
+	}
+	if err := db.Create(&cycle).Error; err != nil {
+		t.Fatal(err)
+	}
+	segments := []entities.QuotaPercentSegment{
+		{CycleID: cycle.ID, RemainingPercent: first, FirstObservedAt: cycle.FirstObservedAt, LastObservedAt: cycle.FirstObservedAt},
+		{CycleID: cycle.ID, RemainingPercent: last, FirstObservedAt: cycle.LastObservedAt, LastObservedAt: cycle.LastObservedAt,
+			TransitionUsageReady: ready, TransitionRequests: 2, TransitionTotalTokens: tokens, TransitionCostUSD: cost},
+	}
+	if missing {
+		segments[1].TransitionUnavailableCostCount = 1
+	}
+	if err := db.Create(&segments).Error; err != nil {
+		t.Fatal(err)
+	}
+	return cycle.ID
+}

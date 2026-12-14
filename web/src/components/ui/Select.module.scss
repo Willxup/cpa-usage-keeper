@@ -155,7 +155,19 @@
   position: absolute;
   max-height: 240px;
   overflow: hidden;
+  border-color: var(--floating-border);
+  background: var(--floating-surface);
+  box-shadow: var(--floating-shadow);
   z-index: var(--keeper-z-modal-popover);
+  will-change: opacity, transform;
+
+  &[data-placement='down'] {
+    animation: select-dropdown-down 150ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  &[data-placement='up'] {
+    animation: select-dropdown-up 150ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
 }
 
 .option {
@@ -163,9 +175,24 @@
   justify-content: space-between;
 }
 
+.searchField {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-bottom: 4px;
+}
+
+.searchLeadingIcon {
+  position: absolute;
+  left: 11px;
+  display: inline-flex;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
 .searchInput {
   min-width: 0;
-  padding-right: 36px;
   cursor: text;
   text-overflow: ellipsis;
 
@@ -176,6 +203,34 @@
   // iOS 聚焦小于 16px 的输入框会自动放大页面。
   @media (pointer: coarse) {
     font-size: 16px;
+  }
+}
+
+.popoverSearchInput {
+  display: block;
+  width: 100%;
+  height: var(--keeper-control-height-sm);
+  padding: 0 12px 0 30px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--keeper-radius-pill);
+  background-color: var(--keeper-surface-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--keeper-control-font-size);
+  font-weight: 500;
+  line-height: 1.2;
+  box-sizing: border-box;
+  appearance: none;
+  transition: border-color $transition-fast, background-color $transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-hover);
+  }
+
+  &:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    background-color: var(--floating-surface);
   }
 }
 
@@ -200,16 +255,6 @@
   font-size: 16px;
   transform: scale(var(--search-scale));
   transform-origin: top left;
-}
-
-.searchIcon {
-  position: absolute;
-  right: 12px;
-  pointer-events: none;
-
-  .searchInput[aria-expanded='true'] + & {
-    transform: rotate(180deg);
-  }
 }
 
 .noResults {
@@ -237,6 +282,15 @@
   flex: 0 0 auto;
 }
 
+.optionCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  opacity: 0.78;
+  flex: 0 0 auto;
+}
+
 .optionHighlighted:not(.optionActive):not(:disabled) {
   background: var(--keeper-menu-hover-bg);
 }
@@ -247,4 +301,38 @@
 
 .optionDisabled {
   &:hover { background: transparent; }
+}
+
+// 只做淡入和轻微位移：缩放会让打开时按视觉距离计算的列表滚动偏短，长列表末尾的选中项被裁掉。
+@keyframes select-dropdown-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes select-dropdown-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, calc(-100% + 4px), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, -100%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .triggerIcon {
+    transition: none;
+  }
+
+  .dropdown[data-placement='down'],
+  .dropdown[data-placement='up'] {
+    animation: none;
+  }
 }

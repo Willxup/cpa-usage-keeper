@@ -9,16 +9,20 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, applyPricingSync, fetchPricingModels, fetchPricingSync } from '@/lib/api'
 import type { ModelPricingConfig, PricingBasePrices, PricingSyncFetchMatch, PricingSyncFetchResponse, PricingSyncSource } from '@/lib/types'
+import { cacheWriteTierLabels, type CacheWriteDurationLabel } from './cacheWriteTier'
+import { PricingFieldHeading } from './PricingFieldHeading'
 import { readPricingSyncSource, storePricingSyncSource } from './pricingSyncSource'
+import type { RequiredPriceKey } from './pricingBranchDraft'
 import styles from './PricingSyncModal.module.scss'
 
-type PriceKey = keyof PricingBasePrices
-const priceKeys: PriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+type PriceKey = RequiredPriceKey | 'cache_write_long'
+const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
 
 interface SyncDraft {
   match: PricingSyncFetchMatch
   selected: boolean
   prices: Record<PriceKey, string>
+  cacheWriteEdited: boolean
 }
 
 interface CompletePricingSyncModalProps {
@@ -34,10 +38,11 @@ interface CompletePricingSyncModalProps {
 
 // 来源四价转换为独立可编辑字符串；未填与明确免费保持区分。
 const asDraft = (match: PricingSyncFetchMatch): SyncDraft => ({
-  match, selected: true,
+  match, selected: true, cacheWriteEdited: false,
   prices: {
     input: String(match.base_prices.input), output: String(match.base_prices.output),
     cache_read: String(match.base_prices.cache_read), cache_write: String(match.base_prices.cache_write),
+    cache_write_long: match.base_prices.cache_write_long?.toString() ?? '',
   },
 })
 
@@ -49,8 +54,15 @@ const parsePrice = (raw: string): number | null => {
 }
 
 // 核对当前四价是否与提交目标一致，不把该比较当作历史事务提交回执。
-const samePrices = (left: PricingBasePrices, right: PricingBasePrices): boolean =>
-  priceKeys.every((key) => left[key] === right[key])
+const samePrices = (left: PricingBasePrices, right: PricingBasePrices, preserveCacheWrite: boolean): boolean =>
+  priceKeys.every((key) => key === 'cache_write' && preserveCacheWrite || left[key] === right[key]) &&
+  (right.cache_write_long == null || left.cache_write_long === right.cache_write_long)
+
+// 存量已开启分层、本次匹配带非空长档报价或草稿非空时展示第 5 个长档输入框。
+const showTieredCacheWrite = (existing: ModelPricingConfig | undefined, draft: SyncDraft): boolean =>
+  Boolean(existing?.cache_write_default_tier) ||
+  draft.match.base_prices.cache_write_long != null ||
+  draft.prices.cache_write_long.trim() !== ''
 
 // 新同步只编辑本次四项基础价；来源草稿与应用状态均只存在当前弹窗中。
 export function CompletePricingSyncModal({ open, models, locked = false, onClose, onRefreshPricing, onNotice, onAuthRequired, onPricingBusy }: CompletePricingSyncModalProps) {
@@ -148,7 +160,7 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
   // 修改一个模型的基础价草稿，清除该输入框反馈，不修改已保存配置。
   const editPrice = (index: number, key: PriceKey, value: string) => {
     setDrafts((current) => current.map((draft, row) => row === index
-      ? { ...draft, prices: { ...draft.prices, [key]: value } } : draft))
+      ? { ...draft, prices: { ...draft.prices, [key]: value }, cacheWriteEdited: draft.cacheWriteEdited || key === 'cache_write' } : draft))
     setFieldErrors((current) => {
       const next = { ...current }
       delete next[`${index}.${key}`]
@@ -170,7 +182,15 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
         if (value === null) errors[`${index}.${key}`] = draft.prices[key].trim() ? 'invalid' : 'required'
         else prices[key] = value
       }
-      return { model: draft.match.model, base_prices: prices, pricing_style: draft.match.pricing_style }
+      // 来源缺少长档报价时省略该字段，服务端保留当时已存的价格与默认档位。
+      const existing = models.find((model) => model.model === draft.match.model)
+      if (showTieredCacheWrite(existing, draft) && draft.prices.cache_write_long.trim()) {
+        const value = parsePrice(draft.prices.cache_write_long)
+        if (value === null) errors[`${index}.cache_write_long`] = 'invalid'
+        else prices.cache_write_long = value
+      }
+      return { model: draft.match.model, base_prices: prices, pricing_style: draft.match.pricing_style,
+        ...(draft.match.cache_write_unquoted && !draft.cacheWriteEdited ? { cache_write_unquoted: true } : {}) }
     })
     if (Object.keys(errors).length) {
       fieldToFocus.current = Object.keys(errors)[0]
@@ -195,7 +215,7 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
       if (failure instanceof ApiError && failure.status < 500) {
         const nextErrors: Record<string, string> = {}
         failure.fields?.forEach((field) => {
-          const match = /^items\[(\d+)\]\.base_prices(?:\.(input|output|cache_read|cache_write))?$/.exec(field.path)
+          const match = /^items\[(\d+)\]\.base_prices(?:\.(input|output|cache_read|cache_write|cache_write_long))?$/.exec(field.path)
           if (!match) return
           const row = selected[Number(match[1])]?.index
           if (row === undefined) return
@@ -211,7 +231,10 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
         const current = await fetchPricingModels()
         const matches = items.every((item) => {
           const saved = current.models.find((model) => model.model === item.model)
-          return saved && samePrices(saved.base_prices, item.base_prices)
+          const previouslySaved = models.some((model) => model.model === item.model)
+          return saved &&
+            samePrices(saved.base_prices, item.base_prices, Boolean(item.cache_write_unquoted && previouslySaved)) &&
+            (item.base_prices.cache_write_long == null || Boolean(saved.cache_write_default_tier))
         })
         await onRefreshPricing()
         setApplyError(matches ? t('usage_stats.pricing_settings_sync_current_matches')
@@ -274,7 +297,13 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
           </div>
           {drafts.length ? <div className={styles.draftList}>{drafts.map((draft, index) => {
             const existing = models.find((model) => model.model === draft.match.model)
-            const status = !existing ? 'new' : priceKeys.every((key) => parsePrice(draft.prices[key]) === existing.base_prices[key]) ? 'same' : 'changed'
+            const style = existing?.pricing_style ?? draft.match.pricing_style
+            const tiered = showTieredCacheWrite(existing, draft)
+            const longPrice = draft.prices.cache_write_long.trim() ? parsePrice(draft.prices.cache_write_long) : null
+            const status = !existing ? 'new' : priceKeys.every((key) => parsePrice(draft.prices[key]) === existing.base_prices[key]) &&
+              (!tiered || !draft.prices.cache_write_long.trim() || (longPrice === existing.base_prices.cache_write_long && Boolean(existing.cache_write_default_tier))) ? 'same' : 'changed'
+            const visibleKeys: PriceKey[] = tiered ? [...priceKeys, 'cache_write_long'] : priceKeys
+            const tierLabels = cacheWriteTierLabels(style)
             return <article key={draft.match.model} className={styles.draft} data-sync-model={draft.match.model}>
               <div className={styles.draftHeader}>
                 <label className={styles.checkbox}><input type="checkbox" checked={draft.selected} disabled={locked || applying}
@@ -287,8 +316,14 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
               <p className={styles.match}>{t('usage_stats.pricing_settings_sync_match', {
                 model: draft.match.matched_model, provider: draft.match.provider,
               })}</p>
-              <div className={styles.priceGrid}>{priceKeys.map((key) => {
+              <div className={`${styles.priceGrid} ${tiered ? styles.tieredPriceGrid : ''}`}>{visibleKeys.map((key) => {
                 const error = fieldErrors[`${index}.${key}`]
+                const duration: CacheWriteDurationLabel | undefined = tiered
+                  ? (key === 'cache_write' ? tierLabels.short : key === 'cache_write_long' ? tierLabels.long : undefined)
+                  : undefined
+                const label = key === 'cache_write_long'
+                  ? t('usage_stats.pricing_settings_cache_write')
+                  : t(`usage_stats.pricing_settings_${key}`)
                 const errorText = error
                   ? t(`usage_stats.pricing_settings_error_${error === 'required' ? 'required' : 'invalid'}`)
                   : undefined
@@ -297,9 +332,9 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
                   as="label"
                   id={`sync-${index}-${key}`}
                   className={styles.priceField}
-                  label={t(`usage_stats.pricing_settings_${key}`)}
+                  label={<PricingFieldHeading label={label} duration={duration} />}
                   labelClassName={styles.priceLabel}
-                  hint={<small>{t('usage_stats.pricing_settings_sync_current')}: {existing ? `$${existing.base_prices[key]}` : '—'}</small>}
+                  hint={<small>{t('usage_stats.pricing_settings_sync_current')}: {existing?.base_prices[key] == null ? '—' : `$${existing.base_prices[key]}`}</small>}
                   error={errorText}
                   srOnlyError
                 >

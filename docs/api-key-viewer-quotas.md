@@ -1,7 +1,7 @@
 # Cached quota visualization
 
-LedgiFi patch base: upstream v2.2.1,
-`ee142df20b04b90d5acf7749e1eff02f932e1113` (December 4, 2026).
+LedgiFi patch base: upstream v2.2.2,
+`b835dc560e3229ae7718e45231f6a900cbb30e15` (December 12, 2026).
 The safe endpoint adapts only the quota portion of reference commit
 `4504d36718bfb02bd75cdf81c6a6b8b582877e5b` from
 `bjoern-sobolewski/cpa-usage-keeper`; PR #597 was closed and unmerged.
@@ -127,8 +127,9 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   Claude Max 20x (`max-20x`) credentials, for steps starting at or after
   2026-12-01 00:00 America/Santiago (03:00Z), when every request in the step is
   priced and its usage is ingested. Ordinary API dollars, earlier costs, other
-  or unknown plans (Claude plans come from the quota cache and need an update
-  after a restart) and five-hour windows are never converted.
+  or unknown plans and five-hour windows are never converted. An explicitly
+  recorded cycle plan must also be eligible. Older Claude credentials without a
+  persisted plan still need a successful cached observation after restart.
 - Each credential window is split into steps between readings: from the window
   start (100% at its reset) or the previous reading's first observation to the
   next reading's first observation, `(start, end]`. These intervals tile the
@@ -159,8 +160,9 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   masked labels; raw API keys and individual
   events never leave the server, consistent with `HIDE_API_KEY_PLAINTEXT`. It
   aggregates OAuth usage events per credential with upstream's DST-safe
-  time-range reads, reads Claude plans with the non-pruning `PeekCachedQuota`,
-  holds a cost-read permit (`costs_busy` during recalculation) and filters
+  time-range reads and resolves plans from upstream's persisted metadata.
+  Older Claude credentials can fall back to the non-pruning `PeekCachedQuota`.
+  The route holds a cost-read permit (`costs_busy` during recalculation) and filters
   deleted and AI-provider identities server-side.
 
 The LedgiFi patch adds no collector, provider integration, role/password system,
@@ -243,13 +245,14 @@ and the repository README for the upstream migration behavior.
 Source and public image live under `ledgifi/cpa-usage-keeper`. Keep upstream
 history and a small maintained patch on `main`; the `upstream` remote tracks
 `Willxup/cpa-usage-keeper`. Release tags use `v<upstream>-ledgifi.<revision>`
-(for this base, `v2.2.1-ledgifi.1`). Use the existing Dockerfile and
+(for this base, `v2.2.2-ledgifi.1`). Use the existing Dockerfile and
 upstream release workflow, targeting only `linux/amd64` for the internal Unraid
 host. The shared release policy accepts the LedgiFi revision suffix and still
 requires the tagged v2 commit to be on `origin/main`. The release workflow runs
-full CI before Docker publishing; its binary/Homebrew job is restricted to the
-upstream repository. Keep standalone binary and development publishing workflows
-disabled in this fork's GitHub settings. No additional packaging system is needed.
+full CI before Docker publishing. Binary/Homebrew and static demo deployment
+are restricted to the upstream repository. Upstream renamed its workflow files
+in v2.2.2. Before publishing, verify the standalone binary and development
+publishing workflows are disabled in this fork's GitHub settings.
 
 Pin the Unraid Keeper template to the release image digest, keeping its existing
 private environment, persistent data, network and Tailscale identity. Enable
@@ -344,17 +347,35 @@ background sync, set `RANKING_ENABLED=false`. The independent
 restart. SQLite and unencrypted backups can still contain the original keys.
 See the [v2.2.1 release notes](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.2.1).
 
+Upstream v2.2.2 adds SQLite columns for cache-write tiers on price rules and
+live and archived requests, subscription billing on credentials, and
+subscription plans on credentials and quota cycles. The migrations leave
+stored historical costs as they were. Existing Claude rules default to the
+short tier, existing OpenAI rules keep tiering off, and older requests retain
+unknown tier splits. Keep the stopped database snapshot and previous image
+digest for rollback. Verify stored totals and saved pricing rules after
+startup. Recheck the documented $0.50 pool convention before changing the
+prices used to record subscription-equivalent costs.
+
+Credentials gains local subscription billing and Codex reset-credit selection.
+Analysis gains subscription quota value from recorded cycles. The admin quota
+pool still uses the history endpoint for headroom and projections and stored
+request costs for per-key estimates. Request Events now imports CSV/XLSX and
+exports additional details. Verify totals before importing history so later
+changes can be attributed to the import. The CPA minimum remains v8.0.12.
+See the [v2.2.2 release notes](https://github.com/Willxup/cpa-usage-keeper/releases/tag/v2.2.2).
+
 Keep future merges focused on these integration points.
 
 | Upstream integration | Feature-owned implementation | Recheck on sync |
 | --- | --- | --- |
-| Credential cards, list and drawer | `quotas/credentialQuotaPresentation.tsx`, server clock | Upstream layout controls and reset tooltips, unknown/zero values, cache freshness and timeline. |
+| Credential cards, list and drawer | `quotas/credentialQuotaPresentation.tsx`, server clock | Upstream subscription controls, reset-credit selection and tooltips, unknown/zero values, cache freshness and timeline. |
 | Admin cache response and viewer route registration | `internal/api/quota_display.go`, `internal/api/key_quota.go` | Cached metadata stays additive; active-key authorization, default-off capability and DTO allowlist remain enforced. |
 | Quota cache and normalization | `PeekCachedQuota`, presence checks, scheduler-based freshness | Retire each safeguard only when upstream supplies equivalent behavior and its existing regression tests pass against that behavior. |
 | Quota history endpoint and client | `quotas/quotaPool.ts`, `quotas/useQuotaPoolHistory.ts` | `fetchCodexQuotaHistory` name, window roles, cycle effective bounds, first percentage and transition `interval_*` fields, `costs_busy` gating and the 30-day range. |
-| Quota history tables, usage events and API keys | `quota/pool_estimate.go`, `repository/quota_pool_estimate.go`, `quotas/quotaPoolKeys.ts` | `quota_cycles`/`quota_percent_segments` columns and effective periods (`buildCodexQuotaEfficiencyCyclePeriods`), `usage_events` OAuth columns and `usageEventTimeReads`, `PeekCachedQuota` subscriptions, Codex plan canonicalization, `cpa_api_keys` labels and the cost-read gate. Re-check the $0.50 convention, plan names and cutover if pricing changes; upstream `main` (unreleased) persists subscription plans and adds subscription value analysis. |
+| Quota history tables, usage events and API keys | `quota/pool_estimate.go`, `repository/quota_pool_estimate.go`, `quotas/quotaPoolKeys.ts` | `quota_cycles`/`quota_percent_segments` columns and effective periods (`buildCodexQuotaEfficiencyCyclePeriods`), `usage_events` OAuth columns and `usageEventTimeReads`, persisted plans with a cache fallback for older Claude credentials, `cpa_api_keys` labels and the cost-read gate. Recheck the $0.50 convention, plan names and cutover if pricing changes. |
 
-In v2.2.1, upstream cache reads still prune task state and zero-valued normalized
+In v2.2.2, upstream cache reads still prune task state and zero-valued normalized
 Claude/Codex percentages still lose presence. Both local safeguards remain
 necessary. Keep upstream collection, provider parsing, pricing, storage and
 authentication lifecycle intact; prefer current upstream props and hooks over
@@ -370,8 +391,8 @@ key sources or changes active-key eligibility.
    current APIs, names and lifecycle, then reconnect the small integration hooks
    above. Remove custom code that upstream now supplies.
 3. Review the complete customization against the target tag. While the merge is
-   staged, use `git diff --cached --stat v2.2.1` and
-   `git diff --cached v2.2.1`; after committing, use `git diff v2.2.1 HEAD`.
+   staged, use `git diff --cached --stat v2.2.2` and
+   `git diff --cached v2.2.2`; after committing, use `git diff v2.2.2 HEAD`.
    Substitute the reviewed tag on later upgrades. Every remaining difference
    should serve quota presentation, safe viewer access, its regression coverage,
    maintenance documentation or the existing fork publishing adjustments.

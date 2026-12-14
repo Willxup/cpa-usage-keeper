@@ -184,6 +184,60 @@ describe('CredentialsSection account details and metrics', () => {
   })
 })
 
+describe('CredentialsSection subscription billing', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString()
+  // 剩 2 天的月周期：已进入紧急期，续订按钮应露出。
+  const billedRow = () => createRow({
+    displayName: 'Billed Account',
+    identity: {
+      id: '1', identity: 'auth-1', is_deleted: false, auth_type: 1, type: 'codex', siwc_bind_supported: true, siwc_bound: true, use_siwc: true, siwc_status: 'valid',
+      subscription_billing: {
+        auto_renew: false, interval: 'month', interval_count: 1,
+        current_period_start: iso(-28 * DAY), current_period_end: iso(2 * DAY),
+        remind_at: iso(-5 * DAY), urgent_at: iso(-DAY),
+        last_renewed_at: null, last_renewed_by: null,
+      },
+    },
+  })
+
+  it.each(['cards', 'list'] as const)('shows the subscription timer beside SIWC in %s view', (viewMode) => {
+    const html = renderToStaticMarkup(createElement(CredentialsSection, createCredentialSectionProps({
+      rows: [billedRow()], total: 1, viewMode, onRenewSubscription: async () => null,
+    })))
+
+    expect(html).toContain('data-subscription-tone="urgent"')
+    expect(html).toContain('data-subscription-renew=""')
+    expect(html.indexOf('data-siwc-state')).toBeLessThan(html.indexOf('data-subscription-tone'))
+  })
+
+  it.each(['cards', 'list'] as const)('keeps the page-level undo offer in %s view', (viewMode) => {
+    const row = billedRow()
+    const renewal = { expectedPeriodEnd: row.identity.subscription_billing!.current_period_end, previous: { current_period_end: iso(-DAY), anchor_day: 23, last_renewed_at: null, last_renewed_by: null } }
+    const html = renderToStaticMarkup(createElement(CredentialsSection, createCredentialSectionProps({
+      rows: [row], total: 1, viewMode, subscriptionRenewals: { [row.identity.id]: renewal }, onRenewSubscription: async () => null, onUndoSubscriptionRenewal: async () => undefined,
+    })))
+
+    // 卡片与列表读取同一份页面层撤销状态，切换视图不会丢失撤销入口。
+    expect(html).toContain('data-subscription-undo=""')
+    expect(html).not.toContain('data-subscription-renew=""')
+  })
+
+  it('omits the timer for credentials without subscription billing', () => {
+    const html = renderToStaticMarkup(createElement(CredentialsSection, createCredentialSectionProps({ rows: [createRow()], total: 1 })))
+
+    expect(html).not.toContain('data-subscription-tone')
+  })
+})
+
+describe('CredentialsSection sort options', () => {
+  it('offers subscription expiry sorting for credentials', () => {
+    const html = renderToStaticMarkup(createElement(CredentialsSection, createCredentialSectionProps({ rows: [createRow()], total: 1, sort: 'subscription_period_end' })))
+
+    expect(html).toContain('usage_stats.credentials_sort_subscription_period_end')
+  })
+})
+
 describe('CredentialsSection quota reset action', () => {
   const baseRow = createRow({ totalRequests: 12, successCount: 12, successRate: 100, totalTokens: 1200, cacheReadRate: 0 })
   const resetButton = (html: string) => html.match(/<button\b[^>]*aria-label="usage_stats.credentials_quota_reset_button[^>]*>/)![0]

@@ -87,6 +87,22 @@ func TestLegacyPricingOverviewRebuildLeavesCBehindHForNormalAggregation(t *testi
 	}
 }
 
+func TestLegacyPricingOverviewIgnoresTransientJSONPresenceMarkers(t *testing.T) {
+	fixture := openPublishedPricingOverviewFixture(t)
+	ctx := context.Background()
+	baseline, err := repository.MigrateLegacyPricingEvents(ctx, fixture.writer, fixture.reader, fixture.backupDir, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range baseline.Fixed.Configs {
+		baseline.Fixed.Configs[i].CacheWriteDefaultTierPresent = false
+		baseline.Fixed.Configs[i].BasePrices.CacheWriteLongPresent = false
+	}
+	if err := repository.CompleteLegacyPricingData(ctx, fixture.writer, fixture.reader, baseline); err != nil {
+		t.Fatalf("transient JSON markers changed persisted baseline identity: %v", err)
+	}
+}
+
 func TestLegacyPricingOverviewCompletesEmptyPublishedDatabase(t *testing.T) {
 	fixture := openPublishedPricingOverviewFixture(t)
 	for _, table := range []string{"usage_events", "usage_events_archive", "usage_overview_hourly_stats", "usage_overview_daily_stats", "usage_aggregation_checkpoints"} {

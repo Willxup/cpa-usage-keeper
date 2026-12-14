@@ -1,10 +1,10 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
@@ -107,7 +107,10 @@ func beginLegacyPricingOverview(ctx context.Context, writer *gorm.DB, baseline P
 	if err != nil {
 		return PricingLegacyBaseline{}, PricingMigrationEventCursors{}, "", false, err
 	}
-	if stored.Fixed == nil || !reflect.DeepEqual(stored.Fixed, baseline.Fixed) {
+	// 固定基线以持久 JSON 为合同；请求解码的字段存在标记不属于费用证据。
+	storedFixed, storedErr := json.Marshal(stored.Fixed)
+	baselineFixed, baselineErr := json.Marshal(baseline.Fixed)
+	if stored.Fixed == nil || storedErr != nil || baselineErr != nil || !bytes.Equal(storedFixed, baselineFixed) {
 		return PricingLegacyBaseline{}, PricingMigrationEventCursors{}, "", false, fmt.Errorf("pricing overview fixed baseline changed")
 	}
 	cursors, err := decodePricingMigrationEventCursors(*state.CursorsJSON, stored.Fixed)

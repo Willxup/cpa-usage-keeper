@@ -372,7 +372,7 @@ func TestCodexProviderConsumesRateLimitResetCredit(t *testing.T) {
 	output, err := resetter.Reset(context.Background(), quota.ProviderInput{Identity: entities.UsageIdentity{
 		Identity:  "codex-auth",
 		AccountID: new("acct_123"),
-	}})
+	}}, nil)
 	if err != nil {
 		t.Fatalf("Reset returned error: %v", err)
 	}
@@ -414,7 +414,7 @@ func TestCodexProviderRejectsResetResponse(t *testing.T) {
 			caller := &recordingManagementCaller{responses: []*apicall.Response{quotaAPIResponse(tc.status, tc.body)}}
 			provider := quota.NewCodexProvider(caller, quota.DefaultProviderConfigs().Codex)
 			resetter := provider.(quota.ProviderResetter)
-			_, err := resetter.Reset(context.Background(), quota.ProviderInput{Identity: entities.UsageIdentity{Identity: "codex-auth"}})
+			_, err := resetter.Reset(context.Background(), quota.ProviderInput{Identity: entities.UsageIdentity{Identity: "codex-auth"}}, nil)
 			if err == nil || (tc.errorMessage != "" && err.Error() != tc.errorMessage) {
 				t.Fatalf("unexpected reset error: %v", err)
 			}

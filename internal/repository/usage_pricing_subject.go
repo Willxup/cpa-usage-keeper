@@ -24,10 +24,12 @@ func UsageEventCostSubject(event entities.UsageEvent) pricing.CostSubject {
 		Endpoint:            event.Endpoint,
 		ExecutorType:        event.ExecutorType,
 	}, helper.UsageTokenCostInput{
-		InputTokens:         event.InputTokens,
-		OutputTokens:        event.OutputTokens,
-		CacheReadTokens:     event.CacheReadTokens,
-		CacheCreationTokens: event.CacheCreationTokens,
+		InputTokens:           event.InputTokens,
+		OutputTokens:          event.OutputTokens,
+		CacheReadTokens:       event.CacheReadTokens,
+		CacheCreationTokens:   event.CacheCreationTokens,
+		CacheCreationShortTokens: event.CacheCreationShortTokens,
+		CacheCreationLongTokens:  event.CacheCreationLongTokens,
 	})
 	// 分支时段使用 CPA 已存事件时间，不能使用处理时钟或本地接收时间。
 	subject.Timestamp = event.Timestamp

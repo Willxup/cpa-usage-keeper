@@ -9,8 +9,9 @@ function getApiProxyTarget() {
   return process.env.VITE_API_PROXY_TARGET?.trim() || 'http://127.0.0.1:8080'
 }
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   base: './',
+  build: mode === 'demo' ? { outDir: 'dist-demo' } : undefined,
   plugins: [react()],
   resolve: {
     alias: {

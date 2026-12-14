@@ -1,0 +1,105 @@
+@use '../../styles/variables' as *;
+
+// 日期时间字段：外观与 Input 的 subtle 变体一致，展开后在表单内显示月历和时分选择，不使用浮层。
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.triggerRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trigger {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--keeper-control-height-md);
+  padding: 0 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--keeper-radius-pill);
+  background-color: var(--keeper-surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--keeper-control-font-size);
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color $transition-fast, box-shadow $transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-hover);
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: var(--keeper-focus-ring);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+    background-color: var(--bg-tertiary);
+    color: var(--text-secondary);
+  }
+
+  &[aria-invalid='true'] {
+    border-color: var(--danger-color);
+  }
+}
+
+.triggerValue {
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerPlaceholder {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerChevron {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  transition: transform $transition-fast;
+}
+
+.trigger[aria-expanded='true'] .triggerChevron {
+  transform: rotate(180deg);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.timeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger,
+  .triggerChevron {
+    transition: none;
+  }
+}

@@ -8,9 +8,10 @@ import cardStyles from './cards/CredentialCards.module.scss'
 import listStyles from './list/CredentialList.module.scss'
 import type { CredentialRow } from './credentialViewModels'
 import type { UsageIdentityPageSort } from '@/lib/api'
-import type { UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse } from '@/lib/types'
+import type { UsageQuotaInspectionStatusResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 import { CredentialSectionShell, CredentialsPagination } from './CredentialSectionShell'
 import { capitalize } from './credentialMetrics'
+import type { CredentialViewProps } from './credentialViewProps'
 import { CredentialCardsView } from './cards/CredentialCardsView'
 import { CredentialListView } from './list/CredentialListView'
 import { CredentialListContentModeSwitch } from './list/CredentialListContentModeSwitch'
@@ -51,7 +52,7 @@ interface CredentialsSectionProps {
   onSortChange: (sort: UsageIdentityPageSort) => void
   onRefreshQuota: () => Promise<void>
   onRefreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-  onResetQuotaForAuthIndex: (authIndex: string, grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void>
+  onResetQuotaForAuthIndex: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   /** 编辑行消失时，焦点留在当前列表的原生筛选控件，不改变页面容器。 */
   editFallbackRef?: Ref<HTMLInputElement>
   onEdit?: (row: CredentialRow) => void
@@ -60,12 +61,15 @@ interface CredentialsSectionProps {
   statusPendingIdentityIds?: ReadonlySet<string>
   onToggleStatus?: (identityId: string, authIndex: string, disabled: boolean) => void
   onSavePriority?: (identityId: string, authIndex: string, priority: number) => Promise<void>
+  subscriptionRenewals?: CredentialViewProps['subscriptionRenewals']
+  onRenewSubscription?: CredentialViewProps['onRenewSubscription']
+  onUndoSubscriptionRenewal?: CredentialViewProps['onUndoSubscriptionRenewal']
   onRefreshInspectionStatus: () => Promise<void>
   onStartInspection: () => Promise<void>
   onAfterInvalidAccountAction?: () => Promise<void>
 }
 
-export function CredentialsSection({ quotaScheduledRefreshEnabled, quotaClockOffset = 0, rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus, quotaInspectionLoading, quotaInspectionStarting, quotaInspectionError, onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
+export function CredentialsSection({ quotaScheduledRefreshEnabled, quotaClockOffset = 0, rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus, quotaInspectionLoading, quotaInspectionStarting, quotaInspectionError, onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
   const { t } = useTranslation()
   const [inspectionOpen, setInspectionOpen] = useState(false)
   const [quotaUsageMode, setQuotaUsageMode] = useState<QuotaUsageMode>('current')
@@ -157,11 +161,13 @@ export function CredentialsSection({ quotaScheduledRefreshEnabled, quotaClockOff
         ? <CredentialCardsView rows={rows} timeZone={timeZone} clockOffset={quotaClockOffset} quotaUsageMode={quotaUsageMode}
             onRefreshQuotaForAuthIndex={onRefreshQuotaForAuthIndex} onResetQuotaForAuthIndex={onResetQuotaForAuthIndex}
             onEdit={onEdit} onOpenDetails={onOpenDetails} statusPendingIdentityIds={statusPendingIdentityIds}
-            onToggleStatus={onToggleStatus} onSavePriority={onSavePriority} />
+            onToggleStatus={onToggleStatus} onSavePriority={onSavePriority}
+            subscriptionRenewals={subscriptionRenewals} onRenewSubscription={onRenewSubscription} onUndoSubscriptionRenewal={onUndoSubscriptionRenewal} />
         : <CredentialListView rows={rows} timeZone={timeZone} clockOffset={quotaClockOffset} quotaUsageMode={quotaUsageMode} contentMode={listContentMode}
             onRefreshQuotaForAuthIndex={onRefreshQuotaForAuthIndex} onResetQuotaForAuthIndex={onResetQuotaForAuthIndex}
             onEdit={onEdit} onOpenDetails={onOpenDetails} statusPendingIdentityIds={statusPendingIdentityIds}
-            onToggleStatus={onToggleStatus} onSavePriority={onSavePriority} />}
+            onToggleStatus={onToggleStatus} onSavePriority={onSavePriority}
+            subscriptionRenewals={subscriptionRenewals} onRenewSubscription={onRenewSubscription} onUndoSubscriptionRenewal={onUndoSubscriptionRenewal} />}
       <CredentialsPagination
         className={viewMode === 'cards' ? cardStyles.cardPagination : undefined}
         controlsClassName={viewMode === 'cards' ? cardStyles.cardPaginationControls : undefined}
@@ -176,6 +182,7 @@ export function CredentialsSection({ quotaScheduledRefreshEnabled, quotaClockOff
           { value: 'total_requests', label: t('usage_stats.credentials_sort_total_requests') },
           { value: 'total_tokens', label: t('usage_stats.credentials_sort_total_tokens') },
           { value: 'last_used_at', label: t('usage_stats.credentials_sort_last_used') },
+          { value: 'subscription_period_end', label: t('usage_stats.credentials_sort_subscription_period_end') },
         ]}
         previousLabel={t('usage_stats.previous_page')}
         nextLabel={t('usage_stats.next_page')}

@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   fetchUsageActivity: vi.fn(),
   fetchAnalysis: vi.fn(),
   fetchAnalysisLatency: vi.fn(),
+  fetchAnalysisSubscriptionQuotas: vi.fn(),
 }));
 
 // 此处验证跨页查询范围，图表绘制由组件测试覆盖。
@@ -66,7 +67,7 @@ describe('UsagePage top API Key request event filter', () => {
       version: 9, filters: { model: 'gpt-5', apiKeyId: '22', source: 'source-1', result: 'failed' },
     }));
     localStorage.setItem('cli-proxy-usage-time-range-v1', '24h');
-    for (const mock of [api.fetchUsageOverview, api.fetchUsageOverviewComparisons, api.fetchUsageOverviewRealtime, api.fetchUsageActivity, api.fetchAnalysis, api.fetchAnalysisLatency]) {
+    for (const mock of [api.fetchUsageOverview, api.fetchUsageOverviewComparisons, api.fetchUsageOverviewRealtime, api.fetchUsageActivity, api.fetchAnalysis, api.fetchAnalysisLatency, api.fetchAnalysisSubscriptionQuotas]) {
       mock.mockReset().mockReturnValue(new Promise(() => undefined));
     }
     api.fetchCpaApiKeyOptions.mockReset().mockResolvedValue(keyOptions);

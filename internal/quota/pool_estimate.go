@@ -139,7 +139,10 @@ func (s *Service) PoolEstimate(ctx context.Context, request PoolEstimateRequest)
 		byCredential[cycle.AuthIndex] = append(byCredential[cycle.AuthIndex], cycle)
 	}
 	rawKeys := make(map[string]struct{})
-	type pendingStep struct{ credential, cycle, step int; keys map[string]*poolKeyAccumulator }
+	type pendingStep struct {
+		credential, cycle, step int
+		keys                    map[string]*poolKeyAccumulator
+	}
 	pending := make([]pendingStep, 0)
 	for _, credential := range credentials {
 		out := PoolEstimateCredential{AuthIndex: credential.AuthIndex, Plan: plans[credential.AuthIndex], Cycles: []PoolEstimateCycle{}}
@@ -149,8 +152,9 @@ func (s *Service) PoolEstimate(ctx context.Context, request PoolEstimateRequest)
 			if err != nil {
 				return response, err
 			}
-			planAllowed := poolPlanAllowed(credential.Provider, plans[credential.AuthIndex])
+			credentialPlanAllowed := poolPlanAllowed(credential.Provider, out.Plan)
 			for _, cycle := range owned {
+				planAllowed := credentialPlanAllowed && (cycle.SubscriptionPlan == nil || poolPlanAllowed(credential.Provider, cycle.SubscriptionPlan))
 				outCycle := PoolEstimateCycle{WindowStartedAt: cycle.WindowStartedAt, EffectiveEnd: cycle.EffectiveEnd, Steps: []PoolEstimateStep{}}
 				from, start := 100, cycle.WindowStartedAt
 				for _, reading := range cycle.Readings {
@@ -252,21 +256,22 @@ func poolPlanAllowed(provider string, plan *string) bool {
 	return false
 }
 
-// poolEstimatePlans reads Codex plans from the credential and Claude plans
-// from the quota cache without pruning or refreshing it.
+// poolEstimatePlans uses upstream's persisted plan and legacy Codex metadata
+// rules. Older Claude identities can still use an unexpired cached plan.
 func (s *Service) poolEstimatePlans(ctx context.Context, credentials []repository.QuotaPoolCredential) map[string]*string {
 	plans := make(map[string]*string, len(credentials))
 	claude := make([]string, 0)
 	for _, credential := range credentials {
-		switch credential.Provider {
-		case "codex":
-			if credential.PlanType != nil {
-				if subscription := newCodexSubscription(*credential.PlanType); subscription != nil {
-					plan := subscription.Plan
-					plans[credential.AuthIndex] = &plan
-				}
-			}
-		case "claude":
+		subscription := ResolveIdentitySubscription(entities.UsageIdentity{
+			AuthType:         entities.UsageIdentityAuthTypeCredential,
+			Type:             credential.Provider,
+			PlanType:         credential.PlanType,
+			SubscriptionPlan: credential.SubscriptionPlan,
+		})
+		if subscription != nil {
+			plan := subscription.Plan
+			plans[credential.AuthIndex] = &plan
+		} else if credential.Provider == "claude" {
 			claude = append(claude, credential.AuthIndex)
 		}
 	}

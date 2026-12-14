@@ -25,11 +25,11 @@ type poolReading struct {
 	first, last time.Time
 }
 
-func seedPoolCycle(t *testing.T, db *gorm.DB, provider, authIndex string, start time.Time, windowSeconds int64, readings []poolReading) {
+func seedPoolCycle(t *testing.T, db *gorm.DB, provider, authIndex string, start time.Time, windowSeconds int64, plan *string, readings []poolReading) {
 	t.Helper()
 	reset := start.Add(time.Duration(windowSeconds) * time.Second)
 	cycle := entities.QuotaCycle{Provider: provider, AuthIndex: authIndex, QuotaKey: map[string]string{"codex": "rate_limit.secondary_window", "claude": "seven_day"}[provider],
-		WindowSeconds: windowSeconds, ResetAtSource: entities.QuotaResetAtSourceAbsolute, WindowStartedAt: start, ResetAt: reset,
+		WindowSeconds: windowSeconds, SubscriptionPlan: plan, ResetAtSource: entities.QuotaResetAtSourceAbsolute, WindowStartedAt: start, ResetAt: reset,
 		FirstObservedAt: readings[0].first, LastObservedAt: readings[len(readings)-1].last}
 	if err := db.Create(&cycle).Error; err != nil {
 		t.Fatalf("create cycle: %v", err)
@@ -114,7 +114,7 @@ func TestPoolEstimateConvertsSettledWeeklyStepsOnlyForTheConfiguredPlans(t *test
 		// After the last ingested event: pending.
 		{70, santiago(14, 4, 0, 0), santiago(14, 4, 0, 0)},
 	}
-	seedPoolCycle(t, db, "codex", "codex-a", windowStart, 604_800, readings)
+	seedPoolCycle(t, db, "codex", "codex-a", windowStart, 604_800, nil, readings)
 	// 2,000 priced requests in the span totalling $2.842546171564; Alice alone in 15:12:34-17:39:03.
 	seedPoolEvents(t, db, "codex", "codex-a", "sk-alice-secret-0001", santiago(13, 15, 12, 34), santiago(13, 17, 39, 3), 800, float(1.899329251536))
 	seedPoolEvents(t, db, "codex", "codex-a", "sk-alice-secret-0001", santiago(13, 0, 8, 41), santiago(13, 6, 0, 0), 200, float(0.2))
@@ -126,7 +126,7 @@ func TestPoolEstimateConvertsSettledWeeklyStepsOnlyForTheConfiguredPlans(t *test
 	seedPoolEventAt(t, db, "codex-a", "sk-bob-secret-0002", santiago(14, 2, 0, 0), float(0.0002))
 
 	// Claude: no cached plan, so nothing converts.
-	seedPoolCycle(t, db, "claude", "claude-a", windowStart, 604_800, []poolReading{{90, santiago(13, 1, 0, 0), santiago(13, 1, 0, 0)}})
+	seedPoolCycle(t, db, "claude", "claude-a", windowStart, 604_800, nil, []poolReading{{90, santiago(13, 1, 0, 0), santiago(13, 1, 0, 0)}})
 
 	now := santiago(14, 6, 0, 0)
 	service := quota.NewService(db, nil)
@@ -204,7 +204,7 @@ func TestPoolEstimateGatesCutoverAndUnpricedSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
-	seedPoolCycle(t, db, "codex", "codex-b", start, 604_800, []poolReading{
+	seedPoolCycle(t, db, "codex", "codex-b", start, 604_800, nil, []poolReading{
 		{95, time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC), time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)},
 		// Starts before 2026-12-01 03:00Z: not converted even though it ends after.
 		{90, time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)},
@@ -232,6 +232,50 @@ func TestPoolEstimateGatesCutoverAndUnpricedSteps(t *testing.T) {
 	}
 	if _, err := quota.NewService(db, nil).PoolEstimate(context.Background(), quota.PoolEstimateRequest{AuthIndexes: []string{" "}}); !errors.Is(err, quota.ErrValidation) {
 		t.Fatalf("validation error = %v", err)
+	}
+}
+
+func TestPoolEstimateUsesPersistedPlanAndGatesIncompatibleCycles(t *testing.T) {
+	db := openQuotaTestDB(t)
+	identity := entities.UsageIdentity{
+		Name: "claude", AuthType: entities.UsageIdentityAuthTypeCredential, AuthTypeName: "Credential",
+		Identity: "claude-plan", Type: "claude", Provider: "claude", SubscriptionPlan: new("max-20x"),
+	}
+	if err := db.Create(&identity).Error; err != nil {
+		t.Fatal(err)
+	}
+	start := santiago(5, 0, 0, 0)
+	for _, reading := range []struct {
+		start time.Time
+		plan  string
+	}{
+		{start: start, plan: "max-5x"},
+		{start: start.AddDate(0, 0, 7), plan: "max-20x"},
+	} {
+		at := reading.start.Add(time.Hour)
+		seedPoolCycle(t, db, identity.Provider, identity.Identity, reading.start, 604_800, &reading.plan, []poolReading{{90, at, at}})
+		seedPoolEvents(t, db, identity.Provider, identity.Identity, "fixture-key", reading.start, at, 1, float(1))
+	}
+	now := santiago(14, 0, 0, 0)
+	seedPoolEvents(t, db, identity.Provider, identity.Identity, "fixture-key", now.Add(-time.Hour), now, 1, float(0))
+
+	response, err := quota.NewService(db, nil).PoolEstimate(context.Background(), quota.PoolEstimateRequest{AuthIndexes: []string{identity.Identity}, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Credentials) != 1 {
+		t.Fatalf("credentials = %v", response.Credentials)
+	}
+	credential := response.Credentials[0]
+	if credential.Plan == nil || *credential.Plan != "max-20x" || len(credential.Cycles) != 2 {
+		t.Fatalf("credential = %+v", credential)
+	}
+	if len(credential.Cycles[0].Steps) != 1 || len(credential.Cycles[1].Steps) != 1 {
+		t.Fatalf("cycles = %+v", credential.Cycles)
+	}
+	oldStep, newStep := credential.Cycles[0].Steps[0], credential.Cycles[1].Steps[0]
+	if oldStep.Status != quota.PoolStepPlan || len(oldStep.Keys) != 1 || oldStep.Keys[0].Points != nil || newStep.Status != quota.PoolStepEstimated || stepPoints(newStep) != 2 {
+		t.Fatalf("old step = %+v, new step = %+v", oldStep, newStep)
 	}
 }
 

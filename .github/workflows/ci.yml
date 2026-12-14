@@ -47,12 +47,14 @@ jobs:
               - 'go.mod'
               - 'go.sum'
               - 'web/static.go'
-              - '.github/workflows/binary-release.yml'
-              - '.github/workflows/binary-dev-release.yml'
+              - '.github/workflows/release-binaries.yml'
+              - '.github/workflows/dev-binaries.yml'
               - '.github/workflows/release.yml'
               - '.github/workflows/ci.yml'
             frontend:
               - 'web/**'
+              - 'scripts/demo/**'
+              - '.github/workflows/demo.yml'
               - '.nvmrc'
               - 'README.md'
               - 'README.zh.md'
@@ -70,8 +72,8 @@ jobs:
               - 'web/package.json'
               - 'web/package-lock.json'
               - 'web/static.go'
-              - '.github/workflows/docker-publish.yml'
-              - '.github/workflows/docker-dev-publish.yml'
+              - '.github/workflows/release-docker.yml'
+              - '.github/workflows/dev-docker.yml'
               - '.github/workflows/release.yml'
               - '.github/workflows/ci.yml'
             other:
@@ -80,16 +82,18 @@ jobs:
               - '!cmd/**'
               - '!internal/**'
               - '!web/**'
+              - '!scripts/demo/**'
+              - '!.github/workflows/demo.yml'
               - '!Dockerfile'
               - '!.dockerignore'
               - '!.nvmrc'
               - '!docker-entrypoint.sh'
               - '!go.mod'
               - '!go.sum'
-              - '!.github/workflows/binary-release.yml'
-              - '!.github/workflows/binary-dev-release.yml'
-              - '!.github/workflows/docker-publish.yml'
-              - '!.github/workflows/docker-dev-publish.yml'
+              - '!.github/workflows/release-binaries.yml'
+              - '!.github/workflows/dev-binaries.yml'
+              - '!.github/workflows/release-docker.yml'
+              - '!.github/workflows/dev-docker.yml'
               - '!.github/workflows/release.yml'
               - '!.github/workflows/ci.yml'
               - '!.github/ISSUE_TEMPLATE/**'
@@ -173,6 +177,15 @@ jobs:
 
       - name: Build frontend
         run: npm --prefix ./web run build
+
+      - name: Check static demo
+        run: |
+          python3 -m unittest discover -s scripts/demo/test -p '*_test.py'
+          for zone in Asia/Shanghai America/Los_Angeles; do
+            TZ="$zone" npm --prefix ./web run test -- src/demo/test
+          done
+          npm --prefix ./web run build:demo
+          python3 scripts/demo/check.py --production web/dist --demo web/dist-demo
 
   container:
     needs: changes

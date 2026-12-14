@@ -15,6 +15,8 @@ type liteLLMModel struct {
 	CacheRead        *float64 `json:"cache_read_input_token_cost"`
 	CacheHit         *float64 `json:"input_cost_per_token_cache_hit"`
 	CacheWrite       *float64 `json:"cache_creation_input_token_cost"`
+	CacheWrite1h     *float64 `json:"cache_creation_input_token_cost_above_1hr"`
+	CacheWrite12h    *float64 `json:"cache_creation_input_token_cost_above_12hr"`
 }
 
 func decodeLiteLLM(decoder *json.Decoder) ([]Entry, error) {
@@ -47,10 +49,29 @@ func decodeLiteLLM(decoder *json.Decoder) ([]Entry, error) {
 		}
 		entries = append(entries, Entry{ProviderID: provider, ProviderName: provider, Model: Model{
 			ID: id, Name: id,
-			Cost: Cost{Input: perMillion(model.Input), Output: perMillion(model.Output), CacheRead: perMillion(cacheRead), CacheWrite: perMillion(model.CacheWrite)},
+			Cost: Cost{
+				Input:          perMillion(model.Input),
+				Output:         perMillion(model.Output),
+				CacheRead:      perMillion(cacheRead),
+				CacheWrite:     perMillion(model.CacheWrite),
+				CacheWriteLong: liteLLMCacheWriteLong(model.CacheWrite1h, model.CacheWrite12h),
+			},
 		}})
 	}
 	return entries, nil
+}
+
+func liteLLMCacheWriteLong(above1hr, above12hr *float64) *float64 {
+	if above1hr == nil {
+		return perMillion(above12hr)
+	}
+	if above12hr == nil {
+		return perMillion(above1hr)
+	}
+	if *above1hr != *above12hr {
+		return nil
+	}
+	return perMillion(above1hr)
 }
 
 func perMillion(price *float64) *float64 {

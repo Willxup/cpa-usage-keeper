@@ -247,6 +247,31 @@ func TestResolveIdentitySubscriptionOnlyPublishesCodexMetadata(t *testing.T) {
 	}
 }
 
+func TestResolveIdentitySubscriptionPreservesPersistedPlanCasing(t *testing.T) {
+	metaGot := quota.ResolveIdentitySubscription(entities.UsageIdentity{
+		AuthType:         entities.UsageIdentityAuthTypeCredential,
+		Type:             "meta",
+		Provider:         "Meta",
+		SubscriptionPlan: new(" High Usage "),
+	})
+	if metaGot == nil || metaGot.Provider != "meta" || metaGot.Plan != "High Usage" {
+		t.Fatalf("ResolveIdentitySubscription(meta) = %#v, want meta High Usage", metaGot)
+	}
+
+	agGot := quota.ResolveIdentitySubscription(entities.UsageIdentity{
+		AuthType:             entities.UsageIdentityAuthTypeCredential,
+		Type:                 "antigravity",
+		Provider:             "Antigravity",
+		SubscriptionPlan:     new("ultra"),
+		SubscriptionTierID:   new(" g1-ultra-tier "),
+		SubscriptionTierName: new(" Google AI Ultra "),
+	})
+	if agGot == nil || agGot.Provider != "antigravity" || agGot.Plan != "ultra" ||
+		agGot.TierID != "g1-ultra-tier" || agGot.TierName != "Google AI Ultra" {
+		t.Fatalf("ResolveIdentitySubscription(antigravity) = %#v, want antigravity ultra with tier metadata", agGot)
+	}
+}
+
 func TestNormalizeSubscriptionSupportsPointerResults(t *testing.T) {
 	for _, tc := range []struct {
 		provider, plan string

@@ -31,6 +31,11 @@ Keep usage history for [CLIProxyAPI (CPA)](https://github.com/router-for-me/CLIP
   <strong><a href="#keeper-only">Deploy Keeper</a>&emsp;|&emsp;<a href="#cpa--keeper">Deploy CPA + Keeper</a>&emsp;|&emsp;<a href="#configuration">Configuration</a></strong>
 </p>
 
+## Online demo
+
+- URL: https://willxup.github.io/cpa-usage-keeper/
+- Administrator password: `keeper-demo`
+
 ## Screenshots
 
 <table>

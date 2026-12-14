@@ -17,9 +17,10 @@ import (
 // writes, collects quota or exposes raw API keys beyond the quota service.
 
 type QuotaPoolCredential struct {
-	AuthIndex string
-	Provider  string
-	PlanType  *string
+	AuthIndex        string
+	Provider         string
+	PlanType         *string
+	SubscriptionPlan *string
 }
 
 type QuotaPoolReading struct {
@@ -28,10 +29,11 @@ type QuotaPoolReading struct {
 }
 
 type QuotaPoolCycle struct {
-	AuthIndex       string
-	WindowStartedAt time.Time
-	EffectiveEnd    time.Time
-	Readings        []QuotaPoolReading
+	AuthIndex        string
+	WindowStartedAt  time.Time
+	EffectiveEnd     time.Time
+	SubscriptionPlan *string
+	Readings         []QuotaPoolReading
 }
 
 type QuotaPoolEvent struct {
@@ -52,7 +54,7 @@ func LoadQuotaPoolCredentials(ctx context.Context, db *gorm.DB, authIndexes []st
 		return rows, nil
 	}
 	err := db.WithContext(ctx).Clauses(dbresolver.Read).Model(&entities.UsageIdentity{}).
-		Select("identity AS auth_index, type AS provider, plan_type").
+		Select("identity AS auth_index, type AS provider, plan_type, subscription_plan").
 		Where("auth_type = ? AND identity IN ? AND type IN ? AND is_deleted = ?", entities.UsageIdentityAuthTypeCredential, authIndexes, providers, false).
 		Order("identity").Scan(&rows).Error
 	if err != nil {
@@ -104,7 +106,7 @@ func LoadQuotaPoolCycles(ctx context.Context, db *gorm.DB, credentials []QuotaPo
 					}
 					readings = append(readings, QuotaPoolReading{RemainingPercent: segment.RemainingPercent, FirstObservedAt: at})
 				}
-				result = append(result, QuotaPoolCycle{AuthIndex: credential.AuthIndex, WindowStartedAt: period.start, EffectiveEnd: period.end, Readings: readings})
+				result = append(result, QuotaPoolCycle{AuthIndex: credential.AuthIndex, WindowStartedAt: period.start, EffectiveEnd: period.end, SubscriptionPlan: cycle.SubscriptionPlan, Readings: readings})
 			}
 		}
 	}

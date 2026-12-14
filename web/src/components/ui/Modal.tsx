@@ -263,8 +263,11 @@ export function Modal({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const focusTimer = window.setTimeout(() => {
-      // 表单校验或用户已把焦点放进弹窗时，延迟的初始聚焦不能再覆盖它。
-      if (modalRef.current?.contains(document.activeElement)) return;
+      // 表单校验、用户已把焦点放进弹窗或其打开的下拉弹层搜索框时，延迟的初始聚焦不能再覆盖它。
+      if (
+        modalRef.current?.contains(document.activeElement)
+        || (document.activeElement instanceof Element && document.activeElement.closest('[data-select-dropdown="true"]') !== null)
+      ) return;
       const firstFocusable = getFocusableElements()[0];
       (firstFocusable ?? closeButtonRef.current ?? modalRef.current)?.focus();
     }, 0);
@@ -305,6 +308,13 @@ export function Modal({
       const firstElement = focusableElements[0];
       const lastElement = focusableElements[focusableElements.length - 1];
       const activeElement = document.activeElement as HTMLElement | null;
+
+      // 提交中的按钮变为禁用会让焦点掉到页面空白处；此时 Tab 拉回弹窗，避免进入背后的页面。
+      if (!activeElement || activeElement === document.body) {
+        event.preventDefault();
+        (event.shiftKey ? lastElement : firstElement).focus();
+        return;
+      }
 
       if (event.shiftKey) {
         if (activeElement === firstElement || activeElement === modalRef.current) {
