@@ -1,0 +1,102 @@
+@use '@/styles/variables.scss' as *;
+
+.table {
+  width: 100%;
+  min-width: 1040px;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding-inline: 10px;
+  }
+
+  th:first-child,
+  td:first-child {
+    min-width: 168px;
+    padding-left: 20px;
+  }
+
+  th:last-child,
+  td:last-child {
+    padding-right: 20px;
+  }
+}
+
+.sessionCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sessionID {
+  border: 0;
+  border-radius: $radius-sm;
+  padding: $spacing-xs 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-family: $font-mono;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  &:hover { color: var(--primary-color); }
+  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
+}
+
+.activity {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.apiKeyCell {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.composition {
+  min-width: 128px;
+  max-width: 196px;
+}
+
+.success { color: var(--success-color); }
+.failure { color: var(--error-color); }
+
+.errorBanner {
+  margin: 12px 20px 0;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-sm;
+  min-height: 360px;
+  padding: $spacing-xl;
+  color: var(--text-tertiary);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-sm;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.footerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
