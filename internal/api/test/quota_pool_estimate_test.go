@@ -15,16 +15,16 @@ import (
 	"cpa-usage-keeper/internal/service"
 )
 
-// Only the pool usage read is implemented; any other quota call panics.
+// Only the pool estimate read is implemented; any other quota call panics.
 type poolUsageStub struct {
 	QuotaProvider
-	requests []quota.PoolKeyUsageRequest
+	requests []quota.PoolEstimateRequest
 	err      error
 }
 
-func (s *poolUsageStub) PoolKeyUsage(_ context.Context, request quota.PoolKeyUsageRequest) (quota.PoolKeyUsageResponse, error) {
+func (s *poolUsageStub) PoolEstimate(_ context.Context, request quota.PoolEstimateRequest) (quota.PoolEstimateResponse, error) {
 	s.requests = append(s.requests, request)
-	return quota.PoolKeyUsageResponse{Keys: []quota.PoolKeyUsageKey{{ID: "key-7", Label: "Alice"}}, Hours: []quota.PoolKeyUsageHour{}}, s.err
+	return quota.PoolEstimateResponse{Keys: []quota.PoolKeyLabel{{ID: "key-7", Label: "Alice"}}, Credentials: []quota.PoolEstimateCredential{}}, s.err
 }
 
 func poolUsageRouter(t *testing.T, stub *poolUsageStub, gate *service.CostReadGate) (http.Handler, string, string) {
@@ -50,10 +50,10 @@ func poolUsageGet(router http.Handler, target, token string) *httptest.ResponseR
 	return response
 }
 
-func TestQuotaPoolKeyUsageIsAdminOnly(t *testing.T) {
+func TestQuotaPoolEstimateIsAdminOnly(t *testing.T) {
 	stub := &poolUsageStub{}
 	router, viewer, admin := poolUsageRouter(t, stub, nil)
-	target := "/api/v1/quota/pool/key-usage?auth_index=claude-a&auth_index=codex-b&days=14"
+	target := "/api/v1/quota/pool/estimate?auth_index=claude-a&auth_index=codex-b&days=14"
 
 	response := poolUsageGet(router, target, admin)
 	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") == "" {
@@ -74,16 +74,16 @@ func TestQuotaPoolKeyUsageIsAdminOnly(t *testing.T) {
 	if len(stub.requests) != 1 {
 		t.Fatalf("non-admin sessions reached the reader: %+v", stub.requests)
 	}
-	if response := poolUsageGet(router, "/api/v1/quota/pool/key-usage?auth_index=a&days=x", admin); response.Code != http.StatusBadRequest {
+	if response := poolUsageGet(router, "/api/v1/quota/pool/estimate?auth_index=a&days=x", admin); response.Code != http.StatusBadRequest {
 		t.Fatalf("invalid days status=%d", response.Code)
 	}
 	stub.err = quota.ErrValidation
-	if response := poolUsageGet(router, "/api/v1/quota/pool/key-usage", admin); response.Code != http.StatusBadRequest {
+	if response := poolUsageGet(router, "/api/v1/quota/pool/estimate", admin); response.Code != http.StatusBadRequest {
 		t.Fatalf("validation status=%d", response.Code)
 	}
 }
 
-func TestQuotaPoolKeyUsageWaitsForCostRecalculation(t *testing.T) {
+func TestQuotaPoolEstimateWaitsForCostRecalculation(t *testing.T) {
 	stub := &poolUsageStub{}
 	gate := service.NewCostReadGate()
 	router, _, admin := poolUsageRouter(t, stub, gate)
@@ -91,12 +91,12 @@ func TestQuotaPoolKeyUsageWaitsForCostRecalculation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := poolUsageGet(router, "/api/v1/quota/pool/key-usage?auth_index=claude-a", admin)
+	response := poolUsageGet(router, "/api/v1/quota/pool/estimate?auth_index=claude-a", admin)
 	if response.Code != http.StatusServiceUnavailable || len(stub.requests) != 0 {
 		t.Fatalf("blocked status=%d reads=%d body=%s", response.Code, len(stub.requests), response.Body.String())
 	}
 	resume()
-	if response := poolUsageGet(router, "/api/v1/quota/pool/key-usage?auth_index=claude-a", admin); response.Code != http.StatusOK {
+	if response := poolUsageGet(router, "/api/v1/quota/pool/estimate?auth_index=claude-a", admin); response.Code != http.StatusOK {
 		t.Fatalf("resumed status=%d", response.Code)
 	}
 }

@@ -1,38 +1,51 @@
 import { ApiError, apiFetch, apiPath } from '@/lib/api';
-import { poolValueAt, type PoolCycle, type PoolStep } from './quotaPool';
+import { poolValueAt, type PoolStep } from './quotaPool';
 
-// Admin-only attribution of recorded quota drops to API keys. Request usage per
-// key is exact (hourly rollup); the split of each quota drop is an estimate:
-// a drop observed at t1 after the previous value was first seen at t0 is shared
-// by the keys' cost (or tokens, when any price is missing) in (t0, t1].
+// Admin-only per-key estimates for weekly windows. The provider's readings are
+// the measurement. The server converts every request's stored cost in each
+// accounting interval into weekly points under one explicit convention;
+// nothing here rescales an estimate to match the meter. Per credential window,
+// settled measured drops are compared with the estimate cumulatively: the
+// positive difference is Unexplained, a negative one is overestimation.
 
-export const POOL_OUTSIDE = 'outside';
+export const POOL_UNEXPLAINED = 'unexplained';
+export const POOL_NOT_ESTIMATED = 'not_estimated';
 export const POOL_PENDING = 'pending';
-const hour = 3_600_000;
 
-export interface PoolKeyUsageResponse {
-  generated_at: string;
-  range_start: string;
-  usage_through?: string;
-  keys: { id: string; label: string; deleted?: boolean }[];
-  hours: { hour: string; auth_index: string; key_id: string; requests: number; tokens: number; cost_usd?: number }[];
+export type PoolStepStatus = 'estimated' | 'pending' | 'plan' | 'pre_cutover' | 'unpriced';
+/** Not-estimated reasons, including windows the estimate response does not cover. */
+export type PoolNotEstimatedReason = Exclude<PoolStepStatus, 'estimated' | 'pending'> | 'missing';
+
+export interface PoolEstimateResponse {
+  keys: { id: string; label: string }[];
+  credentials: {
+    auth_index: string;
+    plan?: string;
+    cycles: {
+      window_started_at: string;
+      effective_end: string;
+      steps: {
+        from_percent: number; to_percent: number; start: string; end: string; status: PoolStepStatus;
+        keys: { key_id: string; requests: number; points?: number }[];
+      }[];
+    }[];
+  }[];
 }
 
-export interface PoolKeyHour { hour: number; keyId: string; cost: number | null; tokens: number }
-export interface PoolKeyUsage { labels: Map<string, string>; byAccount: Map<string, PoolKeyHour[]>; usageThrough: number | null }
-/** Quota percentage points allocated per hour start, per key (or outside/pending). */
-export type PoolAllocation = Map<number, Map<string, number>>;
-/** One recorded drop at the time it was first seen, split by key. */
-export interface PoolDrop { at: number; shares: Map<string, number> }
-export const POOL_UNATTRIBUTED = 'unattributed';
+export interface PoolEstimateStep { start: number; end: number; drop: number; status: PoolStepStatus; points: Map<string, number> }
+export interface PoolEstimateCycle { start: number; end: number; steps: PoolEstimateStep[] }
+export interface PoolEstimate {
+  labels: Map<string, string>;
+  byAccount: Map<string, { plan: string | null; cycles: PoolEstimateCycle[] }>;
+}
 
-export async function fetchPoolKeyUsage(authIndexes: string[], signal?: AbortSignal): Promise<PoolKeyUsageResponse> {
+export async function fetchPoolEstimate(authIndexes: string[], signal?: AbortSignal): Promise<PoolEstimateResponse> {
   const params = new URLSearchParams();
   for (const authIndex of authIndexes) params.append('auth_index', authIndex);
   params.set('days', '30');
-  const response = await apiFetch(`${apiPath('/quota/pool/key-usage')}?${params.toString()}`, { signal });
+  const response = await apiFetch(`${apiPath('/quota/pool/estimate')}?${params.toString()}`, { signal });
   if (!response.ok) {
-    let message = `Failed to load quota usage by API key: ${response.status}`;
+    let message = `Failed to load quota estimates: ${response.status}`;
     let code: string | undefined;
     try {
       const payload = await response.json() as { error?: string; message?: string; code?: string };
@@ -46,163 +59,149 @@ export async function fetchPoolKeyUsage(authIndexes: string[], signal?: AbortSig
   return response.json();
 }
 
-export function parsePoolKeyUsage(response: PoolKeyUsageResponse): PoolKeyUsage {
-  const byAccount = new Map<string, PoolKeyHour[]>();
-  for (const row of response.hours) {
-    const at = Date.parse(row.hour);
-    if (!Number.isFinite(at)) continue;
-    const cost = typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) && row.cost_usd >= 0 ? row.cost_usd : null;
-    const list = byAccount.get(row.auth_index) ?? [];
-    list.push({ hour: at, keyId: row.key_id, cost, tokens: Math.max(0, row.tokens || 0) });
-    byAccount.set(row.auth_index, list);
+const time = (value: string) => {
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+export function parsePoolEstimate(response: PoolEstimateResponse): PoolEstimate {
+  const byAccount: PoolEstimate['byAccount'] = new Map();
+  for (const credential of response.credentials) {
+    const cycles = credential.cycles.flatMap((cycle) => {
+      const start = time(cycle.window_started_at);
+      const end = time(cycle.effective_end);
+      if (start == null || end == null) return [];
+      const steps = cycle.steps.flatMap((step) => {
+        const stepStart = time(step.start);
+        const stepEnd = time(step.end);
+        if (stepStart == null || stepEnd == null) return [];
+        const points = new Map<string, number>();
+        for (const key of step.keys) {
+          if (typeof key.points === 'number' && Number.isFinite(key.points) && key.points >= 0) points.set(key.key_id, key.points);
+        }
+        // Signed: a correction that raises the reading lowers the measured total.
+        return [{ start: stepStart, end: stepEnd, drop: step.from_percent - step.to_percent, status: step.status, points }];
+      });
+      return [{ start, end, steps }];
+    });
+    byAccount.set(credential.auth_index, { plan: credential.plan ?? null, cycles });
   }
-  const through = Date.parse(response.usage_through ?? '');
-  return { labels: new Map(response.keys.map((key) => [key.id, key.label])), byAccount, usageThrough: Number.isFinite(through) ? through : null };
+  return { labels: new Map(response.keys.map((key) => [key.id, key.label])), byAccount };
 }
 
-export function poolAttribute(steps: PoolStep[], usage: PoolKeyHour[], usageThrough: number | null): { allocation: PoolAllocation; drops: PoolDrop[]; tokenWeighted: number } {
-  const byHour = new Map<number, PoolKeyHour[]>();
-  for (const row of usage) byHour.set(row.hour, [...(byHour.get(row.hour) ?? []), row]);
-  const allocation: PoolAllocation = new Map();
-  const drops: PoolDrop[] = [];
-  let shares = new Map<string, number>();
-  const add = (at: number, key: string, value: number) => {
-    if (!(value > 0)) return;
-    const bucket = allocation.get(at) ?? new Map<string, number>();
-    bucket.set(key, (bucket.get(key) ?? 0) + value);
-    allocation.set(at, bucket);
-    shares.set(key, (shares.get(key) ?? 0) + value);
-  };
-  let tokenWeighted = 0;
-  let previous: PoolStep | null = null;
+export interface PoolEstimateTotals {
+  /** Measured points across the steps (provider readings). */
+  measured: number;
+  /** Estimated proxy points per key; never scaled to the meter. */
+  keys: Map<string, number>;
+  /** Settled measured drops not covered by the estimate, and estimate above them. */
+  unexplained: number;
+  over: number;
+  /** Measured drops that cannot be estimated, by reason. */
+  notEstimated: Map<PoolNotEstimatedReason, number>;
+  /** Measured drops newer than ingested usage. */
+  pending: number;
+}
+
+/** Totals over steps; the comparison is cumulative, never a sum of clipped per-step residuals. */
+export function poolEstimateTotals(steps: PoolEstimateStep[]): PoolEstimateTotals {
+  const totals: PoolEstimateTotals = { measured: 0, keys: new Map(), unexplained: 0, over: 0, notEstimated: new Map(), pending: 0 };
+  let comparedDrop = 0;
+  let estimated = 0;
   for (const step of steps) {
-    // A window's start is 100% by definition, so quota used before Keeper's
-    // first reading in that window is attributed like any other drop.
-    const value = step.v ?? (step.windowStart ? 100 : null);
-    if (value == null) { previous = null; continue; }
-    if (step.v == null) { previous = { ...step, v: value }; continue; }
-    if (previous?.v != null && step.v < previous.v && step.t > previous.t) {
-      const drop = previous.v - step.v;
-      const from = previous.t;
-      const to = step.t;
-      shares = new Map<string, number>();
-      drops.push({ at: to, shares });
-      if (usageThrough != null && to > usageThrough) {
-        // Usage for this drop is not in the rollup yet.
-        add(Math.floor(to / hour) * hour, POOL_PENDING, drop);
-      } else {
-        const hours: { at: number; share: number }[] = [];
-        for (let at = Math.floor(from / hour) * hour; at < to; at += hour) {
-          const overlap = Math.min(to, at + hour) - Math.max(from, at);
-          if (overlap > 0) hours.push({ at, share: overlap / hour });
-        }
-        const entries = hours.flatMap(({ at, share }) => (byHour.get(at) ?? []).filter((row) => row.tokens > 0 || (row.cost ?? 0) > 0).map((row) => ({ at, share, row })));
-        const useCost = entries.length > 0 && entries.every((entry) => entry.row.cost != null);
-        if (entries.length > 0 && !useCost) tokenWeighted += drop;
-        const weight = (entry: (typeof entries)[number]) => (useCost ? entry.row.cost! : entry.row.tokens) * entry.share;
-        const total = entries.reduce((sum, entry) => sum + weight(entry), 0);
-        if (total > 0) {
-          for (const entry of entries) add(entry.at, entry.row.keyId, drop * weight(entry) / total);
-        } else {
-          // No proxy traffic while this quota was used.
-          const span = hours.reduce((sum, item) => sum + item.share, 0);
-          for (const item of hours) add(item.at, POOL_OUTSIDE, drop * item.share / span);
-        }
+    totals.measured += step.drop;
+    // Status decides the category; every estimated request counts, however small.
+    if (step.status === 'pending') {
+      totals.pending += step.drop;
+    } else if (step.status !== 'estimated') {
+      totals.notEstimated.set(step.status, (totals.notEstimated.get(step.status) ?? 0) + step.drop);
+    } else {
+      comparedDrop += step.drop;
+      for (const [key, points] of step.points) {
+        totals.keys.set(key, (totals.keys.get(key) ?? 0) + points);
+        estimated += points;
       }
     }
-    previous = step;
   }
-  return { allocation, drops, tokenWeighted };
+  totals.unexplained = Math.max(0, comparedDrop - estimated);
+  totals.over = Math.max(0, estimated - comparedDrop);
+  return totals;
 }
 
-/** Points used per key in the account's window containing `at`, up to `at`. */
-export function poolWindowUsed(cycles: PoolCycle[], drops: PoolDrop[], at: number): { since: number | null; used: Map<string, number> } {
-  const used = new Map<string, number>();
+/** Totals for the window containing `at`, from its reset up to `at`. */
+export function poolWindowTotals(cycles: PoolEstimateCycle[], at: number): (PoolEstimateTotals & { since: number }) | null {
   const cycle = cycles.find((candidate) => candidate.start <= at && at < candidate.end);
-  if (!cycle) return { since: null, used };
-  for (const drop of drops) {
-    if (drop.at <= cycle.start || drop.at > at) continue;
-    for (const [key, value] of drop.shares) used.set(key, (used.get(key) ?? 0) + value);
-  }
-  return { since: cycle.start, used };
+  if (!cycle) return null;
+  return { ...poolEstimateTotals(cycle.steps.filter((step) => step.end <= at)), since: cycle.start };
 }
 
-export interface PoolBandAccount { cycles: PoolCycle[]; steps: PoolStep[]; drops: PoolDrop[] }
-
-/**
- * Quota used in each account's current window, per key, summed over accounts.
- * Unattributed is the rest of the used quota (drops before Keeper's first
- * reading in a window), so the bands always meet the remaining line. Samples
- * are null where any account is unknown.
- */
-export function poolKeyBands(accounts: PoolBandAccount[], keys: string[], from: number, to: number) {
-  const times = new Set<number>([from, to]);
-  for (const account of accounts) {
-    for (const drop of account.drops) if (drop.at > from && drop.at < to) times.add(drop.at);
-    for (const step of account.steps) if (step.t > from && step.t < to) times.add(step.t);
-    for (const cycle of account.cycles) for (const edge of [cycle.start, cycle.end]) if (edge > from && edge < to) times.add(edge);
-  }
-  const xs = [...times].sort((left, right) => left - right).filter((x) => x <= to);
-  const bands = new Map<string, (number | null)[]>([...keys, POOL_UNATTRIBUTED].map((key) => [key, []]));
-  const remaining: (number | null)[] = [];
-  for (const x of xs) {
-    let total: number | null = 0;
-    const used = new Map<string, number>();
-    let residual = 0;
-    for (const account of accounts) {
-      const value = poolValueAt(account.steps, x);
-      if (value == null || total == null) { total = null; continue; }
-      total += value;
-      const window = poolWindowUsed(account.cycles, account.drops, x).used;
-      let attributed = 0;
-      for (const [key, points] of window) { used.set(key, (used.get(key) ?? 0) + points); attributed += points; }
-      residual += Math.max(0, 100 - value - attributed);
-    }
-    remaining.push(total);
-    for (const key of keys) bands.get(key)!.push(total == null ? null : used.get(key) ?? 0);
-    bands.get(POOL_UNATTRIBUTED)!.push(total == null ? null : residual);
-  }
-  return { xs, bands, remaining };
-}
-
-export function mergePoolAllocations(allocations: PoolAllocation[]): PoolAllocation {
-  const merged: PoolAllocation = new Map();
-  for (const allocation of allocations) {
-    for (const [at, keys] of allocation) {
-      const bucket = merged.get(at) ?? new Map<string, number>();
-      for (const [key, value] of keys) bucket.set(key, (bucket.get(key) ?? 0) + value);
-      merged.set(at, bucket);
-    }
+export function mergePoolTotals(list: PoolEstimateTotals[]): PoolEstimateTotals {
+  const merged: PoolEstimateTotals = { measured: 0, keys: new Map(), unexplained: 0, over: 0, notEstimated: new Map(), pending: 0 };
+  for (const totals of list) {
+    merged.measured += totals.measured;
+    merged.unexplained += totals.unexplained;
+    merged.over += totals.over;
+    merged.pending += totals.pending;
+    for (const [key, value] of totals.keys) merged.keys.set(key, (merged.keys.get(key) ?? 0) + value);
+    for (const [key, value] of totals.notEstimated) merged.notEstimated.set(key, (merged.notEstimated.get(key) ?? 0) + value);
   }
   return merged;
 }
 
-/** Points per key for hours starting in [from, to). */
-export function poolAllocationTotals(allocation: PoolAllocation, from: number, to: number): Map<string, number> {
-  const totals = new Map<string, number>();
-  for (const [at, keys] of allocation) {
-    if (at < Math.floor(from / hour) * hour || at >= to) continue;
-    for (const [key, value] of keys) totals.set(key, (totals.get(key) ?? 0) + value);
-  }
-  return totals;
+export interface PoolBandAccount { cycles: PoolEstimateCycle[]; steps: PoolStep[] }
+export interface PoolBandSample { x: number; used: number | null; actual: PoolEstimateTotals | null; drawn: Map<string, number> }
+
+const sumValues = (map: Map<unknown, number>) => [...map.values()].reduce((total, value) => total + value, 0);
+
+/** A window without estimate data is measured but Not estimated, never Unexplained. */
+export const missingTotals = (used: number): PoolEstimateTotals =>
+  ({ measured: used, keys: new Map(), unexplained: 0, over: 0, notEstimated: new Map(used > 0 ? [['missing', used]] : []), pending: 0 });
+
+/**
+ * Drawing bounds for one credential window: pending and not-estimated parts
+ * first, then key estimates capped at the window's own remaining measured
+ * use; the rest of that window's measured use is its unexplained part.
+ */
+function fitWindow(used: number, totals: PoolEstimateTotals, keys: string[]): Map<string, number> {
+  const fixed = totals.pending + sumValues(totals.notEstimated);
+  const keyTotal = sumValues(totals.keys);
+  const room = Math.max(0, used - fixed);
+  const scale = keyTotal > room && keyTotal > 0 ? room / keyTotal : 1;
+  const drawn = new Map<string, number>(keys.map((key) => [key, (totals.keys.get(key) ?? 0) * scale]));
+  drawn.set(POOL_NOT_ESTIMATED, Math.max(0, sumValues(totals.notEstimated)));
+  drawn.set(POOL_PENDING, Math.max(0, totals.pending));
+  drawn.set(POOL_UNEXPLAINED, Math.max(0, used - fixed - keyTotal * scale));
+  return drawn;
 }
 
-/** Rolling consumption rate (points per hour) per key, sampled at hour boundaries. */
-export function poolAllocationDrain(allocation: PoolAllocation, keys: string[], from: number, to: number, windowMs: number) {
-  const xs: number[] = [];
-  for (let x = Math.ceil(from / hour) * hour; x < to; x += hour) xs.push(x);
-  if (to > from) xs.push(to);
-  const windowHours = windowMs / hour;
-  const series = new Map(keys.map((key) => [key, xs.map((x) => {
-    let sum = 0;
-    for (let at = Math.floor((x - windowMs) / hour) * hour; at < x; at += hour) {
-      const value = allocation.get(at)?.get(key);
-      if (value == null) continue;
-      // Partial overlap of the first hour is prorated.
-      const share = (Math.min(x, at + hour) - Math.max(x - windowMs, at)) / hour;
-      sum += value * Math.max(0, Math.min(1, share));
+/**
+ * Bands for the used area of each window. `actual` pools the estimates as
+ * computed; `drawn` fits each credential window inside its own measured use
+ * before pooling, so one account's overestimate never hides another's
+ * unexplained use and bands never cross the recorded line.
+ */
+export function poolEstimateBands(accounts: PoolBandAccount[], keys: string[], from: number, to: number): PoolBandSample[] {
+  const times = new Set<number>([from, to]);
+  for (const account of accounts) {
+    for (const step of account.steps) if (step.t > from && step.t < to) times.add(step.t);
+    for (const cycle of account.cycles) {
+      for (const edge of [cycle.start, cycle.end]) if (edge > from && edge < to) times.add(edge);
+      for (const step of cycle.steps) if (step.end > from && step.end < to) times.add(step.end);
     }
-    return sum / windowHours;
-  })]));
-  return { xs, series };
+  }
+  return [...times].sort((left, right) => left - right).map((x) => {
+    let used: number | null = 0;
+    const parts: PoolEstimateTotals[] = [];
+    const drawn = new Map<string, number>();
+    for (const account of accounts) {
+      const value = poolValueAt(account.steps, x);
+      if (value == null || used == null) { used = null; continue; }
+      used += 100 - value;
+      const totals = poolWindowTotals(account.cycles, x) ?? missingTotals(100 - value);
+      parts.push(totals);
+      for (const [key, part] of fitWindow(100 - value, totals, keys)) drawn.set(key, (drawn.get(key) ?? 0) + part);
+    }
+    if (used == null) return { x, used: null, actual: null, drawn: new Map() };
+    return { x, used, actual: mergePoolTotals(parts), drawn };
+  });
 }

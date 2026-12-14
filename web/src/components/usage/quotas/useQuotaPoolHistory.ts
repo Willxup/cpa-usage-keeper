@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchCodexQuotaHistory, fetchUsageIdentities, isCostsBusy } from '@/lib/api';
 import type { CodexQuotaHistoryResponse, UsageIdentity } from '@/lib/types';
 import { POOL_PROVIDERS, POOL_WINDOW_SECONDS, poolCyclesFromHistory, type PoolCycle, type PoolWindow } from './quotaPool';
-import { fetchPoolKeyUsage, parsePoolKeyUsage, type PoolKeyUsage } from './quotaPoolKeys';
+import { fetchPoolEstimate, parsePoolEstimate, type PoolEstimate } from './quotaPoolKeys';
 
 export interface PoolAccountHistory { id: string; label: string; provider: string; cycles: PoolCycle[] | null }
 export type PoolHistoryState =
@@ -104,22 +104,22 @@ export function useQuotaPoolHistory(window: PoolWindow, enabled: boolean, onAuth
   return { state, reload: load };
 }
 
-export type PoolKeyUsageState = { status: 'idle' | 'loading' | 'error' | 'busy'; usage: null } | { status: 'ready'; usage: PoolKeyUsage };
+export type PoolEstimateState = { status: 'idle' | 'loading' | 'error' | 'busy'; estimate: null } | { status: 'ready'; estimate: PoolEstimate };
 
-// API-key attribution is read only while the toggle is on, and again whenever
+// Per-key estimates are read only while the toggle is on, and again whenever
 // the pool history reloads (`accounts` changes identity on every load). A
 // reload for the same accounts keeps showing the previous result meanwhile.
-export function useQuotaPoolKeyUsage(accounts: PoolAccountHistory[], enabled: boolean): PoolKeyUsageState {
-  const [result, setResult] = useState<{ key: string; state: PoolKeyUsageState } | null>(null);
+export function useQuotaPoolEstimate(accounts: PoolAccountHistory[], enabled: boolean): PoolEstimateState {
+  const [result, setResult] = useState<{ key: string; state: PoolEstimateState } | null>(null);
   const key = accounts.map((account) => account.id).join('\n');
   useEffect(() => {
     if (!enabled || key === '') return;
     const controller = new AbortController();
-    fetchPoolKeyUsage(key.split('\n'), controller.signal)
-      .then((response) => { if (!controller.signal.aborted) setResult({ key, state: { status: 'ready', usage: parsePoolKeyUsage(response) } }); })
-      .catch((error: unknown) => { if (!controller.signal.aborted) setResult({ key, state: { status: isCostsBusy(error) ? 'busy' : 'error', usage: null } }); });
+    fetchPoolEstimate(key.split('\n'), controller.signal)
+      .then((response) => { if (!controller.signal.aborted) setResult({ key, state: { status: 'ready', estimate: parsePoolEstimate(response) } }); })
+      .catch((error: unknown) => { if (!controller.signal.aborted) setResult({ key, state: { status: isCostsBusy(error) ? 'busy' : 'error', estimate: null } }); });
     return () => controller.abort();
   }, [enabled, key, accounts]);
-  if (!enabled || key === '') return { status: 'idle', usage: null };
-  return result?.key === key ? result.state : { status: 'loading', usage: null };
+  if (!enabled || key === '') return { status: 'idle', estimate: null };
+  return result?.key === key ? result.state : { status: 'loading', estimate: null };
 }

@@ -175,8 +175,8 @@ func NewRouter(
 	registerPricingRoutes(adminProtected, pricingProvider)
 	registerModelsRoutes(adminProtected, modelsProvider)
 	registerQuotaRoutes(adminProtected, quotaProvider)
-	poolUsage, _ := quotaProvider.(quotaPoolKeyUsageReader)
-	registerQuotaPoolKeyUsageRoute(adminProtected, poolUsage, costReadGate)
+	poolEstimate, _ := quotaProvider.(quotaPoolEstimateReader)
+	registerQuotaPoolEstimateRoute(adminProtected, poolEstimate, costReadGate)
 
 	keyViewerProtected := apiV1.Group("")
 	keyViewerProtected.Use(authHandler.apiKeyViewerMiddleware())

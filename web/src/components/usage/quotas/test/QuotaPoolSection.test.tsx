@@ -152,16 +152,26 @@ describe('QuotaPoolSection', () => {
     expect(text()).toContain('key_quota.pool_loading');
   });
 
-  it('hides First empty for one account and reads usage by API key only when toggled', async () => {
-    mocks.fetchUsageIdentities.mockResolvedValue({ identities: [identity('a', 'claude')] });
-    mocks.fetchCodexQuotaHistory.mockResolvedValue(history([weeklyCycle([[90, now - 24 * hour], [70, now - 2 * hour]])]));
+  it('hides First empty for one account and separates estimated keys from measured use when toggled', async () => {
+    mocks.fetchUsageIdentities.mockResolvedValue({ identities: [identity('a', 'codex')] });
+    const shortStart = now - 2 * hour;
+    const shortCycle = { ...weeklyCycle([[80, now - hour]]), window_seconds: 18_000, window_started_at: iso(shortStart), reset_at: iso(shortStart + 5 * hour), effective_started_at: iso(shortStart), effective_ended_at: iso(shortStart + 5 * hour), first_observed_at: iso(shortStart + 60_000) };
+    shortCycle.transitions[0].interval_started_at = iso(shortStart + 60_000);
+    mocks.fetchCodexQuotaHistory.mockImplementation(async (_authIndex: string, options: { windowRole?: string }) => options.windowRole === 'primary'
+      ? history([shortCycle], 'primary', 18_000)
+      : history([weeklyCycle([[90, now - 24 * hour], [70, now - 2 * hour]])]));
+    const windowStart = now - 48 * hour;
+    const estimateStep = (from: number, to: number, start: number, end: number, keys: { key_id: string; requests: number; points?: number }[]) =>
+      ({ from_percent: from, to_percent: to, start: iso(start), end: iso(end), status: 'estimated', keys });
     mocks.apiFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({
-      generated_at: iso(now), range_start: iso(now - 30 * 24 * hour), usage_through: iso(now),
       keys: [{ id: 'key-7', label: 'Alice' }, { id: 'key-8', label: 'Bob' }],
-      hours: [
-        { hour: iso(now - 5 * hour), auth_index: 'a', key_id: 'key-7', requests: 1, tokens: 100, cost_usd: 3 },
-        { hour: iso(now - 4 * hour), auth_index: 'a', key_id: 'key-8', requests: 1, tokens: 100, cost_usd: 1 },
-      ],
+      credentials: [{ auth_index: 'a', plan: 'pro-20x', cycles: [{ window_started_at: iso(windowStart), effective_end: iso(windowStart + week), steps: [
+        estimateStep(100, 100, windowStart, windowStart + hour, []),
+        // 10 measured points with no proxy requests in the interval.
+        estimateStep(100, 90, windowStart + hour, now - 24 * hour, []),
+        // 20 measured points; the proxy estimate covers 8 of them.
+        estimateStep(90, 70, now - 24 * hour, now - 2 * hour, [{ key_id: 'key-7', requests: 4, points: 6 }, { key_id: 'key-8', requests: 1, points: 2 }]),
+      ] }] }],
     }) });
     await render();
     expect(text()).not.toContain('key_quota.pool_first_empty');
@@ -172,34 +182,39 @@ describe('QuotaPoolSection', () => {
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     };
     await click('key_quota.pool_by_key');
-    expect(String(mocks.apiFetch.mock.calls[0][0])).toContain('/quota/pool/key-usage?auth_index=a&days=30');
-    // Current window (since its start): 100->90 had no proxy traffic; 90->70 is split 3:1 by cost.
+    expect(String(mocks.apiFetch.mock.calls[0][0])).toContain('/quota/pool/estimate?auth_index=a&days=30');
     const chip = (id: string) => container.querySelector(`[data-key-id="${id}"]`)?.textContent;
-    expect(chip('key-7')).toBe('Alice15%');
-    expect(chip('key-8')).toBe('Bob5%');
-    expect(chip('outside')).toBe('key_quota.pool_outside10%');
-    expect(chip('unattributed')).toBeUndefined();
+    // Estimates are marked approximate; measured categories are whole points.
+    expect(chip('key-7')).toBe('Alice≈6.0%');
+    expect(chip('key-8')).toBe('Bob≈2.0%');
+    // 30 measured, 8 estimated: the rest is unexplained, never a share of its own.
+    expect(chip('unexplained')).toBe('key_quota.pool_unexplained≈22.0%');
     expect(text()).toContain('key_quota.pool_by_key_since:');
     expect(text()).toContain('"used":"30%"');
-    // Remaining splits the used area above the line into per-key bands.
-    const banded = mocks.chartProps.at(-1) as { data: { datasets: { label: string; data: { x: number; y: number | null }[] }[] } };
-    const labels = banded.data.datasets.map((dataset) => dataset.label);
-    expect(labels).toEqual(['band:capacity', 'band:key-7', 'band:key-8', 'band:outside', 'band:unattributed', 'key_quota.pool_recorded', 'key_quota.pool_projected']);
+    // Remaining splits the measured used area into estimated keys and measured categories.
+    const banded = mocks.chartProps.at(-1) as { data: { datasets: { label: string; stack?: string; data: { x: number; y: number | null }[] }[] }; options: { scales: { y: { stacked?: boolean } } } };
+    // Chart.js stacks datasets carrying a stack key unless the axis says otherwise.
+    expect(banded.options.scales.y.stacked).toBe(false);
+    expect(banded.data.datasets.some((dataset) => dataset.stack !== undefined)).toBe(false);
+    expect(banded.data.datasets.map((dataset) => dataset.label)).toEqual([
+      'band:capacity', 'band:key-7', 'band:key-8', 'band:unexplained', 'band:not_estimated', 'band:pending', 'key_quota.pool_recorded', 'key_quota.pool_projected',
+    ]);
     const lastY = (label: string) => banded.data.datasets.find((dataset) => dataset.label === label)!.data.at(-1)!.y;
-    expect([lastY('band:key-7'), lastY('band:key-8'), lastY('band:outside'), lastY('band:unattributed')]).toEqual([85, 80, 70, 70]);
+    expect(['band:key-7', 'band:key-8', 'band:unexplained', 'band:pending'].map(lastY)).toEqual([94, 92, 70, 70]);
+    // Drain rate stays the provider measurement: no per-key stack.
     await click('key_quota.pool_mode_drain');
-    const props = mocks.chartProps.at(-1) as { data: { datasets: { label: string; stack?: string }[] }; options: { scales: { y: { stacked: boolean } } } };
-    expect(props.options.scales.y.stacked).toBe(true);
-    expect(props.data.datasets.filter((dataset) => dataset.stack === 'keys').map((dataset) => dataset.label)).toEqual(['rate:key-7', 'rate:key-8', 'rate:outside']);
-    const stackedProjection = props.data.datasets.find((dataset) => dataset.label === 'key_quota.pool_projected') as { yAxisID?: string } | undefined;
-    expect(stackedProjection?.yAxisID).toBe('projection');
+    const drain = mocks.chartProps.at(-1) as { data: { datasets: { label: string; yAxisID?: string }[] } };
+    expect(drain.data.datasets.map((dataset) => dataset.label)).toEqual(['key_quota.pool_recorded', 'key_quota.pool_projected']);
+    expect(drain.data.datasets.map((dataset) => dataset.yAxisID)).toEqual(['y', 'y']);
+    // Five-hour windows are never converted: no estimate read, a measured-only note.
+    await click('key_quota.pool_mode_remaining');
+    const calls = mocks.apiFetch.mock.calls.length;
+    await click('key_quota.window_short');
+    expect(mocks.apiFetch.mock.calls.length).toBe(calls);
+    expect(text()).toContain('key_quota.pool_weekly_only');
     await click('key_quota.pool_by_key');
     expect(container.querySelector('[data-pool-breakdown]')).toBeNull();
-    // react-chartjs-2 merges into reused datasets, so the axis must be reset explicitly.
-    const plain = mocks.chartProps.at(-1) as { data: { datasets: { label: string; yAxisID?: string }[] }; options: { scales: { y: { stacked: boolean }; projection: { axis: string } } } };
-    expect(plain.options.scales.y.stacked).toBe(false);
-    expect(plain.options.scales.projection.axis).toBe('y');
-    expect(plain.data.datasets.map((dataset) => dataset.yAxisID)).toEqual(['y', 'y']);
+    expect(text()).not.toContain('key_quota.pool_weekly_only');
   });
 
   it('shows an empty state when no supported credential exists', async () => {

@@ -4,8 +4,9 @@ Upstream base: v2.2.1 (`ee142df20b04b90d5acf7749e1eff02f932e1113`).
 See [feature scope and maintenance](docs/api-key-viewer-quotas.md).
 
 Keep this patch narrow: quota freshness, a timeline and an admin-only quota pool
-chart over upstream's read-only quota history (plus a read-only per-API-key
-attribution read of the hourly rollup) alongside upstream admin Credentials
+chart over upstream's read-only quota history (plus a read-only per-key
+estimate read of usage events, gated to one documented cost convention)
+alongside upstream admin Credentials
 views, and a default-off, cache-only API-key viewer page. Reuse existing Keeper UI,
 authentication, collection and scheduler patterns. Preserve upstream history;
 avoid fork-only provider fixes, schema changes, compatibility redirects and
