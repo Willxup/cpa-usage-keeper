@@ -55,7 +55,7 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
       </div>}
       {facts.length > 0 && (
         <dl className={styles.credentialQuotaFacts}>
-          {facts.map((fact) => <QuotaFact key={fact.key} fact={fact} timeZone={timeZone} />)}
+          {facts.map((fact) => <QuotaFact key={fact.key} fact={fact} detail={variant === 'detail'} timeZone={timeZone} />)}
         </dl>
       )}
     </div>
@@ -63,15 +63,24 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
 }
 
 // 余额和补充信息不进入窗口进度、用量或预估逻辑。分母仅用于展示。
-function QuotaFact({ fact, timeZone }: { fact: UsageQuotaRow; timeZone?: string }) {
+function QuotaFact({ fact, detail, timeZone }: { fact: UsageQuotaRow; detail: boolean; timeZone?: string }) {
   const { t } = useTranslation()
+  const dedicated = fact.key.match(/^qoder\.dedicated_credits_(\d+)$/)
+  let label = fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)
+  if (dedicated && (!detail || fact.label === `Dedicated credits ${dedicated[1]}` || fact.label === `dedicated_credits_${dedicated[1]}`)) {
+    label = t('usage_stats.credentials_quota_qoder_dedicated_number', { number: dedicated[1] })
+  } else if (!detail && fact.key === 'qoder.dedicated_credits') {
+    label = t('usage_stats.credentials_quota_qoder_dedicated_credits')
+  }
   const amount = fact.remaining?.toLocaleString('en-US', { maximumFractionDigits: 6 })
   const value = fact.displayLimit && amount ? `${amount} / ${fact.displayLimit}` : amount
   const reset = fact.resetAt ? formatQuotaResetLabel(fact.resetAt, timeZone) : ''
   return (
     <div data-quota-fact={fact.key} title={reset ? t('usage_stats.credentials_quota_resets_at', { time: reset }) : undefined}>
-      <dt>{fact.label || t(`usage_stats.credentials_quota_${fact.key.replaceAll('.', '_')}`)}</dt>
-      <dd>{t(`usage_stats.credentials_quota_value_${fact.metric}`, { value })}</dd>
+      <dt>{label}</dt>
+      <dd>{fact.key.startsWith('qoder.') && fact.metric !== 'credits'
+        ? `${value} ${fact.metric}`
+        : t(`usage_stats.credentials_quota_value_${fact.metric}`, { value })}</dd>
     </div>
   )
 }

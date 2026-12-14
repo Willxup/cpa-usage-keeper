@@ -12,5 +12,16 @@ export function overviewQuotaFacts(facts: UsageQuotaRow[]): UsageQuotaRow[] {
     if ((total.remaining ?? 0) > 0) return [total]
     return facts.filter((fact) => fact === total || fact.key === 'workbuddy.prepaid')
   }
+  if (facts[0]?.key.startsWith('qoder.')) {
+    const primary = facts.filter((fact) => fact.key === 'qoder.credits' || (fact.key === 'qoder.addon_credits' && hasBalance(fact)))
+    if (primary.some(hasBalance)) return primary
+    // 主池归零不等于账号耗尽；优先展示仍有余额的共享池或专属包，不合并不同单位。
+    const available = facts.filter(hasBalance)
+    return available.length ? available : primary.length ? primary : facts.slice(0, 1)
+  }
   return facts
+}
+
+function hasBalance(fact: UsageQuotaRow) {
+  return (fact.remaining ?? 0) > 0
 }

@@ -71,6 +71,21 @@ describe('credential compact card data', () => {
     return Array.from(container.querySelectorAll('dl > div'), (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent])
   }
 
+  it('keeps Qoder pool names in details and shows usable alternatives when personal balances run out', async () => {
+    const facts = [
+      { key: 'qoder.credits', remaining: 0 },
+      { key: 'qoder.addon_credits', remaining: 400 },
+      { key: 'qoder.shared_credits', remaining: 8 },
+      { key: 'qoder.dedicated_credits_1', label: 'Dedicated A', remaining: 9, metric: 'requests' },
+      { key: 'qoder.dedicated_credits_2', label: 'Dedicated credits 2', remaining: 20 },
+    ]
+    const details = await renderBalances('qoder', facts, 'detail')
+    expect(details.slice(3)).toEqual([['Dedicated A', '9 requests'], ['Dedicated 2', '20 credits']])
+    expect(await renderBalances('qoder', facts)).toEqual(details.slice(0, 2))
+    facts[1].remaining = 0
+    expect(await renderBalances('qoder', facts, 'full')).toEqual([details[2], ['Dedicated 1', '9 requests'], details[4]])
+  })
+
   it('shows only the WorkBuddy total unless prepaid is the remaining option', async () => {
     const facts = [
       { key: 'workbuddy.total_credits', remaining: 415, displayLimit: '540.5' },

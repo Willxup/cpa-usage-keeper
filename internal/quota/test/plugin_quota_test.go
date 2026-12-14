@@ -40,6 +40,7 @@ func TestPluginQuotaSafeErrorMessages(t *testing.T) {
 		{404, "auth not found", "CPA credential not found"},
 		{404, "quota provider not found for plugin", "CPA quota plugin unavailable"},
 		{502, "failed to fetch quota: invalid zcode credential", "Incomplete credential"},
+		{502, "failed to fetch quota: this Qoder credential has no usage token; sign in again", "Incomplete credential"},
 		{502, "failed to fetch quota: WorkBuddy AI sign-in has expired; sign in again", "Credential sign-in expired"},
 		{502, "failed to fetch quota: invalid zcode credential https://private/?token=secret", "CPA plugin quota request failed"},
 		{403, "https://private/?token=secret", "CPA plugin quota request failed"},
@@ -131,6 +132,54 @@ func TestWorkBuddyInspectionUsesTotalOrEnterpriseEvidence(t *testing.T) {
 				t.Fatalf("inspection: %+v %v", status, err)
 			}
 		})
+	}
+}
+
+func TestQoderAvailableDedicatedPool(t *testing.T) {
+	s := pluginService(t, "qoder", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"summary":[{"key":"credits","value":0},{"key":"dedicated_credits","label":"Dedicated A","value":8,"unit":"requests"}]}`)
+	})
+	if _, err := s.StartInspection(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows := waitForRefreshTask(t, s, "test", RefreshTaskStatusCompleted).Quota.Quota
+	status, err := s.GetInspectionStatus(t.Context())
+	if err != nil || status.Normal != 1 || len(rows) != 2 || rows[1].Label != "Dedicated A" || rows[1].Metric != "requests" {
+		t.Fatalf("pool: %+v %+v %v", rows, status, err)
+	}
+}
+
+func TestQoderSubscriptionFallbackAndEnterpriseInspection(t *testing.T) {
+	plans := make(chan string, 5)
+	for _, plan := range []string{"Qoder", "personal_pro", "Qoder", "personal_ultra", "Enterprise"} {
+		plans <- plan
+	}
+	close(plans)
+	s := pluginService(t, "qoder", func(w http.ResponseWriter, _ *http.Request) {
+		plan := <-plans
+		if plan == "Enterprise" {
+			fmt.Fprint(w, `{"subscription":{"plan":"Enterprise","tierName":"Qoder"}}`)
+			return
+		}
+		fmt.Fprintf(w, `{"subscription":{"plan":%q,"tierName":"Qoder"},"summary":[{"key":"credits","value":0},{"key":"addon_credits","value":400},{"key":"shared_credits","value":50},{"key":"dedicated_credits","value":30}]}`, plan)
+	})
+	for _, want := range []string{"", "personal_pro", "personal_pro", "personal_ultra"} {
+		response, err := s.Check(t.Context(), CheckRequest{AuthIndex: "test", Source: RefreshSourceManual})
+		got := ""
+		if response.Subscription != nil {
+			got = response.Subscription.Plan
+		}
+		if err != nil || got != want || len(response.Quota) != 4 || *response.Quota[0].Remaining != 0 || *response.Quota[1].Remaining != 400 {
+			t.Fatalf("want %q: %+v %v", want, response, err)
+		}
+	}
+	if _, err := s.StartInspection(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	task := waitForRefreshTask(t, s, "test", RefreshTaskStatusCompleted)
+	status, err := s.GetInspectionStatus(t.Context())
+	if err != nil || len(task.Quota.Quota) != 0 || task.Quota.Subscription.Plan != "Enterprise" || !status.Completed || status.Unknown != 1 || status.Cached != 0 {
+		t.Fatalf("enterprise: %+v %+v %v", task, status, err)
 	}
 }
 

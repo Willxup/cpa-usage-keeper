@@ -20,6 +20,7 @@ func NewDefaultProviderRegistry(caller ManagementClient, configs ProviderConfigs
 		"meta":        NewMetaProvider(caller),
 		"zcode":       pluginProvider{caller},
 		"workbuddy":   pluginProvider{caller},
+		"qoder":       pluginProvider{caller},
 		"xai":         NewXAIProvider(caller, configs.XAIWeekly, configs.XAIMonthly),
 	})
 }
