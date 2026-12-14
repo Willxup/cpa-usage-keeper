@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewerQuotaAccount } from '@/lib/types';
-import { QuotaWindowTimeline, quotaTimelineRange, quotaWindowGeometry, quotaUsedPercent, quotaFutureWindows } from '@/components/usage/quotas/QuotaWindowTimeline';
+import { QuotaWindowTimeline, quotaTimelineAnchor, quotaTimelineRange, quotaWindowGeometry, quotaUsedPercent, quotaFutureWindows } from '@/components/usage/quotas/QuotaWindowTimeline';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -138,6 +138,27 @@ describe('local calendar boundaries', () => {
   });
 });
 
+describe('timeline ranges reach back to the current window start', () => {
+  const day = 86_400_000;
+  const row = (resetIn: number, seconds?: number) => ({ id: String(resetIn), label: 'Window', reset_at: new Date(now + resetIn).toISOString(), window_seconds: seconds });
+
+  it('anchors on the earliest current window that fits a fourteen-day view', () => {
+    // Weekly window started 5 days ago (before this Sunday); a five-hour window started 1 hour ago.
+    const anchor = quotaTimelineAnchor([row(2 * day, 604800), row(4 * hour, 18000)], now);
+    expect(anchor).toBe(now - 5 * day);
+    // Monthly, ended, unknown-duration and unknown-reset windows never anchor.
+    expect(quotaTimelineAnchor([row(20 * day, 30 * 86400), row(-hour, 604800), row(day), { id: 'x', label: 'x', window_seconds: 604800 }], now)).toBeNull();
+  });
+
+  it('starts the calendar at the anchor date when it is before Sunday, and keeps Sunday otherwise', () => {
+    const anchor = now - 5 * day;
+    const date = new Date(anchor);
+    expect(quotaTimelineRange(now, false, 0, anchor).start).toBe(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime());
+    expect(quotaTimelineRange(now, false, 0, now - day).start).toBe(quotaTimelineRange(now, false, 0).start);
+    expect(quotaTimelineRange(now, true, 0, now - 9 * hour).start).toBe(Math.floor((now - 9 * hour) / hour) * hour);
+  });
+});
+
 describe('QuotaWindowTimeline', () => {
   let root: Root;
   let container: HTMLDivElement;
@@ -154,7 +175,8 @@ describe('QuotaWindowTimeline', () => {
     expect(container.querySelector('[data-projected-window] [data-quota-used-fill]')).toBeNull();
     expect(container.textContent).not.toContain('Quota window 3');
     expect(container.textContent).not.toContain('Quota window 4');
-    expect(container.textContent).toContain('Oct 11 – Oct 24');
+    // The weekly window started Fri Oct 9, before this Sunday, so the view starts there.
+    expect(container.textContent).toContain('Oct 9 – Oct 22');
     expect(container.textContent).toContain('key_quota.account');
     const short = [...container.querySelectorAll('button')].find((button) => button.textContent === 'key_quota.window_short')!;
     await act(async () => short.click());
@@ -233,11 +255,14 @@ describe('QuotaWindowTimeline', () => {
     expect(container.querySelector('[data-quota-plot]')?.getAttribute('data-stale')).toBe('true');
     expect(container.querySelector('[data-quota-plot]')?.getAttribute('aria-label')).toContain('key_quota.last_observed');
     expect(container.querySelector('[data-quota-plot]')?.getAttribute('aria-label')).toContain('62%');
-    const historicFill = container.querySelector<HTMLElement>('[data-quota-used-fill]')!.style.width;
-    await render([{ ...accounts[0], rows: [row] }], now + 3 * 86400000);
+    const later = now + 3 * 86400000;
+    await render([{ ...accounts[0], rows: [row] }], later);
     expect(container.querySelector('[data-quota-plot]')?.getAttribute('data-stale')).toBe('true');
     expect(container.textContent).toContain('key_quota.reset_passed_short');
-    expect(container.querySelector<HTMLElement>('[data-quota-used-fill]')!.style.width).toBe(historicFill);
+    // The passed window no longer anchors the view; its fill still shows the last observed use.
+    const range = quotaTimelineRange(later, false, 0);
+    const geometry = quotaWindowGeometry(row, range.start, range.end)!;
+    expect(parseFloat(container.querySelector<HTMLElement>('[data-quota-used-fill]')!.style.width)).toBeCloseTo(geometry.usedWidth! / geometry.width * 100);
   });
   it('excludes unavailable snapshots and follows the filtered account set', async () => {
     await render([{ ...accounts[0], status: 'unavailable' }]);

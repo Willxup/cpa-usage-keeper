@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CodexQuotaHistoryCycle } from '@/lib/types';
 import {
   formatPoolDuration, poolAccountBurn, poolAccountSteps, poolClipSteps, poolCyclesFromHistory, poolRange, poolRecordedDrain,
-  poolRecordedSeries, poolRefills, poolValueAt, projectPool, type PoolCycle,
+  poolRecordedSeries, poolRefills, poolValueAt, poolWindowAnchor, projectPool, type PoolCycle,
 } from '@/components/usage/quotas/quotaPool';
 
 const hour = 3_600_000;
@@ -166,5 +166,32 @@ describe('quota pool range and formatting', () => {
     expect(formatPoolDuration(15 * hour + 49 * 60_000)).toBe('15h 49m');
     expect(formatPoolDuration((2 * 24 + 18) * hour)).toBe('2d 18h');
     expect(formatPoolDuration(30_000)).toBe('1m');
+  });
+});
+
+describe('ranges reach back to the current window start', () => {
+  const day = 24 * hour;
+  const midnight = (at: number) => { const date = new Date(at); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
+
+  it('starts the weekly view at the earliest current window when it began before the default', () => {
+    const anchor = now - 6 * day + 5 * hour;
+    expect(poolRange(now, 'weekly', 0, anchor).start).toBe(midnight(anchor));
+    expect(poolRange(now, 'weekly', 0, anchor).end - poolRange(now, 'weekly', 0, anchor).start).toBeGreaterThanOrEqual(14 * day - hour);
+    // A later window start keeps the default three days of history.
+    expect(poolRange(now, 'weekly', 0, now - day).start).toBe(poolRange(now, 'weekly', 0).start);
+    // Navigation steps fourteen days from the anchored start.
+    expect(poolRange(now, 'weekly', -1, anchor).start).toBe(new Date(new Date(anchor).getFullYear(), new Date(anchor).getMonth(), new Date(anchor).getDate() - 14).getTime());
+  });
+
+  it('anchors the five-hour view on the hour of an earlier window start', () => {
+    expect(poolRange(now, 'short', 0, now - 8.5 * hour).start).toBe(Math.floor((now - 8.5 * hour) / hour) * hour);
+    expect(poolRange(now, 'short', 0, now - 2 * hour).start).toBe(now - 6 * hour);
+  });
+
+  it('anchors on the earliest current window only', () => {
+    const current = (start: number): PoolCycle => cycle(start, 7 * day, []);
+    expect(poolWindowAnchor([[current(now - 5 * day)], [current(now - 2 * day)], null], now)).toBe(now - 5 * day);
+    // Ended and future windows, and accounts without history, never anchor.
+    expect(poolWindowAnchor([[current(now - 9 * day)], [current(now + hour)], undefined], now)).toBeNull();
   });
 });

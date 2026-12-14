@@ -15,18 +15,35 @@ function revealNow(element: HTMLDivElement | null) {
 }
 const hour = 3_600_000;
 
-export function quotaTimelineRange(now: number, short: boolean, offset: number) {
+// The default view always reaches back to `anchor`, the earliest current
+// window start among the lanes, so each window is visible since its reset.
+export function quotaTimelineRange(now: number, short: boolean, offset: number, anchor: number | null = null) {
   if (short) {
-    const start = Math.floor(now / hour) * hour - 6 * hour + offset * 12 * hour;
+    const fallback = Math.floor(now / hour) * hour - 6 * hour;
+    const start = (anchor != null && anchor < fallback ? Math.floor(anchor / hour) * hour : fallback) + offset * 12 * hour;
     return { start, end: start + 12 * hour, ticks: Array.from({ length: 7 }, (_, index) => start + index * 2 * hour) };
   }
   // Local calendar days, including 23/25-hour days around daylight saving.
   const date = new Date(now);
-  const firstDay = date.getDate() - date.getDay() + offset * 14;
+  const sunday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
+  const base = anchor != null && anchor < sunday.getTime() ? new Date(anchor) : sunday;
   // Construct each midnight independently: a skipped midnight (e.g. Santiago)
   // must not carry its normalized 01:00 into all the following dates.
-  const ticks = Array.from({ length: 15 }, (_, index) => new Date(date.getFullYear(), date.getMonth(), firstDay + index).getTime());
+  const ticks = Array.from({ length: 15 }, (_, index) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset * 14 + index).getTime());
   return { start: ticks[0], end: ticks[14], ticks };
+}
+
+/** Earliest start among current windows (start <= now < reset) that fit a 14-day view. */
+export function quotaTimelineAnchor(rows: ViewerQuotaRow[], now: number): number | null {
+  let anchor: number | null = null;
+  for (const row of rows) {
+    const reset = Date.parse(row.reset_at ?? '');
+    const seconds = row.window_seconds;
+    if (!Number.isFinite(reset) || seconds == null || !Number.isFinite(seconds) || seconds <= 0 || seconds > 14 * 86400) continue;
+    const start = reset - seconds * 1000;
+    if (start <= now && now < reset && (anchor == null || start < anchor)) anchor = start;
+  }
+  return anchor;
 }
 
 export function quotaUsedPercent(row: ViewerQuotaRow): number | null {
@@ -76,12 +93,12 @@ export function QuotaWindowTimeline({ accounts, now }: { accounts: ViewerQuotaAc
   const [mode, setMode] = useState<WindowMode>('weekly');
   const [offset, setOffset] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const range = quotaTimelineRange(now, mode === 'short', offset);
-  const position = (value: number) => (value - range.start) / (range.end - range.start) * 100;
-  const nowPosition = position(now);
   const lanes = accounts.flatMap((account) => account.status === 'unavailable' ? [] : account.rows
     .filter((row) => mode === 'all' || row.window_seconds === (mode === 'weekly' ? 604800 : 18000))
     .map((row) => ({ account, row })));
+  const range = quotaTimelineRange(now, mode === 'short', offset, quotaTimelineAnchor(lanes.map((lane) => lane.row), now));
+  const position = (value: number) => (value - range.start) / (range.end - range.start) * 100;
+  const nowPosition = position(now);
   const timestamp = (value: number) => new Date(value).toLocaleString(locale);
   const date = (value: number) => new Date(value).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
   const percent = (value: number) => `${value.toLocaleString(locale, { maximumFractionDigits: 1 })}%`;

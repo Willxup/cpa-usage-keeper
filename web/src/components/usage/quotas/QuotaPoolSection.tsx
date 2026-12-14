@@ -10,7 +10,7 @@ import { useThemeStore } from '@/stores';
 import { getUsageChartTheme } from '@/utils/usage/chartConfig';
 import {
   POOL_BURN_HOURS, POOL_DEFAULT_BURN_HOURS, POOL_OFFSET_LIMITS, POOL_PROVIDERS, POOL_USAGE_MULTIPLIERS, formatPoolDuration, poolAccountBurn, poolAccountSteps,
-  poolClipSteps, poolHorizon, poolRange, poolRecordedDrain, poolRecordedSeries, poolRefills, poolValueAt, projectPool,
+  poolClipSteps, poolHorizon, poolRange, poolRecordedDrain, poolWindowAnchor, poolRecordedSeries, poolRefills, poolValueAt, projectPool,
   type PoolProjection, type PoolRefill, type PoolSample, type PoolStep, type PoolWindow,
 } from './quotaPool';
 import {
@@ -153,7 +153,9 @@ export function QuotaPoolSection({ clockOffset, onAuthRequired }: { clockOffset?
   const clock = useQuotaClock(clockOffset ?? 0);
   // Pool math and the chart follow a minute clock, not the per-second countdown.
   const now = Math.floor(clock / 60_000) * 60_000;
-  const range = useMemo(() => poolRange(now, window, offset), [now, window, offset]);
+  // Shared by all cards: the earliest current window among the accounts shown.
+  const anchor = useMemo(() => poolWindowAnchor(state.accounts.map((account) => account.cycles), now), [state.accounts, now]);
+  const range = useMemo(() => poolRange(now, window, offset, anchor), [now, window, offset, anchor]);
   const views = useMemo(() => POOL_PROVIDERS
     .map((provider) => buildPoolView(provider, state.accounts, now, range, window, burnHours, multiplier))
     .filter((view) => view.total > 0), [state.accounts, now, range, window, burnHours, multiplier]);

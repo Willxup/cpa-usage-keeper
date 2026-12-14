@@ -72,7 +72,10 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   an old observation never becomes an invented current cycle. Unknown windows
   have no projections. Rendering clips to the range and caps at 128 cycles/lane.
 - The calendar covers fourteen inclusive local dates from Sunday; the five-hour
-  view covers twelve absolute hours. Calendar ticks handle DST independently.
+  view covers twelve absolute hours. Either starts earlier when a lane's
+  current window (at most fourteen days long) began before that, at the
+  window's local date or hour, so every current window is visible since its
+  reset; navigation steps from that start. Calendar ticks handle DST independently.
   Mobile scrolling stays inside the chart. Admin lanes follow the current
   Credentials page/filter and exclude disabled/deleted accounts.
 - Entry, Refresh, foreground return and visible-page polling every 60 seconds
@@ -106,6 +109,9 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   estimate, which is not a CPA routing prediction.
 - Weekly shows fourteen local days starting three days before today; five-hour
   shows 24 hours starting six hours ago, so most of the view is projection.
+  All cards share one range, which starts earlier (at that local date or hour)
+  when any shown account's current window began before it, so every window is
+  visible since its reset.
   Burn defaults to 24 hours for weekly and one hour for five-hour windows.
   Navigation stays within the 30-day history and a 45-day projection, and never
   rereads history. History is first read when the section nears the viewport;

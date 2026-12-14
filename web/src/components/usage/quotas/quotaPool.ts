@@ -233,17 +233,31 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
   return projection;
 }
 
+/** Earliest start among the accounts' current windows (start <= now < end); null when none is known. */
+export function poolWindowAnchor(cycleSets: (PoolCycle[] | null | undefined)[], now: number): number | null {
+  let anchor: number | null = null;
+  for (const cycles of cycleSets) {
+    const current = cycles?.find((cycle) => cycle.start <= now && now < cycle.end);
+    if (current && (anchor == null || current.start < anchor)) anchor = current.start;
+  }
+  return anchor;
+}
+
 // Rolling ranges keep Now near the left so most of the view is projection:
 // weekly shows 3 past and 11 future local days; five-hour shows 6 + 18 hours.
-export function poolRange(now: number, window: PoolWindow, offset: number) {
+// The default view always reaches back to `anchor`, the earliest current
+// window start, so each window is visible since its reset.
+export function poolRange(now: number, window: PoolWindow, offset: number, anchor: number | null = null) {
   if (window === 'weekly') {
-    const date = new Date(now);
-    const first = date.getDate() - 3 + offset * 14;
+    const today = new Date(now);
+    const fallback = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3);
+    const base = anchor != null && anchor < fallback.getTime() ? new Date(anchor) : fallback;
     // Construct each midnight independently so DST days keep local midnights.
-    const ticks = Array.from({ length: 15 }, (_, index) => new Date(date.getFullYear(), date.getMonth(), first + index).getTime());
+    const ticks = Array.from({ length: 15 }, (_, index) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset * 14 + index).getTime());
     return { start: ticks[0], end: ticks[14], ticks };
   }
-  const start = Math.floor(now / hour) * hour - 6 * hour + offset * 24 * hour;
+  const fallback = Math.floor(now / hour) * hour - 6 * hour;
+  const start = (anchor != null && anchor < fallback ? Math.floor(anchor / hour) * hour : fallback) + offset * 24 * hour;
   return { start, end: start + 24 * hour, ticks: Array.from({ length: 9 }, (_, index) => start + index * 3 * hour) };
 }
 
