@@ -11,6 +11,7 @@ import museIcon from '@/assets/icons/muse.svg'
 import openaiIcon from '@/assets/icons/openai.svg'
 import qwenIcon from '@/assets/icons/qwen.svg'
 import vertexIcon from '@/assets/icons/vertex.svg'
+import workbuddyIcon from '@/assets/icons/workbuddy.svg'
 import zaiIcon from '@/assets/icons/zai.svg'
 import styles from './ProviderBrandIcon.module.scss'
 
@@ -27,6 +28,7 @@ export const PROVIDER_BRAND_ICON_KEYS = [
   'openai',
   'qwen',
   'vertex',
+  'workbuddy',
   'xai',
   'zai',
 ] as const
@@ -59,6 +61,7 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   openai: 'openai',
   qwen: 'qwen',
   vertex: 'vertex',
+  workbuddy: 'workbuddy',
   xai: 'xai',
   zai: 'zai',
   zcode: 'zai',
@@ -83,6 +86,7 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   openai: openaiIcon,
   qwen: qwenIcon,
   vertex: vertexIcon,
+  workbuddy: workbuddyIcon,
   xai: grokIcon,
   zai: zaiIcon,
 }

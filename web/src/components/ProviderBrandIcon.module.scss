@@ -82,6 +82,11 @@
   background: #4285f4;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] {
+  --provider-brand-icon-avatar-scale: 1;
+  background: radial-gradient(66.67% 66.67% at 87.5% 102.08%, #94d378 0%, #01c886 100%);
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #000;
@@ -99,6 +104,7 @@
 .providerBrandIconAvatar[data-provider-brand-icon='openai'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='qwen'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='vertex'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='zai'] .providerBrandIconAsset {
   filter: invert(1);

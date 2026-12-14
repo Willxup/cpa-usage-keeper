@@ -40,6 +40,7 @@ func TestPluginQuotaSafeErrorMessages(t *testing.T) {
 		{404, "auth not found", "CPA credential not found"},
 		{404, "quota provider not found for plugin", "CPA quota plugin unavailable"},
 		{502, "failed to fetch quota: invalid zcode credential", "Incomplete credential"},
+		{502, "failed to fetch quota: WorkBuddy AI sign-in has expired; sign in again", "Credential sign-in expired"},
 		{502, "failed to fetch quota: invalid zcode credential https://private/?token=secret", "CPA plugin quota request failed"},
 		{403, "https://private/?token=secret", "CPA plugin quota request failed"},
 	} {
@@ -108,6 +109,44 @@ func TestPluginQuotaInspectionAndCapabilityLoss(t *testing.T) {
 				t.Fatalf("stale plugin task: %v", err)
 			}
 		})
+	}
+}
+
+func TestWorkBuddyInspectionUsesTotalOrEnterpriseEvidence(t *testing.T) {
+	for _, tt := range []struct {
+		name, body       string
+		limited, unknown int
+	}{
+		{"enterprise without limit", `{"subscription":{"plan":"Enterprise"},"summary":[{"key":"credits","label":"Credits","value":0,"unit":"credits"}],"groups":[{"buckets":[{"window":"Credits","description":"0 credits left"}]}]}`, 0, 1},
+		{"enterprise exhausted", `{"subscription":{"plan":"Enterprise"},"summary":[{"key":"credits","label":"Credits","value":0,"unit":"credits"}],"groups":[{"buckets":[{"window":"Credits","description":"0 / 120 credits left"}]}]}`, 1, 0},
+		{"total is authoritative", `{"summary":[{"key":"total_credits","value":0,"unit":"credits"},{"key":"credits","value":20,"unit":"credits"}]}`, 1, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := pluginService(t, "workbuddy", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, tt.body) })
+			if _, err := s.StartInspection(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			waitForRefreshTask(t, s, "test", RefreshTaskStatusCompleted)
+			if status, err := s.GetInspectionStatus(t.Context()); err != nil || status.Unknown != tt.unknown || status.LimitReached != tt.limited {
+				t.Fatalf("inspection: %+v %v", status, err)
+			}
+		})
+	}
+}
+
+func TestWorkBuddyPrepaidIsNotAnAmount(t *testing.T) {
+	s := pluginService(t, "workbuddy", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"subscription":{"plan":"Paid plan"},"summary":[{"key":"total_credits","label":"Total credits","value":0,"unit":"credits"},{"key":"prepaid_credits","label":"Prepaid credits","value":1,"unit":"credits"}],"groups":[{"buckets":[{"window":"Total credits","description":"0 / 540.50 credits left"},{"window":"Prepaid credits","description":"1 / 1 credits left"}]}]}`)
+	})
+	if _, err := s.StartInspection(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows := waitForRefreshTask(t, s, "test", RefreshTaskStatusCompleted).Quota.Quota
+	if len(rows) != 2 || rows[0].DisplayLimit != "540.5" || *rows[0].Remaining != 0 || rows[1].Remaining != nil || rows[1].Metric != "present" {
+		t.Fatalf("balances: %+v", rows)
+	}
+	if status, err := s.GetInspectionStatus(t.Context()); err != nil || status.Unknown != 1 || status.LimitReached != 0 {
+		t.Fatalf("inspection: %+v %v", status, err)
 	}
 }
 
