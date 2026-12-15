@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -242,6 +242,11 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
     dismiss,
   } = usePortalTooltip();
   useScrollBoundaryContainment(viewport, active && sessions.length > 0);
+  // 只有首批替换时首行对象才会更新；续页、刷新失败和视图切换都复用原行。
+  const firstSession = sessions[0];
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = 0;
+  }, [firstSession]);
   useEffect(() => {
     if (!active) dismiss();
   }, [active, dismiss]);

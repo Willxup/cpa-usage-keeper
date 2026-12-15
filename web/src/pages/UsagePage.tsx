@@ -8,6 +8,9 @@ import { useTranslation } from 'react-i18next';
 import { ApiError, appPath, createUsageEventRequestLogDownloadURL, exportUsageEvents, fetchAnalysis, fetchAnalysisLatency, fetchAuthSessions, fetchCpaApiKeyOptions, fetchCpaApiKeySettings, fetchStatus, fetchUpdateCheck, fetchUsageEventModelFilterOptions, fetchUsageEventRequestLog, fetchUsageEventSourceFilterOptions, fetchUsageIdentity, fetchVersion, isCostsBusy, isUsageRangeBoundsConflict, logout, revokeAuthSession, updateAuthSessionAlias, updateCpaApiKeyAlias, type UsageEventsExportFormat, type CpaApiKeyOptionsRequest } from '@/lib/api';
 import { useScopedAPIKeyOptions } from '@/components/usage/hooks/useScopedAPIKeyOptions';
 import { useRequestEventsFeed } from '@/components/usage/useRequestEventsFeed';
+import { useRequestSessions } from '@/components/usage/useRequestSessions';
+import { RequestSessionsCard } from '@/components/usage/RequestSessionsCard';
+import { formatRequestEventTimestamp } from '@/components/usage/RequestEventMetrics';
 import { useModelPricingData } from '@/components/usage/hooks/useModelPricingData';
 import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthManagedSessionItem, CpaApiKeyOption, CpaApiKeySettingsResponse, OverviewRealtimeWindow, StatusResponse, UsageCustomRange, UsageEvent, UsageEventRequestLogResponse, UsageSourceFilterOption, UsageTimeRange, VersionResponse } from '@/lib/types';
 import { getUsageTabPath, handleUsageTabKeyActivation, resolveInitialUsageTab, shouldHandleUsageNavigation, USAGE_TAB_OPTIONS, type UsageTab } from '@/lib/usageNavigation';
@@ -16,6 +19,7 @@ import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
+import { PillSwitcher } from '@/components/ui/PillSwitcher';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconRefreshCw } from '@/components/ui/icons';
@@ -872,6 +876,15 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const topNoticeTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+  const [eventsView, setEventsView] = useState<'details' | 'sessions'>('details');
+  const sessionsFeed = useRequestSessions({
+    enabled: activeTab === 'events' && eventsView === 'sessions' && usageRangeQuery.valid && apiKeyFilterReady,
+    request: usageRangeQuery,
+    apiKeyId: requestApiKeyId,
+    onAuthRequired,
+    onRangeBoundsConflict: recoverRangeBoundsConflict,
+  });
+  const refreshSessions = sessionsFeed.refresh;
   const [initialRequestEventsPreferences] = useState(loadRequestEventsPreferences);
   const [eventsModelOptions, setEventsModelOptions] = useState<string[]>([]);
   const [eventsSourceOptions, setEventsSourceOptions] = useState<UsageSourceFilterOption[]>([]);
@@ -879,7 +892,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [eventsSourceFilter, setEventsSourceFilter] = useState(initialRequestEventsPreferences.filters.source);
   const [eventsResultFilter, setEventsResultFilter] = useState(initialRequestEventsPreferences.filters.result);
   const eventsFeed = useRequestEventsFeed({
-    enabled: activeTab === 'events' && usageRangeQuery.valid && apiKeyFilterReady,
+    enabled: activeTab === 'events' && eventsView === 'details' && usageRangeQuery.valid && apiKeyFilterReady,
     request: usageRangeQuery,
     options: {
       pageSize: REQUEST_EVENTS_DEFAULT_PAGE_SIZE,
@@ -1599,7 +1612,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       return;
     }
     if (activeTab === 'events') {
-      await Promise.all([loadEventFilterOptions(), loadEvents()]);
+      if (eventsView === 'sessions') await refreshSessions();
+      else await Promise.all([loadEventFilterOptions(), loadEvents()]);
       return;
     }
     if (credentialSectionVisibility.enabled) {
@@ -1619,7 +1633,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       return;
     }
     await Promise.all([loadUsage(markOverviewLoaded), loadActivity(), loadComparisons({ onLoaded: markComparisonsLoaded })]);
-  }, [activeTab, apiKeyFilterReady, credentialSectionVisibility.enabled, loadActivity, loadAnalysis, loadApiKeySettings, loadAuthSessions, loadComparisons, loadEventFilterOptions, loadEvents, loadRealtime, loadUsage, refreshCredentialDetail, refreshCredentials, markOverviewLoaded, markComparisonsLoaded]);
+  }, [activeTab, apiKeyFilterReady, eventsView, refreshSessions, credentialSectionVisibility.enabled, loadActivity, loadAnalysis, loadApiKeySettings, loadAuthSessions, loadComparisons, loadEventFilterOptions, loadEvents, loadRealtime, loadUsage, refreshCredentialDetail, refreshCredentials, markOverviewLoaded, markComparisonsLoaded]);
 
   const refreshActiveTab = useCallback(async () => {
     if (activeTab === 'ranking') {
@@ -1729,12 +1743,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   }, []);
 
 	  useEffect(() => {
-	    if (activeTab === 'events' || credentialDetailOpen) return;
+	    if ((activeTab === 'events' && eventsView === 'details') || credentialDetailOpen) return;
 	    handleRequestLogClose();
-	  }, [activeTab, credentialDetailOpen, handleRequestLogClose]);
+	  }, [activeTab, eventsView, credentialDetailOpen, handleRequestLogClose]);
 
 	  useEffect(() => {
-	    if (activeTab !== 'events') {
+	    if (activeTab !== 'events' || eventsView !== 'details') {
       eventsFilterOptionsRequestControllerRef.current?.abort();
       eventsFilterOptionsRequestControllerRef.current = null;
       return;
@@ -1744,7 +1758,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       eventsFilterOptionsRequestControllerRef.current?.abort();
       eventsFilterOptionsRequestControllerRef.current = null;
     };
-  }, [activeTab, loadEventFilterOptions]);
+  }, [activeTab, eventsView, loadEventFilterOptions]);
 
   useEffect(() => {
     if (activeTab !== 'analysis') {
@@ -2210,6 +2224,30 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {activeTab === 'events' && (
               <>
+                <div className={styles.requestEventsViewToolbar} data-request-events-view-switch>
+                  {eventsView === 'sessions' && sessionsFeed.lastUpdated && (
+                    <time className={styles.requestEventsUpdateTime} dateTime={sessionsFeed.lastUpdated}>
+                      {t('usage_stats.request_sessions_updated', { time: formatRequestEventTimestamp(sessionsFeed.lastUpdated).time })}
+                    </time>
+                  )}
+                  <PillSwitcher
+                    ariaLabel={t('usage_stats.request_events_view')}
+                    value={eventsView}
+                    options={(['details', 'sessions'] as const).map((view) => ({
+                      value: view,
+                      label: t(`usage_stats.request_events_view_${view}`),
+                    }))}
+                    onChange={setEventsView}
+                  />
+                </div>
+                {/* 保留会话表格 DOM 的阅读位置；隐藏视图的请求由对应 Hook 的 enabled 暂停。 */}
+                <div hidden={eventsView !== 'sessions'}>
+                  <RequestSessionsCard active={eventsView === 'sessions'} sessions={sessionsFeed.sessions} totalCount={sessionsFeed.totalCount}
+                    loading={sessionsFeed.loading || (usageRangeQuery.valid && !apiKeyFilterReady)} loadingMore={sessionsFeed.loadingMore} hasMore={sessionsFeed.hasMore}
+                    error={sessionsFeed.error} loadMoreError={sessionsFeed.loadMoreError}
+                    onLoadMore={() => void sessionsFeed.loadMore()} onRetry={() => void refreshSessions()} onCopyNotice={showTopNotice} />
+                </div>
+                <div hidden={eventsView !== 'details'}>
                 {eventsFeed.error && <div className={styles.errorBox}>{eventsFeed.error === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : eventsFeed.error}</div>}
                 <RequestEventsDetailsCard
                   events={eventsFeed.events}
@@ -2247,6 +2285,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onRequestLogDownload={handleRequestLogDownload}
                   requestLogDownloading={requestLogDownloading}
                 />
+                </div>
               </>
             )}
 

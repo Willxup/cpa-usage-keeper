@@ -53,7 +53,7 @@ export function useRequestSessions({ enabled, request, apiKeyId, onAuthRequired,
         const seen = new Set(sessions.map((row) => row.id));
         for (const row of page.sessions) if (!seen.has(row.id)) { sessions.push(row); seen.add(row.id); }
         return { scope: context.scope, sessions, totalCount: append ? previous.totalCount : page.total_count, hasMore: page.has_more, cursor: page.next_cursor, loaded: true,
-          loading: false, loadingMore: false, error: '', loadMoreError: '', lastUpdated: page.data_time };
+          loading: false, loadingMore: false, error: '', loadMoreError: '', lastUpdated: append ? previous.lastUpdated : page.data_time };
       });
     } catch (error) {
       if (!isCurrent()) return;
