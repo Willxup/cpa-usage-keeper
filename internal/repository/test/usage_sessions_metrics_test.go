@@ -130,6 +130,40 @@ func TestUsageSessionsMetricsAndComposition(t *testing.T) {
 	}
 }
 
+func TestUsageSessionsActivitySpansMemberBatches(t *testing.T) {
+	db := openTestDatabase(t)
+	root := sessionEvent("a", "shared", "", "2026-11-10T12:00:00Z")
+	other := sessionEvent("b", "shared", "", "2026-11-10T13:00:00Z")
+	insertSessionEvents(t, db, root, other)
+	// 同一根的子会话跨越多个查询批次，首末活动都可以在选根窗口外。
+	for batch := 0; batch < 5; batch++ {
+		children := make([]entities.UsageEvent, 100)
+		for i := range children {
+			children[i] = sessionEvent("a", fmt.Sprintf("child-%03d", batch*100+i), "shared", "2026-11-10T11:00:00Z")
+		}
+		insertSessionEvents(t, db, children...)
+	}
+	first := sessionEvent("a", "child-000", "shared", "2026-11-09T23:59:59.999Z")
+	last := sessionEvent("a", "child-499", "shared", "2026-11-11T00:00:00.001Z")
+	upper := insertSessionEvents(t, db, first, last)
+	insertSessionEvents(t, db, sessionEvent("a", "child-499", "shared", "2026-11-12T00:00:00Z"))
+
+	page, err := repository.ListUsageSessionsWithFilter(db, sessionFilter(upper))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Sessions) != 2 {
+		t.Fatalf("got %d sessions", len(page.Sessions))
+	}
+	a, b := page.Sessions[0], page.Sessions[1]
+	if a.APIGroupKey != "a" || !a.FirstActivity.Equal(first.Timestamp) || !a.LatestActivity.Equal(last.Timestamp) || a.LatestEventID != upper || a.Metrics.TotalCount != 503 {
+		t.Fatalf("incomplete activity across member batches: %s %s id=%d count=%d", a.FirstActivity, a.LatestActivity, a.LatestEventID, a.Metrics.TotalCount)
+	}
+	if b.APIGroupKey != "b" || !b.FirstActivity.Equal(other.Timestamp) || !b.LatestActivity.Equal(other.Timestamp) || b.Metrics.TotalCount != 1 {
+		t.Fatal("same session ID under a different API key must stay isolated")
+	}
+}
+
 func TestUsageSessionsRealTimeOrderingAndPagination(t *testing.T) {
 	db := openTestDatabase(t)
 	var events []entities.UsageEvent

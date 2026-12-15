@@ -68,36 +68,22 @@ func sessionActivityBefore(at time.Time, id int64, other time.Time, otherID int6
 }
 
 func usageSessionActivity(db *gorm.DB, groups []dto.UsageSessionMembers, upper int64) ([]usageSessionOrdered, error) {
-	owners := make(map[usageSessionKey]int)
+	owners := make(map[usageSessionKey]*dto.UsageSessionRecord, len(groups))
 	byAPI := make(map[string][]string)
 	result := make([]usageSessionOrdered, len(groups))
 	for i, g := range groups {
 		result[i] = usageSessionOrdered{group: i, record: dto.UsageSessionRecord{APIGroupKey: g.APIGroupKey, RootSessionID: g.RootSessionID}}
 		for _, id := range g.SessionIDs {
-			owners[usageSessionKey{g.APIGroupKey, id}] = i
+			owners[usageSessionKey{g.APIGroupKey, id}] = &result[i].record
 			byAPI[g.APIGroupKey] = append(byAPI[g.APIGroupKey], id)
 		}
 	}
 	// 只取排序所需字段；timestamp 文本 MAX 和 MAX(id) 都不代表最近活动。
 	for api, ids := range byAPI {
 		for from := 0; from < len(ids); from += usageSessionSelectBatchSize {
-			var rows []struct {
-				ID        int64
-				SessionID string
-				Timestamp time.Time
-			}
-			if err := usageSessionMemberQuery(db, api, ids[from:min(from+usageSessionSelectBatchSize, len(ids))], upper).Select("id,session_id,timestamp").Scan(&rows).Error; err != nil {
+			batch := ids[from:min(from+usageSessionSelectBatchSize, len(ids))]
+			if err := scanUsageSessionActivity(usageSessionMemberQuery(db, api, batch, upper), api, owners); err != nil {
 				return nil, fmt.Errorf("load session activity: %w", err)
-			}
-			for _, e := range rows {
-				row := &result[owners[usageSessionKey{api, e.SessionID}]].record
-				if row.FirstActivity.IsZero() || e.Timestamp.Before(row.FirstActivity) {
-					row.FirstActivity = e.Timestamp
-				}
-				if sessionActivityBefore(row.LatestActivity, row.LatestEventID, e.Timestamp, e.ID) {
-					row.LatestActivity = e.Timestamp
-					row.LatestEventID = e.ID
-				}
 			}
 		}
 	}
@@ -106,6 +92,33 @@ func usageSessionActivity(db *gorm.DB, groups []dto.UsageSessionMembers, upper i
 		return sessionActivityBefore(b.LatestActivity, b.LatestEventID, a.LatestActivity, a.LatestEventID)
 	})
 	return result, nil
+}
+
+// 一个成员批次也可能包含大量请求；读取时直接更新所属根的首末活动，批次结束即关闭游标。
+func scanUsageSessionActivity(query *gorm.DB, api string, owners map[usageSessionKey]*dto.UsageSessionRecord) error {
+	rows, err := query.Select("id, session_id, timestamp").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var id int64
+	var session string
+	var at sql.NullTime
+	for rows.Next() {
+		if err := rows.Scan(&id, &session, &at); err != nil {
+			return err
+		}
+		row := owners[usageSessionKey{api, session}]
+		if row.FirstActivity.IsZero() || at.Time.Before(row.FirstActivity) {
+			row.FirstActivity = at.Time
+		}
+		if sessionActivityBefore(row.LatestActivity, row.LatestEventID, at.Time, id) {
+			row.LatestActivity = at.Time
+			row.LatestEventID = id
+		}
+	}
+	return rows.Err()
 }
 
 func usageSessionMemberQuery(db *gorm.DB, api string, ids []string, upper int64) *gorm.DB {

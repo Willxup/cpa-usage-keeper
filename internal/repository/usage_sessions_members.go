@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"database/sql"
 	"fmt"
 	"sort"
 	"time"
@@ -26,21 +27,12 @@ func ResolveUsageSessionMembership(db *gorm.DB, filter dto.UsageSessionQuery) ([
 	}
 	candidates := make(map[usageSessionKey]bool)
 	for _, read := range usageEventTimeReads(filter.StartTime, filter.EndTime, !filter.EndExclusive) {
-		var rows []struct {
-			APIGroupKey, SessionID string
-			Timestamp              time.Time
-		}
 		q := read.query(db.Model(&entities.UsageEvent{})).Where("id <= ? AND session_id <> '' AND parent_session_id IS NULL", filter.UpperEventID)
 		if filter.APIGroupKey != "" {
 			q = q.Where("api_group_key = ?", filter.APIGroupKey)
 		}
-		if err := q.Select("api_group_key, session_id, timestamp").Scan(&rows).Error; err != nil {
+		if err := collectUsageSessionRoots(q, read, candidates); err != nil {
 			return nil, fmt.Errorf("select session roots: %w", err)
-		}
-		for _, row := range rows {
-			if read.contains(row.Timestamp) {
-				candidates[usageSessionKey{row.APIGroupKey, row.SessionID}] = true
-			}
 		}
 	}
 	byAPI := make(map[string][]string)
@@ -118,6 +110,28 @@ func ResolveUsageSessionMembership(db *gorm.DB, filter dto.UsageSessionQuery) ([
 		frontiers = next
 	}
 	return result, nil
+}
+
+// 按时间段逐行校验候选，只保留去重后的根身份，不把整个窗口的请求读入切片。
+func collectUsageSessionRoots(query *gorm.DB, read usageEventTimeRead, candidates map[usageSessionKey]bool) error {
+	rows, err := query.Select("api_group_key, session_id, timestamp").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var api sql.NullString
+	var session string
+	var at time.Time
+	for rows.Next() {
+		if err := rows.Scan(&api, &session, &at); err != nil {
+			return err
+		}
+		if read.contains(at) {
+			candidates[usageSessionKey{api.String, session}] = true
+		}
+	}
+	return rows.Err()
 }
 
 func usageSessionParents(db *gorm.DB, api string, ids []string, upperID int64) ([]usageSessionEdge, error) {
