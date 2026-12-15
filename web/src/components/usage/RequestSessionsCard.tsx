@@ -14,7 +14,7 @@ import { copyTextToClipboard } from '@/utils/clipboard';
 import { formatCompactTokenValue, formatDurationMs, formatUsd } from '@/utils/usage';
 import { calculateHealthActivityLevel } from '@/utils/usage/health';
 import { RequestEventsTokenMetric, RequestEventsReasoningMetric, RequestEventsCacheMetric, formatSessionActivityRange } from './RequestEventMetrics';
-import { SessionClientIcon } from './SessionClientIcon';
+import { SessionClientIcon, type SessionTooltipActions } from './SessionClientIcon';
 import { SessionComposition } from './SessionComposition';
 import shared from './RequestEvents.module.scss';
 import styles from './RequestSessionsCard.module.scss';
@@ -49,9 +49,6 @@ function SessionID({ value, onNotify }: { value: string; onNotify?: (kind: 'succ
     </button>
   );
 }
-
-type RequestHealthTooltipActions = Pick<ReturnType<typeof usePortalTooltip>,
-  'showOnMouseEnter' | 'hideOnMouseLeave' | 'showOnFocus' | 'hideOnBlur' | 'dismiss'>;
 
 const safeSessionCount = (value: number) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
 
@@ -94,7 +91,7 @@ function SessionRequestHealthCell({
 }: {
   session: UsageSession;
   className: string;
-  tooltipActions: RequestHealthTooltipActions;
+  tooltipActions: SessionTooltipActions;
 }) {
   const { t } = useTranslation();
   const cellRef = useRef<HTMLTableCellElement | null>(null);
@@ -250,7 +247,7 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
   useEffect(() => {
     if (!active) dismiss();
   }, [active, dismiss]);
-  const tooltipActions = useMemo<RequestHealthTooltipActions>(() => ({
+  const tooltipActions = useMemo<SessionTooltipActions>(() => ({
     showOnMouseEnter,
     hideOnMouseLeave,
     showOnFocus,
@@ -291,7 +288,7 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
       <EmptyState title={t(errorText ? 'usage_stats.request_sessions_error' : 'usage_stats.request_sessions_empty')}
         description={errorText || undefined} action={errorText ? <Button variant="secondary" appearance="action" onClick={onRetry}>{t('common.retry')}</Button> : undefined} />
     ) : <>
-      <div ref={viewport} className={shared.requestEventsTableWrapper} tabIndex={0} role="region" aria-label={t('usage_stats.request_sessions_title')}>
+      <div ref={viewport} className={shared.requestEventsTableWrapper} onScroll={dismiss} tabIndex={0} role="region" aria-label={t('usage_stats.request_sessions_title')}>
         <table className={`${shared.table} ${styles.table}`} aria-busy={loading}>
           <thead><tr>{headers.map((key) => <th key={key} scope="col">{t(`usage_stats.${key}`)}</th>)}</tr></thead>
           <tbody>{sessions.map((session) => {
@@ -299,7 +296,10 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
             return <tr key={session.id} data-session-id={session.id}>
               <td>
                 <div className={styles.sessionCell}>
-                  <div className={styles.identity}><SessionClientIcon client={session.client} fallbackLabel={t('usage_stats.request_sessions_session')} /><SessionID value={session.root_session_id} onNotify={onCopyNotice} /></div>
+                  <div className={styles.identity}>
+                    <SessionClientIcon client={session.client} fallbackLabel={t('usage_stats.request_sessions_unknown_client')} tooltipActions={tooltipActions} />
+                    <SessionID value={session.root_session_id} onNotify={onCopyNotice} />
+                  </div>
                   <div className={`${shared.requestEventsStackedSecondary} ${styles.activity}`} title={activityRange.full}>{activityRange.compact}</div>
                 </div>
               </td>

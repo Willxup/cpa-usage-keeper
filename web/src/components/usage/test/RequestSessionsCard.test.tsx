@@ -61,6 +61,41 @@ describe('fixed session summary table', () => {
     expect(onCopyNotice).toHaveBeenCalledWith('success', 'Copied session ID: root-session-0123456789-abcdefgh');
   });
 
+  it('shows client names on hover and keyboard focus, including clients without a brand icon', async () => {
+    const sessions = [sessionFixture(), sessionFixture({ id: 'zed', client: { id: 'zed', name: 'Zed' } })];
+    await act(async () => root.render(<RequestSessionsCard {...props({ sessions })} />));
+    const pi = container.querySelector<HTMLElement>('[role="img"][aria-label="Pi"]')!;
+    await act(async () => pi.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    expect(tooltipElement()?.textContent).toBe('Pi');
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
+    await act(async () => pi.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
+    expect(tooltipElement()).toBeNull();
+
+    const zed = container.querySelector<HTMLElement>('[role="img"][aria-label="Zed"]')!;
+    expect(zed.tabIndex).toBe(0);
+    await act(async () => zed.focus());
+    expect(tooltipElement()?.textContent).toBe('Zed');
+    await act(async () => { zed.closest('[role="region"]')!.dispatchEvent(new Event('scroll')); });
+    expect(tooltipElement()).toBeNull();
+    expect(document.activeElement).toBe(zed);
+    await act(async () => zed.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    expect(tooltipElement()?.textContent).toBe('Zed');
+    await act(async () => zed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(tooltipElement()).toBeNull();
+    expect(document.activeElement).toBe(zed);
+  });
+
+  it.each([['en', 'Unknown client'], ['zh', '未知客户端'], ['zh-TW', '未知用戶端']])('localizes unknown clients in %s and clears the tooltip when the row disappears', async (language, label) => {
+    await i18n.changeLanguage(language);
+    await act(async () => root.render(<RequestSessionsCard {...props({ sessions: [sessionFixture({ client: null })] })} />));
+    const icon = container.querySelector<HTMLElement>('tbody td:first-child [role="img"]')!;
+    expect(icon.getAttribute('aria-label')).toBe(label);
+    await act(async () => icon.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    expect(tooltipElement()?.textContent).toBe(label);
+    await act(async () => root.render(<RequestSessionsCard {...props({ sessions: [] })} />));
+    expect(tooltipElement()).toBeNull();
+  });
+
   it('renders 16 filled request-count buckets without empty gaps for active sessions', async () => {
     const timeline = Array.from({ length: 16 }, (_, i) => {
       if (i < 8) return { success: 10, failure: 0 };
