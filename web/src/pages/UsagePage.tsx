@@ -747,10 +747,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [versionInfo, setVersionInfo] = useState<VersionResponse | null>(null);
   const apiKeyOptionsRequestControllerRef = useRef<AbortController | null>(null);
   const credentialSectionVisibility = getCredentialSectionVisibility(activeTab);
+  const [rangeBoundsNowMs, setRangeBoundsNowMs] = useState(() => Date.now());
   const activeCustomRange = useMemo(() => getUsageCustomRangeForTab(activeTab, customRange, {
-    nowMs: Date.now(),
+    nowMs: Math.max(rangeBoundsNowMs, Date.now()),
     timeZone: status?.timezone ?? timeRangeState.timeZone,
-  }), [activeTab, customRange, status?.timezone, timeRangeState.timeZone]);
+  }), [activeTab, customRange, rangeBoundsNowMs, status?.timezone, timeRangeState.timeZone]);
   const usageRangeQuery = useMemo(() => buildUsageRangeQuery({
     range: timeRange,
     customUnit: activeCustomRange?.unit,
@@ -767,14 +768,25 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     if (!isUsageRangeBoundsConflict(error)) return false;
     const timeZone = rangeRecoveryTimeZone?.trim();
     if (!timeZone) return false;
+    const nowMs = Date.now();
     const nextState = clampStoredUsageRangeStateToCurrentBounds(timeRangeState, {
-      nowMs: Date.now(),
+      nowMs,
       timeZone,
     });
-    if (nextState === timeRangeState) return false;
-    setTimeRangeState(nextState);
+    if (nextState !== timeRangeState) {
+      setTimeRangeState(nextState);
+    }
+    const nextActiveRange = getUsageCustomRangeForTab(activeTab, nextState.customRange, { nowMs, timeZone });
+    if (
+      nextActiveRange?.unit === activeCustomRange?.unit
+      && nextActiveRange?.start === activeCustomRange?.start
+      && nextActiveRange?.end === activeCustomRange?.end
+    ) {
+      return false;
+    }
+    setRangeBoundsNowMs(nowMs);
     return true;
-  }, [rangeRecoveryTimeZone, timeRangeState]);
+  }, [activeCustomRange?.end, activeCustomRange?.start, activeCustomRange?.unit, activeTab, rangeRecoveryTimeZone, timeRangeState]);
   const apiKeyOptionsRequest = useMemo<CpaApiKeyOptionsRequest | null>(() => {
     if (activeTab === 'realtime') return { scope: 'realtime', window: realtimeWindow };
     if (!usageRangeQuery.valid) return null;

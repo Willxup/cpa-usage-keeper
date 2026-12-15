@@ -122,4 +122,46 @@ describe('request events session view integration', () => {
     expect(api.fetchUsageSessions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ range: '24h' }), expect.objectContaining({ apiKeyId: '11' }));
     expect(card().querySelectorAll('tbody tr')).toHaveLength(10);
   });
+
+  it('recovers a 90-day custom range conflict across midnight without shrinking shared 365-day storage', async () => {
+    const storedRange = serializeUsageRangeState({
+      range: 'custom',
+      customRange: { unit: 'day', start: '2026-08-20', end: '2026-11-17' },
+      timeZone: 'Asia/Shanghai',
+    });
+    localStorage.setItem('cli-proxy-usage-time-range-v1', storedRange);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-17T23:50:00+08:00').getTime());
+    await act(async () => root.render(<UsagePage />));
+    await act(async () => view('Sessions').click());
+    expect(api.fetchUsageSessions).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ range: 'custom', start: '2026-08-20', end: '2026-11-17' }),
+      expect.objectContaining({ cursor: undefined }),
+    );
+    nowSpy.mockReturnValue(new Date('2026-11-18T00:05:00+08:00').getTime());
+    api.fetchUsageSessions
+      .mockRejectedValueOnce(new ApiError('range out of bounds', 409))
+      .mockResolvedValueOnce(sessionsResponseFixture(20, 4, 4));
+    await act(async () => triggerHeaderRefresh());
+    expect(api.fetchUsageSessions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ range: 'custom', start: '2026-08-21', end: '2026-11-17' }),
+      expect.objectContaining({ cursor: undefined }),
+    );
+    expect(card().querySelector('[role="alert"]')).toBeNull();
+    expect(card().querySelectorAll('tbody tr')).toHaveLength(4);
+    expect(localStorage.getItem('cli-proxy-usage-time-range-v1')).toBe(storedRange);
+  });
+
+  it('surfaces 409 error instead of hanging in loading when timezone normalization does not change query bounds', async () => {
+    localStorage.setItem('cli-proxy-usage-time-range-v1', serializeUsageRangeState({
+      range: 'custom',
+      customRange: { unit: 'day', start: '2026-08-20', end: '2026-11-17' },
+      timeZone: 'Asia/Chongqing',
+    }));
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-17T23:59:00+08:00').getTime());
+    api.fetchUsageSessions.mockRejectedValueOnce(new ApiError('server already rolled over', 409));
+    await act(async () => root.render(<UsagePage />));
+    await act(async () => view('Sessions').click());
+    expect(card().textContent).not.toContain('Loading...');
+    expect(card().textContent).toContain('server already rolled over');
+  });
 });
