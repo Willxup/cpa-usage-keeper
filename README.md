@@ -158,12 +158,12 @@ web/                     React + TypeScript frontend
 
 #### Prerequisites
 
-- Go 1.26.10+
-- Node.js 24.22.1+
+- Go 1.26.11+
+- Node.js 24.23.0+
 - npm
 - A running [CLIProxyAPI (CPA)](https://github.com/router-for-me/CLIProxyAPI) instance
 
-If you use nvm, run `nvm install` and `nvm use` in the repository root to select the version in `.nvmrc`.
+If you use nvm, run `nvm install` and `nvm use` in the repository root to select the latest Node.js 24.x release.
 
 #### Run Locally
 
