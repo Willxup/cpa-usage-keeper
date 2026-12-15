@@ -79,6 +79,8 @@ type usageEventPayload struct {
 	CostUSD              float64                `json:"cost_usd"`
 	CostAvailable        bool                   `json:"cost_available"`
 	PricingStyle         string                 `json:"pricing_style,omitempty"`
+
+	Client *usageSessionClientPayload `json:"client"`
 }
 
 type usageEventTokenPayload struct {
@@ -515,6 +517,13 @@ func buildUsageEventsPayload(rows []servicedto.UsageEventRecord, resolver usageI
 		if row.ID != 0 {
 			id = strconv.FormatInt(row.ID, 10)
 		}
+		// 明细和实时推送按每条请求的入口 UA 识别，不沿用根会话的客户端。
+		var client *usageSessionClientPayload
+		if row.UserAgent != nil {
+			if clientID, name := helper.UsageClientFromUserAgent(*row.UserAgent); clientID != "" {
+				client = &usageSessionClientPayload{ID: clientID, Name: name}
+			}
+		}
 		payload = append(payload, usageEventPayload{
 			ID:                   id,
 			Timestamp:            timeutil.FormatStorageTime(row.Timestamp),
@@ -529,6 +538,7 @@ func buildUsageEventsPayload(rows []servicedto.UsageEventRecord, resolver usageI
 			ClientIP:             row.ClientIP,
 			XForwardedFor:        row.XForwardedFor,
 			UserAgent:            row.UserAgent,
+			Client:               client,
 			ExecutorType:         strings.TrimSpace(row.ExecutorType),
 			Endpoint:             strings.TrimSpace(row.Endpoint),
 			Source:               source,

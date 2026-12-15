@@ -312,6 +312,7 @@ export interface UsageEvent {
   client_ip?: string | null
   x_forwarded_for?: string | null
   user_agent?: string | null
+  client?: UsageSession['client']
   tokens: UsageEventTokens
   cost_usd?: number
   cost_available?: boolean

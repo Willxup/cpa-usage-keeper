@@ -312,7 +312,7 @@ func TestUsageEventsReturnsFilteredRows(t *testing.T) {
 		ResponseServiceTier:  "default",
 		ClientIP:             new("192.0.2.10"),
 		XForwardedFor:        new("203.0.113.5, 198.51.100.8"),
-		UserAgent:            new("test-client/1.0"),
+		UserAgent:            new("codex_cli_rs/1.0"),
 		ExecutorType:         "responses",
 		Endpoint:             "POST /v1/responses",
 		AuthType:             "apikey",
@@ -349,7 +349,8 @@ func TestUsageEventsReturnsFilteredRows(t *testing.T) {
 		`"auth_index":"2"`, `"request_id":"req-log-42"`, `"timestamp":"2026-04-22T19:00:00+08:00"`,
 		`"cache_read_tokens":3`, `"cache_creation_tokens":4`, `"reasoning_effort":"medium"`,
 		`"service_tier":"auto"`, `"effective_service_tier":"priority"`, `"response_service_tier":"default"`, `"client_ip":"192.0.2.10"`,
-		`"x_forwarded_for":"203.0.113.5, 198.51.100.8"`, `"user_agent":"test-client/1.0"`, `"endpoint":"POST /v1/responses"`,
+		`"x_forwarded_for":"203.0.113.5, 198.51.100.8"`, `"user_agent":"codex_cli_rs/1.0"`, `"endpoint":"POST /v1/responses"`,
+		`"client":{"id":"codex-cli","name":"Codex CLI"}`,
 		`"ttft_ms":45`, `"speed_tps":30.5`, `"executor_type":"responses"`, `"status_code":200`, `"stream":true`,
 		`"cost_usd":0.1234`, `"cost_available":true`, `"pricing_style":"claude"`,
 	} {

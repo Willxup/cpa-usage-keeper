@@ -468,6 +468,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+// 时间列在首位时与会话列对齐；用户调换列序后沿用普通列边距。
+.requestEventsTimestampCell:first-child {
+  padding-left: 20px;
+}
+
+.requestEventsTimestamp {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 8px;
+
+  > time {
+    color: var(--text-secondary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    letter-spacing: -0.01em;
+  }
+
+  .requestEventsStackedSecondary {
+    grid-column: 1 / -1;
+  }
+}
+
 .requestEventsStackedCell {
   min-width: 0;
   vertical-align: middle;
