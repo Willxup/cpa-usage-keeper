@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+  <defs>
+    <linearGradient id="sea" x2=".3" y2="1">
+      <stop stop-color="#86e1f9"/>
+      <stop offset="1" stop-color="#239cda"/>
+    </linearGradient>
+  </defs>
+  <circle cx="10" cy="10" r="10" fill="url(#sea)"/>
+  <path fill="#071b36" d="M1.5 13q2.4-.3 3.3-1.7l2-3.1q.8-1.4-.4-4.9 3 .7 4.4 3.1c3.8-.5 7.8 1.8 7.4 4.4-.3 2-3.9 3.3-7 3.2l-2.4-.4q-1.5 2.5-4.1 2.3l1.1-2.5q-2.2 1.3-4.3-.4Z"/>
+  <path fill="#fff" d="M6.5 12.1c2.5-2.1 4.3.6 7.1.1q2.5-.4 4.6-1.6c-.2 2.3-4.1 3.6-7.2 3.4-2.6-.2-2.4-1.9-4.5-1.9Z"/>
+  <ellipse cx="13.1" cy="9" rx="2.1" ry="1" transform="rotate(-20 13.1 9)" fill="#fff"/>
+</svg>

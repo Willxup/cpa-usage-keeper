@@ -54,6 +54,27 @@ func TestUsageClientExplicitUserAgents(t *testing.T) {
 		{"GitHubCopilotChat/0.35.0", "github-copilot-chat", "GitHub Copilot Chat"},
 		{"Zed/0.200.0 (Linux; x86_64)", "zed", "Zed"},
 		{"T3 Code/0.167.0 (Debian 13.0.0; x86_64) unknown (T3 Code; 0.1.8)", "t3-code", "T3 Code"},
+		{"antigravity/cli/1.5.17 (aidev_client; os_type=linux; arch=amd64; cl=1029496841; auth_method=gateway; host_path=t3-code/0.1.13)", "t3-code", "T3 Code"},
+		{"Codex Desktop/0.171.0-alpha.13 (Mac OS 27.2.1; arm64) dumb (T3 Code; 0.1.11)", "t3-code", "T3 Code"},
+		{"claude-cli/2.1.0 (external, t3-code)", "t3-code", "T3 Code"},
+		{"orca_desktop/0.171.0 (Linux; x86_64) unknown (orca_desktop; 0.0.0)", "orca", "Orca"},
+		{"codex_cli_rs/0.171.0 (Linux; x86_64) unknown (orca_desktop; 0.0.0)", "orca", "Orca"},
+		{"claude-cli/2.1.0 (external, orca, agent-sdk/1.0)", "orca", "Orca"},
+		{"antigravity/cli/1.5.17 (aidev_client; host_path=orca/1; arch=amd64)", "orca", "Orca"},
+		{"cindy/0.171.0 (Linux; x86_64) unknown (cindy; 0.0.0)", "cindy", "Cindy"},
+		{"Codex Desktop/0.171.0 (Mac OS; arm64) unknown (cindy; 0.0.0)", "cindy", "Cindy"},
+		{"Cindy-CodexChatBridge/1", "cindy", "Cindy"},
+		{"codex_cli_rs/cindy (darwin; arm64)", "cindy", "Cindy"},
+		{"antigravity/cli/1.5.17 (aidev_client; host_path=cindy/1.0)", "cindy", "Cindy"},
+		{"antigravity/cli/1.5.17 (aidev_client; host_path=zed/0.0.0)", "antigravity", "Antigravity"},
+		{"antigravity/cli/1 (aidev_client; other_host_path=t3-code/1)", "antigravity", "Antigravity"},
+		{"antigravity/cli/1 (aidev_client; host_path=t3-code/)", "antigravity", "Antigravity"},
+		{"antigravity/cli/1 (aidev_client; host_path=orca-dev/1)", "antigravity", "Antigravity"},
+		{"Codex Desktop/1 (Mac OS; arm64) unknown (T3 Code; )", "codex", "Codex Desktop"},
+		{"Codex Desktop/1 (Mac OS; arm64) unknown (T3 Code Helper; 1)", "codex", "Codex Desktop"},
+		{"codex_cli_rs/cindy-helper (darwin; arm64)", "codex-cli", "Codex CLI"},
+		{"claude-cli/2.1.0 (external, sdk-ts, orca)", "claude-code", "Claude Code"},
+		{"claude-cli/2.1.0 (external, orca-cli)", "claude-code", "Claude Code"},
 	} {
 		for _, ua := range []string{tc.ua, strings.ToUpper(tc.ua), "  " + tc.ua + "  "} {
 			id, name := helper.UsageClientFromUserAgent(ua)
@@ -65,7 +86,9 @@ func TestUsageClientExplicitUserAgents(t *testing.T) {
 }
 
 func TestUsageClientDoesNotGuessSDKsOrProductMentions(t *testing.T) {
-	for _, ua := range []string{"", "OpenAI/JS 6.0", "OpenAI/Python 2.0", "Anthropic/JS 0.60", "Fn/JS", "axios/1", "node", "python-httpx/0.28", "connect-es/1.6.1", "ktor-client/3", "Mozilla/5.0", "cdpa/", "CodingProfessionalAgent/", "cpa/1", "Mozilla/5.0 (CodingProfessionalAgent/dev)", "api/1", "pip/1", "pi extra", "pi ()", "pi/", "pi-cpa-diagnostic", "codex/1", "Codex /1", "Codex Desktop/", "antigravity/", "CLI/1.0.0", "CLI/1.0.0 CodeBuddy/", "grok-pager/", "GitHubCopilotCLI/1", "CloudCodeVSCode/1", "GeminiCLI-/1", "https://pi.dev/pi/1", "Mozilla/5.0 (claude-cli/2.0)", "OpenAI/JS (+https://github.com/deepseek-ai/deepseek-harness)", "opencode note/1", "Cursor", "Antigravity", "Windsurf"} {
+	for _, ua := range []string{"", "OpenAI/JS 6.0", "OpenAI/Python 2.0", "Anthropic/JS 0.60", "Fn/JS", "axios/1", "node", "python-httpx/0.28", "connect-es/1.6.1", "ktor-client/3", "Mozilla/5.0", "cdpa/", "CodingProfessionalAgent/", "cpa/1", "Mozilla/5.0 (CodingProfessionalAgent/dev)", "api/1", "pip/1", "pi extra", "pi ()", "pi/", "pi-cpa-diagnostic", "codex/1", "Codex /1", "Codex Desktop/", "antigravity/", "CLI/1.0.0", "CLI/1.0.0 CodeBuddy/", "grok-pager/", "GitHubCopilotCLI/1", "CloudCodeVSCode/1", "GeminiCLI-/1", "https://pi.dev/pi/1", "Mozilla/5.0 (claude-cli/2.0)", "OpenAI/JS (+https://github.com/deepseek-ai/deepseek-harness)", "opencode note/1", "Cursor", "Antigravity", "Windsurf",
+		"Mozilla/5.0 (T3 Code; 1.0)", "OpenAI/JS (host_path=orca/1)", "Orca", "orca_desktop/", "cindy/", "Cindy-CodexChatBridge/", "Cindy-Project-Icon",
+	} {
 		id, name := helper.UsageClientFromUserAgent(ua)
 		if id != "" || name != "" {
 			t.Errorf("must not guess %q => %q/%q", ua, id, name)

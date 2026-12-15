@@ -15,6 +15,8 @@ Muse is the Meta Muse model family, distinct from the existing generic Meta icon
 
 ## Session clients
 
+`t3-code.svg`, `orca.svg`, and `cindy.svg` are original Keeper client avatars (a T3 monogram, a swimming orca, and a C with a prompt chevron). They are not official logos or vendored brand assets. Each includes its own circular background and is used only in the request and session lists.
+
 The following unchanged SVGs are vendored from Lobe Icons revision
 [`34270bc208d7122778dc00b30bd460f97ea03216`](https://github.com/lobehub/lobe-icons/tree/34270bc208d7122778dc00b30bd460f97ea03216), under the same included MIT license:
 
