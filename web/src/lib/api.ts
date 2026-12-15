@@ -1,5 +1,6 @@
 import { type AnalysisLatencyDiagnostics, type AnalysisResponse, type CredentialsManagementResponse, type AuthManagedSessionsResponse, type AuthSessionResponse, type CodexQuotaHistoryResponse, type CpaApiKeyDisplayItem, type CpaApiKeyOptionsResponse, type CpaApiKeySettingsResponse, type CpaApiKeysResponse, type ErrorEventsResponse, type OverviewRealtimeBlock, type OverviewRealtimeWindow, type PricingSyncSource, type QuotaAutoRefreshSettings, type StatusResponse, type UpdateCheckResponse, type UsageActivityRequest, type UsageActivityResponse, type UsageEventModelFilterOptionsResponse, type UsageEventRequestLogResponse, type UsageEventSourceFilterOptionsResponse, type UsageRangeRequest, type UsageIdentitiesPageResponse, type UsageIdentitiesResponse, type UsageEventsResponse, type UsageIdentity, type UsageIdentityAuthType, type UsageOverviewComparisons, type UsageOverviewResponse, type UsageQuotaCacheResponse, type UsageQuotaInspectionStatusResponse, type UsageQuotaRefreshResponse, type UsageQuotaRefreshTaskResponse, type UsageQuotaResetCreditsResponse, type UsageQuotaResetResponse, type VersionResponse } from './types'
 import type { DeletePricingModelResponse, ModelPricingConfig, PricingErrorResponse, PricingFieldError, PricingModelOptionsResponse, PricingModelsResponse, PricingRecalculationOptions, PricingRecalculationTask, PricingSyncApplyRequest, PricingSyncApplyResponse, PricingSyncFetchResponse, SavePricingModelResponse, StartPricingRecalculationRequest, StartPricingRecalculationResponse, UsageIdentityModelsRange, UsageIdentityModelsResponse } from './types'
+import type { UsageSessionsResponse } from './types'
 import { isCPAMCEmbed } from '@/embed/cpamcEmbed'
 import { resolveUsageRequestRange } from '@/utils/usage/rangeQuery'
 
@@ -494,6 +495,21 @@ export async function fetchUsageOverviewRealtime(options: FetchUsageOverviewReal
     current_usage?: Partial<OverviewRealtimeBlock['current_usage']>;
   }
   return normalizeOverviewRealtimeBlock(payload, window)
+}
+
+export interface FetchUsageSessionsOptions {
+  apiKeyId?: string
+  cursor?: string
+  signal?: AbortSignal
+}
+
+export async function fetchUsageSessions(request: UsageRangeRequest, options: FetchUsageSessionsOptions = {}): Promise<UsageSessionsResponse> {
+  const params = buildUsageRangeParams(request)
+  if (options.apiKeyId) params.set('api_key_id', options.apiKeyId)
+  if (options.cursor) params.set('cursor', options.cursor)
+  const response = await apiFetch(`${apiPath('/usage/sessions')}?${params.toString()}`, { signal: options.signal, cache: 'no-store' })
+  if (!response.ok) await parseApiError(response, `Failed to load usage sessions: ${response.status}`)
+  return response.json()
 }
 
 export interface FetchUsageEventsOptions {
