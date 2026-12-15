@@ -2,11 +2,51 @@ package test
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"cpa-usage-keeper/internal/repository"
 	"cpa-usage-keeper/internal/repository/dto"
 )
+
+func TestUsageSessionRootsKeepExactEdgesAndHistoricalOffsets(t *testing.T) {
+	withRepositoryTestLocation(t, "UTC")
+	db := openTestDatabase(t)
+	upper := insertSessionEvents(t, db,
+		sessionEvent("a", "before", "", "2026-11-10T00:00:00Z"),
+		sessionEvent("a", "start", "", "2026-11-10T00:00:00.5Z"),
+		sessionEvent("a", "inside", "", "2026-11-10T00:00:01Z"),
+		sessionEvent("a", "inside", "", "2026-11-10T00:00:02.25Z"),
+		sessionEvent("a", "end", "", "2026-11-10T00:01:00.5Z"),
+		sessionEvent("a", "after", "", "2026-11-10T00:01:00.501Z"),
+		sessionEvent("a", "historical", "", "2026-11-10T00:00:30Z"),
+	)
+	// 本地钟面在窗口内，但保留原偏移的历史记录实际早了八小时。
+	if err := db.Exec(`UPDATE usage_events SET timestamp = ? WHERE session_id = ?`, "2026-11-10T00:00:30+08:00", "historical").Error; err != nil {
+		t.Fatal(err)
+	}
+	filter := sessionFilter(upper)
+	filter.StartTime = sessionAt("2026-11-10T00:00:00.5Z")
+	filter.EndTime = sessionAt("2026-11-10T00:01:00.5Z")
+	for _, exclusive := range []bool{true, false} {
+		filter.EndExclusive = exclusive
+		groups, err := repository.ResolveUsageSessionMembership(db, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"inside", "start"}
+		if !exclusive {
+			want = append([]string{"end"}, want...)
+		}
+		var got []string
+		for _, group := range groups {
+			got = append(got, group.RootSessionID)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("exclusive=%v: roots %v, want %v", exclusive, got, want)
+		}
+	}
+}
 
 func TestUsageSessionsDSTActivityAndRootUserAgent(t *testing.T) {
 	withRepositoryTestLocation(t, "America/Los_Angeles")

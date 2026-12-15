@@ -78,7 +78,10 @@ func BenchmarkUsageSessions(b *testing.B) {
 	for name, query := range map[string]string{
 		"children": "SELECT DISTINCT session_id,parent_session_id FROM usage_events WHERE api_group_key='key-0' AND parent_session_id IN ('root-0','root-8') AND id<=130000",
 		"members":  "SELECT id,session_id,timestamp FROM usage_events WHERE api_group_key='key-0' AND session_id IN ('root-0','root-8') AND id<=130000",
-		"roots":    "SELECT api_group_key,session_id,timestamp FROM usage_events WHERE timestamp>='2026-11-10' AND timestamp<'2026-11-11' AND session_id<>'' AND parent_session_id IS NULL AND id<=130000",
+		"roots": `SELECT DISTINCT api_group_key, session_id,
+			CASE WHEN timestamp >= '2026-11-10T00:00:01' AND timestamp < '2026-11-11T00:00:00' AND timestamp LIKE '%Z' THEN NULL ELSE timestamp END
+			FROM usage_events WHERE timestamp >= '2026-11-10T00:00:00' AND timestamp < '2026-11-11T00:00:01'
+			AND session_id <> '' AND parent_session_id IS NULL AND id <= 130000`,
 	} {
 		var plans []struct{ Detail string }
 		if err := db.Raw("EXPLAIN QUERY PLAN " + query).Scan(&plans).Error; err != nil {

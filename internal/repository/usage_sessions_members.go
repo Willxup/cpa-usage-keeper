@@ -8,6 +8,7 @@ import (
 
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository/dto"
+	"cpa-usage-keeper/internal/timeutil"
 	"gorm.io/gorm"
 )
 
@@ -112,8 +113,43 @@ func ResolveUsageSessionMembership(db *gorm.DB, filter dto.UsageSessionQuery) ([
 	return result, nil
 }
 
-// 按时间段逐行校验候选，只保留去重后的根身份，不把整个窗口的请求读入切片。
+// 偏移稳定时，完整落在窗口内的秒只需返回不同的根身份。边界秒（含 UTC 的 Z
+// 与小数秒）及其他偏移的历史记录保留时间逐条校验，不改变 WHERE 的索引范围。
 func collectUsageSessionRoots(query *gorm.DB, read usageEventTimeRead, candidates map[usageSessionKey]bool) error {
+	if read.suffix != "" {
+		// 时区切换附近可能出现重复的本地时间，沿用分段读取和真实时间判断。
+		return scanUsageSessionRoots(query, read, candidates)
+	}
+	const second = "2006-01-02T15:04:05"
+	rows, err := query.Select(`DISTINCT api_group_key, session_id,
+		CASE WHEN timestamp >= ? AND timestamp < ? AND timestamp LIKE ? THEN NULL ELSE timestamp END`,
+		read.start.Add(time.Second).Format(second), read.end.Format(second), "%"+read.start.Format("Z07:00")).Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var api, boundary sql.NullString
+	var session string
+	for rows.Next() {
+		if err := rows.Scan(&api, &session, &boundary); err != nil {
+			return err
+		}
+		if boundary.Valid {
+			at, err := timeutil.ParseStorageTime(boundary.String)
+			if err != nil {
+				return err
+			}
+			if !read.contains(at) {
+				continue
+			}
+		}
+		candidates[usageSessionKey{api.String, session}] = true
+	}
+	return rows.Err()
+}
+
+func scanUsageSessionRoots(query *gorm.DB, read usageEventTimeRead, candidates map[usageSessionKey]bool) error {
 	rows, err := query.Select("api_group_key, session_id, timestamp").Rows()
 	if err != nil {
 		return err
