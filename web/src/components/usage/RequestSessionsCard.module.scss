@@ -112,6 +112,11 @@ $mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation 
   max-width: 196px;
 }
 
+.subagentZero {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
 .success { color: var(--success-color); }
 .failure { color: var(--error-color); }
 

@@ -40,6 +40,7 @@ type usageSessionPayload struct {
 	LastActivity  string                      `json:"last_activity"`
 	APIKey        string                      `json:"api_key"`
 	Client        *usageSessionClientPayload  `json:"client"`
+	SubagentCount int64                       `json:"subagent_count"`
 	TotalCount    int64                       `json:"total_count"`
 	SuccessCount  int64                       `json:"success_count"`
 	FailedCount   int64                       `json:"failed_count"`
@@ -150,7 +151,7 @@ func registerUsageSessionsRoute(router gin.IRoutes, usage service.UsageProvider,
 			if !row.FirstActivity.IsZero() {
 				firstActivity = timeutil.FormatStorageTime(row.FirstActivity)
 			}
-			item := usageSessionPayload{ID: usageSessionOpaqueID(row.APIGroupKey + "\x00" + row.RootSessionID), RootSessionID: row.RootSessionID, FirstActivity: firstActivity, LastActivity: timeutil.FormatStorageTime(row.LatestActivity), APIKey: usageEventAPIKeyLabel(row.APIGroupKey, keyInfos), TotalCount: row.TotalCount, SuccessCount: row.SuccessCount, FailedCount: row.FailedCount, LatencyAvgMS: row.LatencyAvgMS, TTFTAvgMS: row.TTFTAvgMS, Tokens: usageEventTokenPayload{InputTokens: row.InputTokens, OutputTokens: row.OutputTokens, ReasoningTokens: row.ReasoningTokens, CacheReadTokens: row.CacheReadTokens, CacheCreationTokens: row.CacheCreationTokens, TotalTokens: row.TotalTokens}, CacheReadRate: row.CacheReadRate, KnownCostUSD: row.KnownCostUSD, UnpricedCount: row.UnpricedCount, Sources: make([]usageSessionSourcePayload, 0, len(row.Sources)), Models: make([]usageSessionModelPayload, 0, len(row.Models))}
+			item := usageSessionPayload{ID: usageSessionOpaqueID(row.APIGroupKey + "\x00" + row.RootSessionID), RootSessionID: row.RootSessionID, FirstActivity: firstActivity, LastActivity: timeutil.FormatStorageTime(row.LatestActivity), APIKey: usageEventAPIKeyLabel(row.APIGroupKey, keyInfos), SubagentCount: row.SubagentCount, TotalCount: row.TotalCount, SuccessCount: row.SuccessCount, FailedCount: row.FailedCount, LatencyAvgMS: row.LatencyAvgMS, TTFTAvgMS: row.TTFTAvgMS, Tokens: usageEventTokenPayload{InputTokens: row.InputTokens, OutputTokens: row.OutputTokens, ReasoningTokens: row.ReasoningTokens, CacheReadTokens: row.CacheReadTokens, CacheCreationTokens: row.CacheCreationTokens, TotalTokens: row.TotalTokens}, CacheReadRate: row.CacheReadRate, KnownCostUSD: row.KnownCostUSD, UnpricedCount: row.UnpricedCount, Sources: make([]usageSessionSourcePayload, 0, len(row.Sources)), Models: make([]usageSessionModelPayload, 0, len(row.Models))}
 			if row.ClientID != "" {
 				item.Client = &usageSessionClientPayload{ID: row.ClientID, Name: row.ClientName}
 			}

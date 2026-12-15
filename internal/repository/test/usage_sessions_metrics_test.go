@@ -97,7 +97,7 @@ func TestUsageSessionsMetricsAndComposition(t *testing.T) {
 	}
 	row := page.Sessions[0]
 	m := row.Metrics
-	if m.TotalCount != 4 || m.FailedCount != 1 || m.InputTokens != 400 || m.OutputTokens != 100 || m.ReasoningTokens != 30 || m.TotalTokens != 500 || m.CacheReadTokens != 100 || m.CacheCreationTokens != 15 {
+	if m.TotalCount != 4 || row.SubagentCount != 1 || m.FailedCount != 1 || m.InputTokens != 400 || m.OutputTokens != 100 || m.ReasoningTokens != 30 || m.TotalTokens != 500 || m.CacheReadTokens != 100 || m.CacheCreationTokens != 15 {
 		t.Fatalf("metrics=%+v", m)
 	}
 	if m.LatencySampleCount != 3 || m.LatencySumMS != 400 || m.TTFTSampleCount != 2 || m.TTFTSumMS != 60 {

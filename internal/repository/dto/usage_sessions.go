@@ -55,6 +55,7 @@ type UsageSessionRecord struct {
 	FirstActivity  time.Time
 	LatestActivity time.Time
 	LatestEventID  int64
+	SubagentCount  int64
 	RootUserAgent  *string
 	Metrics        UsageSessionMetrics
 	Sources        []UsageSessionSource

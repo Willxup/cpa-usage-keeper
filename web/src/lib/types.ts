@@ -340,6 +340,7 @@ export interface UsageSession {
   last_activity: string
   api_key: string
   client: { id: string; name: string } | null
+  subagent_count?: number
   total_count: number
   success_count: number
   failed_count: number

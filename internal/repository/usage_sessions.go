@@ -132,6 +132,7 @@ const usageSessionAggregateColumns = `auth_type, auth_index, provider, source, m
  SUM(CASE WHEN cost_usd IS NULL OR cost_available IS NULL OR cost_usd > 1.7976931348623157e308 OR cost_usd < -1.7976931348623157e308 THEN 1 ELSE 0 END) AS invalid_cost_count`
 
 func aggregateUsageSession(db *gorm.DB, g dto.UsageSessionMembers, upper int64, result *dto.UsageSessionRecord) error {
+	result.SubagentCount = int64(max(0, len(g.SessionIDs)-1))
 	sources := make(map[string]*dto.UsageSessionSource)
 	models := make(map[string]*dto.UsageSessionModel)
 	for from := 0; from < len(g.SessionIDs); from += usageSessionSelectBatchSize {

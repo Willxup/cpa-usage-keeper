@@ -18,10 +18,11 @@ describe('fixed session summary table', () => {
   beforeEach(async () => { await i18n.changeLanguage('en'); container = document.createElement('div'); document.body.append(container); root = createRoot(container); });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); await i18n.changeLanguage('en'); });
 
-  it('renders nine complete columns and reuses detail token/cache semantics', async () => {
+  it('renders ten complete columns including subagent count and reuses detail token/cache semantics', async () => {
     await act(async () => root.render(<RequestSessionsCard {...props()} />));
-    expect(Array.from(container.querySelectorAll('th')).map((item) => item.textContent)).toEqual(['Session', 'API Key', 'Source', 'Models', 'Request', 'Latency', 'Tokens', 'Cache', 'Cost']);
-    expect(container.querySelectorAll('tbody td')).toHaveLength(9);
+    expect(Array.from(container.querySelectorAll('th')).map((item) => item.textContent)).toEqual(['Session', 'API Key', 'Source', 'Models', 'Request', 'Subagents', 'Latency', 'Tokens', 'Cache', 'Cost']);
+    expect(container.querySelectorAll('tbody td')).toHaveLength(10);
+    expect(container.querySelectorAll('tbody td')[5].textContent).toBe('2');
     expect(container.textContent).toContain('root…efgh');
     expect(container.textContent).toContain('11/10 16:05 – 16:30');
     expect(container.querySelector('[title="2026/11/10 16:05:12 – 2026/11/10 16:30:00"]')).not.toBeNull();
@@ -32,7 +33,7 @@ describe('fixed session summary table', () => {
     expect(container.querySelectorAll('[data-cache-operation]')).toHaveLength(2);
     expect(container.textContent).toContain('25.00%');
     expect(container.textContent).toContain('$0.1250');
-    const cost = container.querySelectorAll('tbody td')[8];
+    const cost = container.querySelectorAll('tbody td')[9];
     expect(Array.from(cost.children, (line) => line.textContent)).toEqual(['$0.1250', '1 unpriced']);
     expect(container.textContent).not.toContain('Column');
     expect(container.textContent).not.toContain('Export');
@@ -53,10 +54,10 @@ describe('fixed session summary table', () => {
     const zero = sessionFixture({ id: 'zero', root_session_id: 'short', unpriced_count: 0, known_cost_usd: 0, latency_avg_ms: 0 });
     await act(async () => root.render(<RequestSessionsCard {...props({ sessions: [unknown, zero], hasMore: false, totalCount: 2 })} />));
     const rows = container.querySelectorAll('tbody tr');
-    expect(rows[0].querySelectorAll('td')[8].textContent).toBe('-3 unpriced');
-    expect(rows[1].querySelectorAll('td')[8].textContent).toBe('$0.0000');
-    expect(rows[0].querySelectorAll('td')[5].textContent).toContain('-');
-    expect(rows[1].querySelectorAll('td')[5].textContent).toContain('0ms');
+    expect(rows[0].querySelectorAll('td')[9].textContent).toBe('-3 unpriced');
+    expect(rows[1].querySelectorAll('td')[9].textContent).toBe('$0.0000');
+    expect(rows[0].querySelectorAll('td')[6].textContent).toContain('-');
+    expect(rows[1].querySelectorAll('td')[6].textContent).toContain('0ms');
     expect(container.textContent).toContain('All loaded');
     expect(container.textContent).toContain('short');
   });
@@ -86,7 +87,7 @@ describe('fixed session summary table', () => {
     await act(async () => root.render(<RequestSessionsCard {...props({ error: 'COSTS_BUSY', loadMoreError: 'COSTS_BUSY' })} />));
     expect(container.textContent).toContain('费用统计正在更新，请稍后刷新。');
     await act(async () => root.render(<RequestSessionsCard {...props()} />));
-    expect(Array.from(container.querySelectorAll('th')).map((item) => item.textContent)).toEqual(['会话', 'API Key', '来源', '模型', '请求', '延时', 'Token', '缓存', '成本']);
+    expect(Array.from(container.querySelectorAll('th')).map((item) => item.textContent)).toEqual(['会话', 'API Key', '来源', '模型', '请求', '子代理', '延时', 'Token', '缓存', '成本']);
     expect(container.querySelector('.card-subtitle')).toBeNull();
     expect(container.querySelector('button[aria-label="会话统计说明"]')).not.toBeNull();
     expect(container.textContent).toContain('1 条未计价');

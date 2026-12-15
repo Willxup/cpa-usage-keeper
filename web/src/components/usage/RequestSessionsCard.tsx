@@ -48,6 +48,8 @@ function SessionID({ value, onNotify }: { value: string; onNotify?: (kind: 'succ
   );
 }
 
+const safeSessionCount = (value: number) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
 export interface RequestSessionsCardProps {
   active?: boolean;
   sessions: UsageSession[];
@@ -67,7 +69,7 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
   const viewport = useRef<HTMLDivElement>(null);
   useScrollBoundaryContainment(viewport, active && sessions.length > 0);
   // 视图切换只重置局部浮层，保留表格视口和已追加行的阅读位置。
-  const headers = ['request_sessions_session', 'api_key_filter', 'request_events_source', 'request_sessions_models', 'request_sessions_records', 'request_events_latency', 'request_events_tokens', 'request_events_cache', 'request_events_cost'];
+  const headers = ['request_sessions_session', 'api_key_filter', 'request_events_source', 'request_sessions_models', 'request_sessions_records', 'request_sessions_subagents', 'request_events_latency', 'request_events_tokens', 'request_events_cache', 'request_events_cost'];
   const stacked = `${shared.requestEventsNoWrapCell} ${shared.requestEventsStackedCell}`;
   const metric = (value: number, label: string) => ({ value: formatCompactTokenValue(value), fullValue: value.toLocaleString(), label: t(`usage_stats.${label}`) });
   const errorText = error === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : error;
@@ -118,6 +120,9 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
               <td className={stacked}>
                 <span className={shared.requestEventsStackedPrimary}>{session.total_count.toLocaleString()}</span>
                 <span className={shared.requestEventsStackedSecondary}><span className={styles.success}>{t('usage_stats.success')} {session.success_count.toLocaleString()}</span> / <span className={styles.failure}>{t('usage_stats.failure')} {session.failed_count.toLocaleString()}</span></span>
+              </td>
+              <td className={`${shared.requestEventsNoWrapCell} ${session.subagent_count && session.subagent_count > 0 ? shared.requestEventsPrimaryCell : styles.subagentZero}`}>
+                {safeSessionCount(session.subagent_count ?? 0).toLocaleString()}
               </td>
               <td className={stacked}>
                 <span className={shared.requestEventsStackedPrimary} title={t('usage_stats.request_sessions_average_latency')}>{session.latency_avg_ms === null ? '-' : formatDurationMs(session.latency_avg_ms)}</span>

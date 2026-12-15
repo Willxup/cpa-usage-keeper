@@ -24,6 +24,7 @@ type UsageSessionRecord struct {
 	FirstActivity, LatestActivity                                                                 time.Time
 	LatestEventID                                                                                 int64
 	ClientID, ClientName                                                                          string
+	SubagentCount                                                                                 int64
 	TotalCount, SuccessCount, FailedCount                                                         int64
 	LatencyAvgMS, TTFTAvgMS                                                                       *float64
 	InputTokens, OutputTokens, ReasoningTokens, CacheReadTokens, CacheCreationTokens, TotalTokens int64
