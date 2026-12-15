@@ -3,6 +3,7 @@ package dto
 import "time"
 
 const UsageSessionsBatchSize = 10
+const UsageSessionHealthBucketCount = 16
 
 // UsageSessionQuery 的时间只用于选根；所有关联读取共享事件 ID 上界。
 type UsageSessionQuery struct {
@@ -49,6 +50,11 @@ type UsageSessionModel struct {
 	RecordCount int64
 }
 
+type UsageSessionHealthBucket struct {
+	SuccessCount int64
+	FailedCount  int64
+}
+
 type UsageSessionRecord struct {
 	APIGroupKey    string
 	RootSessionID  string
@@ -58,6 +64,7 @@ type UsageSessionRecord struct {
 	SubagentCount  int64
 	RootUserAgent  *string
 	Metrics        UsageSessionMetrics
+	HealthBuckets  []UsageSessionHealthBucket
 	Sources        []UsageSessionSource
 	Models         []UsageSessionModel
 }

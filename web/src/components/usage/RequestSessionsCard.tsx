@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -6,11 +6,13 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { IconCheck, IconCopy } from '@/components/ui/icons';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { UsageSession } from '@/lib/types';
 import { copyTextToClipboard } from '@/utils/clipboard';
 import { formatCompactTokenValue, formatDurationMs, formatUsd } from '@/utils/usage';
+import { calculateHealthActivityLevel } from '@/utils/usage/health';
 import { RequestEventsTokenMetric, RequestEventsReasoningMetric, RequestEventsCacheMetric, formatSessionActivityRange } from './RequestEventMetrics';
 import { SessionClientIcon } from './SessionClientIcon';
 import { SessionComposition } from './SessionComposition';
@@ -48,7 +50,171 @@ function SessionID({ value, onNotify }: { value: string; onNotify?: (kind: 'succ
   );
 }
 
+type RequestHealthTooltipActions = Pick<ReturnType<typeof usePortalTooltip>,
+  'showOnMouseEnter' | 'hideOnMouseLeave' | 'showOnFocus' | 'hideOnBlur' | 'dismiss'>;
+
 const safeSessionCount = (value: number) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
+const SESSION_HEALTH_BUCKET_COUNT = 16;
+
+type SessionHealthBucketLevel = 0 | 1 | 2 | 3 | 4 | 5;
+
+function resolveSessionBucketLevel(success: number, failure: number): SessionHealthBucketLevel {
+  return calculateHealthActivityLevel(safeSessionCount(success), safeSessionCount(failure)) as SessionHealthBucketLevel;
+}
+
+function buildSessionTimelineBuckets(session: UsageSession): SessionHealthBucketLevel[] {
+  const raw = session.health_buckets;
+  if (raw && raw.length > 0) {
+    return Array.from({ length: SESSION_HEALTH_BUCKET_COUNT }, (_, i) => {
+      const b = raw[i % raw.length];
+      return resolveSessionBucketLevel(b?.success ?? 0, b?.failure ?? 0);
+    });
+  }
+  const s = safeSessionCount(session.success_count);
+  const f = safeSessionCount(session.failed_count);
+  const total = s + f;
+  if (total === 0) {
+    return Array.from({ length: SESSION_HEALTH_BUCKET_COUNT }, () => 0);
+  }
+  const successBuckets = Math.round((s / total) * SESSION_HEALTH_BUCKET_COUNT);
+  return Array.from({ length: SESSION_HEALTH_BUCKET_COUNT }, (_, i) => (i < successBuckets ? 5 : 1));
+}
+
+function formatRequestSuccessRate(successCount: number, totalCount: number): string {
+  if (totalCount <= 0) return '-';
+  const rate = Math.max(0, Math.min(100, (successCount / totalCount) * 100));
+  return `${rate.toFixed(2)}%`;
+}
+
+function SessionRequestHealthCell({
+  session,
+  className,
+  tooltipActions,
+}: {
+  session: UsageSession;
+  className: string;
+  tooltipActions: RequestHealthTooltipActions;
+}) {
+  const { t } = useTranslation();
+  const cellRef = useRef<HTMLTableCellElement | null>(null);
+  const { showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismiss } = tooltipActions;
+
+  useEffect(() => {
+    const cell = cellRef.current;
+    return () => {
+      if (!cell) return;
+      // 列表刷新、切换或卸载时清理浮层，避免保留已失效行的提示。
+      hideOnMouseLeave(cell);
+      hideOnBlur(cell);
+    };
+  }, [hideOnMouseLeave, hideOnBlur]);
+
+  const totalCount = safeSessionCount(session.total_count);
+  const successCount = safeSessionCount(session.success_count);
+  const failedCount = safeSessionCount(session.failed_count);
+  const outcomeTotal = successCount + failedCount;
+  const timelineBuckets = buildSessionTimelineBuckets(session);
+  const healthState = outcomeTotal === 0
+    ? 'empty'
+    : failedCount === 0
+      ? 'healthy'
+      : successCount === 0
+        ? 'failed'
+        : 'mixed';
+
+  const plainLine = (labelKey: string, value: string) => t('usage_stats.request_events_metric_tooltip_line', {
+    label: t(labelKey),
+    value,
+  });
+  const totalText = totalCount.toLocaleString();
+  const successText = successCount.toLocaleString();
+  const failedText = failedCount.toLocaleString();
+  const successRateText = formatRequestSuccessRate(successCount, totalCount);
+  const ariaLines = [
+    plainLine('usage_stats.total_requests', totalText),
+    plainLine('usage_stats.success', successText),
+    plainLine('usage_stats.failure', failedText),
+    plainLine('usage_stats.success_rate', successRateText),
+  ];
+  const healthLevel = calculateHealthActivityLevel(successCount, failedCount);
+  const rateLevelClass = healthLevel === 1
+    ? styles.requestHealthRateLevel1
+    : healthLevel === 2
+      ? styles.requestHealthRateLevel2
+      : healthLevel === 3
+        ? styles.requestHealthRateLevel3
+        : healthLevel === 4
+          ? styles.requestHealthRateLevel4
+          : healthLevel === 5
+            ? styles.requestHealthRateLevel5
+            : styles.requestHealthTooltipNeutral;
+  const renderLabeledValue = (labelKey: string, value: string, valueClassName: string) => {
+    const full = plainLine(labelKey, value);
+    const suffixIndex = full.lastIndexOf(value);
+    const prefix = suffixIndex >= 0 ? full.slice(0, suffixIndex) : `${t(labelKey)}: `;
+    return (
+      <div className={styles.requestHealthTooltipLabel}>
+        {prefix}<strong className={valueClassName} data-tooltip-value="">{value}</strong>
+      </div>
+    );
+  };
+  const tooltipContent = (
+    <>
+      {renderLabeledValue('usage_stats.total_requests', totalText, styles.requestHealthTooltipTotal)}
+      {renderLabeledValue('usage_stats.success', successText, styles.requestHealthTooltipSuccess)}
+      {renderLabeledValue('usage_stats.failure', failedText, failedCount > 0 ? styles.requestHealthTooltipFailure : styles.requestHealthTooltipNeutral)}
+      {renderLabeledValue('usage_stats.success_rate', successRateText, rateLevelClass)}
+    </>
+  );
+
+  return (
+    <td
+      ref={cellRef}
+      className={`${className} ${shared.requestEventsTooltipCell}`}
+      tabIndex={0}
+      aria-label={ariaLines.join('; ')}
+      onMouseEnter={(event) => showOnMouseEnter(tooltipContent, event.currentTarget)}
+      onMouseLeave={(event) => hideOnMouseLeave(event.currentTarget)}
+      onFocus={(event) => showOnFocus(tooltipContent, event.currentTarget)}
+      onBlur={(event) => hideOnBlur(event.currentTarget)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') dismiss();
+      }}
+    >
+      <span className={shared.requestEventsStackedPrimary}>{totalText}</span>
+      <div
+        className={styles.requestHealthTimeline}
+        aria-hidden="true"
+        data-request-health-timeline=""
+        data-request-health-state={healthState}
+      >
+        {timelineBuckets.map((level, index) => {
+          const state = level === 0 ? 'empty' : level >= 4 ? 'success' : level >= 2 ? 'warning' : 'failure';
+          const levelClass = level === 5
+            ? styles.requestHealthCellLevel5
+            : level === 4
+              ? styles.requestHealthCellLevel4
+              : level === 3
+                ? styles.requestHealthCellLevel3
+                : level === 2
+                  ? styles.requestHealthCellLevel2
+                  : level === 1
+                    ? styles.requestHealthCellLevel1
+                    : styles.requestHealthCellEmpty;
+          return (
+            <span
+              key={index}
+              className={`${styles.requestHealthCell} ${levelClass}`}
+              data-request-health-bucket={state}
+              data-request-health-level={level}
+            />
+          );
+        })}
+      </div>
+    </td>
+  );
+}
 
 export interface RequestSessionsCardProps {
   active?: boolean;
@@ -67,7 +233,25 @@ export interface RequestSessionsCardProps {
 export function RequestSessionsCard({ active = true, sessions, totalCount, loading, loadingMore, hasMore, error, loadMoreError, onLoadMore, onRetry, onCopyNotice }: RequestSessionsCardProps) {
   const { t } = useTranslation();
   const viewport = useRef<HTMLDivElement>(null);
+  const {
+    tooltip: requestTooltip,
+    showOnMouseEnter,
+    hideOnMouseLeave,
+    showOnFocus,
+    hideOnBlur,
+    dismiss,
+  } = usePortalTooltip();
   useScrollBoundaryContainment(viewport, active && sessions.length > 0);
+  useEffect(() => {
+    if (!active) dismiss();
+  }, [active, dismiss]);
+  const tooltipActions = useMemo<RequestHealthTooltipActions>(() => ({
+    showOnMouseEnter,
+    hideOnMouseLeave,
+    showOnFocus,
+    hideOnBlur,
+    dismiss,
+  }), [showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismiss]);
   // 视图切换只重置局部浮层，保留表格视口和已追加行的阅读位置。
   const headers = ['request_sessions_session', 'api_key_filter', 'request_events_source', 'request_sessions_models', 'request_sessions_records', 'request_sessions_subagents', 'request_events_latency', 'request_events_tokens', 'request_events_cache', 'request_events_cost'];
   const stacked = `${shared.requestEventsNoWrapCell} ${shared.requestEventsStackedCell}`;
@@ -117,10 +301,7 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
               <td className={`${shared.requestEventsAPIKeyCell} ${shared.requestEventsPrimaryCell} ${styles.apiKeyCell}`} title={session.api_key}>{session.api_key || '-'}</td>
               <td className={styles.composition}><SessionComposition key={String(active)} kind="source" items={session.sources} totalTokens={session.tokens.total_tokens} /></td>
               <td className={styles.composition}><SessionComposition key={String(active)} kind="model" items={session.models} totalTokens={session.tokens.total_tokens} /></td>
-              <td className={stacked}>
-                <span className={shared.requestEventsStackedPrimary}>{session.total_count.toLocaleString()}</span>
-                <span className={shared.requestEventsStackedSecondary}><span className={styles.success}>{t('usage_stats.success')} {session.success_count.toLocaleString()}</span> / <span className={styles.failure}>{t('usage_stats.failure')} {session.failed_count.toLocaleString()}</span></span>
-              </td>
+              <SessionRequestHealthCell session={session} className={stacked} tooltipActions={tooltipActions} />
               <td className={`${shared.requestEventsNoWrapCell} ${session.subagent_count && session.subagent_count > 0 ? shared.requestEventsPrimaryCell : styles.subagentZero}`}>
                 {safeSessionCount(session.subagent_count ?? 0).toLocaleString()}
               </td>
@@ -153,5 +334,6 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
         </div>
       </div>
     </>}
+    <PortalTooltip tooltip={requestTooltip} />
   </Card>;
 }

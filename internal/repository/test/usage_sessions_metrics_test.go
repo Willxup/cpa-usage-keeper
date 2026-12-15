@@ -109,6 +109,19 @@ func TestUsageSessionsMetricsAndComposition(t *testing.T) {
 	if !row.LatestActivity.Equal(child.Timestamp) || row.RootUserAgent != nil {
 		t.Fatalf("latest root UA must not borrow child/older recognized root: %+v", row)
 	}
+	// 唯一失败的子请求第二个入库，但实际时间最晚，应占据 16 格中的最后 4 格。
+	if len(row.HealthBuckets) != 16 {
+		t.Fatalf("health buckets=%+v", row.HealthBuckets)
+	}
+	for i, bucket := range row.HealthBuckets {
+		want := dto.UsageSessionHealthBucket{SuccessCount: 1}
+		if i >= 12 {
+			want = dto.UsageSessionHealthBucket{FailedCount: 1}
+		}
+		if bucket != want {
+			t.Fatalf("health bucket %d=%+v, want %+v", i, bucket, want)
+		}
+	}
 	if len(row.Sources) != 2 || row.Sources[0].TotalTokens != 470 || row.Sources[0].RecordCount != 2 || row.Sources[0].AuthIndex != "credential-1" {
 		t.Fatalf("sources=%+v", row.Sources)
 	}

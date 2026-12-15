@@ -5,6 +5,7 @@ export function sessionFixture(overrides: Partial<UsageSession> = {}): UsageSess
     id: 'opaque-session-1', root_session_id: 'root-session-0123456789-abcdefgh',
     first_activity: '2026-11-10T16:05:12+08:00', last_activity: '2026-11-10T16:30:00+08:00',
     api_key: 'Development', client: { id: 'pi', name: 'Pi' }, subagent_count: 2, total_count: 3, success_count: 2, failed_count: 1,
+    health_buckets: Array.from({ length: 16 }, (_, i) => (i < 11 ? { success: 1, failure: 0 } : { success: 0, failure: 1 })),
     latency_avg_ms: 100, ttft_avg_ms: 20, cache_read_rate: 25,
     tokens: { input_tokens: 400, output_tokens: 100, reasoning_tokens: 20, cache_read_tokens: 100, cache_creation_tokens: 50, total_tokens: 500 },
     known_cost_usd: 0.125, unpriced_count: 1,

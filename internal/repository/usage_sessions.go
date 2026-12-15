@@ -212,6 +212,42 @@ func aggregateUsageSession(db *gorm.DB, g dto.UsageSessionMembers, upper int64, 
 		}
 		return a.Model < b.Model
 	})
+	result.HealthBuckets = make([]dto.UsageSessionHealthBucket, dto.UsageSessionHealthBucketCount)
+	type healthPoint struct {
+		ID        int64
+		Timestamp time.Time
+		Failed    bool
+	}
+	var points []healthPoint
+	for from := 0; from < len(g.SessionIDs); from += usageSessionSelectBatchSize {
+		var batch []healthPoint
+		if err := usageSessionMemberQuery(db, g.APIGroupKey, g.SessionIDs[from:min(from+usageSessionSelectBatchSize, len(g.SessionIDs))], upper).Select("id,timestamp,failed").Scan(&batch).Error; err != nil {
+			return fmt.Errorf("load session health sequence: %w", err)
+		}
+		points = append(points, batch...)
+	}
+	sort.Slice(points, func(i, j int) bool {
+		return sessionActivityBefore(points[i].Timestamp, points[i].ID, points[j].Timestamp, points[j].ID)
+	})
+	const bucketCount = dto.UsageSessionHealthBucketCount
+	if n := len(points); n >= bucketCount {
+		for i, item := range points {
+			idx := i * bucketCount / n
+			if item.Failed {
+				result.HealthBuckets[idx].FailedCount++
+			} else {
+				result.HealthBuckets[idx].SuccessCount++
+			}
+		}
+	} else if n > 0 {
+		for b := range bucketCount {
+			if points[b*n/bucketCount].Failed {
+				result.HealthBuckets[b].FailedCount = 1
+			} else {
+				result.HealthBuckets[b].SuccessCount = 1
+			}
+		}
+	}
 	var roots []struct {
 		ID        int64
 		Timestamp time.Time

@@ -117,8 +117,125 @@ $mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation 
   font-size: 12px;
 }
 
-.success { color: var(--success-color); }
-.failure { color: var(--error-color); }
+.requestHealthTimeline {
+  display: grid;
+  grid-template-columns: repeat(16, 3px);
+  gap: 2px;
+  align-items: center;
+  width: max-content;
+  height: 10px;
+  margin-top: 4px;
+}
+
+.requestHealthCell {
+  display: block;
+  width: 3px;
+  height: 9px;
+  border-radius: 1.5px;
+  background: var(--border-secondary);
+}
+
+.requestHealthCellLevel5 {
+  background: #22c55e;
+}
+
+.requestHealthCellLevel4 {
+  background: #84cc16;
+}
+
+.requestHealthCellLevel3 {
+  background: #facc15;
+}
+
+.requestHealthCellLevel2 {
+  background: #f97316;
+}
+
+.requestHealthCellLevel1 {
+  background: #ef4444;
+}
+
+.requestHealthCellEmpty {
+  background: var(--border-secondary);
+}
+
+.requestHealthTooltipLabel {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.requestHealthTooltipTotal,
+.requestHealthTooltipNeutral {
+  color: var(--text-primary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthTooltipSuccess {
+  color: #15803d;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthTooltipFailure {
+  color: #dc2626;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel1 {
+  color: #dc2626;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel2 {
+  color: #c2410c;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel3 {
+  color: #b45309;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel4 {
+  color: #3f6212;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel5 {
+  color: #15803d;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+:global([data-theme='dark']) {
+  .requestHealthTooltipSuccess,
+  .requestHealthRateLevel5 {
+    color: #4ade80;
+  }
+
+  .requestHealthTooltipFailure,
+  .requestHealthRateLevel1 {
+    color: #f87171;
+  }
+
+  .requestHealthRateLevel2 {
+    color: #fb923c;
+  }
+
+  .requestHealthRateLevel3 {
+    color: #facc15;
+  }
+
+  .requestHealthRateLevel4 {
+    color: #a3e635;
+  }
+}
 
 .errorBanner {
   margin: 12px 20px 0;

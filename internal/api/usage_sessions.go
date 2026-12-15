@@ -33,25 +33,30 @@ type usageSessionModelPayload struct {
 	TotalTokens int64  `json:"total_tokens"`
 	RecordCount int64  `json:"record_count"`
 }
+type usageSessionHealthBucketPayload struct {
+	Success int64 `json:"success"`
+	Failure int64 `json:"failure"`
+}
 type usageSessionPayload struct {
-	ID            string                      `json:"id"`
-	RootSessionID string                      `json:"root_session_id"`
-	FirstActivity string                      `json:"first_activity,omitempty"`
-	LastActivity  string                      `json:"last_activity"`
-	APIKey        string                      `json:"api_key"`
-	Client        *usageSessionClientPayload  `json:"client"`
-	SubagentCount int64                       `json:"subagent_count"`
-	TotalCount    int64                       `json:"total_count"`
-	SuccessCount  int64                       `json:"success_count"`
-	FailedCount   int64                       `json:"failed_count"`
-	LatencyAvgMS  *float64                    `json:"latency_avg_ms"`
-	TTFTAvgMS     *float64                    `json:"ttft_avg_ms"`
-	Tokens        usageEventTokenPayload      `json:"tokens"`
-	CacheReadRate *float64                    `json:"cache_read_rate"`
-	KnownCostUSD  float64                     `json:"known_cost_usd"`
-	UnpricedCount int64                       `json:"unpriced_count"`
-	Sources       []usageSessionSourcePayload `json:"sources"`
-	Models        []usageSessionModelPayload  `json:"models"`
+	ID            string                            `json:"id"`
+	RootSessionID string                            `json:"root_session_id"`
+	FirstActivity string                            `json:"first_activity,omitempty"`
+	LastActivity  string                            `json:"last_activity"`
+	APIKey        string                            `json:"api_key"`
+	Client        *usageSessionClientPayload        `json:"client"`
+	SubagentCount int64                             `json:"subagent_count"`
+	TotalCount    int64                             `json:"total_count"`
+	SuccessCount  int64                             `json:"success_count"`
+	FailedCount   int64                             `json:"failed_count"`
+	LatencyAvgMS  *float64                          `json:"latency_avg_ms"`
+	TTFTAvgMS     *float64                          `json:"ttft_avg_ms"`
+	Tokens        usageEventTokenPayload            `json:"tokens"`
+	CacheReadRate *float64                          `json:"cache_read_rate"`
+	KnownCostUSD  float64                           `json:"known_cost_usd"`
+	UnpricedCount int64                             `json:"unpriced_count"`
+	Sources       []usageSessionSourcePayload       `json:"sources"`
+	Models        []usageSessionModelPayload        `json:"models"`
+	HealthBuckets []usageSessionHealthBucketPayload `json:"health_buckets,omitempty"`
 }
 type usageSessionsResponse struct {
 	Sessions   []usageSessionPayload `json:"sessions"`
@@ -163,6 +168,9 @@ func registerUsageSessionsRoute(router gin.IRoutes, usage service.UsageProvider,
 			}
 			for _, model := range row.Models {
 				item.Models = append(item.Models, usageSessionModelPayload{Model: model.Model, ModelAlias: model.ModelAlias, TotalTokens: model.TotalTokens, RecordCount: model.RecordCount})
+			}
+			for _, bucket := range row.HealthBuckets {
+				item.HealthBuckets = append(item.HealthBuckets, usageSessionHealthBucketPayload{Success: bucket.SuccessCount, Failure: bucket.FailedCount})
 			}
 			response.Sessions = append(response.Sessions, item)
 		}

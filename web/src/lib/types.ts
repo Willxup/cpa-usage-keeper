@@ -333,6 +333,11 @@ export interface UsageSessionModel {
   record_count: number
 }
 
+export interface UsageSessionHealthBucket {
+  success: number
+  failure: number
+}
+
 export interface UsageSession {
   id: string
   root_session_id: string
@@ -344,6 +349,7 @@ export interface UsageSession {
   total_count: number
   success_count: number
   failed_count: number
+  health_buckets?: UsageSessionHealthBucket[]
   latency_avg_ms: number | null
   ttft_avg_ms: number | null
   tokens: UsageEventTokens

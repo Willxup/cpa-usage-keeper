@@ -15,6 +15,11 @@ describe('fixed session summary table', () => {
   let root: Root;
   let container: HTMLDivElement;
   const props = (changes: Partial<RequestSessionsCardProps> = {}): RequestSessionsCardProps => ({ sessions: [sessionFixture()], totalCount: 23, loading: false, loadingMore: false, hasMore: true, error: '', loadMoreError: '', onLoadMore: vi.fn(), onRetry: vi.fn(), onCopyNotice: vi.fn(), ...changes });
+  const tooltipElement = () => document.body.querySelector<HTMLElement>('[role="tooltip"]:not([aria-hidden="true"])');
+  const tooltipLines = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="tooltip"]:not([aria-hidden="true"]) > div'));
+  const tooltipValues = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="tooltip"]:not([aria-hidden="true"]) [data-tooltip-value]'));
+  const requestCell = (rowIndex = 0) => container.querySelectorAll('tbody tr')[rowIndex]!.querySelectorAll<HTMLTableCellElement>('td')[4];
+
   beforeEach(async () => { await i18n.changeLanguage('en'); container = document.createElement('div'); document.body.append(container); root = createRoot(container); });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); await i18n.changeLanguage('en'); });
 
@@ -26,9 +31,16 @@ describe('fixed session summary table', () => {
     expect(container.textContent).toContain('root…efgh');
     expect(container.textContent).toContain('11/10 16:05 – 16:30');
     expect(container.querySelector('[title="2026/11/10 16:05:12 – 2026/11/10 16:30:00"]')).not.toBeNull();
-    const request = container.querySelectorAll('tbody td')[4];
-    expect(request.textContent).toContain('Success 2');
-    expect(request.textContent).toContain('Failure 1');
+    const cell = requestCell();
+    expect(cell.textContent).toBe('3');
+    expect(cell.tabIndex).toBe(0);
+    expect(cell.getAttribute('title')).toBeNull();
+    expect(cell.querySelectorAll('[title]')).toHaveLength(0);
+    expect(cell.getAttribute('aria-label')).toBe('Total Requests: 3; Success: 2; Failure: 1; Success Rate: 66.67%');
+    expect(cell.querySelector('[data-request-health-timeline]')?.getAttribute('data-request-health-state')).toBe('mixed');
+    expect(cell.querySelectorAll('[data-request-health-bucket]')).toHaveLength(16);
+    expect(cell.querySelector('[data-request-health-bucket="success"]')).not.toBeNull();
+    expect(cell.querySelector('[data-request-health-bucket="failure"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-token-direction]')).toHaveLength(3);
     expect(container.querySelectorAll('[data-cache-operation]')).toHaveLength(2);
     expect(container.textContent).toContain('25.00%');
@@ -47,6 +59,104 @@ describe('fixed session summary table', () => {
     expect(copy.dataset.copyState).toBe('copied');
     expect(copy.getAttribute('aria-label')).toContain('Copied session ID:');
     expect(onCopyNotice).toHaveBeenCalledWith('success', 'Copied session ID: root-session-0123456789-abcdefgh');
+  });
+
+  it('renders 16 filled request-count buckets without empty gaps for active sessions', async () => {
+    const timeline = Array.from({ length: 16 }, (_, i) => {
+      if (i < 8) return { success: 10, failure: 0 };
+      if (i < 12) return { success: 7, failure: 3 };
+      return { success: 0, failure: 2 };
+    });
+    const mixed = sessionFixture({ id: 'mixed-timeline', total_count: 128, success_count: 108, failed_count: 20, health_buckets: timeline });
+    const empty = sessionFixture({ id: 'empty', total_count: 0, success_count: 0, failed_count: 0, health_buckets: [] });
+
+    await act(async () => root.render(
+      <RequestSessionsCard {...props({ sessions: [mixed, empty], totalCount: 2, hasMore: false })} />,
+    ));
+
+    const mixedTimeline = requestCell(0).querySelector<HTMLElement>('[data-request-health-timeline]')!;
+    const buckets = Array.from(mixedTimeline.querySelectorAll<HTMLElement>('[data-request-health-bucket]')).map((el) => el.dataset.requestHealthBucket);
+    expect(buckets).toHaveLength(16);
+    expect(buckets).not.toContain('empty');
+    expect(buckets[0]).toBe('success');
+    expect(buckets[8]).toBe('warning');
+    expect(buckets[15]).toBe('failure');
+
+    const emptyTimeline = requestCell(1).querySelector<HTMLElement>('[data-request-health-timeline]')!;
+    expect(emptyTimeline.dataset.requestHealthState).toBe('empty');
+    expect(Array.from(emptyTimeline.querySelectorAll<HTMLElement>('[data-request-health-bucket]')).every((el) => el.dataset.requestHealthBucket === 'empty')).toBe(true);
+    expect(requestCell(1).getAttribute('aria-label')).toBe('Total Requests: 0; Success: 0; Failure: 0; Success Rate: -');
+  });
+
+  it('shows localized health tooltip metrics via shared PortalTooltip on hover and focus', async () => {
+    const healthy = sessionFixture({ id: 'healthy', total_count: 5, success_count: 5, failed_count: 0 });
+    const mixed = sessionFixture({ id: 'mixed', total_count: 1000, success_count: 999, failed_count: 1 });
+    await act(async () => root.render(<RequestSessionsCard {...props({ sessions: [mixed, healthy], totalCount: 2, hasMore: false })} />));
+
+    const mixedCell = requestCell(0);
+    await act(async () => {
+      mixedCell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
+    expect(tooltipElement()).not.toBeNull();
+    let lines = tooltipLines();
+    let values = tooltipValues();
+    expect(lines.map((span) => span.textContent)).toEqual([
+      'Total Requests: 1,000',
+      'Success: 999',
+      'Failure: 1',
+      'Success Rate: 99.90%',
+    ]);
+    expect(lines[1].className).toContain(styles.requestHealthTooltipLabel);
+    expect(values[1].className).toContain(styles.requestHealthTooltipSuccess);
+    expect(values[2].className).toContain(styles.requestHealthTooltipFailure);
+    expect(values[3].className).toContain(styles.requestHealthRateLevel5);
+
+    await act(async () => {
+      mixedCell.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    });
+    expect(tooltipElement()).toBeNull();
+
+    const healthyCell = requestCell(1);
+    await act(async () => healthyCell.focus());
+    lines = tooltipLines();
+    values = tooltipValues();
+    expect(lines.map((span) => span.textContent)).toEqual([
+      'Total Requests: 5',
+      'Success: 5',
+      'Failure: 0',
+      'Success Rate: 100.00%',
+    ]);
+    expect(values[1].className).toContain(styles.requestHealthTooltipSuccess);
+    expect(values[2].className).toContain(styles.requestHealthTooltipNeutral);
+    expect(values[3].className).toContain(styles.requestHealthRateLevel5);
+
+    await act(async () => healthyCell.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(tooltipElement()).toBeNull();
+
+    await act(async () => {
+      healthyCell.blur();
+      healthyCell.focus();
+    });
+    expect(tooltipElement()).not.toBeNull();
+    await act(async () => root.render(<RequestSessionsCard {...props({ active: false, sessions: [mixed, healthy], totalCount: 2, hasMore: false })} />));
+    expect(tooltipElement()).toBeNull();
+
+    for (const [language, expected] of [
+      ['zh', ['请求总数：3', '成功：2', '失败：1', '成功率：66.67%']],
+      ['zh-TW', ['請求總數：3', '成功：2', '失敗：1', '成功率：66.67%']],
+    ] as const) {
+      await act(async () => {
+        await i18n.changeLanguage(language);
+        root.render(<RequestSessionsCard {...props({ active: true })} />);
+      });
+      const localizedCell = requestCell(0);
+      expect(localizedCell.getAttribute('aria-label')).toBe(expected.join('; '));
+      await act(async () => localizedCell.focus());
+      expect(tooltipLines().map((span) => span.textContent)).toEqual(expected);
+      await act(async () => localizedCell.blur());
+      expect(tooltipElement()).toBeNull();
+    }
   });
 
   it('keeps known zero distinct from unknown and nullable averages from zero', async () => {

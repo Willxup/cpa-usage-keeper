@@ -19,6 +19,10 @@ type UsageSessionModel struct {
 	TotalTokens, RecordCount int64
 }
 
+type UsageSessionHealthBucket struct {
+	SuccessCount, FailedCount int64
+}
+
 type UsageSessionRecord struct {
 	APIGroupKey, RootSessionID                                                                    string
 	FirstActivity, LatestActivity                                                                 time.Time
@@ -33,6 +37,7 @@ type UsageSessionRecord struct {
 	UnpricedCount                                                                                 int64
 	Sources                                                                                       []UsageSessionSource
 	Models                                                                                        []UsageSessionModel
+	HealthBuckets                                                                                 []UsageSessionHealthBucket
 }
 
 type UsageSessionsPage struct {
