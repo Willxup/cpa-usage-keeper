@@ -559,8 +559,8 @@ func TestSubscriptionQuotaAnalysisUsesCompletedCacheOnlyForMissingPlan(t *testin
 	}
 	task.Status = quota.RefreshTaskStatusCompleted
 	result, err = service.GetSubscriptionQuotaAnalysis(ctx)
-	if err != nil || len(result.Items) != 1 || result.Items[0].Subscription.Plan != "pro" {
-		t.Fatalf("completed task did not supply the missing plan: %+v, err = %v", result, err)
+	if err != nil || len(result.Items) != 1 || result.Items[0].Subscription.Plan != "pro" || len(result.Items[0].Pools) != 0 {
+		t.Fatalf("completed cache should supply the current plan without relabeling unmarked history: %+v, err = %v", result, err)
 	}
 	identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(ctx, db, authIndex)
 	if err != nil || identity.SubscriptionPlan != nil {

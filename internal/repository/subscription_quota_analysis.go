@@ -108,16 +108,17 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 			return err
 		}
 		for _, identity := range identities {
-			selectedPools := poolsByAuthIndex[identity.Identity]
-			if len(selectedPools) == 0 {
+			subscription, ok := subscriptions[identity.Identity]
+			if !ok {
 				continue
 			}
+			// 新套餐可能暂时没有可估值的周周期。保留账号和月费，空池明确返回 []。
+			selectedPools := poolsByAuthIndex[identity.Identity]
 			slices.SortFunc(selectedPools, func(a, b *subscriptionQuotaPoolPeriods) int { return cmp.Compare(a.spec.Order, b.spec.Order) })
 			pools := make([]dto.SubscriptionQuotaPool, 0, len(selectedPools))
 			for _, pool := range selectedPools {
 				pools = append(pools, summarizeSubscriptionQuotaPool(pool, segmentsByCycle))
 			}
-			subscription := subscriptions[identity.Identity]
 			result.Items = append(result.Items, dto.SubscriptionQuotaAccount{
 				IdentityID: identity.ID, DisplayName: helper.UsageIdentityDisplayName(identity),
 				Provider: subscription.Provider, Subscription: subscription, Pools: pools,
@@ -135,11 +136,12 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []string, subscriptions map[string]dto.SubscriptionInfo) (map[string][]*subscriptionQuotaPoolPeriods, []int64, error) {
 	type roleKey struct{ provider, authIndex, role string }
 	cyclesByRole := make(map[roleKey][]entities.QuotaCycle)
-	cutoff := timeutil.FormatSortableStorageTime(QuotaHistoryRangeStart(now))
+	rangeStart := QuotaHistoryRangeStart(now)
+	cutoff := timeutil.FormatSortableStorageTime(rangeStart)
 	end := timeutil.FormatSortableStorageTime(now)
 	for batch := range slices.Chunk(authIndexes, subscriptionQuotaAuthIndexBatchSize) {
 		var cycles []entities.QuotaCycle
-		if err := tx.Select("id, provider, auth_index, quota_key, window_seconds, window_started_at, reset_at, last_observed_at, subscription_plan, subscription_plan_override, usage_ready, cost_stale").
+		if err := tx.Select("id, provider, auth_index, quota_key, window_seconds, window_started_at, reset_at, last_observed_at, subscription_plan, subscription_plan_override, subscription_plan_mixed, usage_ready, cost_stale").
 			Where("provider IN ? AND auth_index IN ? AND reset_at >= ? AND window_started_at < ?", subscriptionQuotaProviders, batch, cutoff, end).
 			Order("reset_at DESC, id DESC").Find(&cycles).Error; err != nil {
 			return nil, nil, fmt.Errorf("list subscription quota cycles: %w", err)
@@ -165,10 +167,11 @@ func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []st
 		periods := buildCodexQuotaEfficiencyCyclePeriods(cycles, latestCodexQuotaEfficiencyCycleID(cycles), now)
 		for _, cycle := range cycles {
 			period := periods[cycle.ID]
-			plan := quotaCyclePlan(cycle).Plan
-			if !period.start.Before(period.end) || (!period.current && period.end.After(now)) ||
-				cycle.WindowSeconds != subscriptionQuotaWeekSeconds ||
-				(plan != nil && *plan != subscriptions[key.authIndex].Plan) {
+			if cycle.WindowSeconds != subscriptionQuotaWeekSeconds || !period.inHistory(rangeStart, now) {
+				continue
+			}
+			// 按历史中展示的生效套餐匹配，人工指定可以纠正未标记或混合的整周。
+			if plan := quotaCyclePlan(cycle).Plan; plan == nil || *plan != subscriptions[key.authIndex].Plan {
 				continue
 			}
 			pools := poolsByAuthIndex[key.authIndex]
