@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const codexQuotaHistoryRange = 30 * 24 * time.Hour
-
 // CodexQuotaHistoryRequest 选择一个 Codex Credential 及可选的上游主额度角色。
 type CodexQuotaHistoryRequest struct {
 	// AuthIndex 来自详情抽屉当前 Credential，不接受 AI Provider 身份。
@@ -29,9 +27,9 @@ type CodexQuotaHistoryRequest struct {
 type CodexQuotaHistoryResponse struct {
 	// GeneratedAt 固定当前周期统计截点。
 	GeneratedAt time.Time `json:"generated_at"`
-	// RangeStart 明确已结束周期只回溯最近三十天。
+	// RangeStart 与订阅分析共用项目时区的 90 天历史下界。
 	RangeStart time.Time `json:"range_start"`
-	// Windows 列出近 30 天内各自有记录的角色，每个角色最多一项且标题取其最新周期。
+	// Windows 列出历史范围内各自有记录的角色，每个角色最多一项且标题取其最新周期。
 	Windows []CodexQuotaHistoryWindow `json:"windows"`
 	// SelectedWindow 是本响应实际展示的单个窗口；无历史时为 nil。
 	SelectedWindow *CodexQuotaHistoryWindow `json:"selected_window"`
@@ -144,7 +142,7 @@ type CodexQuotaHistoryUsage struct {
 	CostAvailable bool `json:"cost_available"`
 }
 
-// GetCodexQuotaHistory 校验 Credential 身份后，按原周期边界归属已存事件费用。
+// GetCodexQuotaHistory 校验凭证后，读取已保存的周期和百分比段汇总。
 func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHistoryRequest) (CodexQuotaHistoryResponse, error) {
 	response := CodexQuotaHistoryResponse{}
 	if s == nil || s.db == nil {
@@ -191,7 +189,7 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		Provider:   provider,
 		AuthIndex:  request.AuthIndex,
 		Now:        now,
-		RangeStart: now.Add(-codexQuotaHistoryRange),
+		RangeStart: repository.QuotaHistoryRangeStart(now),
 		WindowRole: request.WindowRole,
 	})
 	if err != nil {

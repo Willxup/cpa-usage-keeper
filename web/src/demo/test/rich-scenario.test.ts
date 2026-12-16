@@ -224,6 +224,7 @@ describe('rich demo scenarios', () => {
     // Codex、Claude 与 Antigravity Quota History 区间统计校验，不支持的窗口角色返回 400
     expect((await demo.request(base + '/quota/history/antigravity-ultra?window_role=primary')).status).toBe(400)
     const agHistory = await get('/quota/history/antigravity-ultra')
+    expect(agHistory.range_start).toBe('2026-08-15T00:00:00.000Z')
     expect(agHistory.windows.map((w: { window_role: string; group_label?: string }) => [w.window_role, w.group_label])).toEqual([
       ['gemini_5h', 'Gemini'],
       ['gemini_weekly', 'Gemini'],

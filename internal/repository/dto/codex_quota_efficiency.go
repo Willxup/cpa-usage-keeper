@@ -6,11 +6,11 @@ import "time"
 type CodexQuotaEfficiencyQuery struct {
 	// Provider 来自当前 Credential 的真实 type；旧内部调用缺失时仍按 Codex 处理。
 	Provider string
-	// AuthIndex 是 Credential 与 usage_events 之间唯一允许的账号关联键。
+	// AuthIndex 是凭证与周期的账号关联键。
 	AuthIndex string
 	// Now 固定本次响应的“当前时间”，避免多条查询跨秒后对当前周期产生不同判断。
 	Now time.Time
-	// RangeStart 是已结束周期的最早 reset_at，同时限制本次 UsageEvent 回溯范围。
+	// RangeStart 是历史下界，实际结束时间等于下界时保留完整周期。
 	RangeStart time.Time
 	// WindowRole 可选地选择 Primary 或 Secondary；nil 表示由 repository 按当前周期决定。
 	WindowRole *string
@@ -20,9 +20,9 @@ type CodexQuotaEfficiencyQuery struct {
 type CodexQuotaEfficiencyHistory struct {
 	// GeneratedAt 固定本次当前周期的查询截点和响应时间。
 	GeneratedAt time.Time
-	// RangeStart 是响应实际采用的历史下界，供调用层明确“最近 30 天”口径。
+	// RangeStart 是响应实际采用的历史下界。
 	RangeStart time.Time
-	// Windows 列出近 30 天范围内各自有记录的角色，每个角色最多一项并使用其最新真实周期。
+	// Windows 列出历史范围内各自有记录的角色，每个角色最多一项并使用其最新真实周期。
 	Windows []CodexQuotaEfficiencyWindow
 	// SelectedWindow 是当前响应实际展开的单个窗口；没有历史时为 nil。
 	SelectedWindow *CodexQuotaEfficiencyWindow

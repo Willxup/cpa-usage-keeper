@@ -3,7 +3,7 @@ import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent, pricingRuleFields } from './pricing'
 import { createRankingProxy, demoRankingStatus, type RankingFetch } from './ranking'
 import { compareDemoSubscriptionExpiry, demoSubscriptionBillingView, handleDemoSubscriptionBilling, type DemoSubscriptionBilling } from './subscriptionBilling'
-import { DEMO_TIMEZONE } from './timezone'
+import { dayStart, DEMO_TIMEZONE } from './timezone'
 import type {
   AuthManagedSessionItem, AuthManagedSessionsResponse, AuthRole, AuthSessionResponse,
   ClaudeResetGrantsResponse, CodexQuotaHistoryResponse, CpaApiKeyDisplayItem,
@@ -305,7 +305,9 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     ]
   }
   const history = (id: string, roleName: string | null): CodexQuotaHistoryResponse => {
-    const specs = historySpecs(id).map(spec => ({ ...spec, cycle: quotaWindow(id, spec.window_seconds * 1000, clock()) }))
+    const now = clock()
+    const range = { generated_at: iso(now), range_start: iso(dayStart(now, -90)) }
+    const specs = historySpecs(id).map(spec => ({ ...spec, cycle: quotaWindow(id, spec.window_seconds * 1000, now) }))
     // 固定窗口宽度下，绝对结束时间确定起止区间；个位区分同一账号同时重置的窗口角色。
     const cycleId = (roleCode: number, end: number) => end * 10 + roleCode
     const toWindow = (spec: typeof specs[number]) => ({
@@ -315,15 +317,15 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       window_kind: spec.window_kind,
       window_seconds: spec.window_seconds,
       has_current_cycle: !deletedCycles.has(`${id}:${cycleId(spec.roleCode, spec.cycle.end)}`),
-      last_observed_at: iso(clock()),
+      last_observed_at: iso(now),
     })
     const windows = specs.map(toWindow)
     const selectedSpec = roleName ? (specs.find(w => w.window_role === roleName) ?? null) : (specs[0] ?? null)
     const selected = selectedSpec ? toWindow(selectedSpec) : null
-    if (!selectedSpec || !selected) return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
+    if (!selectedSpec || !selected) return { ...range, windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
     const width = selectedSpec.window_seconds * 1000
     const cycles = ([0, 1] as const).map(index => {
-      const end = selectedSpec.cycle.end - index * width, start = end - width, observedEnd = Math.min(end, clock())
+      const end = selectedSpec.cycle.end - index * width, start = end - width, observedEnd = Math.min(end, now)
       const rows = data.all().filter(e => e.identityId === id && e.time >= start && e.time <= observedEnd && (!selectedSpec.modelFilter || selectedSpec.modelFilter(e.model)))
       const usageOf = (items: DemoEvent[]) => {
         const count = (f: (e: DemoEvent) => number) => items.reduce((n, e) => n + f(e), 0)
@@ -360,7 +362,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         effective_started_at: iso(start), effective_ended_at: iso(observedEnd), first_observed_at: iso(start), last_observed_at: iso(observedEnd), first_remaining_percent: steps.length ? 100 : 100 - consumed, last_remaining_percent: 100 - consumed,
         observation_count: steps.length + 1, usage_ready: true, cost_stale: false, usage: usageOf(rows), transitions }
     }).filter(cycle => !deletedCycles.has(`${id}:${cycle.id}`))
-    return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: selected, cycles } satisfies CodexQuotaHistoryResponse
+    return { ...range, windows, selected_window: selected, cycles } satisfies CodexQuotaHistoryResponse
   }
   const closeStreams = () => { for (const close of [...streams]) close() }
   const live = (params: URLSearchParams, signal?: AbortSignal | null): Response => {

@@ -823,7 +823,7 @@ export interface CodexQuotaHistoryCycle {
   transitions: CodexQuotaHistoryTransition[]
 }
 
-// CodexQuotaHistoryResponse 一次请求驱动当前周期图表和包含进行中周期的最近三十天完整列表。
+// CodexQuotaHistoryResponse 一次请求驱动当前周期图表和包含进行中周期的最近 90 天完整列表。
 export interface CodexQuotaHistoryResponse {
   generated_at: string
   range_start: string

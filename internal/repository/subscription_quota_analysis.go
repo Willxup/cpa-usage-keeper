@@ -134,7 +134,7 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []string, subscriptions map[string]dto.SubscriptionInfo) (map[string][]*subscriptionQuotaPoolPeriods, []int64, error) {
 	type roleKey struct{ provider, authIndex, role string }
 	cyclesByRole := make(map[roleKey][]entities.QuotaCycle)
-	cutoff := timeutil.FormatSortableStorageTime(usageEventsArchiveCutoff(now))
+	cutoff := timeutil.FormatSortableStorageTime(QuotaHistoryRangeStart(now))
 	end := timeutil.FormatSortableStorageTime(now)
 	for batch := range slices.Chunk(authIndexes, subscriptionQuotaAuthIndexBatchSize) {
 		var cycles []entities.QuotaCycle
