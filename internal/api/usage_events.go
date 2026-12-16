@@ -142,6 +142,7 @@ type usageEventExportPayload struct {
 	RequestID            string   `json:"request_id"`
 	ExecutionID          string   `json:"execution_id"`
 	SessionID            string   `json:"session_id"`
+	ParentSessionID      *string  `json:"parent_session_id"`
 	TTFTMS               *int64   `json:"ttft_ms"`
 	LatencyMS            int64    `json:"latency_ms"`
 	SpeedTPS             *float64 `json:"speed_tps"`
@@ -655,6 +656,7 @@ func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usag
 		RequestID:            strings.TrimSpace(row.RequestID),
 		ExecutionID:          strings.TrimSpace(row.ExecutionID),
 		SessionID:            strings.TrimSpace(row.SessionID),
+		ParentSessionID:      row.ParentSessionID,
 		TTFTMS:               row.TTFTMS,
 		LatencyMS:            row.LatencyMS,
 		SpeedTPS:             usageEventSpeedTPS(row),
@@ -716,6 +718,7 @@ var usageEventsExportCSVHeader = []string{
 	"request_id",
 	"execution_id",
 	"session_id",
+	"parent_session_id",
 	"ttft_ms",
 	"latency_ms",
 	"speed_tps",
@@ -925,6 +928,7 @@ func usageEventExportCSVRecord(event usageEventExportPayload) []string {
 		formatOptionalCSVText(&event.RequestID),
 		formatOptionalCSVText(&event.ExecutionID),
 		formatOptionalCSVText(&event.SessionID),
+		formatOptionalCSVText(event.ParentSessionID),
 		formatOptionalInt64(event.TTFTMS),
 		strconv.FormatInt(event.LatencyMS, 10),
 		formatOptionalFloat64(event.SpeedTPS),

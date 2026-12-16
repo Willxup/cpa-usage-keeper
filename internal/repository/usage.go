@@ -20,7 +20,7 @@ import (
 const usageEventProjectionColumns = "id, api_group_key, provider, auth_type, request_id, client_ip, x_forwarded_for, user_agent, model, model_alias, response_model, reasoning_effort, service_tier, effective_service_tier, response_service_tier, executor_type, endpoint, timestamp, source, auth_index, failed, status_code, stream, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
 
 // usageEventExportProjectionColumns 仅在导出流补齐追踪字段和缓存写入分桶，列表与实时查询保持窄列投影。
-const usageEventExportProjectionColumns = usageEventProjectionColumns + ", execution_id, session_id, cache_creation_short_tokens, cache_creation_long_tokens"
+const usageEventExportProjectionColumns = usageEventProjectionColumns + ", execution_id, session_id, parent_session_id, cache_creation_short_tokens, cache_creation_long_tokens"
 
 // usageOverviewBoundaryEventProjectionColumns 只包含非 Custom Overview 边界卡片计算需要的字段。
 const usageOverviewBoundaryEventProjectionColumns = "id, api_group_key, model, model_alias, timestamp, failed, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
@@ -37,6 +37,7 @@ type usageEventProjection struct {
 	RequestID            string
 	ExecutionID          *string `gorm:"column:execution_id"`
 	SessionID            string  `gorm:"column:session_id"`
+	ParentSessionID      *string `gorm:"column:parent_session_id"`
 	ClientIP             *string
 	XForwardedFor        *string
 	UserAgent            *string
@@ -285,6 +286,7 @@ func usageEventProjectionToRecord(event usageEventProjection) dto.UsageEventReco
 			return strings.TrimSpace(*event.ExecutionID)
 		}(),
 		SessionID:           strings.TrimSpace(event.SessionID),
+		ParentSessionID:     trimOptionalString(event.ParentSessionID),
 		Provider:            strings.TrimSpace(event.Provider),
 		Source:              strings.TrimSpace(event.Source),
 		AuthIndex:           strings.TrimSpace(event.AuthIndex),
