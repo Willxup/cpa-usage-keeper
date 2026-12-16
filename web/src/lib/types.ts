@@ -803,9 +803,17 @@ export interface CodexQuotaHistoryTransition {
   cost_per_point_available: boolean
 }
 
+// plan 是生效值，automatic 是恢复后使用的值。二者相等时也可能是手动指定。
+export interface QuotaCyclePlan {
+  plan: string | null
+  automatic: string | null
+  overridden: boolean
+}
+
 // CodexQuotaHistoryCycle 同时提供周期真实边界、Keeper 观察边界、周期总量和效率区间。
 export interface CodexQuotaHistoryCycle {
   id: number
+  subscription_plan: QuotaCyclePlan
   status: 'current' | 'completed'
   window_seconds: number
   window_started_at: string
@@ -825,6 +833,8 @@ export interface CodexQuotaHistoryCycle {
 
 // CodexQuotaHistoryResponse 一次请求驱动当前周期图表和包含进行中周期的最近 90 天完整列表。
 export interface CodexQuotaHistoryResponse {
+  provider: string
+  subscription_plan_options?: string[]
   generated_at: string
   range_start: string
   windows: CodexQuotaHistoryWindow[]
