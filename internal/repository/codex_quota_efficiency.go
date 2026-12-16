@@ -191,6 +191,7 @@ func BuildCodexQuotaEfficiencyHistory(ctx context.Context, db *gorm.DB, query re
 		firstPercent, lastPercent, observationCount := quotaCyclePercentSummary(segmentsByCycle[cycle.ID])
 		record := repositorydto.CodexQuotaEfficiencyCycle{
 			ID:                    cycle.ID,
+			SubscriptionPlan:      quotaCyclePlan(cycle),
 			Status:                status,
 			WindowSeconds:         cycle.WindowSeconds,
 			WindowStartedAt:       cycle.WindowStartedAt,

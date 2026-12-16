@@ -48,10 +48,18 @@ type CodexQuotaEfficiencyWindow struct {
 	LastObservedAt time.Time
 }
 
+// QuotaCyclePlan 同时返回生效套餐和恢复自动识别后的结果。未标记时值为 nil。
+type QuotaCyclePlan struct {
+	Plan       *string `json:"plan"`
+	Automatic  *string `json:"automatic"`
+	Overridden bool    `json:"overridden"`
+}
+
 // CodexQuotaEfficiencyCycle 保存一个周期边界、观察边界、总用量及其真实百分比变化区间。
 type CodexQuotaEfficiencyCycle struct {
 	// ID 是历史父行 ID，只用于稳定标识周期，不是 UsageEvent 外键。
-	ID int64
+	ID               int64
+	SubscriptionPlan QuotaCyclePlan
 	// Status 只允许 current/completed，前端不得自行用浏览器时间重算。
 	Status string
 	// WindowSeconds 是这个历史周期自身的上游真实秒数，不跟随角色最新周期变化。

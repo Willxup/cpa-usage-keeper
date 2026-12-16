@@ -21,8 +21,9 @@ func AntigravityUsageGroupForModel(model string) (string, bool) {
 }
 
 var antigravityQuotaHistoryProviderSpec = QuotaHistoryProviderSpec{
-	Provider:    "antigravity",
-	ModelScoped: true,
+	Provider:                "antigravity",
+	SubscriptionPlanOptions: []string{"free", "pro", "ultra-lite", "ultra"},
+	ModelScoped:             true,
 	Windows: []QuotaWindowSpec{
 		{
 			WindowRole: "gemini_5h",
