@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"cpa-usage-keeper/internal/helper"
+	repositorydto "cpa-usage-keeper/internal/repository/dto"
 	"cpa-usage-keeper/internal/service"
 	servicedto "cpa-usage-keeper/internal/service/dto"
 	"cpa-usage-keeper/internal/timeutil"
@@ -166,11 +169,33 @@ type analysisLatencyDiagnostics struct {
 }
 
 type analysisAPIKeyInfo struct {
-	ID    string
-	Label string
+	ID        string
+	Label     string
+	MaskedKey string
+	Alias     string
 }
 
-func registerUsageAnalysisRoute(router gin.IRoutes, usageProvider service.UsageProvider, cpaAPIKeyProvider service.CPAAPIKeyProvider) {
+type SubscriptionQuotaAnalysisProvider interface {
+	GetSubscriptionQuotaAnalysis(context.Context) (repositorydto.SubscriptionQuotaAnalysis, error)
+}
+
+func registerUsageAnalysisRoute(router gin.IRoutes, usageProvider service.UsageProvider, cpaAPIKeyProvider service.CPAAPIKeyProvider, subscriptionQuotaProvider SubscriptionQuotaAnalysisProvider) {
+	router.GET("/usage/analysis/subscription-quotas", func(c *gin.Context) {
+		if subscriptionQuotaProvider == nil {
+			c.JSON(http.StatusOK, repositorydto.SubscriptionQuotaAnalysis{
+				GeneratedAt: timeutil.NormalizeStorageTime(time.Now()), Timezone: time.Local.String(), Items: []repositorydto.SubscriptionQuotaAccount{},
+			})
+			return
+		}
+
+		result, err := subscriptionQuotaProvider.GetSubscriptionQuotaAnalysis(c.Request.Context())
+		if err != nil {
+			writeInternalError(c, "get subscription quota analysis failed", err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	})
+
 	router.GET("/usage/analysis", func(c *gin.Context) {
 		if usageProvider == nil {
 			c.JSON(http.StatusOK, emptyAnalysisResponse())
@@ -317,8 +342,10 @@ func loadCPAAPIKeyInfos(c *gin.Context, provider service.CPAAPIKeyProvider) (map
 	infos := make(map[string]analysisAPIKeyInfo, len(rows))
 	for _, row := range rows {
 		infos[row.APIKey] = analysisAPIKeyInfo{
-			ID:    strconv.FormatInt(row.ID, 10),
-			Label: helper.CPAAPIKeyDisplayName(row),
+			ID:        strconv.FormatInt(row.ID, 10),
+			Label:     helper.CPAAPIKeyDisplayName(row),
+			MaskedKey: helper.CPAAPIKeyMaskedDisplayKey(row),
+			Alias:     strings.TrimSpace(row.KeyAlias),
 		}
 	}
 	return infos, nil

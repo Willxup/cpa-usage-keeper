@@ -23,12 +23,29 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/docker-publish.yml
+    uses: ./.github/workflows/release-docker.yml
 
   binaries:
     needs: ci
     permissions:
       contents: write
-    uses: ./.github/workflows/binary-release.yml
+    uses: ./.github/workflows/release-binaries.yml
     secrets:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+  demo-policy:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-policy.yml
+
+  # Release 已发布后才部署；Demo 失败不会撤销已发布的 Release。
+  demo:
+    needs: [binaries, demo-policy]
+    if: ${{ !cancelled() && needs.demo-policy.outputs.latest == 'true' && !startsWith(github.ref_name, 'v1.') && !startsWith(github.ref_name, 'v0.') }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/demo.yml
+    with:
+      tag: ${{ github.ref_name }}

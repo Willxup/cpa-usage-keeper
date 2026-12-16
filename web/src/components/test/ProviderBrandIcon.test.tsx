@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { ProviderBrandIcon, providerBrandIconKey } from '../ProviderBrandIcon'
 
 describe('ProviderBrandIcon', () => {
-  it.each(['antigravity', 'claude', 'codex', 'codebuddy', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'workbuddy', 'xai', 'zai'])(
+  it.each([
+    'antigravity', 'claude', 'codex', 'codebuddy', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'xai', 'zai',
+    'workbuddy',
+    'qoder',
+    'trae',
+    'doubaowork',
+    'opencode',
+    'opencode-zen-free',
+  ])(
     'renders the shared avatar for %s', (providerType) => {
       expect(providerBrandIconKey(providerType)).toBe(providerType)
       const html = renderToStaticMarkup(<ProviderBrandIcon providerType={providerType} size={30} />)
@@ -25,7 +33,7 @@ describe('ProviderBrandIcon', () => {
     expect(html).toContain(`aria-label="${providerType}"`)
   })
 
-  it.each(['glm', 'chatglm', 'zai', 'z.ai', 'z-ai', 'zhipu'])('uses the Z.ai avatar for %s', (providerType) => {
+  it.each(['glm', 'chatglm', 'zai', 'z.ai', 'z-ai', 'zhipu', 'zcode'])('uses the Z.ai avatar for %s', (providerType) => {
     expect(providerBrandIconKey(` ${providerType.toUpperCase()} `)).toBe('zai')
     expect(renderToStaticMarkup(<ProviderBrandIcon providerType={providerType} size={30} />)).toContain('data-provider-brand-icon="zai"')
   })

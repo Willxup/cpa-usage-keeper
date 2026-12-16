@@ -58,4 +58,7 @@ type UsageEvent struct {
 	CostUSD       *float64  `gorm:"column:cost_usd;type:real"`
 	CostAvailable *bool     `gorm:"column:cost_available;type:boolean"`
 	CreatedAt     time.Time `gorm:"serializer:storageTime"`
+	// 缺失缓存写入分档与上游明确报告零量不同；历史行保持 NULL。
+	CacheCreationShortTokens *int64 `gorm:"column:cache_creation_short_tokens"`
+	CacheCreationLongTokens  *int64 `gorm:"column:cache_creation_long_tokens"`
 }

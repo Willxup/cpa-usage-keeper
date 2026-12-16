@@ -128,7 +128,11 @@ func TestCompletePricingSaveDoesNotRequireModelInCPAList(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed, err := provider.ListPricingModels(context.Background())
-	if err != nil || len(listed.Models) != 1 || listed.Models[0].Model != input.Model || listed.Models[0].BasePrices != input.BasePrices {
+	if err != nil || len(listed.Models) != 1 || listed.Models[0].Model != input.Model {
 		t.Fatalf("saved configuration = %+v, err = %v", listed, err)
+	}
+	prices := listed.Models[0].BasePrices
+	if prices.Input != 3 || prices.Output != 15 || prices.CacheRead != 0.3 || prices.CacheWrite != 3.75 || prices.CacheWriteLong != nil {
+		t.Fatalf("saved prices = %+v", prices)
 	}
 }

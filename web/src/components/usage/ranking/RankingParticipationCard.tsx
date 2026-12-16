@@ -21,13 +21,14 @@ interface Props {
   catalog: CatalogResource;
   refresh: (force?: boolean) => Promise<void>;
   timezone?: string;
+  joinDisabled?: boolean;
   onAuthRequired?: () => void;
 }
 
 type ModalStep = 'modal' | 'withdraw';
 type StepDirection = 'none' | 'forward' | 'backward';
 
-export function RankingParticipationCard({ status, catalog, refresh, timezone, onAuthRequired }: Props) {
+export function RankingParticipationCard({ status, catalog, refresh, timezone, joinDisabled = false, onAuthRequired }: Props) {
   const { t } = useTranslation();
   const [step, setStep] = useState<ModalStep | null>(null);
   const [direction, setDirection] = useState<StepDirection>('none');
@@ -108,6 +109,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
   };
 
   const openJoin = () => {
+    if (joinDisabled) return;
     avatarScrollTopRef.current = 0;
     prevHeightRef.current = 0;
     setDirection('none');
@@ -377,7 +379,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, o
             <span>{t('ranking.pending_oauth')}</span>
           </MainActionButton>
         ) : (
-          <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} onClick={openJoin}>
+          <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} onClick={openJoin} disabled={joinDisabled}>
             {t('ranking.join_action')}
           </MainActionButton>
         )}

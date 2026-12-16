@@ -1,4 +1,4 @@
-name: Validate release branch
+name: Release · Validate tag
 
 on:
   workflow_call:

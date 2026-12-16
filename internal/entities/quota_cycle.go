@@ -22,9 +22,10 @@ type QuotaCycle struct {
 	ResetAtSource   QuotaResetAtSource `gorm:"type:text;not null;check:chk_quota_cycles_reset_source,reset_at_source IN ('absolute','relative')"`
 	WindowStartedAt time.Time          `gorm:"serializer:sortableTime;not null;check:chk_quota_cycles_window_bounds,window_started_at < reset_at"`
 	// ResetAt 是同周期防抖后的稳定边界，而不是每次 observation 的瞬时推算值。
-	ResetAt         time.Time `gorm:"serializer:sortableTime;not null;uniqueIndex:uniq_quota_cycles_identity,priority:5"`
-	FirstObservedAt time.Time `gorm:"serializer:sortableTime;not null;check:chk_quota_cycles_observed_bounds,first_observed_at <= last_observed_at"`
-	LastObservedAt  time.Time `gorm:"serializer:sortableTime;not null"`
+	ResetAt          time.Time `gorm:"serializer:sortableTime;not null;uniqueIndex:uniq_quota_cycles_identity,priority:5"`
+	FirstObservedAt  time.Time `gorm:"serializer:sortableTime;not null;check:chk_quota_cycles_observed_bounds,first_observed_at <= last_observed_at"`
+	LastObservedAt   time.Time `gorm:"serializer:sortableTime;not null"`
+	SubscriptionPlan *string
 	// 以下派生统计列由后台 Reader 池基于热表 usage_events 幂等重算后回写，观测列仍是唯一事实来源。
 	Requests             int64   `gorm:"not null;default:0"`
 	SuccessfulRequests   int64   `gorm:"not null;default:0"`

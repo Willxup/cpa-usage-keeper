@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconGaugeReset } from '@/components/ui/icons'
 import { fetchClaudeResetGrants, fetchUsageQuotaResetCredits } from '@/lib/api'
-import type { ClaudeResetGrantsResponse, UsageQuotaResetCreditsResponse, UsageQuotaResetResponse } from '@/lib/types'
+import type { ClaudeResetGrantsResponse, UsageQuotaResetCredit, UsageQuotaResetCreditsResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 import styles from './CredentialQuota.module.scss'
 import shared from '../CredentialSections.module.scss'
 
@@ -80,7 +80,7 @@ export function QuotaResetAction({
   provider?: 'claude' | 'codex'
   variant?: 'card' | 'list'
   fetchClaudeGrants?: typeof fetchClaudeResetGrants
-  onConfirm: (grantId?: string, organizationId?: string) => Promise<UsageQuotaResetResponse | void>
+  onConfirm: (selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -88,6 +88,8 @@ export function QuotaResetAction({
   const [resetCreditsDetails, setResetCreditsDetails] = useState<UsageQuotaResetCreditsResponse | null>(null)
   const [resetCreditsLoading, setResetCreditsLoading] = useState(false)
   const [resetCreditsFailed, setResetCreditsFailed] = useState(false)
+  const [selectedCodexCreditId, setSelectedCodexCreditId] = useState('')
+  const [codexCreditReload, setCodexCreditReload] = useState(0)
   const [claudeDetails, setClaudeDetails] = useState<ClaudeResetGrantsResponse | null>(null)
   const [selectedClaudeGrantId, setSelectedClaudeGrantId] = useState('')
   const [claudeMessage, setClaudeMessage] = useState('')
@@ -199,7 +201,13 @@ export function QuotaResetAction({
             const details = response as ClaudeResetGrantsResponse
             setClaudeDetails(details)
             setSelectedClaudeGrantId(details.selectedGrantId ?? '')
-          } else setResetCreditsDetails(response as UsageQuotaResetCreditsResponse)
+          } else {
+            const details = response as UsageQuotaResetCreditsResponse
+            const credits = [...details.credits].sort((left, right) => resetCreditExpiryTime(left.expiresAt) - resetCreditExpiryTime(right.expiresAt))
+            setResetCreditsDetails({ ...details, credits })
+            // 首次打开预选最早到期的卡，所选卡失效后由用户重新选择。
+            setSelectedCodexCreditId(codexCreditReload === 0 ? credits.find((credit) => credit.id)?.id ?? '' : '')
+          }
         }
       })
       .catch(() => {
@@ -220,7 +228,7 @@ export function QuotaResetAction({
       window.clearTimeout(timeoutID)
       controller.abort()
     }
-  }, [authIndex, fetchResetCredits, fetchClaudeGrants, open, provider])
+  }, [authIndex, codexCreditReload, fetchResetCredits, fetchClaudeGrants, open, provider])
 
   useEffect(() => {
     if (!open || typeof document === 'undefined') {
@@ -285,23 +293,38 @@ export function QuotaResetAction({
   }
 
   const handleConfirm = async () => {
-    if (provider !== 'claude') {
-      await onConfirm()
-      if (mountedRef.current) closePopover(shouldRestoreFocusAfterConfirm())
-      return
-    }
-    if (submittingRef.current || !selectedClaudeGrantId || !claudeDetails?.organizationId) return
+    if (submittingRef.current || confirmDisabled) return
+    const organizationId = claudeDetails?.organizationId
+    const selection = provider === 'claude' && organizationId
+      ? { grantId: selectedClaudeGrantId, organizationId }
+      : selectedCodexCreditId ? { creditId: selectedCodexCreditId } : undefined
     const actionKey = `${provider}:${authIndex}`
     const isCurrent = () => mountedRef.current && currentActionRef.current === actionKey
     submittingRef.current = true
     setSubmitting(true)
     try {
-      const result = await onConfirm(selectedClaudeGrantId, claudeDetails.organizationId)
+      const result = await onConfirm(selection)
       if (!isCurrent()) return
-      if (result?.code === 'reset' || result?.code === 'already_used') closePopover(shouldRestoreFocusAfterConfirm())
-      else { setClaudeMessage(result?.code ?? 'unknown'); setClaudeDetails(null) }
+      if (provider === 'codex' && result?.code === 'no_credit') {
+        setSelectedCodexCreditId('')
+        setResetCreditsDetails(null)
+        setResetCreditsFailed(false)
+        setResetCreditsLoading(true)
+        setCodexCreditReload((reload) => reload + 1)
+      } else if (provider === 'claude' && result?.code !== 'reset' && result?.code !== 'already_used') {
+        setClaudeMessage(result?.code ?? 'unknown')
+        setClaudeDetails(null)
+      } else {
+        closePopover(shouldRestoreFocusAfterConfirm())
+      }
     } catch {
-      if (isCurrent()) { setClaudeMessage('unknown'); setClaudeDetails(null) }
+      if (!isCurrent()) return
+      if (provider === 'claude') {
+        setClaudeMessage('unknown')
+        setClaudeDetails(null)
+      } else {
+        closePopover(shouldRestoreFocusAfterConfirm())
+      }
     } finally {
       if (isCurrent()) { submittingRef.current = false; setSubmitting(false) }
     }
@@ -319,6 +342,8 @@ export function QuotaResetAction({
     setResetCreditsDetails(null)
     setResetCreditsFailed(false)
     setResetCreditsLoading(true)
+    setSelectedCodexCreditId('')
+    setCodexCreditReload(0)
     setClaudeDetails(null)
     setClaudeMessage('')
     setSelectedClaudeGrantId('')
@@ -336,10 +361,11 @@ export function QuotaResetAction({
   const resetCreditsDetailsIncomplete = resetCreditsDetails !== null && (
     (resetCreditsDetails.availableCount === null && resetCreditsDetails.credits.length === 0)
     || (resetCreditsDetails.availableCount !== null && resetCreditsDetails.availableCount > resetCreditsDetails.credits.length)
+    || resetCreditsDetails.credits.some((credit) => !credit.id)
   )
   const confirmDisabled = loading || submitting || resetCreditsLoading || (provider === 'claude'
     ? resetCreditsFailed || !claudeDetails?.status?.grants.some((grant) => grant.id === selectedClaudeGrantId) || !claudeDetails.organizationId
-    : resetCreditsExplicitlyUnavailable)
+    : resetCreditsExplicitlyUnavailable || (codexCreditReload > 0 && !selectedCodexCreditId))
   const busy = loading || submitting
   const resetTitle = t(provider === 'claude' ? 'usage_stats.claude_reset_title' : 'usage_stats.credentials_quota_reset_title')
 
@@ -369,15 +395,14 @@ export function QuotaResetAction({
             <span>{t(provider === 'claude' ? 'usage_stats.claude_reset_loading' : 'usage_stats.credentials_quota_reset_expiry_loading')}</span>
           </div>
         )}
-        {!resetCreditsLoading && resetCreditsDetails && resetCreditsDetails.credits.length > 0 && (
-          <div className={styles.credentialQuotaResetExpiryList}>
-            {resetCreditsDetails.credits.map((credit, index) => (
-              <div key={credit.id || `${credit.expiresAt}-${index}`} className={styles.credentialQuotaResetExpiryRow}>
-                <span>{t('usage_stats.credentials_quota_reset_expiry_item', { index: index + 1 })}</span>
-                <strong>{formatResetCreditExpiry(credit.expiresAt)}</strong>
-              </div>
-            ))}
-          </div>
+        {!resetCreditsLoading && provider === 'codex' && resetCreditsDetails && resetCreditsDetails.credits.length > 0 && (
+          <CodexResetCreditOptions
+            credits={resetCreditsDetails.credits}
+            selectedId={selectedCodexCreditId}
+            disabled={busy}
+            groupName={`${tooltipId}-credits`}
+            onSelect={(creditId) => { if (!submittingRef.current && !loading) setSelectedCodexCreditId(creditId) }}
+          />
         )}
         {!resetCreditsLoading && provider === 'claude' && (
           <ClaudeResetDetails details={claudeDetails ? { ...claudeDetails, selectedGrantId: selectedClaudeGrantId } : null} failed={resetCreditsFailed} message={claudeMessage} disabled={busy || !!claudeMessage} groupName={`${tooltipId}-grants`} onSelect={(grantId) => { if (!submittingRef.current && !loading) setSelectedClaudeGrantId(grantId) }} />
@@ -387,7 +412,14 @@ export function QuotaResetAction({
         )}
         {!resetCreditsLoading && provider !== 'claude' && (resetCreditsFailed || resetCreditsDetailsIncomplete) && (
           <p className={`${styles.credentialQuotaResetExpiryStatus} ${styles.credentialQuotaResetExpiryWarning}`.trim()}>
-            {t('usage_stats.credentials_quota_reset_expiry_failed')}
+            {codexCreditReload === 0 && !selectedCodexCreditId && !resetCreditsExplicitlyUnavailable
+              ? t('usage_stats.credentials_quota_reset_expiry_fallback')
+              : t('usage_stats.credentials_quota_reset_expiry_failed')}
+          </p>
+        )}
+        {provider === 'codex' && codexCreditReload > 0 && !selectedCodexCreditId && (
+          <p className={`${styles.credentialQuotaResetExpiryStatus} ${styles.credentialQuotaResetExpiryWarning}`.trim()}>
+            {t('usage_stats.credentials_quota_reset_credit_unavailable')}
           </p>
         )}
       </div>
@@ -428,6 +460,49 @@ export function QuotaResetAction({
         </span>
       )}
       {popover ? (typeof document !== 'undefined' ? createPortal(popover, document.body) : popover) : null}
+    </div>
+  )
+}
+
+function CodexResetCreditOptions({ credits, selectedId, disabled, groupName, onSelect }: {
+  credits: UsageQuotaResetCredit[]
+  selectedId: string
+  disabled: boolean
+  groupName: string
+  onSelect: (creditId: string) => void
+}) {
+  const { t } = useTranslation()
+  const groupLabel = credits.some((credit) => credit.id) ? t('usage_stats.credentials_quota_reset_expiry_title') : undefined
+  return (
+    <div
+      role={groupLabel ? 'radiogroup' : undefined}
+      aria-label={groupLabel}
+      className={styles.credentialQuotaResetExpiryList}
+    >
+      {credits.map((credit, index) => {
+        const label = t('usage_stats.credentials_quota_reset_expiry_item', { index: index + 1 })
+        const expiry = formatResetCreditExpiry(credit.expiresAt)
+        if (!credit.id) {
+          return (
+            <div key={`${credit.expiresAt}-${index}`} className={styles.credentialQuotaResetExpiryRow}>
+              <span>{label}</span>
+              <strong>{expiry}</strong>
+            </div>
+          )
+        }
+        const selected = credit.id === selectedId
+        return (
+          <label key={credit.id} className={`${styles.credentialQuotaResetExpiryRow} ${styles.credentialQuotaResetGrant} ${selected ? styles.credentialQuotaResetGrantSelected : ''}`.trim()}>
+            <span className={styles.credentialQuotaResetGrantLine}>
+              <span className={styles.credentialQuotaResetGrantChoice}>
+                <input type="radio" name={groupName} value={credit.id} checked={selected} disabled={disabled} onChange={() => onSelect(credit.id)} />
+                {label}
+              </span>
+              <strong>{expiry}</strong>
+            </span>
+          </label>
+        )
+      })}
     </div>
   )
 }
@@ -479,6 +554,11 @@ const RESET_CREDIT_TIME_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   second: '2-digit',
   hour12: false,
 })
+
+function resetCreditExpiryTime(value: string): number {
+  const expiresAt = Date.parse(value)
+  return Number.isNaN(expiresAt) ? Number.MAX_SAFE_INTEGER : expiresAt
+}
 
 export function formatResetCreditExpiry(value: string): string {
   const date = new Date(value)

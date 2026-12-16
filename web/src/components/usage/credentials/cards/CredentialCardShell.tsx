@@ -35,7 +35,7 @@ export function CredentialCardShell({ identityId, icon, title, badges, status, m
       <div className={styles.credentialCardMetrics} title={metricsTitle} role="group" aria-label={metricsTitle}>{metrics}</div>
       {health}
       {quota && <div className={styles.credentialCardQuota}>{quota}</div>}
-      <div className={styles.credentialCardFooter}>
+      <div className={styles.credentialCardFooter} data-credential-card-footer="">
         {footerLeft}
         <div className={styles.credentialCardActions}>
           {actions}

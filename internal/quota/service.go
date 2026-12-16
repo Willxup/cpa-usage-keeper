@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"cpa-usage-keeper/internal/cpa/dto/pluginquota"
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
 
@@ -364,6 +365,18 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 		}
 		return CheckResponse{}, false, err
 	}
+	subscription := NormalizeSubscription(providerOutput)
+	// 先保存主动查询的套餐，再投递观测，让同次新建周期读到最新套餐。
+	switch request.Source {
+	case RefreshSourceManual, RefreshSourceScheduled, RefreshSourceInspection:
+		if subscription != nil && (subscription.Plan != subscriptionField(identity.SubscriptionPlan) ||
+			subscription.TierID != subscriptionField(identity.SubscriptionTierID) ||
+			subscription.TierName != subscriptionField(identity.SubscriptionTierName)) {
+			if err := repository.UpdateUsageIdentitySubscription(ctx, s.db, identity, subscription.Provider, subscription.Plan, subscription.TierID, subscription.TierName); err != nil {
+				logrus.WithError(err).WithField("auth_index", authIndex).Warn("quota subscription update skipped")
+			}
+		}
+	}
 	// 主动查询以 identity.Type 为权威凭证类型，经注册表提取并投递限额历史观测；优先采用主额度响应到达时刻。
 	if provider := normalizeIdentityType(identity.Type); hasQuotaHistoryProvider(provider) {
 		observedAt := providerOutput.ObservedAt
@@ -383,12 +396,12 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 	response := CheckResponse{
 		ID:           authIndex,
 		Quota:        NormalizeQuotaRows(providerOutput),
-		Subscription: NormalizeSubscription(providerOutput),
+		Subscription: subscription,
 	}
 	if result, ok := providerOutput.Result.(ClaudeResult); ok && result.Usage != nil {
 		response.ClaudeResetGrants = result.Usage.ResetGrants
 	}
-	// 实时结果没有套餐时仅允许回退当前 Identity metadata；现在只有 Codex 具备该来源。
+	// 实时结果没有套餐时回退当前身份保存的套餐。
 	if response.Subscription == nil {
 		response.Subscription = ResolveIdentitySubscription(identity)
 	}
@@ -412,17 +425,25 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 	return response, statsAttached, nil
 }
 
-func (s *Service) resolveQuotaHandler(provider string, identityType string) (string, ProviderHandler, bool) {
-	for _, candidate := range resolveQuotaIdentityTypes(provider, identityType) {
+func (s *Service) resolveQuotaHandlerForIdentity(identity entities.UsageIdentity) (string, ProviderHandler, bool) {
+	if supported := PluginQuotaSupported(identity); supported != nil {
+		if !*supported {
+			return "", nil, false
+		}
+		key := normalizeIdentityType(identity.Type)
+		handler, ok := s.registry.Provider(key)
+		return key, handler, ok
+	}
+	for _, candidate := range resolveQuotaIdentityTypes(identity.Provider, identity.Type) {
+		// provider 别名不能将一个非插件凭证送入插件接口。
+		if pluginquota.ID(candidate) != "" {
+			continue
+		}
 		if handler, ok := s.registry.Provider(candidate); ok {
 			return candidate, handler, true
 		}
 	}
 	return "", nil, false
-}
-
-func (s *Service) resolveQuotaHandlerForIdentity(identity entities.UsageIdentity) (string, ProviderHandler, bool) {
-	return s.resolveQuotaHandler(identity.Provider, identity.Type)
 }
 
 func resolveQuotaIdentityTypes(provider string, identityType string) []string {

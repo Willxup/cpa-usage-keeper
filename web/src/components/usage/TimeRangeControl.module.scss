@@ -156,17 +156,9 @@
 
 .rangePanel {
   --range-slider-accent: #3b82f6;
-  --custom-calendar-range-bg: color-mix(in srgb, var(--primary-color) 18%, transparent);
-  --custom-calendar-selected-bg: var(--primary-active);
-  --custom-calendar-selected-text: var(--primary-contrast, #fff);
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-:global([data-theme='dark']) .rangePanel {
-  --custom-calendar-range-bg: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
-  --custom-calendar-selected-text: var(--bg-primary);
 }
 
 .modeSelector {
@@ -389,8 +381,7 @@
   font-size: 8px;
 }
 
-.customBackButton,
-.customCalendarHeader button {
+.customBackButton {
   display: grid;
   place-items: center;
   width: 27px;
@@ -403,8 +394,7 @@
   cursor: pointer;
 }
 
-.customBackButton:hover,
-.customCalendarHeader button:hover:not(:disabled) {
+.customBackButton:hover {
   color: var(--text-primary);
   border-color: var(--primary-color);
 }
@@ -455,129 +445,6 @@
 .customPickerEndpoint strong,
 .customPickerEndpointActive strong {
   font-size: 9px;
-}
-
-.customCalendar {
-  padding: 9px;
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
-  background: var(--bg-primary);
-}
-
-.customCalendarHeader {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 28px;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.customCalendarHeader strong {
-  color: var(--text-primary);
-  font-size: 10px;
-  text-align: center;
-}
-
-.customCalendarHeader button:disabled {
-  cursor: default;
-  opacity: 0.28;
-}
-
-.customNextMonthButton svg {
-  transform: rotate(180deg);
-}
-
-.customCalendarWeekdays,
-.customCalendarGrid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-
-.customCalendarWeekdays span {
-  display: grid;
-  place-items: center;
-  height: 21px;
-  color: var(--text-secondary);
-  font-size: 8px;
-  font-weight: 700;
-}
-
-.customCalendarGrid > span,
-.customCalendarDay {
-  min-width: 0;
-  height: 29px;
-}
-
-.customCalendarDay {
-  position: relative;
-  border: 0;
-  border-radius: 9px;
-  color: var(--text-primary);
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-  font-size: 9px;
-  font-weight: 700;
-}
-
-.customCalendarDay:hover:not(:disabled) {
-  background: var(--hover-bg);
-}
-
-.customCalendarDayOutsideMonth {
-  color: var(--text-secondary);
-}
-
-.customCalendarDayOutsideMonth > span {
-  opacity: 0.58;
-}
-
-.customCalendarDay:disabled {
-  color: var(--text-secondary);
-  cursor: default;
-  opacity: 0.26;
-}
-
-.customCalendarDayInRange {
-  border-radius: 0;
-  background: var(--custom-calendar-range-bg);
-}
-
-.customCalendarRangeRowStart {
-  border-radius: 9px 0 0 9px;
-}
-
-.customCalendarRangeRowEnd {
-  border-radius: 0 9px 9px 0;
-}
-
-.customCalendarRangeRowStart.customCalendarRangeRowEnd {
-  border-radius: 9px;
-}
-
-.customCalendarDaySelected {
-  z-index: 1;
-  color: var(--custom-calendar-selected-text);
-  background: var(--custom-calendar-range-bg);
-}
-
-.customCalendarDaySelected::before {
-  content: '';
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  border-radius: 9px;
-  background: var(--custom-calendar-selected-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 14%, transparent);
-  pointer-events: none;
-}
-
-.customCalendarDayOutsideMonth.customCalendarDaySelected > span {
-  opacity: 1;
-}
-
-.customCalendarDay > span {
-  position: relative;
-  z-index: 1;
 }
 
 .customHourColumns {
@@ -1122,11 +989,6 @@
 
   .customEndpointCard strong {
     font-size: 11px;
-  }
-
-  .customCalendarGrid > span,
-  .customCalendarDay {
-    height: 34px;
   }
 
   .customHourList {

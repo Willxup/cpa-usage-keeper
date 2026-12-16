@@ -29,7 +29,7 @@ func TestUsageSessionIndexesFreshAndUpgrade(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if err := db.Exec("DELETE FROM schema_migrations WHERE version = ?", "20261205_usage_session_indexes").Error; err != nil {
+				if err := db.Exec("DELETE FROM schema_migrations WHERE version = ?", "20261216_usage_session_indexes").Error; err != nil {
 					t.Fatal(err)
 				}
 				if err := migration.Run(db); err != nil {

@@ -62,7 +62,7 @@ func LoadUsageCostRecalculationPage(ctx context.Context, reader *gorm.DB, scope 
 	// 重算仍需逐事件读取全部计价字段，不能用汇总桶的六维投影代替原始维度。
 	var scanned []entities.UsageEvent
 	if err := reader.Clauses(dbresolver.Read).WithContext(ctx).Model(&entities.UsageEvent{}).
-		Select(entities.UsageAggregationEventProjectionColumns).
+		Select(entities.UsageAggregationEventProjectionColumns+", cache_creation_short_tokens, cache_creation_long_tokens").
 		Where("id > ? AND id <= ?", afterID, scope.MaxEventID).
 		Order("id ASC").Limit(usageCostRecalculationPageSize).Find(&scanned).Error; err != nil {
 		return nil, 0, false, fmt.Errorf("load usage cost recalculation page: %w", err)

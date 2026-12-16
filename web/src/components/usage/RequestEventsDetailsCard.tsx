@@ -20,6 +20,7 @@ import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBr
 import { modelProvider } from '@/components/usage/models/modelCatalogUtils';
 import { Select } from '@/components/ui/Select';
 import {
+  IconArrowUpFromLine,
   IconCheck,
   IconCopy,
   IconChevronDown,
@@ -324,6 +325,7 @@ export interface RequestEventsDetailsCardProps {
   autoLoadMore?: boolean;
   reading?: boolean;
   restoring?: boolean;
+  scrollResetVersion?: number;
   onTablePositionChange?: (atTop: boolean) => void;
   onStartReading?: () => void;
   onReturnToTop?: () => void;
@@ -335,7 +337,9 @@ export interface RequestEventsDetailsCardProps {
   onLoadMore?: () => void;
   onSourceFilterChange: (source: string) => void;
   onResultFilterChange: (result: string) => void;
+  onImportOpen?: () => void;
   onExport?: (format: RequestEventExportFormat) => void;
+  importExportDisabled?: boolean;
   onVisibleColumnIdsChange?: (columnIds: RequestEventColumnId[]) => void;
   onColumnOrderChange?: (columnIds: RequestEventColumnId[]) => void;
   requestLogAccessEnabled?: boolean;
@@ -725,6 +729,7 @@ export function RequestEventsDetailsCard({
   autoLoadMore = true,
   reading = false,
   restoring = false,
+  scrollResetVersion,
   onTablePositionChange,
   onStartReading,
   onReturnToTop,
@@ -736,7 +741,9 @@ export function RequestEventsDetailsCard({
   onSourceFilterChange,
   onLoadMore,
   onResultFilterChange,
+  onImportOpen,
   onExport,
+  importExportDisabled = false,
   onVisibleColumnIdsChange,
   onColumnOrderChange,
   requestLogAccessEnabled = false,
@@ -759,6 +766,12 @@ export function RequestEventsDetailsCard({
   } = usePortalTooltip();
   const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
   const [columnSettingsSession, setColumnSettingsSession] = useState(0);
+  const prevScrollResetVersionRef = useRef(scrollResetVersion);
+  useLayoutEffect(() => {
+    if (scrollResetVersion === prevScrollResetVersionRef.current) return;
+    prevScrollResetVersionRef.current = scrollResetVersion;
+    onTablePositionChange?.(true);
+  }, [onTablePositionChange, scrollResetVersion]);
   const latencyHint = t('usage_stats.latency_unit_hint', {
     field: LATENCY_SOURCE_FIELD,
     unit: t('usage_stats.duration_unit_ms'),
@@ -1359,12 +1372,24 @@ export function RequestEventsDetailsCard({
               <IconSettings size={12} aria-hidden="true" />
               <span>{t('usage_stats.request_events_columns')}</span>
             </MainActionButton>
+            {onImportOpen && (
+              <MainActionButton
+                type="button"
+                data-request-events-import-trigger="true"
+                aria-label={t('usage_stats.import')}
+                disabled={importExportDisabled}
+                onClick={onImportOpen}
+              >
+                <IconArrowUpFromLine size={12} aria-hidden="true" />
+                <span>{t('usage_stats.import')}</span>
+              </MainActionButton>
+            )}
             <RequestEventsExportMenu
               label={t('usage_stats.export')}
               csvLabel={t('usage_stats.export_csv')}
               jsonLabel={t('usage_stats.export_json')}
               exportingFormat={exportingFormat}
-              onExport={onExport}
+              onExport={importExportDisabled ? undefined : onExport}
             />
           </div>
         }
@@ -1446,6 +1471,7 @@ export function RequestEventsDetailsCard({
           />
         ) : (
           <RequestEventsViewport
+            key={scrollResetVersion ?? 0}
             rows={rows}
             columns={visibleColumns}
             totalCount={totalCount}

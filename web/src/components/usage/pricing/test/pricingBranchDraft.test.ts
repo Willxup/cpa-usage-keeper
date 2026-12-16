@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { PricingBasePrices, PricingPriceBranch } from '@/lib/types'
+import type { PricingPriceBranch } from '@/lib/types'
+import type { RequiredPriceKey } from '../pricingBranchDraft'
 import {
   findPricingBranchConflicts,
   makePricingBranchDraft,
@@ -7,7 +8,7 @@ import {
   type PricingBranchDraft,
 } from '../pricingBranchDraft'
 
-const defaultPrices: Record<keyof PricingBasePrices, string> = {
+const defaultPrices: Record<RequiredPriceKey, string> = {
   input: '0', output: '2.5', cache_read: '0.25', cache_write: '1',
 }
 
@@ -17,7 +18,7 @@ const makeDraft = (id: string): PricingBranchDraft => ({
 })
 
 const validBranch = (draft: PricingBranchDraft, others: PricingBranchDraft[] = []): PricingPriceBranch => {
-  const result = validatePricingBranchDraft(draft, others)
+  const result = validatePricingBranchDraft(draft, others, true)
   expect(result.errors).toEqual({})
   expect(result.branch).not.toBeNull()
   return result.branch!
@@ -27,7 +28,7 @@ describe('pricingBranchDraft', () => {
   it('rejects a condition that replaces the default price for every request', () => {
     const draft = makeDraft('all');
     draft.context.type = 'all'; draft.period.type = 'all';
-    const result = validatePricingBranchDraft(draft, []);
+    const result = validatePricingBranchDraft(draft, [], true);
     expect(result.branch).toBeNull();
     expect(result.errors).toMatchObject({ context: 'default_conflict', period: 'default_conflict' });
   });
@@ -64,7 +65,7 @@ describe('pricingBranchDraft', () => {
     const all = makeDraft('all')
     expect(findPricingBranchConflicts([validBranch(weekday), validBranch(all)])).toHaveLength(1)
     weekday.period = { type: 'window', start: '20:00', end: '08:00' }
-    expect(validatePricingBranchDraft(weekday, []).errors).toEqual({ 'period.end': 'cross_day' })
+    expect(validatePricingBranchDraft(weekday, [], true).errors).toEqual({ 'period.end': 'cross_day' })
     weekday.period.end = '20:01'
     expect(validBranch(weekday).period).toEqual({ type: 'window', start: '20:00', end: '20:01' })
   })
@@ -85,13 +86,13 @@ describe('pricingBranchDraft', () => {
     lte.context.threshold = '9007199254740990'
     expect(findPricingBranchConflicts([validBranch(lte), validBranch(gt)])).toEqual([])
     gt.context.threshold = '9007199254740991'
-    expect(validatePricingBranchDraft(gt, []).errors).toEqual({ 'context.threshold': 'invalid' })
+    expect(validatePricingBranchDraft(gt, [], true).errors).toEqual({ 'context.threshold': 'invalid' })
     range.context = { type: 'range', threshold: '', min: '20', max: '10' }
-    expect(validatePricingBranchDraft(range, []).errors).toEqual({ 'context.min': 'invalid' })
+    expect(validatePricingBranchDraft(range, [], true).errors).toEqual({ 'context.min': 'invalid' })
     range.context.min = '-1'
-    expect(validatePricingBranchDraft(range, []).errors['context.min']).toBe('invalid')
+    expect(validatePricingBranchDraft(range, [], true).errors['context.min']).toBe('invalid')
     range.context = { type: 'range', threshold: '', min: '0', max: '9007199254740992' }
-    expect(validatePricingBranchDraft(range, []).errors['context.max']).toBe('invalid')
+    expect(validatePricingBranchDraft(range, [], true).errors['context.max']).toBe('invalid')
   })
 
   it('splits cross-midnight windows and treats the end minute as excluded', () => {
@@ -110,9 +111,9 @@ describe('pricingBranchDraft', () => {
     afterMidnight.period = { type: 'window', start: '00:00', end: '01:00' }
     expect(findPricingBranchConflicts([validBranch(untilMidnight), validBranch(afterMidnight)])).toEqual([])
     morning.period = { type: 'window', start: '08:00', end: '08:00' }
-    expect(validatePricingBranchDraft(morning, []).errors['period.end']).toBe('invalid')
+    expect(validatePricingBranchDraft(morning, [], true).errors['period.end']).toBe('invalid')
     morning.period.end = '24:00'
-    expect(validatePricingBranchDraft(morning, []).errors['period.end']).toBe('invalid')
+    expect(validatePricingBranchDraft(morning, [], true).errors['period.end']).toBe('invalid')
   })
 
   it('reports a conflict only when both context and daily period intersect', () => {
@@ -122,15 +123,15 @@ describe('pricingBranchDraft', () => {
     const second = makeDraft('second')
     second.context = { type: 'gt', threshold: '19', min: '', max: '' }
     second.period = { type: 'window', start: '01:00', end: '03:00' }
-    expect(validatePricingBranchDraft(second, [first])).toMatchObject({
+    expect(validatePricingBranchDraft(second, [first], true)).toMatchObject({
       branch: null, errors: { context: 'conflict', period: 'conflict' },
       conflictBranchIds: ['second', 'first'],
     })
     second.period = { type: 'window', start: '02:00', end: '03:00' }
-    expect(validatePricingBranchDraft(second, [first]).errors).toEqual({})
+    expect(validatePricingBranchDraft(second, [first], true).errors).toEqual({})
     second.period = { type: 'all', start: '', end: '' }
     second.context.threshold = '20'
-    expect(validatePricingBranchDraft(second, [first]).errors).toEqual({})
+    expect(validatePricingBranchDraft(second, [first], true).errors).toEqual({})
   })
 
   it('requires four finite non-negative prices and keeps zero without imposing a maximum fee formula', () => {
@@ -141,7 +142,7 @@ describe('pricingBranchDraft', () => {
     draft.prices.output = '-1'
     draft.prices.cache_read = 'Infinity'
     draft.prices.cache_write = 'NaN'
-    expect(validatePricingBranchDraft(draft, []).errors).toMatchObject({
+    expect(validatePricingBranchDraft(draft, [], true).errors).toMatchObject({
       'prices.input': 'required', 'prices.output': 'invalid',
       'prices.cache_read': 'invalid', 'prices.cache_write': 'invalid',
     })
@@ -149,16 +150,33 @@ describe('pricingBranchDraft', () => {
     expect(validBranch(draft).prices.input).toBe(1e300)
   })
 
+  it('validates long cache price by tiered toggle while preserving valid values and the original draft', () => {
+    const draft = makeDraft('tiered')
+    draft.prices.cache_write_long = '-1'
+    const disabled = validatePricingBranchDraft(draft, [], false)
+    expect(disabled.errors).toEqual({})
+    expect(disabled.branch?.prices).not.toHaveProperty('cache_write_long')
+    expect(draft.prices.cache_write_long).toBe('-1')
+    expect(validatePricingBranchDraft(draft, [], true).errors).toMatchObject({ 'prices.cache_write_long': 'invalid' })
+    for (const [raw, expected] of [['', null], ['0', 0], ['6.25', 6.25]] as const) {
+      draft.prices.cache_write_long = raw
+      expect(validatePricingBranchDraft(draft, [], false).branch?.prices.cache_write_long).toBe(expected)
+      expect(validatePricingBranchDraft(draft, [], true).branch?.prices.cache_write_long).toBe(expected)
+    }
+    delete draft.prices.cache_write_long
+    expect(validatePricingBranchDraft(draft, [], false).branch?.prices).not.toHaveProperty('cache_write_long')
+  })
+
   it('requires a unique ID and name but does not restrict condition values in this helper', () => {
     const first = makeDraft('same')
     const second = makeDraft('same')
     second.name = ' '
-    expect(validatePricingBranchDraft(second, [first]).errors).toMatchObject({ id: 'duplicate', name: 'required' })
+    expect(validatePricingBranchDraft(second, [first], true).errors).toMatchObject({ id: 'duplicate', name: 'required' })
     second.id = 'different'
     second.name = ' another '
     expect(validBranch(second).name).toBe('another')
     const empty = makeDraft('')
-    expect(validatePricingBranchDraft(empty, []).errors.id).toBe('required')
+    expect(validatePricingBranchDraft(empty, [], true).errors.id).toBe('required')
   })
 
   it('allows restricted prices with a default fallback but rejects overlapping branches', () => {

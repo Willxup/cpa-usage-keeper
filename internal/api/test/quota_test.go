@@ -345,17 +345,20 @@ func TestQuotaDoesNotExposeProviderSpecificEndpoints(t *testing.T) {
 	}
 }
 
-func TestQuotaResetReturnsResetResponse(t *testing.T) {
+func TestQuotaResetForwardsSelectedCreditAndReturnsResetResponse(t *testing.T) {
 	provider := &quotaProviderStub{resetResponse: quota.ResetResponse{AuthIndex: "codex-auth", Code: "reset", WindowsReset: 2}}
 	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{Quota: provider})
 
-	resp := serveCredentialMutation(router, http.MethodPost, "/api/v1/quota/reset", `{"auth_index":"codex-auth"}`)
+	resp := serveCredentialMutation(router, http.MethodPost, "/api/v1/quota/reset", `{"auth_index":"codex-auth","credit_id":"chosen-credit"}`)
 
 	if resp.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d body=%s", resp.Code, resp.Body.String())
 	}
 	if provider.resetRequest.AuthIndex != "codex-auth" {
 		t.Fatalf("expected reset request auth_index codex-auth, got %+v", provider.resetRequest)
+	}
+	if provider.resetRequest.CreditID == nil || *provider.resetRequest.CreditID != "chosen-credit" {
+		t.Fatalf("expected reset request to carry the selected credit, got %+v", provider.resetRequest)
 	}
 	body := resp.Body.String()
 	if !strings.Contains(body, `"authIndex":"codex-auth"`) || !strings.Contains(body, `"code":"reset"`) || !strings.Contains(body, `"windowsReset":2`) {

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ApiError, fetchPricingRecalculationOptions } from '@/lib/api'
 import type { ModelPricingConfig, PricingRecalculationOptions, PricingRecalculationTask, StartPricingRecalculationResponse } from '@/lib/types'
 import { buildPricingRecalculationHours } from './pricingRecalculationHours'
+import { cacheWriteTierDuration, cacheWriteTierLabels } from './cacheWriteTier'
 import { PricingRuleCounts } from './PricingRuleCounts'
 import styles from './PricingRecalculationModal.module.scss'
 
@@ -46,10 +47,18 @@ function taskRangeHasDifferentOffsets(start: string, end: string): boolean {
 function SavedModelPricingPreview({ model }: { model: ModelPricingConfig }) {
   const { t } = useTranslation()
   const keys = ['input', 'output', 'cache_read', 'cache_write'] as const
+  const tiered = Boolean(model.cache_write_default_tier)
+  const labels = cacheWriteTierLabels(model.pricing_style)
   return <article className={styles.model}>
     <strong>{model.model}</strong>
     <div className={styles.modelPrices}>
-      {keys.map((key) => <span key={key}>{t(`usage_stats.pricing_settings_${key}`)}: ${model.base_prices[key]}</span>)}
+      {keys.map((key) => <span key={key}>{key === 'cache_write' && tiered
+        ? t('usage_stats.pricing_settings_cache_write_tiered', { duration: labels.short })
+        : t(`usage_stats.pricing_settings_${key}`)}: ${model.base_prices[key]}</span>)}
+      {tiered && model.cache_write_default_tier ? <>
+        <span>{t('usage_stats.pricing_settings_cache_write_tiered', { duration: labels.long })}: {model.base_prices.cache_write_long == null ? '—' : `$${model.base_prices.cache_write_long}`}</span>
+        <span>{t('usage_stats.pricing_settings_cache_write_default_tier')}: {cacheWriteTierDuration(model.pricing_style, model.cache_write_default_tier)}</span>
+      </> : null}
       <span>{t('usage_stats.pricing_settings_model_multiplier')}: ×{model.model_multiplier}</span>
       <PricingRuleCounts branches={model.branches.length} conditions={model.conditional_multipliers.length} />
     </div>

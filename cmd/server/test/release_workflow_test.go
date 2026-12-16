@@ -26,7 +26,7 @@ type releaseWorkflow struct {
 }
 
 func TestReleaseDownloadsOnlyCurrentBinaryPackages(t *testing.T) {
-	workflow := readReleaseWorkflow(t, "binary-release.yml")
+	workflow := readReleaseWorkflow(t, "release-binaries.yml")
 	const tag = "v1.15.12"
 	for _, jobID := range []string{"publish-release", "update-homebrew-tap"} {
 		t.Run(jobID, func(t *testing.T) {
@@ -115,7 +115,7 @@ func TestReleasePublishersWaitForOneFullCI(t *testing.T) {
 	if ci := workflow.Jobs["ci"]; ciCalls != 1 || ci.Uses != "./.github/workflows/ci.yml" || ci.With["full"] != true {
 		t.Fatal("release must run exactly one complete CI matrix")
 	}
-	for _, name := range []string{"docker-publish.yml", "binary-release.yml"} {
+	for _, name := range []string{"release-docker.yml", "release-binaries.yml"} {
 		publisher := readReleaseWorkflow(t, name)
 		if _, callable := publisher.On["workflow_call"]; !callable || len(publisher.On) != 1 {
 			t.Errorf("%s has a trigger that can bypass release CI", name)

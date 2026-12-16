@@ -33,6 +33,17 @@ describe('DashboardHeader actions', () => {
     expect(container.querySelector('[role="menu"]')).toBeNull();
   });
 
+  it('retains the disabled CPA label without a navigable target or keyboard tab stop', async () => {
+    await act(async () => root.render(<DashboardHeader backToCPA="https://cpa.example.test" backToCPADisabled onLogout={vi.fn()} />));
+    const link = container.querySelector<HTMLAnchorElement>('[role="link"]')!;
+    expect(link.textContent).toContain('usage_stats.back_to_cpa');
+    expect(link.getAttribute('aria-disabled')).toBe('true');
+    expect(link.hasAttribute('href')).toBe(false);
+    expect(link.tabIndex).toBe(-1);
+    await act(async () => { link.click(); link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(link.hasAttribute('href')).toBe(false);
+  });
+
   it('keeps the viewer identity readable in the menu without exposing administrator actions', async () => {
     const identity = 'Research workspace · masked key 1234';
     await act(async () => root.render(<DashboardHeader identity={identity} onLogout={vi.fn()} />));

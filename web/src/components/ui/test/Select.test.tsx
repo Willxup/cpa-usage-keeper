@@ -99,7 +99,7 @@ it.each([false, true])('does not interrupt pointer scrolling with automatic opti
       value="0" options={Array.from({ length: 12 }, (_, index) => ({ value: String(index), label: `Model ${index}` }))}
       onChange={vi.fn()} search={searchable ? { placeholder: 'Model', noResultsText: 'No models' } : undefined}
     />));
-    const trigger = container.querySelector<HTMLInputElement | HTMLButtonElement>(searchable ? 'input' : 'button')!;
+    const trigger = container.querySelector<HTMLButtonElement>('button')!;
     await act(async () => trigger.click());
     const options = document.querySelectorAll<HTMLButtonElement>('[role="option"]');
     const viewport = document.querySelector<HTMLElement>('[data-menu-scroll-viewport]')!;
@@ -135,7 +135,7 @@ it('opens touch search as a choice list and only focuses text input when request
     await act(async () => root.render(<Select value="a" ariaLabel="Model"
       options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]}
       search={{ placeholder: 'Search models', noResultsText: 'No models' }} onChange={onChange} />));
-    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Model"]')!;
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Model: Alpha"]')!;
     expect(trigger).not.toBeNull();
     vi.spyOn(trigger.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 400, 170, 40));
     await act(async () => trigger.click());
@@ -246,7 +246,7 @@ it('closes the nested list before the settings dialog on Escape', async () => {
         <Select value="mon" options={[{ value: 'mon', label: 'Monday' }]} onChange={vi.fn()} ariaLabel="Weekday" />
       </Modal>
     ));
-    const trigger = document.querySelector<HTMLButtonElement>('[aria-label="Weekday"]')!;
+    const trigger = document.querySelector<HTMLButtonElement>('[aria-label="Weekday: Monday"]')!;
     await act(async () => trigger.click());
     expect(document.querySelector('[role="listbox"]')).not.toBeNull();
     await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
@@ -356,15 +356,24 @@ describe('Select pill geometry, sizes, and variants', () => {
           search={{ placeholder: 'Find', noResultsText: 'None' }}
         />,
       ));
-      const combobox = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-      const closedClassName = combobox.className;
+      const searchTrigger = container.querySelector<HTMLButtonElement>('button')!;
+      const closedClassName = searchTrigger.className;
       expect(closedClassName).toContain(styles.sizeLg);
       expect(closedClassName).toContain(styles.variantGhost);
-      expect(closedClassName).toContain(styles.searchInput);
       expect(closedClassName).toContain('nav-trigger');
-      await act(async () => combobox.click());
-      expect(combobox.getAttribute('aria-expanded')).toBe('true');
-      expect(combobox.className).toBe(closedClassName);
+      await act(async () => searchTrigger.click());
+      expect(searchTrigger.getAttribute('aria-expanded')).toBe('true');
+      expect(searchTrigger.className).toBe(closedClassName);
+      expect(searchTrigger.textContent).toContain('Alpha');
+      const popoverSearch = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      expect(popoverSearch.className).toContain(styles.popoverSearchInput);
+      expect(popoverSearch.className).not.toContain(styles.sizeLg);
+      expect(popoverSearch.className).not.toContain(styles.variantGhost);
+      expect(popoverSearch.className).not.toContain('nav-trigger');
+      expect(document.activeElement).toBe(popoverSearch);
+      await act(async () => searchTrigger.click());
+      expect(searchTrigger.getAttribute('aria-expanded')).toBe('false');
+      expect(document.querySelector('[role="listbox"]')).toBeNull();
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -431,6 +440,7 @@ describe('Select pill geometry, sizes, and variants', () => {
       const standardListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
       expect(standardListbox.getAttribute('aria-labelledby')).toBe('field-heading');
       expect(standardListbox.getAttribute('aria-label')).toBeNull();
+      await act(async () => container.querySelector('button')!.click());
 
       await act(async () => root.render(
         <div>
@@ -444,14 +454,14 @@ describe('Select pill geometry, sizes, and variants', () => {
           />
         </div>,
       ));
-      await act(async () => container.querySelector<HTMLInputElement>('input[role="combobox"]')!.click());
+      await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
       const searchListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
       expect(searchListbox.getAttribute('aria-labelledby')).toBe('search-heading');
 
       await act(async () => root.render(
         <Select
-          value="a"
-          options={[{ value: 'a', label: 'Alpha' }]}
+          value="10"
+          options={[{ value: '10', label: '10' }]}
           onChange={vi.fn()}
           ariaLabel="Rows per page: 10"
           ariaLabelledBy="ignored-heading"
@@ -461,6 +471,143 @@ describe('Select pill geometry, sizes, and variants', () => {
       const explicitListbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
       expect(explicitListbox.getAttribute('aria-label')).toBe('Rows per page: 10');
       expect(explicitListbox.getAttribute('aria-labelledby')).toBeNull();
+      // 已包含当前值的显式 ariaLabel 不应重复拼接。
+      expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('Rows per page: 10');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('does not falsely highlight the first unselected option on pointer open and shows a checkmark on the active option', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <Select
+          value=""
+          placeholder="Choose one"
+          emptyText="Nothing here"
+          options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]}
+          onChange={vi.fn()}
+        />,
+      ));
+      const trigger = container.querySelector<HTMLButtonElement>('button')!;
+      await act(async () => trigger.click());
+      const options = document.querySelectorAll<HTMLButtonElement>('[role="option"]');
+      expect(options[0].className).not.toContain(styles.optionHighlighted);
+      expect(trigger.getAttribute('aria-activedescendant')).toBeNull();
+      expect(document.querySelector(`.${styles.optionCheck}`)).toBeNull();
+
+      // 键盘打开时应立即高亮首项。
+      await act(async () => trigger.click());
+      await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+      expect(document.querySelectorAll<HTMLButtonElement>('[role="option"]')[0].className).toContain(styles.optionHighlighted);
+
+      // 选中项展示对勾图标，空选项列表展示 emptyText。
+      await act(async () => root.render(
+        <Select
+          value="b"
+          placeholder="Choose one"
+          emptyText="Nothing here"
+          options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]}
+          onChange={vi.fn()}
+        />,
+      ));
+      const updatedOptions = document.querySelectorAll<HTMLButtonElement>('[role="option"]');
+      expect(updatedOptions[0].querySelector(`.${styles.optionCheck}`)).toBeNull();
+      expect(updatedOptions[1].querySelector(`.${styles.optionCheck} svg`)).not.toBeNull();
+
+      await act(async () => root.render(
+        <Select value="" placeholder="Choose one" emptyText="Nothing here" options={[]} onChange={vi.fn()} />,
+      ));
+      expect(document.querySelector('[role="status"]')?.textContent).toBe('Nothing here');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('highlights the current value on pointer open so Enter confirms it', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const onChange = vi.fn();
+    try {
+      await act(async () => root.render(
+        <Select
+          value="b"
+          options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }, { value: 'c', label: 'Gamma' }]}
+          onChange={onChange}
+        />,
+      ));
+      const trigger = container.querySelector<HTMLButtonElement>('button')!;
+      await act(async () => trigger.click());
+      const options = document.querySelectorAll<HTMLButtonElement>('[role="option"]');
+      expect(trigger.getAttribute('aria-activedescendant')).toBe(options[1].id);
+
+      await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+      expect(onChange).toHaveBeenCalledWith('b');
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(document.querySelector('[role="listbox"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('closes only the dropdown on modal overlay click or Escape from popover search before closing the parent Modal', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const close = vi.fn();
+    try {
+      await act(async () => root.render(
+        <Modal open title="Import" onClose={close}>
+          <Select
+            value="a"
+            ariaLabel="Credential"
+            options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]}
+            search={{ placeholder: 'Search credentials', noResultsText: 'None' }}
+            onChange={vi.fn()}
+          />
+        </Modal>,
+      ));
+      const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Credential: Alpha"]')!;
+      const overlay = document.querySelector<HTMLElement>('.modal-overlay')!;
+
+      // 第一次点遮罩（pointerdown + mousedown）只收起下拉菜单、不关闭弹窗，且把焦点归还触发按钮；
+      // 同时验证 Modal 初始聚焦定时器不会抢走弹层搜索框焦点。
+      await act(async () => {
+        trigger.click();
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+      });
+      expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+      expect(document.activeElement).toBe(document.querySelector('input[role="combobox"]'));
+      await act(async () => {
+        overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+        overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+      expect(document.querySelector('[role="listbox"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      expect(close).not.toHaveBeenCalled();
+
+      // 搜索框聚焦时按 Esc 只收起下拉并把焦点归还给触发按钮。
+      await act(async () => trigger.click());
+      const searchInput = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+      expect(document.activeElement).toBe(searchInput);
+      await act(async () => searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+      expect(document.querySelector('[role="listbox"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      expect(close).not.toHaveBeenCalled();
+
+      // 下拉已关闭后，再次点遮罩正常关闭父弹窗。
+      await act(async () => {
+        overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+        overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+      expect(close).toHaveBeenCalledOnce();
     } finally {
       await act(async () => root.unmount());
       container.remove();

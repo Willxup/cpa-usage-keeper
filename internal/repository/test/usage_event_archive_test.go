@@ -71,6 +71,7 @@ func TestArchiveExpiredUsageEventsPreservesOriginalRowAndHotSequence(t *testing.
 	isNativeKey := false
 	accessProvider := "plugin:archive:auth"
 	ttft := int64(321)
+	cacheShort, cacheLong := int64(0), int64(2)
 	costUSD := 1.2345
 	costAvailable := true
 	zeroCost := 0.0
@@ -82,6 +83,7 @@ func TestArchiveExpiredUsageEventsPreservesOriginalRowAndHotSequence(t *testing.
 			ServiceTier: "auto", EffectiveServiceTier: "priority", ResponseServiceTier: "default", ExecutorType: "codex", Timestamp: now.AddDate(0, 0, -91),
 			Source: "auth-a", AuthIndex: "auth-a", Failed: true, StatusCode: &statusCode, Generate: &generate, Stream: &stream, LatencyMS: 999, TTFTMS: &ttft,
 			InputTokens: 10, OutputTokens: 20, ReasoningTokens: 5, CachedTokens: 4, CacheReadTokens: 3, CacheCreationTokens: 2, TotalTokens: 35,
+			CacheCreationShortTokens: &cacheShort, CacheCreationLongTokens: &cacheLong,
 			CostUSD: &costUSD, CostAvailable: &costAvailable,
 			ExecutionID: &executionID, TraceID: &traceID, NodeKind: &nodeKind, IsFork: &isFork, IsCompaction: &isCompaction,
 			IsNativeKey: &isNativeKey, AccessProvider: &accessProvider,
@@ -117,6 +119,9 @@ func TestArchiveExpiredUsageEventsPreservesOriginalRowAndHotSequence(t *testing.
 	var unavailableArchive entities.UsageEventArchive
 	if err := db.Where("event_key = ?", "unavailable-zero").Take(&unavailableArchive).Error; err != nil {
 		t.Fatalf("load unavailable archived event: %v", err)
+	}
+	if unavailableArchive.CacheCreationShortTokens != nil || unavailableArchive.CacheCreationLongTokens != nil {
+		t.Fatalf("archive changed unknown TTL tokens: %+v", unavailableArchive)
 	}
 	if unavailableArchive.CostUSD == nil || *unavailableArchive.CostUSD != 0 || unavailableArchive.CostAvailable == nil || *unavailableArchive.CostAvailable {
 		t.Fatalf("archive lost explicit zero/unavailable cost: %+v", unavailableArchive)

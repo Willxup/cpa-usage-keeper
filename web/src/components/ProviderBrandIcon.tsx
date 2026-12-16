@@ -1,50 +1,57 @@
 import antigravityIcon from '@/assets/icons/antigravity.svg'
 import cdpaIcon from '@/assets/icons/cdpa.svg'
 import claudeIcon from '@/assets/icons/claude.svg'
+import clineIcon from '@/assets/icons/cline.svg'
+import codeBuddyIcon from '@/assets/icons/codebuddy.svg'
 import codexIcon from '@/assets/icons/codex.svg'
 import deepseekIcon from '@/assets/icons/deepseek.svg'
 import devinIcon from '@/assets/icons/devin.svg'
+import doubaoIcon from '@/assets/icons/doubao-color.svg'
 import geminiIcon from '@/assets/icons/gemini.svg'
+import githubCopilotIcon from '@/assets/icons/githubcopilot.svg'
 import grokIcon from '@/assets/icons/grok.svg'
 import kimiIcon from '@/assets/icons/kimi.svg'
 import metaIcon from '@/assets/icons/meta.svg'
 import museIcon from '@/assets/icons/muse.svg'
+import openCodeIcon from '@/assets/icons/opencode.svg'
 import openaiIcon from '@/assets/icons/openai.svg'
-import qwenIcon from '@/assets/icons/qwen.svg'
-import vertexIcon from '@/assets/icons/vertex.svg'
-import zaiIcon from '@/assets/icons/zai.svg'
-import clineIcon from '@/assets/icons/cline.svg'
-import codeBuddyIcon from '@/assets/icons/codebuddy.svg'
-import githubCopilotIcon from '@/assets/icons/githubcopilot.svg'
-import opencodeIcon from '@/assets/icons/opencode.svg'
 import piIcon from '@/assets/icons/pi.svg'
+import qoderIcon from '@/assets/icons/qoder-color.svg'
+import qwenIcon from '@/assets/icons/qwen.svg'
 import rooCodeIcon from '@/assets/icons/roocode.svg'
-import workBuddyIcon from '@/assets/icons/workbuddy.svg'
+import traeIcon from '@/assets/icons/trae-color.svg'
+import vertexIcon from '@/assets/icons/vertex.svg'
+import workbuddyIcon from '@/assets/icons/workbuddy.svg'
+import zaiIcon from '@/assets/icons/zai.svg'
 import styles from './ProviderBrandIcon.module.scss'
 
 export const PROVIDER_BRAND_ICON_KEYS = [
   'antigravity',
   'cdpa',
   'claude',
+  'cline',
+  'codebuddy',
   'codex',
   'deepseek',
   'devin',
+  'doubaowork',
   'gemini',
+  'githubcopilot',
   'kimi',
   'meta',
   'muse',
+  'opencode',
+  'opencode-zen-free',
   'openai',
+  'pi',
+  'qoder',
   'qwen',
+  'roocode',
+  'trae',
   'vertex',
+  'workbuddy',
   'xai',
   'zai',
-  'cline',
-  'codebuddy',
-  'githubcopilot',
-  'opencode',
-  'pi',
-  'roocode',
-  'workbuddy',
 ] as const
 
 export type ProviderBrandIconKey = typeof PROVIDER_BRAND_ICON_KEYS[number]
@@ -61,35 +68,40 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   antigravity: 'antigravity',
   cdpa: 'cdpa',
   claude: 'claude',
+  cline: 'cline',
+  codebuddy: 'codebuddy',
   codex: 'codex',
   deepseek: 'deepseek',
   devin: 'devin',
+  doubaowork: 'doubaowork',
   gemini: 'gemini',
   'gemini-cli': 'gemini',
   'gemini-interactions': 'gemini',
+  githubcopilot: 'githubcopilot',
   kimi: 'kimi',
   'kimi-ai': 'kimi',
   'kimi.ai': 'kimi',
   'kimi.com': 'kimi',
   meta: 'meta',
   muse: 'muse',
+  opencode: 'opencode',
+  'opencode-zen-free': 'opencode-zen-free',
   openai: 'openai',
+  pi: 'pi',
+  qoder: 'qoder',
   qwen: 'qwen',
+  roocode: 'roocode',
+  trae: 'trae',
   vertex: 'vertex',
+  workbuddy: 'workbuddy',
   xai: 'xai',
   zai: 'zai',
+  zcode: 'zai',
   'z.ai': 'zai',
   'z-ai': 'zai',
   zhipu: 'zai',
   glm: 'zai',
   chatglm: 'zai',
-  cline: 'cline',
-  codebuddy: 'codebuddy',
-  githubcopilot: 'githubcopilot',
-  opencode: 'opencode',
-  pi: 'pi',
-  roocode: 'roocode',
-  workbuddy: 'workbuddy',
 }
 
 // 品牌 SVG 的来源见 assets/icons/README.md；统一使用圆形 Avatar。
@@ -97,25 +109,29 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   antigravity: antigravityIcon,
   cdpa: cdpaIcon,
   claude: claudeIcon,
+  cline: clineIcon,
+  codebuddy: codeBuddyIcon,
   codex: codexIcon,
   deepseek: deepseekIcon,
   devin: devinIcon,
+  doubaowork: doubaoIcon,
   gemini: geminiIcon,
+  githubcopilot: githubCopilotIcon,
   kimi: kimiIcon,
   meta: metaIcon,
   muse: museIcon,
+  opencode: openCodeIcon,
+  'opencode-zen-free': openCodeIcon,
   openai: openaiIcon,
+  pi: piIcon,
+  qoder: qoderIcon,
   qwen: qwenIcon,
+  roocode: rooCodeIcon,
+  trae: traeIcon,
   vertex: vertexIcon,
+  workbuddy: workbuddyIcon,
   xai: grokIcon,
   zai: zaiIcon,
-  cline: clineIcon,
-  codebuddy: codeBuddyIcon,
-  githubcopilot: githubCopilotIcon,
-  opencode: opencodeIcon,
-  pi: piIcon,
-  roocode: rooCodeIcon,
-  workbuddy: workBuddyIcon,
 }
 
 export function providerBrandIconKey(providerType: string | null | undefined): ProviderBrandIconKey | undefined {

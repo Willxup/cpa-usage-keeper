@@ -23,11 +23,12 @@ func TestUsageQueryFilterDoesNotExposeRawSourceFilter(t *testing.T) {
 func TestRequestEventListAndExportStreamUseLimitedRowProjection(t *testing.T) {
 	db := openTestDatabase(t)
 	modelAlias := "model-alias"
+	executionID := "execution-1"
 	parentSessionID := "parent-1"
 	ttft := int64(25)
 	zeroCost, costAvailable := 0.0, true
 	if err := db.Create(&entities.UsageEvent{
-		EventKey: "projection-event", RequestID: "request-1", SessionID: "session-1", ParentSessionID: &parentSessionID,
+		EventKey: "projection-event", RequestID: "request-1", ExecutionID: &executionID, SessionID: "session-1", ParentSessionID: &parentSessionID,
 		Model: "model-a", ModelAlias: &modelAlias, Timestamp: time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC),
 		TTFTMS: &ttft, InputTokens: 10, OutputTokens: 5, CacheCreationTokens: 2, TotalTokens: 15,
 		CostUSD: &zeroCost, CostAvailable: &costAvailable,
@@ -40,37 +41,47 @@ func TestRequestEventListAndExportStreamUseLimitedRowProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListUsageEventsWithFilter: %v", err)
 	}
-	if len(page.Events) != 1 || page.Events[0].RequestID != "request-1" || page.Events[0].ModelAlias != modelAlias ||
-		page.Events[0].TTFTMS == nil || *page.Events[0].TTFTMS != ttft || page.Events[0].CacheCreationTokens != 2 {
+	if len(page.Events) != 1 || page.Events[0].RequestID != "request-1" || page.Events[0].ExecutionID != "" || page.Events[0].SessionID != "" ||
+		page.Events[0].ModelAlias != modelAlias || page.Events[0].TTFTMS == nil || *page.Events[0].TTFTMS != ttft || page.Events[0].CacheCreationTokens != 2 {
 		t.Fatalf("unexpected projected list row: %+v", page.Events)
 	}
 
-	streamed := 0
+	var streamed []dto.UsageEventRecord
 	if err := repository.StreamUsageEventsWithFilter(db, dto.UsageQueryFilter{}, func(record dto.UsageEventRecord) error {
-		streamed++
+		streamed = append(streamed, record)
 		return nil
 	}, emptyPricingSnapshotForTest()); err != nil {
 		t.Fatalf("StreamUsageEventsWithFilter: %v", err)
 	}
-	if streamed != 1 {
-		t.Fatalf("streamed rows = %d, want 1", streamed)
+	if len(streamed) != 1 || streamed[0].RequestID != "request-1" || streamed[0].ExecutionID != executionID || streamed[0].SessionID != "session-1" {
+		t.Fatalf("unexpected projected export row: %+v", streamed)
 	}
 
-	// 列表和导出都必须走逐行游标，并且不能读取只用于持久化的会话字段。
+	// 列表查询保持窄列投影；导出流按需补齐 execution_id 和 session_id，仍不得读取其余存储专用列。
 	if len(*queries) != 2 {
 		t.Fatalf("usage event row queries = %#v, want list and export stream queries", *queries)
 	}
-	for _, query := range *queries {
-		columns := analysisProjectionSelectColumns(t, query)
-		for _, required := range []string{"id", "request_id", "model_alias", "ttft_ms", "cache_creation_tokens", "cost_usd", "cost_available"} {
-			if !slices.Contains(columns, required) {
-				t.Fatalf("usage event projection misses %q: %s", required, query)
-			}
+	listColumns := analysisProjectionSelectColumns(t, (*queries)[0])
+	for _, required := range []string{"id", "request_id", "model_alias", "ttft_ms", "cache_creation_tokens", "cost_usd", "cost_available"} {
+		if !slices.Contains(listColumns, required) {
+			t.Fatalf("list usage event projection misses %q: %s", required, (*queries)[0])
 		}
-		for _, unused := range []string{"*", "event_key", "session_id", "parent_session_id", "created_at"} {
-			if slices.Contains(columns, unused) {
-				t.Fatalf("usage event projection includes storage-only column %q: %s", unused, query)
-			}
+	}
+	for _, unused := range []string{"*", "event_key", "execution_id", "session_id", "parent_session_id", "created_at"} {
+		if slices.Contains(listColumns, unused) {
+			t.Fatalf("list usage event projection includes unused column %q: %s", unused, (*queries)[0])
+		}
+	}
+
+	exportColumns := analysisProjectionSelectColumns(t, (*queries)[1])
+	for _, required := range []string{"id", "request_id", "execution_id", "session_id", "model_alias", "ttft_ms", "cache_creation_tokens", "cost_usd", "cost_available"} {
+		if !slices.Contains(exportColumns, required) {
+			t.Fatalf("export usage event projection misses %q: %s", required, (*queries)[1])
+		}
+	}
+	for _, unused := range []string{"*", "event_key", "parent_session_id", "created_at"} {
+		if slices.Contains(exportColumns, unused) {
+			t.Fatalf("export usage event projection includes storage-only column %q: %s", unused, (*queries)[1])
 		}
 	}
 }
