@@ -92,8 +92,8 @@ func (codexUsageHeaderSnapshotProcessor) TryBuildUsageHeaderSnapshot(input Usage
 	// history 只在来源可信时复用同一 decoded 主窗口；cache 始终保持原有投影。
 	var observations []repositorydto.CodexMainQuotaObservation
 	if decoded.mainQuotaHistoryAllowed() {
-		historyOutput := decoded.mainQuotaOutput()
-		observations = BuildCodexMainQuotaObservations(authIndex, historyOutput, input.ObservedAt)
+		// 仅使用已解码的套餐字段，无值时交给异步批量身份校验。
+		observations = buildQuotaHistoryObservations("codex", authIndex, decoded.mainQuotaOutput(), input.ObservedAt, newCodexSubscription(decoded.PlanType))
 	}
 	// 只有 cache 或 history 至少一个消费者可处理时才创建异步快照。
 	if !cacheOK && len(observations) == 0 {

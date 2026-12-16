@@ -79,7 +79,7 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 		authIndexes := make([]string, 0, len(identities))
 		for _, identity := range identities {
 			provider := strings.ToLower(strings.TrimSpace(identity.Type))
-			subscription := dto.SubscriptionInfo{Provider: provider, Plan: usageIdentitySubscriptionPlan(identity, provider)}
+			subscription := dto.SubscriptionInfo{Provider: provider, Plan: UsageIdentitySubscriptionPlan(identity, provider)}
 			if tierID := trimOptionalString(identity.SubscriptionTierID); tierID != nil {
 				subscription.TierID = *tierID
 			}

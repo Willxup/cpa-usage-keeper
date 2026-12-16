@@ -24,7 +24,7 @@ type codexDecodedHeaderAdditional struct {
 
 // codexDecodedHeaderQuota 是一次性 Header 数值解码结果，可分别投影为 cache 和主额度历史。
 type codexDecodedHeaderQuota struct {
-	// PlanType 是 X-Codex-Plan-Type，用于现有 subscription cache 输出。
+	// PlanType 是 X-Codex-Plan-Type，供缓存和已确认归属的主额度历史共用。
 	PlanType string
 	// ActiveLimit 是 X-Codex-Active-Limit，用于判断无 group 窗口是否只是 Additional 的兼容投影。
 	ActiveLimit string

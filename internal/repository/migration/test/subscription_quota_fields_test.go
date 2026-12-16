@@ -8,6 +8,42 @@ import (
 	"cpa-usage-keeper/internal/repository/migration"
 )
 
+func TestQuotaCycleMixedPlanMigrationPreservesHistory(t *testing.T) {
+	const version = "20261214_quota_cycle_subscription_mixed"
+	db := openUnmigratedTestDatabase(t)
+	if err := db.Exec("CREATE TABLE quota_cycles (id INTEGER PRIMARY KEY, subscription_plan TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO quota_cycles VALUES (1, NULL), (2, 'plus')").Error; err != nil {
+		t.Fatal(err)
+	}
+	// 先升级到可手动指定的版本并实际写入，再安装自动换档标志。
+	const override = "20261214_quota_cycle_plan_override"
+	runOnlyMigration(t, db, override)
+	if err := db.Table("quota_cycles").Where("id = ?", 2).Update("subscription_plan_override", "team").Error; err != nil {
+		t.Fatal(err)
+	}
+	runOnlyMigration(t, db, version)
+	var count int64
+	if err := db.Table("quota_cycles").Where("subscription_plan_mixed = ?", false).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("old rows must start unmixed: count=%d err=%v", count, err)
+	}
+	if err := db.Table("quota_cycles").Where("id = ?", 2).Update("subscription_plan_mixed", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	runOnlyMigration(t, db, override)
+	runOnlyMigration(t, db, version)
+	var rows []entities.QuotaCycle
+	if err := db.Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].SubscriptionPlan != nil || rows[0].SubscriptionPlanMixed || rows[0].SubscriptionPlanOverride != nil ||
+		rows[1].SubscriptionPlanOverride == nil || *rows[1].SubscriptionPlanOverride != "team" ||
+		rows[1].SubscriptionPlan == nil || *rows[1].SubscriptionPlan != "plus" || !rows[1].SubscriptionPlanMixed {
+		t.Fatalf("migration replay altered original plans or mixed status: %+v", rows)
+	}
+}
+
 func TestSubscriptionQuotaMigrationAddsNullableColumnsAndPreservesExistingValues(t *testing.T) {
 	const version = "20261211_subscription_quota_fields"
 	db := openUnmigratedTestDatabase(t)

@@ -53,6 +53,8 @@ type QuotaCyclePlan struct {
 	Plan       *string `json:"plan"`
 	Automatic  *string `json:"automatic"`
 	Overridden bool    `json:"overridden"`
+	// Mixed 标记自动识别到多个套餐，人工指定不会抹掉该事实。
+	Mixed bool `json:"mixed"`
 }
 
 // CodexQuotaEfficiencyCycle 保存一个周期边界、观察边界、总用量及其真实百分比变化区间。

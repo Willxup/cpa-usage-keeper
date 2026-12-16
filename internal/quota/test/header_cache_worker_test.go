@@ -1303,8 +1303,8 @@ func TestTryAppendUsageHeaderSnapshotsFlushesDifferentAuthIndexesTogether(t *tes
 	if got := identityQueries.Load(); got != 2 {
 		t.Fatalf("expected history and cache runners to each batch identity lookup once, got %d", got)
 	}
-	if got := planQueries.Load(); got != 2 {
-		t.Fatalf("expected a narrow plan lookup for each new cycle, got %d", got)
+	if got := planQueries.Load(); got != 0 {
+		t.Fatalf("expected to reuse the batched identity lookup for cycle plans, got %d extra queries", got)
 	}
 	if got := priceQueries.Load(); got != 0 {
 		t.Fatalf("expected flush to use stored window costs without model price queries, got %d", got)

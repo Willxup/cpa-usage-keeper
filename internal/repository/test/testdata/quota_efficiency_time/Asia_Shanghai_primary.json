@@ -30,7 +30,8 @@
       "SubscriptionPlan": {
         "plan": null,
         "automatic": null,
-        "overridden": false
+        "overridden": false,
+        "mixed": false
       },
       "Status": "current",
       "WindowSeconds": 18000,

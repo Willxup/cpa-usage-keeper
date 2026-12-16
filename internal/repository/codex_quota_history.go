@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,6 +144,12 @@ func normalizeCodexMainQuotaObservation(observation repositorydto.CodexMainQuota
 		return observation, fmt.Errorf("quota key does not match provider and role")
 	}
 	observation.QuotaKey = quotaKey
+	if slices.Contains(subscriptionQuotaProviders, observation.Provider) {
+		observation.SubscriptionPlan = subscriptionPlanKey(observation.Provider, observation.SubscriptionPlan)
+	} else {
+		observation.SubscriptionPlan = ""
+		observation.SubscriptionPlanMixed = false
+	}
 	if observation.WindowSeconds <= 0 {
 		return observation, fmt.Errorf("window seconds must be positive")
 	}
@@ -211,15 +218,21 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 			return nil
 		}
 		cycle = newQuotaCycle(observation, quotaKey)
-		var identity entities.UsageIdentity
-		if err := tx.Select("subscription_plan, plan_type").
-			Where("auth_type = ? AND identity = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", entities.UsageIdentityAuthTypeCredential, observation.AuthIndex, observation.Provider, false).
-			Limit(1).Find(&identity).Error; err != nil {
-			return fmt.Errorf("read quota cycle subscription: %w", err)
+		plan := observation.SubscriptionPlan
+		// 三个订阅估值渠道已经在采集或批量身份校验时取值。其余渠道保留原来的快照行为。
+		if !slices.Contains(subscriptionQuotaProviders, observation.Provider) {
+			var identity entities.UsageIdentity
+			if err := tx.Select("subscription_plan, plan_type").
+				Where("auth_type = ? AND identity = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", entities.UsageIdentityAuthTypeCredential, observation.AuthIndex, observation.Provider, false).
+				Limit(1).Find(&identity).Error; err != nil {
+				return fmt.Errorf("read quota cycle subscription: %w", err)
+			}
+			plan = UsageIdentitySubscriptionPlan(identity, observation.Provider)
 		}
-		if plan := usageIdentitySubscriptionPlan(identity, observation.Provider); plan != "" {
+		if plan != "" {
 			cycle.SubscriptionPlan = &plan
 		}
+		cycle.SubscriptionPlanMixed = observation.SubscriptionPlanMixed
 		if err := tx.Create(&cycle).Error; err != nil {
 			return fmt.Errorf("create quota cycle: %w", err)
 		}
@@ -231,6 +244,14 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 		// 旧 observation 不能只凭可信来源身份反向校准已经推进的当前周期。
 		if observation.LastObservedAt.Before(cycle.LastObservedAt) {
 			return nil
+		}
+		// 套餐只影响估值资格。保留首个快照和原始百分比，不把未知历史补成当前套餐。
+		if !cycle.SubscriptionPlanMixed && (observation.SubscriptionPlanMixed ||
+			(cycle.SubscriptionPlan != nil && observation.SubscriptionPlan != "" &&
+				subscriptionPlanKey(cycle.Provider, *cycle.SubscriptionPlan) != observation.SubscriptionPlan)) {
+			if err := tx.Model(&cycle).Update("subscription_plan_mixed", true).Error; err != nil {
+				return fmt.Errorf("mark mixed quota cycle: %w", err)
+			}
 		}
 		reusedEarlierCycle = latestFound && cycle.ID != latestCycle.ID
 		if err := upgradeQuotaCycleBoundary(tx, &cycle, observation); err != nil {

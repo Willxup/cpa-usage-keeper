@@ -36,7 +36,8 @@ func (claudeUsageHeaderSnapshotProcessor) TryBuildUsageHeaderSnapshot(input Usag
 	if seven != nil && seven.Utilization >= 0 {
 		cacheUsage.SevenDay = seven
 	}
-	observations := BuildMainQuotaObservations(input.AuthIndex, historyOutput, input.ObservedAt)
+	// Claude Header 不含 Profile，套餐仅由异步批量身份校验提供。
+	observations := buildQuotaHistoryObservations("claude", input.AuthIndex, historyOutput, input.ObservedAt, nil)
 	if cacheUsage.FiveHour == nil && cacheUsage.SevenDay == nil && len(observations) == 0 {
 		return nil, false
 	}

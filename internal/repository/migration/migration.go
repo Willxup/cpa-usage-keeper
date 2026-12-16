@@ -117,6 +117,7 @@ const (
 	migrationQuotaPluginID                       = "20261212_quota_plugin_id"
 	migrationAddUsageSessionIndexes              = "20261216_usage_session_indexes"
 	migrationQuotaCyclePlanOverride              = "20261214_quota_cycle_plan_override"
+	migrationQuotaCycleSubscriptionMixed         = "20261214_quota_cycle_subscription_mixed"
 )
 
 type schemaMigration struct {
@@ -345,6 +346,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationQuotaPluginID, run: addQuotaPluginIDMigration},
 		{version: migrationAddUsageSessionIndexes, run: addUsageSessionIndexesMigration},
 		{version: migrationQuotaCyclePlanOverride, run: addQuotaCyclePlanOverrideMigration},
+		{version: migrationQuotaCycleSubscriptionMixed, run: addQuotaCycleSubscriptionMixedMigration},
 	}
 }
 

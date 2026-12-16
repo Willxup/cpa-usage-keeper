@@ -17,16 +17,18 @@ var ErrInvalidQuotaCyclePlan = errors.New("invalid quota cycle plan")
 
 // 历史展示和订阅估值共用相同的套餐来源。撤销人工指定后仍可使用原始快照。
 func quotaCyclePlan(cycle entities.QuotaCycle) dto.QuotaCyclePlan {
-	var result dto.QuotaCyclePlan
+	result := dto.QuotaCyclePlan{Mixed: cycle.SubscriptionPlanMixed}
 	if cycle.SubscriptionPlan != nil {
 		// 旧周期可能保留上游别名；只规范化读出的值，不回写原始快照。
 		if plan := subscriptionPlanKey(cycle.Provider, *cycle.SubscriptionPlan); plan != "" {
-			result.Plan, result.Automatic = &plan, &plan
+			result.Automatic = &plan
 		}
 	}
 	if cycle.SubscriptionPlanOverride != nil {
 		result.Plan = cycle.SubscriptionPlanOverride
 		result.Overridden = true
+	} else if !result.Mixed {
+		result.Plan = result.Automatic
 	}
 	return result
 }
@@ -47,7 +49,7 @@ func SetQuotaCyclePlan(ctx context.Context, db *gorm.DB, authIndex string, cycle
 		if !ok || len(spec.SubscriptionPlanOptions) == 0 || (plan != nil && !slices.Contains(spec.SubscriptionPlanOptions, *plan)) {
 			return ErrInvalidQuotaCyclePlan
 		}
-		if err := tx.Select("id, provider, subscription_plan").
+		if err := tx.Select("id, provider, subscription_plan, subscription_plan_mixed").
 			Where("id = ? AND provider = ? AND auth_index = ? AND quota_key IN ?", cycleID, spec.Provider, authIndex, dto.AllowedQuotaKeys(spec.Provider)).
 			Take(&cycle).Error; err != nil {
 			return err
