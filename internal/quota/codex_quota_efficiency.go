@@ -23,8 +23,13 @@ type CodexQuotaHistoryRequest struct {
 	Now time.Time `json:"-"`
 }
 
+type QuotaCyclePlan = repositorydto.QuotaCyclePlan
+
 // CodexQuotaHistoryResponse 是额度历史标签一次请求即可复用的完整响应。
 type CodexQuotaHistoryResponse struct {
+	// 用当前凭证的供应商解释套餐键，不从套餐名称猜测来源。
+	Provider                string   `json:"provider"`
+	SubscriptionPlanOptions []string `json:"subscription_plan_options,omitempty"`
 	// GeneratedAt 固定当前周期统计截点。
 	GeneratedAt time.Time `json:"generated_at"`
 	// RangeStart 与订阅分析共用项目时区的 90 天历史下界。
@@ -58,7 +63,8 @@ type CodexQuotaHistoryWindow struct {
 // CodexQuotaHistoryCycle 汇总一个真实周期及相邻百分比状态形成的效率样本。
 type CodexQuotaHistoryCycle struct {
 	// ID 是父周期稳定 ID，前端可用于 React 分组 key。
-	ID int64 `json:"id"`
+	ID               int64          `json:"id"`
+	SubscriptionPlan QuotaCyclePlan `json:"subscription_plan"`
 	// Status 由后端按同一个 GeneratedAt 判定，前端只负责展示。
 	Status string `json:"status"`
 	// WindowSeconds 是这条历史周期自身的真实长度，不跟随角色最新周期变化。
@@ -171,7 +177,8 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		return response, fmt.Errorf("get codex quota history identity: %w", err)
 	}
 	provider := normalizeIdentityType(identity.Type)
-	if _, ok := repositorydto.LookupQuotaHistoryProvider(provider); !ok {
+	spec, ok := repositorydto.LookupQuotaHistoryProvider(provider)
+	if !ok {
 		return response, fmt.Errorf("%w: %s", ErrUnsupportedType, provider)
 	}
 	if request.WindowRole != nil {
@@ -195,7 +202,26 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 	if err != nil {
 		return response, fmt.Errorf("get codex quota history: %w", err)
 	}
-	return codexQuotaHistoryResponseFromRepository(history), nil
+	response = codexQuotaHistoryResponseFromRepository(history)
+	response.Provider = spec.Provider
+	response.SubscriptionPlanOptions = spec.SubscriptionPlanOptions
+	return response, nil
+}
+
+// SetQuotaCyclePlan 仅纠正本地历史，不启动采样或刷新上游额度。
+func (s *Service) SetQuotaCyclePlan(ctx context.Context, authIndex string, cycleID int64, plan *string) (QuotaCyclePlan, error) {
+	if s == nil || s.db == nil {
+		return QuotaCyclePlan{}, fmt.Errorf("set quota cycle plan: service database is nil")
+	}
+	result, err := repository.SetQuotaCyclePlan(ctx, s.db, authIndex, cycleID, plan)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return QuotaCyclePlan{}, ErrNotFound
+	case errors.Is(err, repository.ErrInvalidQuotaCyclePlan):
+		return QuotaCyclePlan{}, ErrValidation
+	default:
+		return result, err
+	}
 }
 
 func codexQuotaHistoryResponseFromRepository(history repositorydto.CodexQuotaEfficiencyHistory) CodexQuotaHistoryResponse {
@@ -241,6 +267,7 @@ func cloneCodexQuotaHistoryString(value *string) *string {
 func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficiencyCycle) CodexQuotaHistoryCycle {
 	response := CodexQuotaHistoryCycle{
 		ID:                    cycle.ID,
+		SubscriptionPlan:      cycle.SubscriptionPlan,
 		Status:                cycle.Status,
 		WindowSeconds:         cycle.WindowSeconds,
 		WindowStartedAt:       cycle.WindowStartedAt,
