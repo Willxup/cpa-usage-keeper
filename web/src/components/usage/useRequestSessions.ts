@@ -17,14 +17,15 @@ type SessionState = {
 };
 const emptyState = (scope: string): SessionState => ({ scope, sessions: [], totalCount: 0, hasMore: false, loaded: false, loading: false, loadingMore: false, error: '', loadMoreError: '', lastUpdated: null });
 
-export function useRequestSessions({ enabled, request, apiKeyId, onAuthRequired, onRangeBoundsConflict }: {
+export function useRequestSessions({ enabled, request, apiKeyId, importVersion, onAuthRequired, onRangeBoundsConflict }: {
   enabled: boolean;
   request: UsageRangeRequest;
   apiKeyId?: string;
+  importVersion?: number;
   onAuthRequired?: () => void;
   onRangeBoundsConflict?: (error: unknown) => boolean;
 }) {
-  const scope = JSON.stringify([request.range, request.unit, request.start, request.end, apiKeyId]);
+  const scope = JSON.stringify([request.range, request.unit, request.start, request.end, apiKeyId, importVersion]);
   const [state, setState] = useState(() => emptyState(scope));
   const stateRef = useRef(state);
   stateRef.current = state;

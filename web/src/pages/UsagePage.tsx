@@ -891,10 +891,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const topNoticeTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const [eventsView, setEventsView] = useState<'details' | 'sessions'>('details');
+  const [eventsImportVersion, setEventsImportVersion] = useState(0);
   const sessionsFeed = useRequestSessions({
     enabled: activeTab === 'events' && eventsView === 'sessions' && usageRangeQuery.valid && apiKeyFilterReady,
     request: usageRangeQuery,
     apiKeyId: requestApiKeyId,
+    importVersion: eventsImportVersion,
     onAuthRequired,
     onRangeBoundsConflict: recoverRangeBoundsConflict,
   });
@@ -923,7 +925,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [eventsColumnOrder, setEventsColumnOrder] = useState<RequestEventColumnId[]>(initialRequestEventsPreferences.columnOrder);
   const [eventsExportingFormat, setEventsExportingFormat] = useState<UsageEventsExportFormat | null>(null);
   const [eventsImportModalOpen, setEventsImportModalOpen] = useState(false);
-  const [eventsScrollResetVersion, setEventsScrollResetVersion] = useState(0);
   const eventsImportedInModalRef = useRef(false);
   const [eventsFilterOptionsLoaded, setEventsFilterOptionsLoaded] = useState(false);
   const [credentialDetailSelection, setCredentialDetailSelection] = useState<CredentialDetailSelection | null>(null);
@@ -1514,8 +1515,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     eventsImportedInModalRef.current = false;
     setEventsImportModalOpen(false);
     if (!imported) return;
-    // 本次弹窗内有新增导入记录时，关闭后立即回顶并重拉首屏与筛选项，同时恢复实时连接。
-    setEventsScrollResetVersion((current) => current + 1);
+    // 有新增时重置明细滚动位置和会话缓存，隐藏的会话列表等下次打开再取首屏。
+    setEventsImportVersion((current) => current + 1);
     setEventsAtTop(true);
     invalidateScopedApiKeys();
     void Promise.all([loadEventFilterOptions(), loadEvents()]);
@@ -2369,7 +2370,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   totalCount={eventsFeed.totalCount}
                   reading={eventsFeed.reading}
                   restoring={eventsFeed.restoring}
-                  scrollResetVersion={eventsScrollResetVersion}
+                  scrollResetVersion={eventsImportVersion}
                   onTablePositionChange={eventsFeed.setAtTop}
                   onStartReading={eventsFeed.startReading}
                   onReturnToTop={eventsFeed.returnToTop}

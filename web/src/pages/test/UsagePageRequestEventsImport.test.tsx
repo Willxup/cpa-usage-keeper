@@ -3,6 +3,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { sessionsResponseFixture } from '@/components/usage/test/requestSessionsFixture'
 import i18n from '@/i18n'
 import type { UsageEventsImportResponse, UsageEventsResponse } from '@/lib/types'
 import { requestEventsBaselinePage, requestEventsLiveReady } from './requestEventsLiveFixture'
@@ -12,6 +13,7 @@ const api = vi.hoisted(() => ({
   fetchCpaApiKeys: vi.fn(),
   fetchUsageIdentities: vi.fn(),
   fetchUsageEvents: vi.fn(),
+  fetchUsageSessions: vi.fn(),
   fetchUsageEventModelFilterOptions: vi.fn(),
   fetchUsageEventSourceFilterOptions: vi.fn(),
   openUsageEventsLive: vi.fn(),
@@ -80,6 +82,12 @@ describe('UsagePage request events import flow', () => {
   let container: HTMLDivElement
   let root: Root
 
+  async function switchView(name: 'Sessions' | 'Details') {
+    const buttons = container.querySelectorAll<HTMLButtonElement>('[data-request-events-view-switch] button')
+    const button = Array.from(buttons).find((item) => item.textContent === name)!
+    await act(async () => button.click())
+  }
+
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     await i18n.changeLanguage('en')
@@ -95,6 +103,7 @@ describe('UsagePage request events import flow', () => {
     api.fetchUsageEventModelFilterOptions.mockReset().mockResolvedValue({ models: ['gpt-5'] })
     api.fetchUsageEventSourceFilterOptions.mockReset().mockResolvedValue({ sources: [{ value: 'source-1', label: 'Team source' }] })
     api.fetchUsageEvents.mockReset().mockResolvedValue(requestEventsBaselinePage(makeEventsPage(2, 'gpt-5', '101'), 'live-1'))
+    api.fetchUsageSessions.mockReset().mockResolvedValue(sessionsResponseFixture(0, 1, 2))
     api.openUsageEventsLive.mockReset().mockImplementation(async (_range, _options, signal) => requestEventsLiveReady(signal))
     api.importUsageEvents.mockReset()
 
@@ -114,11 +123,13 @@ describe('UsagePage request events import flow', () => {
     localStorage.clear()
   })
 
-  it('scrolls back to top, refreshes first page and filter options, and reconnects live SSE after closing a successful import', async () => {
+  it('refreshes details on import and reloads sessions from the first page only when reopened', async () => {
     await act(async () => root.render(<UsagePage />))
+    await switchView('Sessions')
+    await switchView('Details')
 
     // 模拟用户向下滚动进入阅读模式。
-    const scroller = container.querySelector<HTMLDivElement>('[class*="requestEventsTableWrapper"]')!
+    const scroller = container.querySelector<HTMLDivElement>('[data-loaded-row-count]')!
     await act(async () => {
       scroller.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 200 }))
       scroller.scrollTop = 240
@@ -149,7 +160,7 @@ describe('UsagePage request events import flow', () => {
 
     await act(async () => document.querySelector<HTMLButtonElement>('[data-import-close]')!.click())
 
-    const resetScroller = container.querySelector<HTMLDivElement>('[class*="requestEventsTableWrapper"]')!
+    const resetScroller = container.querySelector<HTMLDivElement>('[data-loaded-row-count]')!
     expect(resetScroller.scrollTop).toBe(0)
     expect(api.fetchUsageEventModelFilterOptions).toHaveBeenCalledTimes(modelFilterCallsBefore + 1)
     expect(api.fetchUsageEventSourceFilterOptions).toHaveBeenCalledTimes(sourceFilterCallsBefore + 1)
@@ -166,10 +177,18 @@ describe('UsagePage request events import flow', () => {
       expect.any(AbortSignal),
     )
     expect(container.textContent).toContain('7 total events')
+    expect(api.fetchUsageSessions).toHaveBeenCalledTimes(1)
+    api.fetchUsageSessions.mockResolvedValueOnce(sessionsResponseFixture(0, 2, 2))
+    await switchView('Sessions')
+    expect(api.fetchUsageSessions).toHaveBeenCalledTimes(2)
+    expect(api.fetchUsageSessions.mock.lastCall![1].cursor).toBeUndefined()
+    expect(container.querySelectorAll('[data-request-sessions-card] tbody tr')).toHaveLength(2)
   })
 
-  it('does not reload events when closing an import that imported zero rows', async () => {
+  it('keeps details and cached sessions when an import adds no rows', async () => {
     await act(async () => root.render(<UsagePage />))
+    await switchView('Sessions')
+    await switchView('Details')
 
     const eventsCallsBefore = api.fetchUsageEvents.mock.calls.length
     const modelFilterCallsBefore = api.fetchUsageEventModelFilterOptions.mock.calls.length
@@ -192,5 +211,7 @@ describe('UsagePage request events import flow', () => {
 
     expect(api.fetchUsageEvents).toHaveBeenCalledTimes(eventsCallsBefore)
     expect(api.fetchUsageEventModelFilterOptions).toHaveBeenCalledTimes(modelFilterCallsBefore)
+    await switchView('Sessions')
+    expect(api.fetchUsageSessions).toHaveBeenCalledTimes(1)
   })
 })
