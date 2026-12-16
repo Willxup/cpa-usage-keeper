@@ -22,3 +22,26 @@ The Qoder avatar uses `#fff` in place of `currentColor`, keeping its green accen
 Muse is the Meta Muse model family, distinct from the existing generic Meta icon. GLM model entries and ZCode credentials use the Z.ai brand icon.
 Doubao Work uses the Doubao avatar.
 OpenCode Zen Free uses the OpenCode avatar. Reusing artwork does not alias credential types or filters.
+
+## Session clients
+
+`t3-code.svg`, `orca.svg`, and `cindy.svg` are original Keeper client avatars (a T3 monogram, a swimming orca, and a C with a prompt chevron). They are not official logos or vendored brand assets. Each includes its own circular background and is used only in the request and session lists.
+
+The following unchanged SVGs are vendored from Lobe Icons revision
+[`34270bc208d7122778dc00b30bd460f97ea03216`](https://github.com/lobehub/lobe-icons/tree/34270bc208d7122778dc00b30bd460f97ea03216), under the same included MIT license:
+
+| Local asset | Upstream path | Avatar background / foreground / scale |
+| --- | --- | --- |
+| `cline.svg` | `packages/static-svg/icons/cline.svg` | `#323B43` / white / `0.6` |
+| `roocode.svg` | `packages/static-svg/icons/roocode.svg` | black / white / `0.75` |
+| `pi.svg` | `packages/static-svg/icons/pi.svg` | black / white / `0.65` |
+| `githubcopilot.svg` | `packages/static-svg/icons/githubcopilot.svg` | black / white / `0.75` |
+| `codebuddy.svg` | `packages/static-svg/icons/codebuddy.svg` | `radial-gradient(#2ea99d, #6c4dff)` / white / `1` |
+
+Avatar values follow upstream `src/{Cline,RooCode,Pi,GithubCopilot,CodeBuddy}/style.ts`.
+Upstream Pi metadata identifies **Pi Agent / https://pi.dev**; GithubCopilot identifies
+GitHub Copilot, not Microsoft Copilot. DeepSeek Harness reuses the existing DeepSeek
+brand. Zed has no matching resource in this pinned Lobe tree and uses Keeper's generic
+branch icon while retaining its recognized client name. No external icon library is installed.
+
+`cdpa.svg` preserves the vector path and viewBox of the official [Coding Professional Agent logo](https://github.com/router-for-me/CodingProfessionalAgent/blob/4463e1f3949f95a94f47069844555a6716fb938d/plugins/bundled/cpa.core.home/renderer/components/CodingLogo.tsx), distributed under its [MIT license](LICENSE.cdpa). Keeper displays the monochrome mark in white on a black avatar at `0.75` scale.

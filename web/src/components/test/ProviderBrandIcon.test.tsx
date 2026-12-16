@@ -4,11 +4,12 @@ import { ProviderBrandIcon, providerBrandIconKey } from '../ProviderBrandIcon'
 
 describe('ProviderBrandIcon', () => {
   it.each([
-    'antigravity', 'claude', 'codex', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'xai', 'zai',
+    'antigravity', 'claude', 'codex', 'codebuddy', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'xai', 'zai',
     'workbuddy',
     'qoder',
     'trae',
     'doubaowork',
+    'opencode',
     'opencode-zen-free',
   ])(
     'renders the shared avatar for %s', (providerType) => {

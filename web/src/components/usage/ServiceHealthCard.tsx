@@ -1,40 +1,18 @@
 import { useTranslation } from 'react-i18next';
 import type { UsageActivityBlock, UsageActivityResponse } from '@/lib/types';
-import { healthGreenThreshold } from '@/utils/usage/health';
+import {
+  calculateHealthActivityLevel,
+  HEALTH_LEVEL_COLORS,
+  healthLevelColor,
+} from '@/utils/usage/health';
 import {
   ActivityHeatmapGrid,
   parseActivityTime,
 } from './ActivityHeatmapGrid';
 import styles from './OverviewActivity.module.scss';
 
-const HEALTH_LEVEL_COLORS = [
-  '#ef4444',
-  '#f97316',
-  '#facc15',
-  '#84cc16',
-  '#22c55e',
-] as const;
-
 export const parseTime = parseActivityTime;
-
-export function calculateHealthActivityLevel(successCount: number, failureCount: number): number {
-  // Credential Health 的红/绿语义保持不变，并把中间告警区细分为橙、黄、浅绿。
-  const success = Number.isFinite(successCount) && successCount > 0 ? successCount : 0;
-  const failure = Number.isFinite(failureCount) && failureCount > 0 ? failureCount : 0;
-  const total = success + failure;
-  if (total === 0) return 0;
-  const rate = success / total;
-  if (rate < 0.5) return 1;
-  if (rate < 0.65) return 2;
-  if (rate < 0.8) return 3;
-  if (rate < healthGreenThreshold(total)) return 4;
-  return 5;
-}
-
-function healthLevelColor(successCount: number, failureCount: number): string | undefined {
-  const level = calculateHealthActivityLevel(successCount, failureCount);
-  return level > 0 ? HEALTH_LEVEL_COLORS[level - 1] : undefined;
-}
+export { calculateHealthActivityLevel };
 export interface ServiceHealthCardProps {
   activity: UsageActivityResponse | null;
   loading: boolean;

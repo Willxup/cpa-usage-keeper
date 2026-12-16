@@ -189,6 +189,7 @@ describe('demo endpoint contracts', () => {
       ['GET /usage/events/filters/sources', () => ['/usage/events/filters/sources']],
       ['GET /usage/events/live', () => ['/usage/events/live?range=today&page_size=10']],
       ['GET /usage/events', () => ['/usage/events?range=7d&page_size=10']],
+      ['GET /usage/sessions', () => ['/usage/sessions?range=7d']],
       ['GET /usage/identities/:param/errors', () => ['/usage/identities/codex-expired/errors?page_size=10']],
       ['GET /usage/identities', () => ['/usage/identities']],
       ['GET /usage/identities/:param', () => ['/usage/identities/codex-pro20']],
@@ -340,6 +341,9 @@ describe('demo endpoint contracts', () => {
       generated_at: '2026-11-13T12:00:00.000Z', timezone: 'UTC', items: [],
     })
     expect((await apiClient.fetchUsageEvents({ range: '7d' }, undefined, { pageSize: 20 })).events.length).toBeGreaterThan(0)
+    expect(await apiClient.fetchUsageSessions({ range: '7d' })).toEqual({
+      sessions: [], total_count: 0, has_more: false, data_time: '2026-11-13T12:00:00.000Z',
+    })
     expect((await apiClient.fetchUsageEventModelFilterOptions()).models.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageEventSourceFilterOptions()).sources.length).toBeGreaterThan(0)
     expect((await apiClient.fetchUsageIdentities()).identities.length).toBeGreaterThan(0)
@@ -395,6 +399,7 @@ describe('demo endpoint contracts', () => {
     await apiClient.logout()
     await apiClient.loginWithCPAAPIKey('demo-key-2')
     expect(await apiClient.getSession()).toMatchObject({ authenticated: true, role: 'api_key_viewer', api_key: { id: 'key-2' } })
+    await expect(apiClient.fetchUsageSessions({ range: '7d' })).rejects.toMatchObject({ status: 403 })
     expect((await apiClient.fetchKeyOverview({ range: '7d' })).summary?.daily_average_range_days).toBe(7)
     expect((await apiClient.fetchUsageOverviewComparisons({ range: '7d' }, { keyViewer: true })).api_keys?.map(k => k.key)).toEqual(['key-2'])
     expect((await apiClient.fetchKeyOverviewRealtime({ window: '15m' })).window).toBe('15m')

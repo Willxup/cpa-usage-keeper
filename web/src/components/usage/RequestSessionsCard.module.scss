@@ -1,0 +1,271 @@
+@use '@/styles/variables.scss' as *;
+
+$mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+
+.table {
+  width: 100%;
+  min-width: 1040px;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding-inline: 10px;
+  }
+
+  th:first-child,
+  td:first-child {
+    min-width: 168px;
+    padding-left: 20px;
+  }
+
+  th:last-child,
+  td:last-child {
+    padding-right: 20px;
+  }
+}
+
+.sessionCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sessionID {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 5px;
+  margin-left: -5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: $mono-stack;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    color: var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 8%, transparent);
+
+    .copyIndicator {
+      opacity: 0.95;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.copyIndicator {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-tertiary);
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.sessionIDCopied {
+  color: var(--success-color);
+  background: color-mix(in srgb, var(--success-color) 10%, transparent);
+
+  .copyIndicator {
+    color: var(--success-color);
+    opacity: 1;
+  }
+}
+
+.sessionIDFailed {
+  color: var(--error-color);
+
+  .copyIndicator {
+    color: var(--error-color);
+    opacity: 1;
+  }
+}
+
+.activity {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.apiKeyCell {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.composition {
+  min-width: 128px;
+  max-width: 196px;
+}
+
+.subagentZero {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.requestHealthTimeline {
+  display: grid;
+  grid-template-columns: repeat(16, 3px);
+  gap: 2px;
+  align-items: center;
+  width: max-content;
+  height: 10px;
+  margin-top: 4px;
+}
+
+.requestHealthCell {
+  display: block;
+  width: 3px;
+  height: 9px;
+  border-radius: 1.5px;
+  background: var(--border-secondary);
+}
+
+.requestHealthCellLevel5 {
+  background: #22c55e;
+}
+
+.requestHealthCellLevel4 {
+  background: #84cc16;
+}
+
+.requestHealthCellLevel3 {
+  background: #facc15;
+}
+
+.requestHealthCellLevel2 {
+  background: #f97316;
+}
+
+.requestHealthCellLevel1 {
+  background: #ef4444;
+}
+
+.requestHealthCellEmpty {
+  background: var(--border-secondary);
+}
+
+.requestHealthTooltipLabel {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.requestHealthTooltipTotal,
+.requestHealthTooltipNeutral {
+  color: var(--text-primary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthTooltipSuccess {
+  color: #15803d;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthTooltipFailure {
+  color: #dc2626;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel1 {
+  color: #dc2626;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel2 {
+  color: #c2410c;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel3 {
+  color: #b45309;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel4 {
+  color: #3f6212;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.requestHealthRateLevel5 {
+  color: #15803d;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+:global([data-theme='dark']) {
+  .requestHealthTooltipSuccess,
+  .requestHealthRateLevel5 {
+    color: #4ade80;
+  }
+
+  .requestHealthTooltipFailure,
+  .requestHealthRateLevel1 {
+    color: #f87171;
+  }
+
+  .requestHealthRateLevel2 {
+    color: #fb923c;
+  }
+
+  .requestHealthRateLevel3 {
+    color: #facc15;
+  }
+
+  .requestHealthRateLevel4 {
+    color: #a3e635;
+  }
+}
+
+.errorBanner {
+  margin: 12px 20px 0;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-sm;
+  min-height: 360px;
+  padding: $spacing-xl;
+  color: var(--text-tertiary);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-sm;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.footerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}

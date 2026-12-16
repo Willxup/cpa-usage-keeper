@@ -800,6 +800,7 @@ func (s *usageService) StreamUsageEvents(ctx context.Context, filter servicedto.
 			RequestID:            row.RequestID,
 			ExecutionID:          row.ExecutionID,
 			SessionID:            row.SessionID,
+			ParentSessionID:      row.ParentSessionID,
 			Provider:             row.Provider,
 			Source:               row.Source,
 			AuthIndex:            row.AuthIndex,

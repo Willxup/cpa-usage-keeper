@@ -37,15 +37,42 @@ func newUsageIdentityResolver(identities []entities.UsageIdentity) usageIdentity
 	}
 }
 
+// newUsageIdentityResolverIncludingDeleted 保留已删除身份的显示名与品牌类型，同身份键仍优先活跃记录。
+func newUsageIdentityResolverIncludingDeleted(identities []entities.UsageIdentity) usageIdentityResolver {
+	resolver := newUsageIdentityResolver(identities)
+	for _, identity := range identities {
+		if !identity.IsDeleted {
+			continue
+		}
+		key := strings.TrimSpace(identity.Identity)
+		if key == "" {
+			continue
+		}
+		switch identity.AuthType {
+		case entities.UsageIdentityAuthTypeCredential:
+			if _, exists := resolver.credentialsByIdentity[key]; !exists {
+				resolver.credentialsByIdentity[key] = identity
+			}
+		case entities.UsageIdentityAuthTypeAIProvider:
+			if _, exists := resolver.providersByIdentity[key]; !exists {
+				resolver.providersByIdentity[key] = identity
+			}
+		}
+	}
+	return resolver
+}
+
 type resolvedUsageIdentity struct {
 	DisplayName string
 	Type        string
+	IsDeleted   bool
 }
 
 func resolvedUsageIdentityFromEntity(item entities.UsageIdentity) resolvedUsageIdentity {
 	return resolvedUsageIdentity{
 		DisplayName: helper.UsageIdentityDisplayName(item),
 		Type:        strings.TrimSpace(item.Type),
+		IsDeleted:   item.IsDeleted,
 	}
 }
 
