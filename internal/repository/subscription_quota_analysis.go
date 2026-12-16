@@ -88,6 +88,7 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 			}
 			if cached, ok := cachedSubscriptions[identity.Identity]; subscription.Plan == "" && ok && cached.Provider == provider {
 				subscription = cached
+				subscription.Plan = subscriptionPlanKey(provider, cached.Plan)
 			}
 			if isPaidSubscriptionQuotaPlan(provider, subscription.Plan) {
 				authIndexes = append(authIndexes, identity.Identity)
@@ -167,7 +168,7 @@ func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []st
 			plan := quotaCyclePlan(cycle).Plan
 			if !period.start.Before(period.end) || (!period.current && period.end.After(now)) ||
 				cycle.WindowSeconds != subscriptionQuotaWeekSeconds ||
-				(plan != nil && !strings.EqualFold(*plan, subscriptions[key.authIndex].Plan)) {
+				(plan != nil && *plan != subscriptions[key.authIndex].Plan) {
 				continue
 			}
 			pools := poolsByAuthIndex[key.authIndex]

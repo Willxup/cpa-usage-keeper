@@ -131,6 +131,45 @@ func TestSubscriptionQuotaAnalysisUsesStoredWeeklyTransitions(t *testing.T) {
 	}
 }
 
+func TestSubscriptionQuotaAnalysisMatchesCanonicalProviderPlans(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Now().Truncate(time.Second)
+	// 当前套餐分别来自已存订阅、旧 Codex metadata 和已完成的额度缓存。
+	accounts := []entities.UsageIdentity{
+		{Identity: "max", Type: "codex", SubscriptionPlan: new(" Pro_Max ")},
+		{Identity: "lite", Type: "codex", PlanType: new("prolite")},
+		{Identity: "pro", Type: "codex"},
+		{Identity: "claude", Type: "claude", SubscriptionPlan: new(" Pro ")},
+		{Identity: "ag", Type: "antigravity"},
+	}
+	for i := range accounts {
+		accounts[i].AuthType = entities.UsageIdentityAuthTypeCredential
+		accounts[i].Name = accounts[i].Identity
+	}
+	if err := db.Create(&accounts).Error; err != nil {
+		t.Fatal(err)
+	}
+	wants := map[string]string{"max": "pro-50x", "lite": "pro-10x", "pro": "pro-20x", "claude": "pro", "ag": "pro"}
+	for i, plan := range []string{" Pro-Max ", "pro-5x", "PRO-20X", " PRO ", " Pro "} {
+		account := accounts[i]
+		spec, _ := dto.LookupQuotaHistoryProvider(account.Type)
+		seedSubscriptionQuotaCycle(t, db, account.Type, account.Identity, spec.Windows[1].QuotaKey,
+			now.Add(-7*24*time.Hour), now, &plan, 100, 90, 20, 500, false, true)
+	}
+	result, err := repository.BuildSubscriptionQuotaAnalysis(context.Background(), db, now, map[string]dto.SubscriptionInfo{
+		"pro": {Provider: "codex", Plan: " Pro "},
+		"ag":  {Provider: "antigravity", Plan: " Pro "},
+	})
+	if err != nil || len(result.Items) != len(wants) {
+		t.Fatalf("unexpected accounts: %+v, err=%v", result.Items, err)
+	}
+	for _, account := range result.Items {
+		if account.Subscription.Plan != wants[account.DisplayName] || len(account.Pools) != 1 || len(account.Pools[0].Cycles) != 1 {
+			t.Fatalf("wrong provider-specific plan or matching cycle: %+v", account)
+		}
+	}
+}
+
 func TestSubscriptionQuotaAnalysisBatchesIdentitiesAndSelectedCycles(t *testing.T) {
 	db := openTestDatabase(t)
 	now := time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)

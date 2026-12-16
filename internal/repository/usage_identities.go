@@ -1096,16 +1096,19 @@ func UpdateUsageIdentitySubscription(ctx context.Context, db *gorm.DB, identity 
 
 func usageIdentitySubscriptionPlan(identity entities.UsageIdentity, provider string) string {
 	plan := trimOptionalString(identity.SubscriptionPlan)
+	if provider == "codex" && plan == nil {
+		plan = identity.PlanType
+	}
+	if plan == nil {
+		return ""
+	}
+	return subscriptionPlanKey(provider, *plan)
+}
+
+// 身份、缓存和周期统一按渠道比较机器值。只有 Codex 的 pro 表示 pro-20x。
+func subscriptionPlanKey(provider, plan string) string {
 	if provider == "codex" {
-		if plan == nil {
-			plan = trimOptionalString(identity.PlanType)
-		}
-		if plan != nil {
-			return helper.NormalizeCodexSubscriptionPlan(*plan)
-		}
+		return helper.NormalizeCodexSubscriptionPlan(plan)
 	}
-	if plan != nil {
-		return strings.ToLower(*plan)
-	}
-	return ""
+	return strings.ToLower(strings.TrimSpace(plan))
 }

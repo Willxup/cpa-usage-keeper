@@ -28,7 +28,7 @@ func TestQuotaCyclePlanRequiresAdminAndExplicitNullablePlan(t *testing.T) {
 	}
 	cycle := entities.QuotaCycle{
 		AuthIndex: "claude-test", Provider: "claude", QuotaKey: "seven_day", WindowSeconds: 604800, ResetAtSource: entities.QuotaResetAtSourceAbsolute,
-		WindowStartedAt: now.Add(-24 * time.Hour), ResetAt: now.Add(6 * 24 * time.Hour), FirstObservedAt: now.Add(-time.Hour), LastObservedAt: now, SubscriptionPlan: new("max"),
+		WindowStartedAt: now.Add(-24 * time.Hour), ResetAt: now.Add(6 * 24 * time.Hour), FirstObservedAt: now.Add(-time.Hour), LastObservedAt: now, SubscriptionPlan: new(" Max "),
 	}
 	if err := db.Create(&cycle).Error; err != nil {
 		t.Fatal(err)
