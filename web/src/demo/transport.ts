@@ -19,7 +19,7 @@ import type {
   UsageQuotaCacheResponse, UsageQuotaCheckResponse, UsageQuotaInspectionResult,
   UsageQuotaInspectionStatusResponse, UsageQuotaRefreshRejectedAuthIndex,
   UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse, UsageQuotaResetCredit, UsageQuotaResetCreditsResponse,
-  UsageQuotaResetResponse, UsageQuotaRow, VersionResponse,
+  UsageQuotaResetResponse, UsageQuotaRow, UsageSessionsResponse, VersionResponse,
 } from '@/lib/types'
 import type { AvailableModel, CredentialPriorityResponse, CredentialStatusResponse } from '@/lib/api'
 import type { StartupStatus } from '@/lib/startup'
@@ -520,6 +520,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         return json({ generated_at: iso(clock()), timezone: DEMO_TIMEZONE, items: [] } satisfies SubscriptionQuotaAnalysisResponse)
       }
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
+      if (method === 'GET' && path === '/usage/sessions') {
+        // 演示请求没有会话 ID，按正式接口的规则不参与会话汇总。
+        return json({ sessions: [], total_count: 0, has_more: false, data_time: iso(clock()) } satisfies UsageSessionsResponse)
+      }
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
       if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() } satisfies UsageEventModelFilterOptionsResponse)
       if (method === 'GET' && path === '/usage/events/filters/sources') {
