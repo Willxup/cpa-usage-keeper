@@ -686,6 +686,7 @@ func TestUsageEventsExportCSVReturnsFilteredRowsWithoutPagination(t *testing.T) 
 		Endpoint:             "POST /v1/responses",
 		AuthType:             "apikey",
 		Provider:             "Provider Fallback",
+		Source:               "sk-provider-secret",
 		AuthIndex:            "authidx-export-main",
 		Failed:               true,
 		StatusCode:           new(429),
@@ -746,8 +747,11 @@ func TestUsageEventsExportCSVReturnsFilteredRowsWithoutPagination(t *testing.T) 
 	if !contains(body, "cache_read_tokens,cache_creation_tokens,cache_read_rate") || !contains(body, ",3,4,30,") || contains(body, "cached_tokens") {
 		t.Fatalf("expected canonical cache token fields in csv export, got %s", body)
 	}
-	if !regexp.MustCompile(`(?m)^id,timestamp,api_key,cpa_api_key_id,source,source_type,auth_index,is_identity_deleted,model,model_alias,response_model,reasoning_effort,`).MatchString(body) {
-		t.Fatalf("expected response_model to follow model_alias in csv header, got %s", body)
+	if !regexp.MustCompile(`(?m)^id,timestamp,api_key,cpa_api_key_id,source,source_name,source_type,auth_index,is_identity_deleted,model,model_alias,response_model,reasoning_effort,`).MatchString(body) {
+		t.Fatalf("unexpected source or model columns in csv header: %s", body)
+	}
+	if !contains(body, ",Provider Fallback,Export Provider,openai,authidx-export-main,false,") || contains(body, "sk-provider-secret") {
+		t.Fatalf("expected provider and display name without the raw API key, got %s", body)
 	}
 	if !contains(body, "speed_tps,client_ip,x_forwarded_for,user_agent,input_tokens") || !contains(body, ",30.5,192.0.2.10,\"203.0.113.5, 198.51.100.8\",test-client/1.0,10,") {
 		t.Fatalf("expected client metadata after speed in csv export, got %s", body)
@@ -773,12 +777,17 @@ func TestUsageEventsExportCSVFormatsUntrustedMetadataAsText(t *testing.T) {
 	provider := &usageEventsStub{exportEvents: []servicedto.UsageEventRecord{{
 		ID:                   54,
 		Timestamp:            time.Date(2026, 7, 29, 9, 0, 0, 0, time.UTC),
+		AuthType:             "oauth",
+		AuthIndex:            "retired",
+		Source:               "+account@example.com",
 		EffectiveServiceTier: "=1+1",
 		ClientIP:             new("=1+1"),
 		XForwardedFor:        new("+SUM(1,1)"),
 		UserAgent:            new("@HYPERLINK(\"https://example.invalid\")"),
 	}}}
-	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "")
+	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: usageIdentitiesStub{items: []entities.UsageIdentity{{
+		AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "retired", Alias: new("@Team"), Type: "codex", IsDeleted: true,
+	}}}})
 	resp := serveAPIGet(router, "/api/v1/usage/events/export?range=24h&format=csv")
 
 	if resp.Code != http.StatusOK {
@@ -796,6 +805,10 @@ func TestUsageEventsExportCSVFormatsUntrustedMetadataAsText(t *testing.T) {
 		columnIndexes[column] = index
 	}
 	for column, want := range map[string]string{
+		"source":                 "'+account@example.com",
+		"source_name":            "'@Team",
+		"source_type":            "codex",
+		"is_identity_deleted":    "true",
 		"effective_service_tier": "'=1+1",
 		"client_ip":              "'=1+1",
 		"x_forwarded_for":        "'+SUM(1,1)",
@@ -931,6 +944,7 @@ func TestUsageEventsExportJSONIncludesAllExportFields(t *testing.T) {
 		`"total_count":1`, `"auth_index":"credential-export"`, `"model_alias":"gpt-json-alias"`,
 		`"executor_type":"chat_completions"`, `"endpoint":"GET /v1/responses"`, `"is_identity_deleted":true`,
 		`"api_key":"Team <Ops> & Co"`, `"cpa_api_key_id":"9"`, `"source_type":""`,
+		`"source":"claude-code"`, `"source_name":"claude-code"`,
 		`"reasoning_effort":""`, `"ttft_ms":null`, `"speed_tps":10`,
 		`"service_tier":"auto"`, `"effective_service_tier":"ultrafast"`, `"response_service_tier":"default"`, `"client_ip":"192.0.2.11"`,
 		`"x_forwarded_for":"203.0.113.6"`, `"user_agent":"json-client/1.0"`, `"cache_read_tokens":3`,
@@ -1129,6 +1143,15 @@ func TestUsageEventsPreservesSourceTypeAndDeletedMarkerForDeletedIdentities(t *t
 	for _, want := range []string{`"source":"Gemini Ultra Lite"`, `"source_type":"antigravity"`, `"isDelete":true`} {
 		if !contains(body, want) {
 			t.Fatalf("expected %s in deleted identity event payload, got %s", want, body)
+		}
+	}
+	export := serveAPIGet(router, "/api/v1/usage/events/export?range=24h&format=json")
+	if export.Code != http.StatusOK {
+		t.Fatalf("export status=%d body=%s", export.Code, export.Body.String())
+	}
+	for _, want := range []string{`"source":"raw@example.com"`, `"source_name":"Gemini Ultra Lite"`, `"source_type":"antigravity"`, `"is_identity_deleted":true`} {
+		if !contains(export.Body.String(), want) {
+			t.Fatalf("expected %s in deleted identity export, got %s", want, export.Body.String())
 		}
 	}
 }

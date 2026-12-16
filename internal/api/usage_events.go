@@ -118,6 +118,7 @@ type usageEventExportPayload struct {
 	APIKey               string   `json:"api_key"`
 	CPAAPIKeyID          string   `json:"cpa_api_key_id"`
 	Source               string   `json:"source"`
+	SourceName           string   `json:"source_name"`
 	SourceType           string   `json:"source_type"`
 	AuthIndex            string   `json:"auth_index"`
 	IsIdentityDeleted    bool     `json:"is_identity_deleted"`
@@ -607,7 +608,7 @@ func writeUsageEventRequestLogError(c *gin.Context, err error) {
 
 func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usageIdentityResolver, apiKeyInfos map[string]analysisAPIKeyInfo) usageEventExportPayload {
 	identity, matched := resolver.resolveByAuthIndex(row.AuthIndex)
-	source, isIdentityDeleted := usageEventPublicSource(row, identity, matched)
+	sourceName, isIdentityDeleted := usageEventPublicSource(row, identity, matched)
 	id := ""
 	if row.ID != 0 {
 		id = strconv.FormatInt(row.ID, 10)
@@ -621,7 +622,8 @@ func buildUsageEventExportPayload(row servicedto.UsageEventRecord, resolver usag
 		Timestamp:            timeutil.FormatStorageTime(row.Timestamp),
 		APIKey:               usageEventAPIKeyLabel(row.APIGroupKey, apiKeyInfos),
 		CPAAPIKeyID:          usageEventCPAAPIKeyID(row.APIGroupKey, apiKeyInfos),
-		Source:               source,
+		Source:               usageEventBaseSource(row),
+		SourceName:           sourceName,
 		SourceType:           usageEventSourceType(row.AuthType, row.Provider, identity),
 		AuthIndex:            strings.TrimSpace(row.AuthIndex),
 		IsIdentityDeleted:    isIdentityDeleted,
@@ -677,6 +679,7 @@ var usageEventsExportCSVHeader = []string{
 	"api_key",
 	"cpa_api_key_id",
 	"source",
+	"source_name",
 	"source_type",
 	"auth_index",
 	"is_identity_deleted",
@@ -877,7 +880,8 @@ func usageEventExportCSVRecord(event usageEventExportPayload) []string {
 		event.Timestamp,
 		event.APIKey,
 		event.CPAAPIKeyID,
-		event.Source,
+		formatOptionalCSVText(&event.Source),
+		formatOptionalCSVText(&event.SourceName),
 		event.SourceType,
 		event.AuthIndex,
 		strconv.FormatBool(event.IsIdentityDeleted),
@@ -979,15 +983,15 @@ func usageEventPublicSource(row servicedto.UsageEventRecord, identity resolvedUs
 	if matched {
 		return identity.DisplayName, identity.IsDeleted
 	}
-	isDelete := strings.TrimSpace(row.AuthIndex) != ""
-	switch strings.TrimSpace(row.AuthType) {
-	case "apikey":
-		return strings.TrimSpace(row.Provider), isDelete
-	case "oauth":
-		return strings.TrimSpace(row.Source), isDelete
-	default:
-		return strings.TrimSpace(row.Provider), isDelete
+	return usageEventBaseSource(row), strings.TrimSpace(row.AuthIndex) != ""
+}
+
+// API Key 请求的原始 Source 可能是密钥，只有 OAuth 可直接使用记录中的来源。
+func usageEventBaseSource(row servicedto.UsageEventRecord) string {
+	if strings.TrimSpace(row.AuthType) == "oauth" {
+		return strings.TrimSpace(row.Source)
 	}
+	return strings.TrimSpace(row.Provider)
 }
 
 func usageEventSourceType(authType, provider string, identity resolvedUsageIdentity) string {
