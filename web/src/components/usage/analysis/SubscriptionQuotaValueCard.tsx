@@ -258,6 +258,11 @@ export function SubscriptionQuotaValueCard({
     return rawDismiss()
   }, [rawDismiss])
 
+  // 浮层内容是打开时的快照。账号换档或语言切换后，不能继续显示旧周期和金额。
+  useEffect(() => () => {
+    if (activeAnchorRef.current) dismiss()
+  }, [data, t, dismiss])
+
   const tooltipOpen = tooltip !== null
   useEffect(() => {
     if (!tooltipOpen) return
@@ -292,9 +297,7 @@ export function SubscriptionQuotaValueCard({
   }), [tooltipId, activeTargetId, tooltipOpen, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismiss])
 
   const accountValuations = useMemo(
-    () => (data?.items ?? [])
-      .filter((item) => item.pools.length > 0)
-      .map(calculateSubscriptionAccountValuation),
+    () => (data?.items ?? []).map(calculateSubscriptionAccountValuation),
     [data],
   )
   const summary = useMemo(
@@ -408,6 +411,14 @@ export function SubscriptionQuotaValueCard({
 
   const buildPerPointTooltip = useCallback((accountValuation: SubscriptionAccountValuation): ReactNode => {
     const { account, pools, accountCostPerPointUSD, costStale, costIncomplete } = accountValuation
+    if (pools.length === 0) {
+      return (
+        <div className={styles.tooltipBody} data-subscription-quota-tooltip="per-point">
+          <div className={styles.tooltipTitle}>{account.display_name}</div>
+          <div className={styles.tooltipHint}>{t('usage_stats.analysis_subscription_quota_tooltip_no_samples')}</div>
+        </div>
+      )
+    }
     // 单池账号沿用紧凑明细结构；多池账号按池分段列出单点价值与周期明细，保留构成透明度。
     if (pools.length === 1) {
       const { pool } = pools[0]
@@ -741,7 +752,7 @@ export function SubscriptionQuotaValueCard({
                       ? costMissingText
                       : accountCostPerPointUSD != null
                         ? formatSubscriptionQuotaUsd(accountCostPerPointUSD)
-                        : '—'
+                        : pools.length === 0 ? t('usage_stats.analysis_subscription_quota_no_samples') : '—'
                     const avgUsagePct = accountAvgUsedPercent != null && Number.isFinite(accountAvgUsedPercent)
                       ? Math.max(0, Math.min(100, accountAvgUsedPercent))
                       : null

@@ -316,7 +316,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
   const cyclePlan = (id: string, cycle: number): QuotaCyclePlan => {
     const automatic = demoIdentityById.get(id)?.plan ?? null
     const override = cyclePlanOverrides.get(`${id}:${cycle}`)
-    return { plan: override ?? automatic, automatic, overridden: override !== undefined }
+    return { plan: override ?? automatic, automatic, mixed: false, overridden: override !== undefined }
   }
   const history = (id: string, roleName: string | null): CodexQuotaHistoryResponse => {
     const now = clock()

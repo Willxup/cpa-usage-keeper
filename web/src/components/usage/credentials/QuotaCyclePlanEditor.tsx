@@ -140,7 +140,7 @@ const PlanControl = memo(function PlanControl({ cycle, provider, menuId, edit, o
           if (!disabled && !open) toggle({ cycle, trigger: event.currentTarget })
         }}>
         <span className={styles.srOnly}>{t('usage_stats.credentials_quota_history_plan_edit')}</span>
-        <PlanBadge provider={provider} plan={value.plan} />
+        <PlanBadge provider={provider} plan={value.plan} mixed={value.mixed && !value.overridden} />
         <IconChevronDown size={12} aria-hidden="true" />
       </button>
       {undo && (
@@ -154,8 +154,9 @@ const PlanControl = memo(function PlanControl({ cycle, provider, menuId, edit, o
 })
 
 // 复用账号的颜色和名称，历史中的 Claude 倍率写全。显示名永不参与提交。
-const PlanBadge = memo(function PlanBadge({ provider, plan }: { provider: string; plan: string | null }) {
+const PlanBadge = memo(function PlanBadge({ provider, plan, mixed }: { provider: string; plan: string | null; mixed?: boolean }) {
   const { t } = useTranslation()
+  if (mixed) return <span className={styles.mixed}>{t('usage_stats.credentials_quota_history_plan_mixed')}</span>
   const model = plan && resolveSubscriptionBadge({ provider, plan })
   if (!model) return <span className={styles.unmarked}>{plan || t('usage_stats.credentials_quota_history_plan_unmarked')}</span>
   if (model.kind === 'claude-max5x' || model.kind === 'claude-max20x') {
@@ -267,7 +268,7 @@ function PlanMenu({ id, trigger, provider, options, value, onClose, onChoose }: 
           <button type="button" role="menuitem" tabIndex={-1} className={styles.restore} onClick={() => onChoose(null)}>
             <IconRefreshCw size={13} aria-hidden="true" />
             {t('usage_stats.credentials_quota_history_plan_restore')}
-            <PlanBadge provider={provider} plan={value.automatic} />
+            <PlanBadge provider={provider} plan={value.automatic} mixed={value.mixed} />
           </button>
         </div>
       )}

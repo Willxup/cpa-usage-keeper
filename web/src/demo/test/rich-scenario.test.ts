@@ -24,7 +24,7 @@ describe('rich demo scenarios', () => {
     expect(original.subscription_plan_options).toEqual(['free', 'pro', 'ultra-lite', 'ultra'])
     expect((await save({})).status).toBe(400)
     expect((await save({ plan: 'max-20x' })).status).toBe(400)
-    expect(await (await save({ plan: 'free' })).json()).toEqual({ plan: 'free', automatic: 'ultra', overridden: true })
+    expect(await (await save({ plan: 'free' })).json()).toEqual({ plan: 'free', automatic: 'ultra', mixed: false, overridden: true })
     const updated = await get(path)
     expect(updated.cycles[0].subscription_plan.plan).toBe('free')
     expect(updated.cycles[1]).toEqual(original.cycles[1])
