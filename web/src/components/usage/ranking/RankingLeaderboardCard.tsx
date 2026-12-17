@@ -388,6 +388,7 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
       </div>}
       extra={action}
     >
+      {day.data && day.error && <div className={layout.overviewNotice} role="status">{t('ranking.insights.stale')}</div>}
       <RankingOverview data={day.data} loading={day.loading} board={board} onChange={setBoard} leader={leader} insights={insights} />
       <div className={layout.podiumControls}>
         <button type="button" onClick={() => leader.current?.scrollIntoView({ behavior: scrollBehavior() })}>{t(`ranking.board_${board}`)} <IconChevronDown size={14} /></button>

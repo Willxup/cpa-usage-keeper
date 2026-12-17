@@ -628,6 +628,31 @@ describe('admin ranking', () => {
     expect(calls()).toEqual(before);
   });
 
+  it('marks the daily overview as stale independently of a successful weekly refresh', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    let dayFailed = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/insights/models?granularity=day')) return dayFailed ? json({}, 503) : json(insightsSample('day'));
+      if (url.includes('/insights/models?granularity=week')) return json(insightsSample('week'));
+      return respond(input, init);
+    });
+    const ref = await render();
+    await click('Weekly');
+    const values = () => Array.from(host.querySelectorAll('[data-metric] strong'), el => el.textContent);
+    const before = values();
+    expect(before).toHaveLength(5);
+    dayFailed = true;
+    await act(async () => ref.current!.refresh(true));
+    expect(values()).toEqual(before);
+    expect(host.textContent).toContain('Refresh failed · Last snapshot');
+    expect(host.querySelector('[aria-label="Insights"]')?.textContent).not.toContain('Refresh failed');
+    expect(host.querySelector('[aria-label="Time interval"] [aria-pressed=true]')?.textContent).toBe('Weekly');
+    dayFailed = false;
+    await act(async () => ref.current!.refresh(true));
+    expect(host.textContent).not.toContain('Refresh failed');
+  });
+
   it('copies list granularity only on entry; late weekly data cannot change the list, search, focus or scroll on return', async () => {
     const weekly = Promise.withResolvers<Response>();
     const respond = fetchMock.getMockImplementation()!;
