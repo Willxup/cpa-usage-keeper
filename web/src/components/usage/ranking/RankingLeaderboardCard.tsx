@@ -326,7 +326,8 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
   const insights = useRef<HTMLElement>(null);
   const snapshot = error ? undefined : data;
   const help = t(`ranking.help_${board}`);
-  const interval = snapshot?.board === board && snapshot.period === period && snapshot.start && snapshot.end
+  const matchesSelection = snapshot?.board === board && snapshot.period === period;
+  const interval = matchesSelection && snapshot.start && snapshot.end
     ? t('ranking.interval', { start: snapshot.start, end: snapshot.end })
     : '';
   const { tooltipController, tooltip, tooltipId } = useRankingTooltips(snapshot);
@@ -341,8 +342,9 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
       case 'ttft': return formatRankingDuration(value);
     }
   };
-  const score = { ratios, ttftScale, catalog, highlightClientId, formatPrimaryText };
-  const local = snapshot?.entries.find(entry => entry.client_id === highlightClientId);
+  // 切榜时保留旧槽位和读数做过渡，但不能用旧快照标记或定位当前排名。
+  const score = { ratios, ttftScale, catalog, highlightClientId: matchesSelection ? highlightClientId : undefined, formatPrimaryText };
+  const local = matchesSelection && snapshot.entries.find(entry => entry.client_id === highlightClientId);
   const locate = () => {
     const row = leader.current?.querySelector<HTMLElement>('[data-local=true]');
     if (!row) return;

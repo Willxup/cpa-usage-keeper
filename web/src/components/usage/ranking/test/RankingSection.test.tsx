@@ -252,6 +252,8 @@ describe('admin ranking', () => {
     await click('Total Cost');
     expect(host.querySelectorAll('th')).toHaveLength(3);
     expect(host.querySelector('tbody')?.textContent).toContain('9007199.25 B');
+    expect(host.querySelector('[aria-label="Find my rank"]')).toBeNull();
+    expect(firstSlot.textContent).not.toContain('My Rank');
     await act(async () => pending.resolve(json({
       ...snapshot,
       board: 'cost',
@@ -261,6 +263,7 @@ describe('admin ranking', () => {
       ],
     })));
     expect(host.querySelector('[data-board="cost"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Find my rank"]')?.textContent).toContain('#1');
     expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(firstSlot);
     expect(firstSlot.querySelector('[data-ranking-podium-gauge]')).toBe(firstGauge);
     // 新数据落位的第一帧就只展示一种读数，不能在动画结束前把两套数字和单位叠在一起。
@@ -441,6 +444,27 @@ describe('admin ranking', () => {
       'Last Month',
     ]);
     expect(periodButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+  });
+
+  it('keeps the podium but hides the previous period’s local rank until the selected period arrives', async () => {
+    await render();
+    const locate = () => host.querySelectorAll('[aria-label="Find my rank"]');
+    const firstSlot = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    expect(locate()[0].textContent).toContain('#1');
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    await click('Yesterday');
+    expect(host.querySelector('[data-board="usage"]')?.getAttribute('aria-busy')).toBe('true');
+    expect(locate()).toHaveLength(0);
+    expect(host.querySelector('tbody [data-local=true]')).toBeNull();
+    expect(firstSlot.textContent).toContain('Alice');
+    expect(firstSlot.textContent).not.toContain('My Rank');
+    await act(async () => pending.resolve(json({ ...snapshot, period: 'yesterday', entries: [{ ...snapshot.entries[1], rank: 1 }] })));
+    expect(locate()).toHaveLength(0);
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(firstSlot);
+    expect(firstSlot.textContent).toContain('Bob');
+    await click('Today');
+    expect(locate()[0].textContent).toContain('#1');
   });
 
   it.each([401, 403])('clears the previous seat when status refresh returns %i', async (status) => {

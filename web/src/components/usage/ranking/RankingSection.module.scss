@@ -128,8 +128,11 @@ $spring-ease: $ease-spring;
   transition: opacity $transition-fast;
 }
 
-.results[aria-busy='true']:not([data-board]) {
+.results[aria-busy='true'] {
   opacity: 0.62;
+
+  // 快速切榜时不闪烁；等待较久才让旧领奖台随表格淡下去。
+  &[data-board] { transition-delay: 180ms; }
 }
 
 // -----------------------------------------------------------------------------
