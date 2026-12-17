@@ -103,10 +103,10 @@ func TestAdminSubscriptionQuotaAnalysisJSONAndZeroEventQueries(t *testing.T) {
 	if payload.Timezone != "Asia/Shanghai" || payload.GeneratedAt.Before(now) || len(payload.Items) != 2 {
 		t.Fatalf("unexpected response: %s", resp.Body)
 	}
-	if pending := payload.Items[1]; pending.DisplayName != "New plan" || pending.Subscription.Plan != "pro-10x" || pending.Pools == nil || len(pending.Pools) != 0 {
+	if pending := payload.Items[0]; pending.DisplayName != "New plan" || pending.Subscription.Plan != "pro-10x" || pending.Pools == nil || len(pending.Pools) != 0 {
 		t.Fatalf("a paid plan change should return an empty JSON pool array: %+v", pending)
 	}
-	item := payload.Items[0]
+	item := payload.Items[1]
 	if item.IdentityID == "" || item.DisplayName != "Gemini account" || item.Provider != "antigravity" ||
 		item.Subscription.Plan != "ultra" || item.Subscription.TierID != "g1-ultra-tier" ||
 		item.Subscription.TierName != "Google AI Ultra" || len(item.Pools) != 1 {

@@ -26,25 +26,11 @@ const (
 
 var subscriptionQuotaProviders = []string{"codex", "claude", "antigravity"}
 
-func isPaidSubscriptionQuotaPlan(provider, plan string) bool {
-	switch provider {
-	case "codex":
-		switch plan {
-		case "go", "plus", "team", "business", "pro-10x", "pro-20x", "pro-50x":
-			return true
-		}
-	case "claude":
-		switch plan {
-		case "pro", "team", "max", "max-5x", "max-20x":
-			return true
-		}
-	case "antigravity":
-		switch plan {
-		case "pro", "ultra-lite", "ultra":
-			return true
-		}
-	}
-	return false
+// 付费套餐按 Analysis 展示顺序从高档到低档排列。
+var subscriptionQuotaPaidPlans = map[string][]string{
+	"codex":       {"pro-50x", "pro-20x", "pro-10x", "business", "team", "plus", "go"},
+	"claude":      {"max-20x", "max-5x", "max", "team", "pro"},
+	"antigravity": {"ultra", "ultra-lite", "pro"},
 }
 
 type subscriptionQuotaPeriod struct {
@@ -90,7 +76,7 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 				subscription = cached
 				subscription.Plan = subscriptionPlanKey(provider, cached.Plan)
 			}
-			if isPaidSubscriptionQuotaPlan(provider, subscription.Plan) {
+			if slices.Contains(subscriptionQuotaPaidPlans[provider], subscription.Plan) {
 				authIndexes = append(authIndexes, identity.Identity)
 				subscriptions[identity.Identity] = subscription
 			}
@@ -332,10 +318,21 @@ func summarizeSubscriptionQuotaPool(selected *subscriptionQuotaPoolPeriods, segm
 }
 
 func compareSubscriptionQuotaAccounts(a, b dto.SubscriptionQuotaAccount) int {
+	if a.Provider != b.Provider {
+		return cmp.Compare(slices.Index(subscriptionQuotaProviders, a.Provider), slices.Index(subscriptionQuotaProviders, b.Provider))
+	}
+	if a.Subscription.Plan != b.Subscription.Plan {
+		plans := subscriptionQuotaPaidPlans[a.Provider]
+		return cmp.Compare(slices.Index(plans, a.Subscription.Plan), slices.Index(plans, b.Subscription.Plan))
+	}
 	accountCost := func(account dto.SubscriptionQuotaAccount) (float64, bool) {
 		var total float64
 		var available bool
 		for _, pool := range account.Pools {
+			// 与页面一致，任一池价格过期时整号暂无估值。
+			if pool.CostStale {
+				return 0, false
+			}
 			if pool.CostPerPointUSD != nil {
 				total += *pool.CostPerPointUSD
 				available = true

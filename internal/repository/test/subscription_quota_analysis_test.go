@@ -93,10 +93,10 @@ func TestSubscriptionQuotaAnalysisUsesStoredWeeklyTransitions(t *testing.T) {
 	if len(trace.queries) != 3 || len(result.Items) != 4 || !result.GeneratedAt.Equal(now) || result.Timezone != time.Local.String() {
 		t.Fatalf("expected three reads and four eligible accounts, got %v and %+v", trace.queries, result)
 	}
-	if pending := result.Items[3]; pending.DisplayName != "no-cycles" || pending.Subscription.Plan != "pro" || pending.Pools == nil || len(pending.Pools) != 0 {
+	if pending := result.Items[2]; pending.DisplayName != "no-cycles" || pending.Subscription.Plan != "pro" || pending.Pools == nil || len(pending.Pools) != 0 {
 		t.Fatalf("a paid account without samples should keep its plan and an empty pool list: %+v", pending)
 	}
-	codex, claude, ag := result.Items[0], result.Items[1], result.Items[2]
+	codex, claude, ag := result.Items[0], result.Items[1], result.Items[3]
 	if codex.DisplayName != "Codex alias" || codex.Subscription.Plan != "pro-20x" || claude.Subscription.Plan != "max-5x" ||
 		ag.Subscription.TierID != "g1-ultra-tier" || ag.Subscription.TierName != "Google AI Ultra" ||
 		len(codex.Pools) != 1 || len(claude.Pools) != 1 || len(ag.Pools) != 2 {
@@ -132,6 +132,59 @@ func TestSubscriptionQuotaAnalysisUsesStoredWeeklyTransitions(t *testing.T) {
 		claudeGPT.GroupKey != dto.AntigravityClaudeGPTGroupKey || claudeGPT.GroupLabel != "Claude & GPT" ||
 		claudeGPT.UsageReady || claudeGPT.SettledPoints != 0 || claudeGPT.CostPerPointUSD != nil {
 		t.Fatalf("unexpected Antigravity pool order and status: %+v", ag.Pools)
+	}
+}
+
+func TestSubscriptionQuotaAnalysisOrdersPlansBeforeValue(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)
+	accounts := []entities.UsageIdentity{
+		{Identity: "pro", SubscriptionPlan: new("pro")},
+		{Identity: "pending", SubscriptionPlan: new("ultra")},
+		{Identity: "lite", SubscriptionPlan: new("ultra-lite")},
+		{Identity: "zero", SubscriptionPlan: new("ultra")},
+		{Identity: "b", SubscriptionPlan: new("ultra")},
+		{Identity: "a", SubscriptionPlan: new("ultra")},
+		{Identity: "two-pools", SubscriptionPlan: new("ultra")},
+		{Identity: "stale", SubscriptionPlan: new("ultra")},
+	}
+	for i := range accounts {
+		accounts[i].AuthType = entities.UsageIdentityAuthTypeCredential
+		accounts[i].Type = "antigravity"
+	}
+	if err := db.Create(&accounts).Error; err != nil {
+		t.Fatal(err)
+	}
+	const gemini = "bucket.antigravity-gemini-models.weekly"
+	const claudeGPT = "bucket.antigravity-claude-and-gpt-models.weekly"
+	seed := func(auth, plan, key string, used int, cost float64) int64 {
+		return seedSubscriptionQuotaCycle(t, db, "antigravity", auth, key, now.Add(-7*24*time.Hour), now,
+			&plan, 100, 100-used, cost, 100, false, true)
+	}
+	seed("pro", "pro", gemini, 10, 100)
+	seed("zero", "ultra", gemini, 10, 0)
+	// a、b 每 1% 都是 4，双池账号合计 3 + 2，按总成本排序会把 b 错排到最前。
+	seed("b", "ultra", gemini, 20, 80)
+	seed("a", "ultra", gemini, 10, 40)
+	seed("two-pools", "ultra", gemini, 10, 30)
+	seed("two-pools", "ultra", claudeGPT, 10, 20)
+	seed("stale", "ultra", gemini, 10, 90)
+	stale := seed("stale", "ultra", claudeGPT, 10, 10)
+	if err := db.Model(&entities.QuotaCycle{}).Where("id = ?", stale).Update("cost_stale", true).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := repository.BuildSubscriptionQuotaAnalysis(t.Context(), db, now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, account := range result.Items {
+		got = append(got, account.DisplayName)
+	}
+	want := []string{"two-pools", "a", "b", "zero", "pending", "stale", "lite", "pro"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("account order = %v, want %v", got, want)
 	}
 }
 
