@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import { calculateCacheReadRate, formatCompactNumber, formatPerMinuteValue, formatUsd } from '@/utils/usage';
 import type { UsageChartGradientColor } from '@/utils/usage/chartConfig';
 import styles from './AnalysisPanel.module.scss';
@@ -68,10 +69,12 @@ export function AnalysisRankingList({ items, label, windowMinutes, highlight }: 
   highlight: ReturnType<typeof useAnalysisHighlight>;
 }) {
   const { t } = useTranslation();
+  const list = useRef<HTMLOListElement>(null);
+  useScrollBoundaryContainment(list);
   const active = items.some((item) => item.key === highlight.active) ? highlight.active : null;
   const rate = (value: number) => windowMinutes && windowMinutes > 0 ? formatPerMinuteValue(value / windowMinutes) : '--';
   return (
-    <ol className={styles.rankingList} aria-label={label}>
+    <ol ref={list} className={styles.rankingList} aria-label={label}>
       {items.map((item, index) => {
         const cacheRate = item.inputTokens === null || item.cacheReadTokens === null ? null : calculateCacheReadRate({ inputTokens: item.inputTokens, cacheReadTokens: item.cacheReadTokens });
         return (
