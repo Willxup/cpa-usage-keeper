@@ -68,16 +68,22 @@ function share(value: number | null, sum: number | null) {
 function TokenMix({ sum }: { sum: Totals }) {
   const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
   if (!sum.total_tokens) return null;
+  // 缓存读写已计入输入，推理已计入输出；上报总量可能还包含未归类的 Token。
   const pieces = [
-    ['read', sum.cache_read_tokens], ['input', sum.input_tokens - sum.cache_read_tokens - sum.cache_write_tokens],
-    ['write', sum.cache_write_tokens], ['output', sum.output_tokens - sum.reasoning_tokens], ['reasoning', sum.reasoning_tokens],
+    ['read', sum.cache_read_tokens, 1],
+    ['input', sum.input_tokens - sum.cache_read_tokens - sum.cache_write_tokens, 0],
+    ['write', sum.cache_write_tokens, 3],
+    ['output', sum.output_tokens - sum.reasoning_tokens, 2],
+    ['reasoning', sum.reasoning_tokens, 4],
+    ['unclassified', sum.total_tokens - sum.input_tokens - sum.output_tokens, 6],
   ] as const;
-  const parts = pieces.map(([label, n], i) => ({ label, color: seriesColor([1, 0, 3, 2, 4][i]), value: Number(n) / Number(sum.total_tokens) * 100 }));
+  const parts = pieces.filter(([label, n]) => label !== 'unclassified' || n !== 0n)
+    .map(([label, n, color]) => ({ label, color: seriesColor(color), value: Number(n) / Number(sum.total_tokens) * 100 }));
   if (parts.some(p => p.value < 0)) return null;
   return <div className={styles.mix}>
     <b>{t('tokenMix')}</b>
     <div aria-hidden="true">{parts.map(p => <i key={p.label} style={{ width: `${p.value}%`, background: p.color }} />)}</div>
-    {parts.map(p => <span key={p.label}><i style={{ background: p.color }} />{t(p.label)} <b>{p.value.toFixed(1)}%</b></span>)}
+    {parts.map(p => <span key={p.label}><i style={{ background: p.color }} />{t(p.label)} <b>{p.value > 0 && p.value < 0.1 ? '<0.1%' : `${p.value.toFixed(1)}%`}</b></span>)}
   </div>;
 }
 

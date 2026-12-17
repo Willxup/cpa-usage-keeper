@@ -454,6 +454,27 @@ describe('admin ranking', () => {
     expect(onAuthRequired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
   });
 
+  it('shows just the unclassified token remainder without counting cache or reasoning twice', async () => {
+    const day = insightsSample('day');
+    const alpha = day.series[0];
+    alpha.input_tokens[29] = '50';
+    alpha.cache_read_tokens[29] = '20';
+    alpha.cache_write_tokens[29] = '10';
+    alpha.output_tokens[29] = '20';
+    alpha.reasoning_tokens[29] = '5';
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(day)) : respond(input, init));
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-series="alpha"]')!.click());
+    expect(host.textContent).toContain('Unclassified 20.0%');
+    expect(host.textContent).toContain('Other input 20.0%');
+    expect(host.textContent).toContain('Other output 15.0%');
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Next model"]')!.click());
+    expect(host.textContent).toContain('Token breakdown');
+    expect(host.textContent).not.toContain('Unclassified');
+  });
+
   it('copies list granularity only on entry; late weekly data cannot change the list, search, focus or scroll on return', async () => {
     const weekly = Promise.withResolvers<Response>();
     const respond = fetchMock.getMockImplementation()!;

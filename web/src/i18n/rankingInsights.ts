@@ -9,7 +9,7 @@ export const insightsEn = {
   models: 'Models', model: 'Model', trend: 'Trend', share: 'Share', samples: 'Samples', site: 'Community', other: 'Other',
   search: 'Search models', clear: 'Close search', noMatch: 'No matching models', empty: 'No model activity in this period', unavailable: 'Insights unavailable', stale: 'Refresh failed · Last snapshot',
   previous: 'Previous model', next: 'Next model', back: 'Back to insights', metrics: 'Model metrics', detail: 'View {{model}}', change: 'Full 30 days vs. prior 30', points: 'pp',
-  tokenMix: 'Token breakdown', read: 'Cache read', input: 'Other input', write: 'Cache write', output: 'Other output', reasoning: 'Reasoning',
+  tokenMix: 'Token breakdown', read: 'Cache read', input: 'Other input', write: 'Cache write', output: 'Other output', reasoning: 'Reasoning', unclassified: 'Unclassified',
   locate: 'Find my rank', top: 'Back to top', jump: 'Ranks', rankRange: '{{range}} of {{count}}', modelRange: '{{range}} of {{count}} models',
   chart: '{{metric}} trend. Use arrow keys to inspect values.',
 };
@@ -24,7 +24,7 @@ export const insightsZh: typeof insightsEn = {
   models: '模型列表', model: '模型', trend: '走势', share: '占比', samples: '样本数', site: '社区整体', other: '其他',
   search: '搜索模型', clear: '关闭搜索', noMatch: '没有匹配的模型', empty: '该时段暂无模型用量', unavailable: '洞察暂不可用', stale: '刷新失败 · 显示上次快照',
   previous: '上一个模型', next: '下一个模型', back: '返回洞察', metrics: '模型指标', detail: '查看 {{model}} 详情', change: '完整 30 日环比', points: '个百分点',
-  tokenMix: 'Token 构成', read: '缓存读取', input: '普通输入', write: '缓存写入', output: '普通输出', reasoning: '推理',
+  tokenMix: 'Token 构成', read: '缓存读取', input: '普通输入', write: '缓存写入', output: '普通输出', reasoning: '推理', unclassified: '未归类',
   locate: '定位我的排名', top: '回到顶部', jump: '榜单', rankRange: '第 {{range}} 名 / {{count}}', modelRange: '{{range}} / {{count}} 个模型',
   chart: '{{metric}}趋势，使用左右方向键查看读数。',
 };
@@ -39,7 +39,7 @@ export const insightsTw: typeof insightsEn = {
   models: '模型清單', model: '模型', trend: '趨勢', share: '占比', samples: '樣本數', site: '社群整體', other: '其他',
   search: '搜尋模型', clear: '關閉搜尋', noMatch: '沒有符合的模型', empty: '該時段暫無模型用量', unavailable: '洞察暫不可用', stale: '重新整理失敗 · 顯示上次快照',
   previous: '上一個模型', next: '下一個模型', back: '返回洞察', metrics: '模型指標', detail: '查看 {{model}} 詳情', change: '完整 30 日環比', points: '個百分點',
-  tokenMix: 'Token 構成', read: '快取讀取', input: '普通輸入', write: '快取寫入', output: '普通輸出', reasoning: '推理',
+  tokenMix: 'Token 構成', read: '快取讀取', input: '普通輸入', write: '快取寫入', output: '普通輸出', reasoning: '推理', unclassified: '未歸類',
   locate: '定位我的排名', top: '回到頂部', jump: '榜單', rankRange: '第 {{range}} 名 / {{count}}', modelRange: '{{range}} / {{count}} 個模型',
   chart: '{{metric}}趨勢，使用左右方向鍵查看讀數。',
 };
