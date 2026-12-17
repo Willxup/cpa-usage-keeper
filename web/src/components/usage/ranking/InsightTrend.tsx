@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { additive, formatInsight, inclusiveEnd, valueOf, type Insights, type Metric, type Series } from './insights';
 import styles from './RankingInsights.module.scss';
@@ -67,6 +67,12 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
   }, [data, focus, metric, rows, stacked, t]);
   const y = (v: number) => 100 - (v - low) * 100 / (high - low);
   const x = (i: number) => bars ? (i + .5) * 100 / count : pointX(i, count);
+  function inspectAt(event: MouseEvent<HTMLDivElement>) {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const position = (event.clientX - left) / width;
+    const bucket = bars ? Math.floor(position * count) : Math.round(position * (count - 1));
+    setIndex(Math.max(0, Math.min(count - 1, bucket)));
+  }
   const active = hover ?? highlight, dim = active && traces.some(s => s.model === active);
   const opacity = (s: Trace) => dim && s.model !== active && !s.benchmark ? .2 : 1;
   const base = Array<number>(count).fill(0);
@@ -75,15 +81,8 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
   const heading = (i: number) => week ? `${short(data.starts[i])}–${short(i === count - 1 ? data.today : inclusiveEnd(data.starts[i + 1]))}` : data.starts[i];
   return <div className={styles.chart}>
     <div className={styles.plot} role="group" tabIndex={0} aria-label={t('chart', { metric: t(metric) })}
-      onPointerMove={e => {
-        if (e.pointerType === 'touch') return;
-        const r = e.currentTarget.getBoundingClientRect();
-        setIndex(Math.max(0, Math.min(count - 1, Math.round((e.clientX - r.left) / r.width * (bars ? count : count - 1) - (bars ? .5 : 0)))));
-      }}
-      onClick={e => {
-        const r = e.currentTarget.getBoundingClientRect();
-        setIndex(Math.max(0, Math.min(count - 1, Math.floor((e.clientX - r.left) / r.width * count))));
-      }}
+      onPointerMove={e => { if (e.pointerType !== 'touch') inspectAt(e); }}
+      onClick={inspectAt}
       onFocus={() => setIndex(0)} onBlur={() => setIndex(undefined)}
       onPointerLeave={e => { if (e.pointerType !== 'touch') setIndex(undefined); }}
       onKeyDown={e => {
