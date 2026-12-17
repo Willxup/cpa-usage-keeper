@@ -8,14 +8,15 @@ import { KeyViewerShell } from '@/features/key-viewer/KeyViewerShell';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => vi.unstubAllGlobals());
 
-it('keeps viewer ranking read-only, refreshes only the board and gates the nav item', async () => {
+it('keeps viewer ranking read-only, refreshes the board and public insights and gates the nav item', async () => {
   const requests: string[] = [];
   vi.stubGlobal('fetch', async (input: string) => {
     requests.push(input);
     if (input.endsWith('/catalog')) return Response.json({ avatars: [] });
+    if (input.includes('/insights/')) return Response.json({}, { status: 404 });
     return Response.json({
       board: 'usage',
-      period: 'today',
+      period: 'today', start: '2026-11-24', end: '2026-11-25',
       entries: [{
         rank: 1,
         client_id: '42',
@@ -41,7 +42,11 @@ it('keeps viewer ranking read-only, refreshes only the board and gates the nav i
     ).toEqual(['keeper', 'oh-my-cpa']);
     expect(host.querySelector('[data-dashboard-filter]')).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!.click());
-    expect(requests.sort()).toEqual(['/api/v1/ranking/avatars/catalog', '/api/v1/ranking/leaderboards/usage/today', '/api/v1/ranking/leaderboards/usage/today?refresh=1']);
+    expect(requests.sort()).toEqual([
+      '/api/v1/ranking/avatars/catalog',
+      '/api/v1/ranking/insights/models?granularity=day', '/api/v1/ranking/insights/models?granularity=day&refresh=1',
+      '/api/v1/ranking/leaderboards/usage/today', '/api/v1/ranking/leaderboards/usage/today?refresh=1',
+    ]);
     await act(async () => root.render(<KeyViewerShell activePage="overview" onRefresh={() => {}} onNavigate={() => {}}>Overview</KeyViewerShell>));
     expect(host.querySelector('[href="/key-ranking"]')).toBeNull();
   } finally { await act(async () => root.unmount()); host.remove(); }

@@ -1,0 +1,223 @@
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
+import { IconChevronLeft, IconChevronRight, IconSearch, IconX } from '@/components/ui/icons';
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { PillSwitcher } from '@/components/ui/PillSwitcher';
+import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
+import { modelProvider } from '../models/modelCatalogUtils';
+import { additive, dateRange, formatInsight, sortedModels, sumBuckets, valueOf, type Granularity, type Insights, type Metric, type Series, type Totals } from './insights';
+import { InsightTrend, seriesColor, Sparkline } from './InsightTrend';
+import { ListFooter } from './RankingOverview';
+import type { Board } from './rankingApi';
+import type { useRankingResource } from './useRankingResource';
+import styles from './RankingInsights.module.scss';
+
+type Resource = ReturnType<typeof useRankingResource<Insights>>;
+interface Props {
+  board: Board;
+  panel: RefObject<HTMLElement | null>;
+  day: Resource;
+  week: Resource;
+  requestWeek: () => void;
+}
+interface Detail { board: Board; model: string; granularity: Granularity; metric: Metric }
+
+function ModelName({ name }: { name: string }) {
+  const { icon } = modelProvider(name);
+  return <span className={styles.modelName} title={name}>
+    {icon && <ProviderBrandIcon providerType={icon} size={16} />}<b>{name}</b>
+  </span>;
+}
+
+function share(value: number | null, sum: number | null) {
+  return value !== null && sum ? `${(value / sum * 100).toFixed(1)}%` : '—';
+}
+
+function TokenMix({ sum }: { sum: Totals }) {
+  const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
+  if (!sum.total_tokens) return null;
+  const pieces = [
+    ['read', sum.cache_read_tokens], ['input', sum.input_tokens - sum.cache_read_tokens - sum.cache_write_tokens],
+    ['write', sum.cache_write_tokens], ['output', sum.output_tokens - sum.reasoning_tokens], ['reasoning', sum.reasoning_tokens],
+  ] as const;
+  const parts = pieces.map(([label, n], i) => ({ label, color: seriesColor([1, 0, 3, 2, 4][i]), value: Number(n) / Number(sum.total_tokens) * 100 }));
+  if (parts.some(p => p.value < 0)) return null;
+  return <div className={styles.mix}>
+    <b>{t('tokenMix')}</b>
+    <div aria-hidden="true">{parts.map(p => <i key={p.label} style={{ width: `${p.value}%`, background: p.color }} />)}</div>
+    {parts.map(p => <span key={p.label}><i style={{ background: p.color }} />{t(p.label)} <b>{p.value.toFixed(1)}%</b></span>)}
+  </div>;
+}
+
+function Comparison({ row, metric }: { row: Series; metric: Metric }) {
+  const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
+  // previous 没有上期费用；本期剔除 UTC 今天，避免拿进行中数据比较完整日。
+  const previous = valueOf(row.previous, metric);
+  const current = valueOf(sumBuckets(row.buckets.slice(0, -1)), metric);
+  if (previous === null || current === null || (additive(metric) && !previous)) return null;
+  const delta = current - previous, absolute = Math.abs(delta);
+  const text = additive(metric) ? `${(absolute / previous * 100).toFixed(1)}%`
+    : metric === 'cache' || metric === 'success' ? `${absolute.toFixed(2)} ${t('points')}` : formatInsight(absolute, metric);
+  return <span>{t('change')} {delta > 0 ? '↑' : delta < 0 ? '↓' : ''} {text}</span>;
+}
+
+// 高亮只需重绘图表，不随鼠标跨行重复生成全量模型微图。
+const ModelList = memo(function ModelList({ rows, total, board, open }: {
+  rows: Series[]; total: number | null; board: Board; open: (name: string, source: HTMLElement) => void;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
+  const list = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState<string | null>(null);
+  const search = useRef<HTMLButtonElement>(null);
+  const text = query?.trim().toLowerCase();
+  const visible = rows.map((row, index) => ({ row, index })).filter(({ row }) => !text || row.model.toLowerCase().includes(text));
+  useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [query, board]);
+  const close = () => { setQuery(null); requestAnimationFrame(() => search.current?.focus({ preventScroll: true })); };
+  return <>
+    <div className={`${styles.modelRow} ${styles.labels}`}>
+      {query === null ? <button ref={search} type="button" aria-label={t('search')} onClick={() => setQuery('')}>{t('model')} <IconSearch size={13} /></button> :
+        <div className={styles.search}>
+          <IconSearch size={14} /><input autoFocus type="search" placeholder={t('search')} aria-label={t('search')} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') close(); }} />
+          <button type="button" aria-label={t('clear')} onClick={close}><IconX size={14} /></button>
+        </div>}
+      <span className={styles.sparkCell}>{t('trend')}</span><span>{t(board)}</span><span>{t(additive(board) ? 'share' : board === 'ttft' ? 'samples' : 'requests')}</span>
+    </div>
+    <div className={styles.modelScroll} ref={list} tabIndex={0} role="region" aria-label={t('models')}>
+      {visible.map(({row, index}) => {
+        const value = valueOf(row.sum, board), color = seriesColor(index);
+        const count = row.sum?.[board === 'ttft' ? 'ttft_samples' : 'request_count'];
+        return <button type="button" key={row.model} className={styles.modelRow} aria-label={t('detail', { model: row.model })}
+          onClick={e => open(row.model, e.currentTarget)} data-series={row.model}>
+          <span className={styles.identity}><i style={{ background: color }} /><ModelName name={row.model} /></span>
+          <span className={styles.sparkCell}><Sparkline color={color} values={row.buckets.map(b => valueOf(b, board))} /></span>
+          <b>{formatInsight(value, board)}</b>
+          <span>{additive(board) ? share(value, total) : formatInsight(count == null ? null : Number(count), 'requests')}</span>
+          <IconChevronRight size={13} />
+        </button>;
+      })}
+      {!visible.length && <p className={styles.message}>{t('noMatch')}</p>}
+    </div>
+    <ListFooter list={list} count={visible.length} />
+  </>;
+});
+
+export function RankingInsights({ board, day, week, panel, requestWeek }: Props) {
+  const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
+  const { t: global } = useTranslation();
+  const [listGrain, setListGrain] = useState<Granularity>('day');
+  const [detail, setDetail] = useState<Detail>();
+  const [highlight, setHighlight] = useState<string>();
+  const returnPoint = useRef<{ node: HTMLElement; y: number; legendIndex: number } | null>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const listData = (listGrain === 'day' ? day : week).data;
+  const rows = useMemo(() => listData ? sortedModels(listData, board) : [], [listData, board]);
+  const grain = detail?.granularity ?? listGrain;
+  const resource = grain === 'day' ? day : week;
+  const data = resource.data, metric = detail?.metric ?? board;
+  const selected = data?.models.find(s => s.model === detail?.model);
+  const index = rows.findIndex(s => s.model === detail?.model);
+  const site = data && valueOf(data.total.sum, metric);
+  const date = data && <span className={styles.date}>{dateRange(data.starts[0], data.today)}</span>;
+  const live = t(grain === 'day' ? 'dayLive' : 'weekLive');
+
+  // 粒度只在打开时从列表复制一次。详情中切换模型或粒度均不改变后台列表和它的滚动位置。
+  const open = useCallback((model: string, node: HTMLElement) => {
+    const legendIndex = Array.from(panel.current?.querySelectorAll(`.${styles.legend} button`) ?? []).indexOf(node);
+    returnPoint.current = { node, y: window.scrollY, legendIndex };
+    setHighlight(undefined);
+    setDetail({ board, model, granularity: listGrain, metric: board });
+  }, [board, listGrain, panel]);
+  function changeGrain(next: Granularity) {
+    if (next === 'week') requestWeek();
+    if (detail) setDetail({ ...detail, granularity: next });
+    else setListGrain(next);
+  }
+  const close = () => setDetail(undefined);
+  const viewing = !!detail;
+  if (detail && detail.board !== board) setDetail(undefined);
+  useLayoutEffect(() => { returnPoint.current = null; }, [board]);
+  useLayoutEffect(() => {
+    if (viewing) {
+      backButton.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView({ block: 'nearest' });
+      if ((panel.current?.getBoundingClientRect().top ?? 0) < 90) panel.current?.scrollIntoView({ block: 'start' });
+    } else if (returnPoint.current) {
+      const { node, y, legendIndex } = returnPoint.current;
+      returnPoint.current = null;
+      const trigger = node.isConnected ? node : panel.current?.querySelectorAll<HTMLButtonElement>(`.${styles.legend} button`)[legendIndex];
+      trigger?.focus({ preventScroll: true });
+      if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
+    }
+  }, [viewing, panel]);
+  const switcher = <PillSwitcher variant="toolbar" ariaLabel={t('granularity')} value={grain} onChange={changeGrain}
+    options={[{ value: 'day', label: t('day') }, { value: 'week', label: t('week') }]} />;
+  const status = resource.error ? <div className={styles.message} role="status">
+    {t(data ? 'stale' : 'unavailable')} <button type="button" onClick={() => void resource.refresh(true)}>{global('common.retry')}</button>
+  </div> : !data && <div className={styles.message}><LoadingSpinner size={20} /></div>;
+  const coverage = data && <>
+    {data.since > data.starts[0] && <span>{t('since', { date: data.since })}</span>}
+    {metric === 'cost' && data.models.some(s => s.sum?.cost === null) && <span>{t('unpriced')}</span>}
+  </>;
+  function step(direction: number) {
+    if (detail && rows.length) setDetail({ ...detail, model: rows[(index + direction + rows.length) % rows.length].model });
+  }
+  return <section ref={panel} className={styles.panel} aria-label={t('title')} aria-busy={resource.loading}
+    onKeyDown={e => {
+      if (!detail) return;
+      if (e.key === 'Escape') close();
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(e.target as Element).closest('[role=group]')) {
+        e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1);
+      }
+    }}>
+    <div className={styles.listView} hidden={viewing} onMouseLeave={() => setHighlight(undefined)}
+      onMouseOver={e => setHighlight((e.target as Element).closest<HTMLElement>('[data-series]')?.dataset.series)}
+      onFocus={e => setHighlight(e.target.closest<HTMLElement>('[data-series]')?.dataset.series)} onBlur={() => setHighlight(undefined)}>
+      {!viewing && <>
+        <div className={styles.head}>
+          <div><h2>{t('title')}</h2><QuestionMarkHelp label={t('help')} description={t('description')}>{t('description')}</QuestionMarkHelp>{date}</div>
+          {switcher}
+        </div>
+        {status}
+        {data && <>
+          <div className={styles.readout}><strong>{formatInsight(site ?? null, board)}</strong> {t(board)}
+            <span>{t(grain === 'day' ? 'dayLabel' : 'weekLabel')} · <em>{live}</em></span>
+          </div>
+          <div className={styles.coverage}>{coverage}</div>
+          {rows.length ? <InsightTrend key={`${board}/${grain}`} data={data} metric={board} rows={rows} highlight={highlight} onOpen={open} /> : <p className={styles.message}>{t('empty')}</p>}
+        </>}
+      </>}
+      {listData && rows.length > 0 && <ModelList key={listGrain} board={board} rows={rows} total={valueOf(listData.total.sum, board)} open={open} />}
+    </div>
+    {detail && <div className={styles.detail}>
+      <div className={styles.detailHead}>
+        <button type="button" aria-label={t('back')} ref={backButton} onClick={close}><IconChevronLeft size={18} /></button>
+        <div><ModelName name={detail.model} />{date}</div>
+        <button type="button" aria-label={t('previous')} disabled={rows.length < 2} onClick={() => step(-1)}><IconChevronLeft size={16} /></button>
+        <button type="button" aria-label={t('next')} disabled={rows.length < 2} onClick={() => step(1)}><IconChevronRight size={16} /></button>
+      </div>
+      <div className={styles.detailTools}>
+        <PillSwitcher variant="text" ariaLabel={t('metrics')} value={metric} onChange={value => setDetail({ ...detail, metric: value })}
+          options={([board, 'requests', 'latency'] as const).map(value => ({ value, label: t(value) }))} />
+        {switcher}
+      </div>
+      {status}
+      {data && (!selected ? <p className={styles.message}>{t('empty')}</p> : <>
+        <div className={styles.summary}>
+          <div>{t(metric)} · {t(grain === 'day' ? 'dayLabel' : 'weekLabel')}<strong>{formatInsight(valueOf(selected.sum, metric), metric)}</strong></div>
+          <div>{t('site')} <b>{additive(metric) ? share(valueOf(selected.sum, metric), site ?? null) : formatInsight(site ?? null, metric)}</b>
+            <div>{t(grain === 'day' ? 'today' : 'thisWeek')} <b>{formatInsight(valueOf(selected.buckets[selected.buckets.length - 1], metric), metric)}</b></div></div>
+        </div>
+        <div className={styles.coverage}>{coverage}</div>
+        <InsightTrend key={`${detail.model}/${metric}/${grain}`} data={data} metric={metric} rows={rows} focus={selected} />
+        <div className={styles.note}>
+          {additive(metric) ? <span>{live}</span> : <span><i className={styles.dash} /> {t('site')} · {live}</span>}
+          {grain === 'day' && <Comparison row={selected} metric={metric} />}
+        </div>
+        {selected.sum && <TokenMix sum={selected.sum} />}
+      </>)}
+      <div className={styles.footer}><button type="button" onClick={close}><IconChevronLeft size={15} />{t('back')}</button>
+        {index >= 0 && <span>{index + 1} / {rows.length}</span>}</div>
+    </div>}
+  </section>;
+}

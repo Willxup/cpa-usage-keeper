@@ -36,13 +36,35 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 	admin, viewer := &http.Cookie{Name: standardSessionCookieName, Value: at}, &http.Cookie{Name: standardSessionCookieName, Value: vt}
 	const secret = "private-ranking-test-credential"
 	const board = `{"entries":[{"client_id":"55"}]}`
-	var boardCalls atomic.Int32
+	const insights = `{"granularity":"day","series":[{"model":"today-only"}]}`
+	const insightsPath = "/insights/models?granularity=day"
+	var boardCalls, dayCalls, weekCalls atomic.Int32
 	var logs bytes.Buffer
 	old := logrus.StandardLogger().Out
 	logrus.SetOutput(&logs)
 	t.Cleanup(func() { logrus.SetOutput(old) })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/v1/insights/models":
+			if r.Header.Get("Authorization") != "" || r.URL.Query().Get("top") != "all" {
+				t.Error("expected anonymous full model series")
+			}
+			if r.URL.Query().Get("granularity") == "week" {
+				weekCalls.Add(1)
+				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				io.WriteString(w, `{"error":{"code":"insights_busy"}}`)
+				return
+			}
+			w.Header().Set("ETag", `W/"day"`)
+			if dayCalls.Add(1) > 1 {
+				if r.Header.Get("If-None-Match") != `W/"day"` {
+					t.Error("missing insights validator")
+				}
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			io.WriteString(w, insights)
 		case "/v1/leaderboards/usage/week":
 			boardCalls.Add(1)
 			io.WriteString(w, board)
@@ -86,10 +108,16 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 			t.Fatal(res.Code, res.Body.String())
 		}
 		if len(cookies) == 0 {
+			if serveAPIGet(router, root+insightsPath).Code != 401 {
+				t.Fatal("anonymous insights access")
+			}
 			if serveAPIGet(router, root+"/leaderboards/usage/week").Code != 401 {
 				t.Fatal("anonymous board access")
 			}
 			continue
+		}
+		if r := serveAPIGet(router, root+insightsPath, cookies...); r.Code != 200 || r.Body.String() != insights || dayCalls.Load() != 1 {
+			t.Fatal("shared insights snapshot", r.Code, r.Body.String())
 		}
 		res = serveAPIGet(router, root+"/leaderboards/usage/week", cookies...)
 		if res.Code != 200 || res.Body.String() != board {
@@ -111,7 +139,20 @@ func TestRankingAPIRolesAndRevocation(t *testing.T) {
 	if res := serveAPIGet(router, root+"/leaderboards/usage/week?refresh=1", viewer); res.Code != 200 || boardCalls.Load() != 2 {
 		t.Fatal("manual refresh did not bypass the shared cache", res.Code, boardCalls.Load())
 	}
-	for path, etag := range map[string]string{"/avatars/catalog": `"catalog"`, "/avatars/images/001.webp": `"image"`} {
+	if r := serveAPIGet(router, root+insightsPath+"&refresh=1", viewer); r.Code != 200 || r.Body.String() != insights || dayCalls.Load() != 2 {
+		t.Fatal("failed to revalidate insights", r.Code, r.Body.String())
+	}
+	if r := serveAPIGet(router, root+"/insights/models?granularity=month", viewer); r.Code != 400 {
+		t.Fatal("unsupported insights granularity", r.Code)
+	}
+	for _, remaining := range []string{"60", "56"} {
+		r := serveAPIGet(router, root+"/insights/models?granularity=week&refresh=1", viewer)
+		if r.Code != 503 || r.Header().Get("Retry-After") != remaining || weekCalls.Load() != 1 {
+			t.Fatal("weekly backoff", r.Code, r.Header())
+		}
+		now = now.Add(4 * time.Second)
+	}
+	for path, etag := range map[string]string{insightsPath: `W/"day"`, "/avatars/catalog": `"catalog"`, "/avatars/images/001.webp": `"image"`} {
 		req := httptest.NewRequest("GET", root+path, nil)
 		req.Header.Set("If-None-Match", etag)
 		req.AddCookie(viewer)

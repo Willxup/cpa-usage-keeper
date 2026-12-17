@@ -203,9 +203,9 @@ $spring-ease: $ease-spring;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
-  padding: 16px 17px;
+  padding: 12px 15px;
   overflow: hidden;
   border-radius: 20px;
   border: 1px solid var(--border-color);
@@ -238,7 +238,7 @@ $spring-ease: $ease-spring;
 .podiumCard1 {
   grid-column: 2;
   grid-row: 1;
-  padding: 18px 19px;
+  padding: 15px 16px;
 }
 
 .podiumCard2 {
@@ -724,9 +724,8 @@ $spring-ease: $ease-spring;
 // Kinetic Proportion-Bar Leaderboard — 透明表头 + 比例条/延迟标尺
 // -----------------------------------------------------------------------------
 .tableWrapper {
-  max-width: 100%;
-  overflow-x: auto;
-  border-radius: 0 0 var(--keeper-card-radius, 24px) var(--keeper-card-radius, 24px);
+  min-width: 0;
+  animation: rankingRowCascade .18s ease-out;
 }
 
 @keyframes rankingRowCascade {
@@ -750,13 +749,30 @@ $spring-ease: $ease-spring;
 }
 
 .table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   width: 100%;
   font-size: 12px;
+  table-layout: fixed;
 
+  // 表头与滚动区分开，20 行高度不含表头、底栏或领奖台。
+  thead, tbody { display: block; }
+  thead { position: sticky; top: 85px; z-index: 3; background: var(--bg-primary); }
+  tbody {
+    height: calc(20 * 44px);
+    scrollbar-gutter: stable;
+    overflow-y: auto;
+    overflow-anchor: none;
+    scroll-margin-top: 128px;
+    scrollbar-color: var(--text-quaternary) transparent;
+    scrollbar-width: thin;
+  }
+  tr { display: table; table-layout: fixed; width: 100%; }
+  th { height: 35px; }
+  td { height: 44px; }
   td,
   th {
-    padding: 11px 14px;
+    padding: 0 4px;
     text-align: right;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -781,8 +797,7 @@ $spring-ease: $ease-spring;
   td:first-child,
   th:first-child {
     text-align: center;
-    width: 68px;
-    padding-left: var(--keeper-card-header-padding-x, 22px);
+    width: 42px;
   }
 
   td:nth-child(2),
@@ -792,7 +807,8 @@ $spring-ease: $ease-spring;
 
   td:last-child,
   th:last-child {
-    padding-right: var(--keeper-card-header-padding-x, 22px);
+    width: 135px;
+    padding-right: 9px;
   }
 
   tbody tr:last-child td {
@@ -801,12 +817,8 @@ $spring-ease: $ease-spring;
 }
 
 .tableRow {
-  --row-index: 0;
   --bar-c1: var(--board-c1);
   --bar-c2: var(--board-c2);
-
-  animation: rankingRowCascade 0.34s $spring-ease backwards;
-  animation-delay: calc(var(--row-index) * 20ms);
 
   &:hover {
     td {
@@ -864,7 +876,8 @@ $spring-ease: $ease-spring;
 }
 
 .identity {
-  display: inline-flex;
+  display: flex;
+  overflow: hidden;
   align-items: center;
   gap: 9px;
   min-width: 0;
@@ -885,7 +898,9 @@ $spring-ease: $ease-spring;
   min-width: 0;
   color: var(--text-primary);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 // 主指标列：等宽数值 + 渐变比例条 / TTFT 迷你标尺
@@ -1085,106 +1100,69 @@ $spring-ease: $ease-spring;
 }
 
 @media (max-width: 960px) {
-  .podiumGrid,
-  .podiumGrid[data-count='1'],
-  .podiumGrid[data-count='2'] {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-
-  .podiumCard1,
-  .podiumCard2,
-  .podiumCard3,
-  .podiumGrid[data-count='1'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard2 {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .podiumCard1 {
-    order: 1;
-  }
-
-  .podiumCard2 {
-    order: 2;
-  }
-
-  .podiumCard3 {
-    order: 3;
-  }
-}
-
-@include mobile {
   .emptyState {
     margin: 6px 16px 0;
   }
 
   .card:global(.card-flush) > :global(.card-header) {
-    padding: 16px 16px 10px;
+    padding: 12px 14px 8px;
     border-bottom: 0;
-    gap: 10px 12px;
+    gap: 4px;
+    flex-wrap: nowrap;
   }
 
   .card > :global(.card-header) > :global(.keeper-card-actions) {
-    width: 100%;
-    justify-content: space-between;
+    width: auto;
+    max-width: 48%;
   }
-
-  .podiumStage {
-    padding: 2px 16px 14px;
-  }
-
-  .podiumGrid,
-  .podiumGrid[data-count='1'],
-  .podiumGrid[data-count='2'] {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .podiumCard1,
-  .podiumCard2,
-  .podiumCard3,
-  .podiumGrid[data-count='1'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard2 {
-    grid-column: 1;
-    grid-row: auto;
-    padding: 14px 15px;
-  }
-
-  .podiumCard1 {
-    order: 1;
-  }
-
-  .podiumCard2 {
-    order: 2;
-  }
-
-  .podiumCard3 {
-    order: 3;
-  }
-
-  .podiumValue,
-  .podiumCard1 .podiumValue {
-    font-size: 22px;
+  .card :global(.keeper-card-title) { font-size: 16px; flex: none; }
+  .card :global(.keeper-card-title-track) { gap: 3px; }
+  .meta { gap: 3px; }
+  .meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .podiumStage { padding: 2px 14px 14px; }
+  .podiumGrid { gap: 7px; }
+  .podiumCard { padding: 10px 5px; border-radius: 14px; gap: 6px; }
+  .podiumCard1 { padding-block: 15px; }
+  .podiumHeader, .podiumIdentitySide { flex-direction: column; gap: 4px; align-items: center; }
+  .podiumIdentitySide, .podiumTitleStack { width: 100%; text-align: center; }
+  .podiumTitleStack { align-items: center; }
+  .podiumName, .podiumCard1 .podiumName { width: 100%; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+  .podiumAvatarStage { transform: scale(.78); margin-block: -5px; }
+  .podiumCard .podiumCrest { position: absolute; right: 3px; top: 5px; padding: 0 4px; height: 19px; border-radius: 9px; }
+  .podiumCard .podiumRankNum { font-size: 10px; }
+  .podiumEmblemBox, .podiumRankPrefix, .podiumMetaRow, .ttftDeltaDiff, .ttftDeltaFastest, .ttftScaleTicks { display: none; }
+  .podiumCard .podiumHeroRow { justify-content: center; }
+  .podiumCard .podiumValue { font-size: clamp(12px, 3.5vw, 16px); white-space: nowrap; }
+  .podiumCard .podiumValueCompact { font-size: 11px; }
+  .podiumGaugeTrack { height: 4px; }
+  .table thead { top: 217px; }
+  .table tbody { scrollbar-gutter: auto; }
+  .table tbody { scroll-margin-top: 255px; }
+  .table .primaryMetricCell { min-width: 0; }
+  .table .identity { gap: 5px; }
+  .identityClients { max-width: 36px; overflow: hidden; }
+  .table .instanceBadge { flex-shrink: 0; font-size: 10px; padding: 3px 5px; }
+  .table .rowAvatarFrame img { width: 24px; height: 24px; }
+  @media (max-width: 374px) {
+    .meta > span:last-child { display: none; }
+    .table .instanceBadge { font-size: 0; gap: 0; padding: 0; }
+    .table .metricValue { font-size: 11px; }
   }
 
   .table {
     td:first-child,
     th:first-child {
-      padding-left: 14px;
-      width: 52px;
+      padding: 0;
+      width: 30px;
     }
 
     td:last-child,
     th:last-child {
-      padding-right: 14px;
+      padding-right: 5px;
+      width: 99px;
+      white-space: normal;
     }
-  }
-
-  .identity {
-    gap: 8px;
+    td:last-child { white-space: nowrap; font-size: 11px; }
   }
 
   .metricMeterWrap,

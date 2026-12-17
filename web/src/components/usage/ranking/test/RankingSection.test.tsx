@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/i18n';
 import { RankingSection, type RankingHandle } from '../RankingSection';
 import type { Participation } from '../rankingApi';
+import { insightsSample } from './insightsSample';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const fetchMock = vi.fn<typeof fetch>();
@@ -85,6 +86,9 @@ beforeEach(() => {
   fetchMock.mockReset().mockImplementation(async (input) => {
     const path = String(input).split('/api/v1/ranking/')[1];
     switch (path) {
+      case 'insights/models?granularity=day':
+      case 'insights/models?granularity=day&refresh=1':
+        return json({}, 404);
       case 'avatars/catalog':
         return json({ default_avatar_id: 3, avatars: [{ avatar_id: 3, path: 'images/default.webp' }] });
       case 'status':
@@ -236,7 +240,10 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-ranking-podium-rank] > :not(header) [tabindex]')).toBeNull();
 
     await act(async () => ref.current!.refresh(true));
-    expect(calls().slice(-2)).toEqual(expect.arrayContaining(['/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/usage/today?refresh=1']));
+    expect(calls().slice(-3)).toEqual(expect.arrayContaining([
+      '/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/usage/today?refresh=1',
+      '/sub/api/v1/ranking/insights/models?granularity=day&refresh=1',
+    ]));
 
     const pending = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(pending.promise);
@@ -438,6 +445,55 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).not.toContain('My Rank');
     expect(host.querySelector('tbody')?.textContent).not.toContain('My Rank');
     expect(onAuthRequired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+  });
+
+  it('copies list granularity only on entry; late weekly data cannot change the list, search, focus or scroll on return', async () => {
+    const weekly = Promise.withResolvers<Response>();
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/insights/models?granularity=day')) return Promise.resolve(json(insightsSample('day')));
+      if (url.endsWith('/insights/models?granularity=week')) return weekly.promise;
+      return respond(input, init);
+    });
+    await render();
+    const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const grain = () => host.querySelector('[aria-label="Time interval"] [aria-pressed=true]')?.textContent;
+    const open = () => act(async () => button('View alpha').click());
+    const back = () => act(async () => button('Back to insights').click());
+    expect(calls().some(path => path.includes('granularity=week'))).toBe(false);
+    expect(host.querySelector('[data-series]')?.getAttribute('data-series')).toBe('today-only');
+    await act(async () => button('Search models').click());
+    const search = host.querySelector<HTMLInputElement>('input[type=search]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'alp');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelectorAll('[data-series]')).toHaveLength(1);
+    const ranks = host.querySelector('tbody')!;
+    const list = host.querySelector<HTMLElement>('[aria-label="Models"]')!;
+    ranks.scrollTop = 88; list.scrollTop = 41;
+    await open();
+    expect(grain()).toBe('Daily');
+    await click('Weekly');
+    expect(grain()).toBe('Weekly');
+    await back();
+    await act(async () => weekly.resolve(json(insightsSample('week'))));
+    expect(grain()).toBe('Daily');
+    expect(host.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('alp');
+    expect(document.activeElement).toBe(button('View alpha'));
+    expect(ranks.scrollTop).toBe(88); expect(list.scrollTop).toBe(41);
+    await click('Weekly');
+    await open();
+    expect(grain()).toBe('Weekly');
+    await click('Daily');
+    await act(async () => button('Next model').click());
+    expect(grain()).toBe('Daily');
+    await back();
+    expect(grain()).toBe('Weekly');
+    await open();
+    expect(grain()).toBe('Weekly');
+    expect(calls().filter(path => path.includes('/insights/'))).toHaveLength(2);
   });
 
   it('distinguishes cache generation, empty boards and retryable errors', async () => {
@@ -726,7 +782,9 @@ describe('admin ranking', () => {
     await act(async () => toggle.click());
     const catalogAlert = document.querySelector('[role="dialog"] [role="alert"][data-variant="danger"]');
     expect(catalogAlert?.textContent).toContain('Could not load ranking data.');
-    await click('Retry');
+    const retryCatalog = catalogAlert!.querySelector<HTMLButtonElement>('button')!;
+    expect(retryCatalog.textContent).toContain('Retry');
+    await act(async () => retryCatalog.click());
     expect(document.querySelector('[aria-label="Avatar 3"]')).not.toBeNull();
   });
 

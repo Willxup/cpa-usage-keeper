@@ -26,7 +26,7 @@ const boardAccentClasses: Record<Board, string> = {
   ttft: styles.lensTtft,
 };
 
-function BoardLensIcon({ board }: { board: Board }): JSX.Element {
+export function BoardLensIcon({ board }: { board: Board }): JSX.Element {
   switch (board) {
     case 'usage':
       return (

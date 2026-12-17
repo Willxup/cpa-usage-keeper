@@ -3,7 +3,9 @@ package ranking
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -64,6 +66,38 @@ func (s *Service) GetLeaderboard(ctx context.Context, board, period string, refr
 	}
 	return s.cached(ctx, board+"/"+period, 30*time.Second, refresh, func(ctx context.Context) (Response, error) { return s.client.FetchLeaderboard(ctx, board, period) })
 }
+
+func (s *Service) GetModelInsights(ctx context.Context, granularity string, refresh bool) (Response, error) {
+	if granularity != "day" && granularity != "week" {
+		return Response{}, ErrInvalidRequest
+	}
+	key := "insights/" + granularity
+	// 只给同一粒度的快照续期；限流期间即使手动刷新也不重复请求上游。
+	s.cacheMu.Lock()
+	entry := s.cache[key]
+	s.cacheMu.Unlock()
+	var upstream *HTTPError
+	if errors.As(entry.err, &upstream) && upstream.RetryAfter > 0 {
+		remaining := upstream.RetryAfter - int(s.now().Sub(entry.attempt).Seconds())
+		if remaining > 0 {
+			limited := *upstream
+			limited.RetryAfter = remaining
+			return Response{}, &limited
+		}
+	}
+	return s.cached(ctx, key, 30*time.Second, refresh, func(ctx context.Context) (Response, error) {
+		etag := entry.response.Header.Get("ETag")
+		res, err := s.client.fetchModelInsights(ctx, granularity, etag)
+		if err == nil && res.Status == http.StatusNotModified {
+			if etag == "" {
+				return Response{}, errors.New("unexpected ranking insights 304")
+			}
+			return entry.response, nil
+		}
+		return res, err
+	})
+}
+
 func (s *Service) GetAvatarCatalog(ctx context.Context) (Response, error) {
 	return s.cached(ctx, "avatars", time.Hour, false, s.client.FetchAvatarCatalog)
 }

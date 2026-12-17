@@ -3,7 +3,7 @@ import { ApiError } from '@/lib/api';
 import { fetchCatalog } from './rankingApi';
 
 /** 切换维度时保留已完成的数据快照；被替代的请求不能再修改内容、错误或加载状态。 */
-export function useRankingResource<T>(load: (signal: AbortSignal, refresh: boolean) => Promise<T>, onAuthRequired?: () => void) {
+export function useRankingResource<T>(load: (signal: AbortSignal, refresh: boolean) => Promise<T>, onAuthRequired?: () => void, enabled = true) {
   const current = useRef<AbortController | null>(null);
   const [data, setData] = useState<T>();
   const [loading, setLoading] = useState(true);
@@ -30,9 +30,9 @@ export function useRankingResource<T>(load: (signal: AbortSignal, refresh: boole
     }
   }, [load, onAuthRequired]);
   useEffect(() => {
-    void refresh();
+    if (enabled) void refresh();
     return () => current.current?.abort();
-  }, [refresh]);
+  }, [enabled, refresh]);
   return { data, loading, error, refresh };
 }
 
