@@ -9,6 +9,7 @@ import { modelProvider } from '../models/modelCatalogUtils';
 import { additive, dateRange, formatInsight, sortedModels, valueOf, type Granularity, type Insights, type Metric, type Series, type Totals } from './insights';
 import { InsightTrend, seriesColor, Sparkline } from './InsightTrend';
 import { startModelFlight } from './modelFlight';
+import { useSlidingGlider } from './RankingBoardControls';
 import { ListFooter, scrollBehavior } from './RankingOverview';
 import type { Board } from './rankingApi';
 import type { useRankingResource } from './useRankingResource';
@@ -23,6 +24,48 @@ interface Props {
   requestWeek: () => void;
 }
 interface Detail { board: Board; model: string; granularity: Granularity; metric: Metric }
+const detailMetrics: Metric[] = ['usage', 'cost', 'cache', 'requests', 'success', 'ttft', 'latency'];
+const intervals: Granularity[] = ['day', 'week'];
+
+// 根据实际可滚动宽度显示两端提示，横滑时不触发图表重绘。
+function syncMetricEdges(track: HTMLElement) {
+  track.toggleAttribute('data-more-left', track.scrollLeft > 1);
+  track.toggleAttribute('data-more-right', track.scrollWidth - track.clientWidth - track.scrollLeft > 1);
+}
+
+// 两组短标签共用排行的滑块和横向定位，保留完整的指标名称供悬停和读屏使用。
+function DetailSwitcher<T extends Metric | Granularity>({ options, value, onChange, label }: {
+  options: T[]; value: T; onChange: (value: T) => void; label: 'metrics' | 'granularity';
+}) {
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
+  const metrics = label === 'metrics';
+  const { trackRef, gliderRef } = useSlidingGlider(value, i18n.language, metrics, metrics ? syncMetricEdges : undefined);
+  function scroll(direction: number) {
+    const track = trackRef.current;
+    if (track) track.scrollBy({ left: direction * track.clientWidth * .7, behavior: scrollBehavior() });
+  }
+  return <div className={styles.detailSwitch} lang={i18n.resolvedLanguage}>
+    <div ref={trackRef} className={styles.detailTrack} role="group" aria-label={t(label)}
+      onScroll={event => syncMetricEdges(event.currentTarget)}>
+      <span ref={gliderRef} className={styles.detailGlider} aria-hidden="true" />
+      {options.map((option, i) => {
+        const name = option === 'day' || option === 'week' ? t(option) : t(`metricName.${option}`);
+        return <button type="button" key={option} data-option={option} aria-label={name} title={name} aria-pressed={value === option}
+          onClick={() => onChange(option)} onKeyDown={event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            const next = (i + (event.key === 'ArrowRight' ? 1 : -1) + options.length) % options.length;
+            trackRef.current?.querySelectorAll('button')[next].focus({ preventScroll: true });
+            onChange(options[next]);
+          }}>{t(`tabs.${option}`)}</button>;
+      })}
+    </div>
+    {metrics && <>
+      <button type="button" className={styles.moreLeft} aria-label={t('scrollLeft')} onClick={() => scroll(-1)}><IconChevronLeft size={13} /></button>
+      <button type="button" className={styles.moreRight} aria-label={t('scrollRight')} onClick={() => scroll(1)}><IconChevronRight size={13} /></button>
+    </>}
+  </div>;
+}
 
 // 只移动页面，不让 scrollIntoView 同时移动嵌套的模型列表。用户开始操作时立即让出滚动权。
 function movePage(section: HTMLElement, restoreY?: number) {
@@ -198,7 +241,7 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
     };
   }, [panel, listGrain]);
 
-  // 粒度只在打开时从列表复制一次。详情中切换模型或粒度均不改变后台列表和它的滚动位置。
+  // 只在打开时继承榜种和列表粒度。详情指标不参与后台列表的排序或上一／下一模型的顺序。
   const open = useCallback((model: string, node: HTMLElement) => {
     if (fadeOut.current) return;
     const legendIndex = Array.from(panel.current?.querySelectorAll(`.${styles.legend} button`) ?? []).indexOf(node);
@@ -242,8 +285,6 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
       trigger?.focus({ preventScroll: true });
     }
   }, [viewing, panel]);
-  const switcher = <PillSwitcher variant="toolbar" ariaLabel={t('granularity')} value={grain} onChange={changeGrain}
-    options={[{ value: 'day', label: t('day') }, { value: 'week', label: t('week') }]} />;
   const status = resource.error ? <div className={styles.message} role="status">
     {t(data ? 'stale' : 'unavailable')} <button type="button" onClick={() => void resource.refresh(true)}>{global('common.retry')}</button>
   </div> : !data && <div className={styles.message}><LoadingSpinner size={20} /></div>;
@@ -268,7 +309,8 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
       {!viewing && <>
         <div className={styles.head}>
           <div><h2>{t('title')}</h2><QuestionMarkHelp label={t('help')} description={t('description')}>{t('description')}</QuestionMarkHelp>{date}</div>
-          {switcher}
+          <PillSwitcher variant="toolbar" ariaLabel={t('granularity')} value={grain} onChange={changeGrain}
+            options={[{ value: 'day', label: t('day') }, { value: 'week', label: t('week') }]} />
         </div>
         {status}
         {data && <>
@@ -288,18 +330,18 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
         <button type="button" aria-label={t('previous')} disabled={rows.length < 2} onClick={() => step(-1)}><IconChevronLeft size={16} /></button>
         <button type="button" aria-label={t('next')} disabled={rows.length < 2} onClick={() => step(1)}><IconChevronRight size={16} /></button>
       </div>
-      <div className={styles.detailTools}>
-        <PillSwitcher variant="text" ariaLabel={t('metrics')} value={metric} onChange={value => setDetail({ ...detail, metric: value })}
-          options={([board, 'requests', 'latency'] as const).map(value => ({ value, label: t(value) }))} />
-        {switcher}
+      <div className={styles.summary}>
+        <DetailSwitcher options={detailMetrics} label="metrics" value={metric} onChange={value => setDetail({ ...detail, metric: value })} />
+        <DetailSwitcher options={intervals} label="granularity" value={grain} onChange={changeGrain} />
+        <span>{t(`metricName.${metric}`)} · {t(grain === 'day' ? 'dayLabel' : 'weekLabel')}</span>
+        {selected && <>
+          <strong>{formatInsight(valueOf(selected.sum, metric), metric)}</strong>
+          <div className={styles.community}>{t(additive(metric) ? 'communityShare' : 'site')} <b>{additive(metric) ? share(valueOf(selected.sum, metric), site ?? null) : formatInsight(site ?? null, metric)}</b>
+            <div>{t(grain === 'day' ? 'today' : 'thisWeek')} <b>{formatInsight(valueOf(selected.buckets[selected.buckets.length - 1], metric), metric)}</b></div></div>
+        </>}
       </div>
       {status}
       {data && (!selected ? <p className={styles.message}>{t('empty')}</p> : <>
-        <div className={styles.summary}>
-          <div>{t(metric)} · {t(grain === 'day' ? 'dayLabel' : 'weekLabel')}<strong>{formatInsight(valueOf(selected.sum, metric), metric)}</strong></div>
-          <div>{t('site')} <b>{additive(metric) ? share(valueOf(selected.sum, metric), site ?? null) : formatInsight(site ?? null, metric)}</b>
-            <div>{t(grain === 'day' ? 'today' : 'thisWeek')} <b>{formatInsight(valueOf(selected.buckets[selected.buckets.length - 1], metric), metric)}</b></div></div>
-        </div>
         <div className={styles.coverage}>{coverage}</div>
         <InsightTrend key={`${detail.model}/${metric}/${grain}`} data={data} metric={metric} rows={rows} focus={selected} />
         <div className={styles.note}>

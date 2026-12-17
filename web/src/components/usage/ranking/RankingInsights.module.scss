@@ -98,7 +98,7 @@
 @keyframes liftName {
   28%, 70% { box-shadow: 0 0 0 6px var(--bg-primary), 0 5px 18px 6px rgb(0 0 0 / 14%); }
 }
-.head, .detailHead, .detailTools, .footer, .summary, .readout, .note {
+.head, .detailHead, .footer, .readout, .note {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
 }
 .head {
@@ -209,15 +209,63 @@
   input { min-width: 0; height: 28px; border: 0; background: none; color: var(--text-primary); font-size: 12px; flex: 1; }
   button { width: 30px; height: 28px; }
 }
-.detail { position: sticky; top: 90px; }
+.detail { position: sticky; top: 90px; container-type: inline-size; }
 .detailHead {
   gap: 5px; margin-bottom: 12px;
   button { width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-secondary); }
   > div { flex: 1; display: flex; align-items: center; min-width: 0; gap: 8px; font-size: 15px; }
 }
-.detailTools { gap: 4px; flex-wrap: wrap; }
 .summary, .note { color: var(--text-secondary); line-height: 1.65; }
-.summary { margin: 24px 0; strong { display: block; } b { color: var(--text-primary); } div:last-child { text-align: right; } }
+.summary {
+  display: grid; align-items: center; margin-bottom: 16px;
+  grid-template-columns: minmax(0, 1fr) auto 88px;
+  grid-template-areas: 'metrics metrics grain' 'label community community' 'value community community';
+  > span { grid-area: label; }
+  > strong { grid-area: value; }
+  .community { grid-area: community; text-align: right; white-space: nowrap; b { color: var(--text-primary); } }
+}
+// 轨道负责横向滚动，槽底留在外层。手机的 44px 点击区不改变 30px 胶囊的视觉高度。
+.detailSwitch {
+  grid-area: grain; position: relative; min-width: 0; margin-bottom: 16px;
+  &::before {
+    content: ''; position: absolute; inset: 50% 0 auto; transform: translateY(-50%); height: 30px;
+    background: var(--keeper-surface-subtle); box-shadow: inset 0 0 0 1px var(--border-color); border-radius: $radius-full;
+  }
+  &:first-child { grid-area: metrics; max-width: 378px; margin-right: 10px; }
+}
+.detailTrack {
+  display: flex; position: relative; height: 30px; border-radius: $radius-full;
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  button {
+    position: relative; flex: 1 0 40px; min-width: max-content; font: inherit; font-size: 11px; font-weight: 500;
+    line-height: 1; padding: 0 2px; border: 0; border-radius: $radius-full; background: none; color: inherit;
+    white-space: nowrap; cursor: pointer;
+    &:hover, &[aria-pressed=true] { color: var(--text-primary); }
+    &[aria-pressed=true] { font-weight: 650; }
+  }
+  // 给各语言最长的标签预留空间，窄屏 6 × 40 + 50 = 290px。
+  &:lang(en) [data-option=latency], &:lang(zh) [data-option=success] { flex-basis: 50px; }
+  &[data-more-left] ~ .moreLeft, &[data-more-right] ~ .moreRight { display: grid; }
+  &[data-more-left] { --fade-left: transparent 17px, black 24px; }
+  &[data-more-right] { --fade-right: black calc(100% - 24px), transparent calc(100% - 17px); }
+  &[data-more-left], &[data-more-right] {
+    mask-image: linear-gradient(to right, var(--fade-left, black), var(--fade-right, black));
+  }
+}
+.moreLeft, .moreRight {
+  position: absolute; top: 0; bottom: 0; width: 24px; display: none; place-items: center;
+  border: 0; padding: 0; background: none; color: var(--text-secondary); cursor: pointer;
+}
+.moreLeft { left: 0; }
+.moreRight { right: 0; }
+.detailGlider {
+  position: absolute; top: calc(50% - 12px); left: 0; height: 24px; pointer-events: none;
+  &::before {
+    content: ''; position: absolute; inset: 0 2px; border-radius: $radius-full; background: var(--bg-primary);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 2px 7px rgba(0, 0, 0, .09);
+  }
+  &[data-animated] { transition: transform .2s ease-out, width .2s ease-out; }
+}
 .detail .plot { height: 300px; }
 .mix {
   margin: 32px 0; padding: 18px; border: 1px solid var(--border-color); background: var(--bg-secondary); border-radius: 16px;
@@ -230,6 +278,10 @@
 @keyframes pop { 0% { transform: scale(.75); } 68% { transform: scale(1.07); } }
 @keyframes grow { from { transform: scaleY(.68); opacity: .25; } }
 @keyframes draw { from { clip-path: inset(-4px 100% -4px -4px); } to { clip-path: inset(-4px); } }
+@media (max-width: 960px), (any-pointer: coarse) {
+  .detailTrack { height: 44px; }
+  .detailHead { margin-bottom: 5px; }
+}
 @media (max-width: 1120px) {
   .head { flex-wrap: wrap; }
   .cards button { padding-inline: 10px; .spark { width: 26%; height: 20px; } }
@@ -281,7 +333,6 @@
   .search button { height: 34px; width: 34px; }
   .detail { position: static; }
   .detailHead > div { font-size: 13px; }
-  .summary { margin: 12px 0; }
   .mix { margin: 22px 0; padding: 12px; }
   .detail .plot { height: 185px; }
   .plot { height: 148px; margin-left: 49px; margin-right: 18px; font-size: 10px; }
@@ -290,6 +341,20 @@
   .legend { gap: 0 8px; button, > span { max-width: 30%; min-height: 30px; } }
   .note { font-size: 11px; flex-wrap: wrap; }
   .footer button { min-height: 38px; }
+}
+// 按详情栏而非视口判断，平板单栏足够宽时两组控件仍可并排。
+@container (max-width: 429px) {
+  .summary {
+    grid-template-areas: 'metrics metrics metrics' 'label label grain' 'value community community';
+    font-size: 11.5px; margin-bottom: 12px;
+    .detailSwitch { margin-bottom: 0; }
+    .detailSwitch:first-child { max-width: none; margin-right: 0; }
+    strong { font-size: 24px; }
+  }
+}
+@container (max-width: 289px) {
+  // 放不下七项时让五项完整靠边，末端预留横滑箭头的触控区。
+  .detailSwitch:first-child .detailTrack button { flex-basis: max(40px, (100% - 24px) / 5); }
 }
 @media (max-width: 374px) {
   .modelRow { grid-template-columns: minmax(0, 1fr) 60px 48px 10px; font-size: 11px; }

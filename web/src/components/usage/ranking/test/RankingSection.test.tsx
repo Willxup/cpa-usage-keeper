@@ -523,7 +523,7 @@ describe('admin ranking', () => {
     const { model, back, finish } = await animatedInsights();
     await act(async () => model.click());
     await finish();
-    await click('Requests');
+    await click('Reqs');
     await act(async () => back()!.click());
     expect(host.querySelector('[data-in-flight][title="alpha"]')).not.toBeNull();
     expect(host.querySelector('i[data-in-flight]')).toBeNull();
@@ -535,6 +535,51 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-in-flight]')).toBeNull();
     await finish();
     expect(document.activeElement).toBe(model);
+  });
+
+  it('keeps all seven metrics local to model details and starts each visit on the outer board', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(insightsSample('day'))) : respond(input, init));
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-metric="success"]')!.click());
+    const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const open = () => act(async () => button('View alpha').click());
+    const active = () => host.querySelector('[aria-label="Model metrics"] [aria-pressed=true]')?.textContent;
+    const before = calls();
+    const models = () => Array.from(host.querySelectorAll('[data-series]'), el => el.getAttribute('data-series'));
+    const order = models();
+    await open();
+    expect(active()).toBe('OK%');
+    const options = host.querySelectorAll<HTMLButtonElement>('[aria-label="Model metrics"] button');
+    expect(Array.from(options, b => b.textContent)).toEqual(['Usage', 'Cost', 'Cache', 'Reqs', 'OK%', 'TTFT', 'Latency']);
+    const expected = ['100', '$0.30', '80.00%', '10', '90.00%', '150 ms', '301 ms'];
+    for (const [index, option] of options.entries()) {
+      await act(async () => option.click());
+      expect(active()).toBe(option.textContent);
+      const name = option.getAttribute('aria-label');
+      expect(host.textContent).toContain(`${name} · Last 30 days${expected[index]}`);
+      expect(host.querySelector('[tabindex="0"][role="group"]')?.getAttribute('aria-label')).toContain(`${name} trend`);
+    }
+    // 指标组内方向键首尾循环，不能同时切换模型。
+    await act(async () => {
+      options[6].focus();
+      options[6].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(active()).toBe('Usage');
+    expect(document.activeElement).toBe(options[0]);
+    expect(host.textContent).toContain('Token usage · Last 30 days100');
+    await act(async () => { options[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    expect(document.activeElement).toBe(options[6]);
+    await act(async () => button('Next model').click());
+    expect(active()).toBe('Latency');
+    expect(host.textContent).toContain('Avg. latency · Last 30 days605 ms');
+    await act(async () => button('Back to insights').click());
+    expect(host.querySelector('[data-metric][aria-pressed=true]')?.getAttribute('data-metric')).toBe('success');
+    expect(models()).toEqual(order);
+    await open();
+    expect(active()).toBe('OK%');
+    expect(calls()).toEqual(before);
   });
 
   it('copies list granularity only on entry; late weekly data cannot change the list, search, focus or scroll on return', async () => {
@@ -564,9 +609,9 @@ describe('admin ranking', () => {
     const list = host.querySelector<HTMLElement>('[aria-label="Models"]')!;
     ranks.scrollTop = 88; list.scrollTop = 41;
     await open();
-    expect(grain()).toBe('Daily');
-    await click('Weekly');
-    expect(grain()).toBe('Weekly');
+    expect(grain()).toBe('Day');
+    await click('Week');
+    expect(grain()).toBe('Week');
     await back();
     await act(async () => weekly.resolve(json(insightsSample('week'))));
     expect(grain()).toBe('Daily');
@@ -575,14 +620,14 @@ describe('admin ranking', () => {
     expect(ranks.scrollTop).toBe(88); expect(list.scrollTop).toBe(41);
     await click('Weekly');
     await open();
-    expect(grain()).toBe('Weekly');
-    await click('Daily');
+    expect(grain()).toBe('Week');
+    await click('Day');
     await act(async () => button('Next model').click());
-    expect(grain()).toBe('Daily');
+    expect(grain()).toBe('Day');
     await back();
     expect(grain()).toBe('Weekly');
     await open();
-    expect(grain()).toBe('Weekly');
+    expect(grain()).toBe('Week');
     expect(calls().filter(path => path.includes('/insights/'))).toHaveLength(2);
   });
 

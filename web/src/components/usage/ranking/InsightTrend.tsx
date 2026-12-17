@@ -80,7 +80,7 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
   const short = (s: string) => s.slice(5).replace('-', '/');
   const heading = (i: number) => week ? `${short(data.starts[i])}–${short(i === count - 1 ? data.today : inclusiveEnd(data.starts[i + 1]))}` : data.starts[i];
   return <div className={styles.chart}>
-    <div className={styles.plot} role="group" tabIndex={0} aria-label={t('chart', { metric: t(metric) })}
+    <div className={styles.plot} role="group" tabIndex={0} aria-label={t('chart', { metric: focus ? t(`metricName.${metric}`) : t(metric) })}
       onPointerMove={e => { if (e.pointerType !== 'touch') inspectAt(e); }}
       onClick={inspectAt}
       onFocus={() => setIndex(current => current ?? 0)} onBlur={() => setIndex(undefined)}
