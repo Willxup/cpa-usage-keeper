@@ -12,6 +12,7 @@ export interface Series {
   model: string;
   buckets: Bucket[];
   sum: Bucket;
+  complete: Bucket;
   previous: Bucket;
 }
 export interface Insights {
@@ -84,9 +85,12 @@ export function parseInsights(raw: unknown, granularity: Granularity): Insights 
     check(typeof summary.model === 'string');
     previous.set(summary.model, readTotals(key => key === 'cost' ? null : prior[key]));
   }
+  // 上游日快照固定为 30 个完整日 + 今天。概览与日趋势只展示含今天的 30 天，
+  // 但环比仍需要被移出展示窗口的第一天；周快照不裁剪。
+  const offset = granularity === 'day' ? 1 : 0;
   const readSeries = (columns: unknown, model: string): Series => {
     record(columns);
-    const buckets = starts.map((_, i) => {
+    const all = starts.map((_, i) => {
       const get = (key: keyof Totals) => {
         const column = columns[key];
         check(Array.isArray(column) && column.length === starts.length);
@@ -95,7 +99,9 @@ export function parseInsights(raw: unknown, granularity: Granularity): Insights 
       if (get('total_tokens') === null) return null;
       return readTotals(get);
     });
-    return { model, buckets, sum: sumBuckets(buckets), previous: previous.get(model) ?? null };
+    const buckets = all.slice(offset);
+    const prior = previous.get(model) ?? null;
+    return { model, buckets, sum: sumBuckets(buckets), complete: prior ? sumBuckets(all.slice(0, -1)) : null, previous: prior };
   };
   const seen = new Set<string>();
   const rows = series.map((item: unknown) => {
@@ -104,7 +110,12 @@ export function parseInsights(raw: unknown, granularity: Granularity): Insights 
     seen.add(item.model);
     return readSeries(item, item.model);
   });
-  return { granularity, starts, final, today, since: data_since, generated: generated_at, total: readSeries(raw.total, ''), models: rows };
+  return {
+    granularity, starts: starts.slice(offset), final: final.slice(offset), today, since: data_since, generated: generated_at,
+    total: readSeries(raw.total, ''),
+    // 不展示仅在窗口外活跃的模型；零 Token 的失败请求仍算活跃。
+    models: granularity === 'week' ? rows : rows.filter(({ sum }) => sum && (sum.request_count || sum.total_tokens)),
+  };
 }
 
 export const additive = (metric: Metric) => metric === 'usage' || metric === 'cost' || metric === 'requests';

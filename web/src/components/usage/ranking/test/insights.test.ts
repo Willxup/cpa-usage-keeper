@@ -16,8 +16,35 @@ describe('public ranking insights', () => {
     expect(data.models[0].previous?.total_tokens).toBe(10n);
   });
 
+  it('uses the last 30 UTC dates for display but the 30 complete dates for comparison', () => {
+    const raw = insightsSample('day');
+    raw.data_since = raw.starts[0];
+    for (const row of [raw.total, ...raw.series]) {
+      for (const column of Object.values(row)) if (Array.isArray(column)) column[0] = column[29];
+    }
+    raw.series[0].total_tokens[0] = '9999';
+    raw.total.total_tokens[0] = '9999';
+    const expired = structuredClone(raw.series[0]);
+    expired.model = 'outside';
+    for (const column of Object.values(expired)) if (Array.isArray(column)) column.fill(column[1], 1);
+    raw.series.push(expired);
+    const data = parseInsights(raw, 'day');
+    expect(data.starts).toEqual(raw.starts.slice(1));
+    expect(data.final).toEqual(raw.final.slice(1));
+    expect(data.total.buckets).toHaveLength(30);
+    expect(data.total.sum?.total_tokens).toBe(300n);
+    expect(data.total.buckets[29]?.total_tokens).toBe(210n);
+    expect(sortedModels(data, 'usage').map(row => row.model)).toEqual(['today-only', 'alpha']);
+    expect(data.models[0].sum?.total_tokens).toBe(100n);
+    expect(data.models[0].complete?.total_tokens).toBe(10089n);
+    expect(data.models[0].previous?.total_tokens).toBe(10n);
+    raw.starts.shift();
+    expect(() => parseInsights(raw, 'day')).toThrow();
+  });
+
   it('weights rates and durations by their own denominators; unknown and zero are distinct', () => {
     const raw = insightsSample('day');
+    raw.series[0].total_tokens[1] = null;
     const data = parseInsights(raw, 'day');
     const [a, b] = data.models;
     expect(valueOf(a.sum, 'success')).toBe(90);

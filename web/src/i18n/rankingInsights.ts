@@ -1,8 +1,8 @@
 export const insightsEn = {
-  overview: 'Community Overview', scope: 'About community metrics', updated: 'Updated {{time}} UTC', overviewPeriod: '31 days incl. today',
-  scopeHelp: 'All accepted reports, not just the top 100. Cards show 30 complete UTC days plus today. Each point groups three complete days. Choose a card to change both views.',
+  overview: 'Community Overview', scope: 'About community metrics', updated: 'Updated {{time}} UTC', overviewPeriod: 'Last 30 Days',
+  scopeHelp: 'All accepted reports, not just the top 100. The last 30 days include today (UTC). Each point on a card combines three days. Choose a card to change both views.',
   title: 'Insights', help: 'About insights', description: 'Includes today. Weeks begin Monday UTC. Yesterday may still change. Costs use current catalog prices. Success rate is the actual share of successful requests, not the leaderboard score. Lower first-token latency is better.',
-  granularity: 'Time interval', day: 'Daily', week: 'Weekly', dayLabel: '31 days', weekLabel: '53 weeks', dayLive: 'Today in progress', weekLive: 'Week in progress',
+  granularity: 'Time interval', day: 'Daily', week: 'Weekly', dayLabel: 'Last 30 days', weekLabel: '53 weeks', dayLive: 'Today in progress', weekLive: 'Week in progress',
   thisWeek: 'This week', today: 'Today', partial: 'In progress', revisable: 'Subject to revision', since: 'Data since {{date}}', unpriced: 'Excludes unpriced models',
   usage: 'Tokens', cost: 'Est. cost', cache: 'Cache reuse', success: 'Success rate', ttft: 'Avg. TTFT', requests: 'Requests', latency: 'Avg. latency',
   short: { usage: 'Usage', cost: 'Cost', cache: 'Cache', success: 'Success', ttft: 'TTFT' },
@@ -14,10 +14,10 @@ export const insightsEn = {
   chart: '{{metric}} trend. Use arrow keys to inspect values.',
 };
 export const insightsZh: typeof insightsEn = {
-  overview: '社区概览', scope: '社区统计口径', updated: '{{time}} UTC 更新', overviewPeriod: '近 31 天 · 含今日',
-  scopeHelp: '统计社区已接收的全部上报，不限于前 100 名。指标包含 UTC 今天和前 30 个完整日，小图每 3 个完整日合为一点。点击指标卡同时切换排行榜和洞察。',
+  overview: '社区概览', scope: '社区统计口径', updated: '{{time}} UTC 更新', overviewPeriod: '近 30 天',
+  scopeHelp: '统计社区已接收的全部上报，不限于前 100 名。近 30 天包含今日（UTC），卡片小图每 3 天合为一点。点击指标卡同时切换排行榜和洞察。',
   title: '洞察', help: '洞察统计口径', description: '含今日，周从 UTC 周一开始，昨日仍可能补报。费用按当前目录估算。成功率为成功请求占比，不等同于榜单得分。首字响应越低越好。',
-  granularity: '洞察粒度', day: '按天', week: '按周', dayLabel: '近 31 天', weekLabel: '近 53 周', dayLive: '今日进行中', weekLive: '本周进行中',
+  granularity: '洞察粒度', day: '按天', week: '按周', dayLabel: '近 30 天', weekLabel: '近 53 周', dayLive: '今日进行中', weekLive: '本周进行中',
   thisWeek: '本周', today: '今日', partial: '进行中', revisable: '可修订', since: '数据始于 {{date}}', unpriced: '不含缺价模型',
   usage: 'Token', cost: '预估费用', cache: '缓存复用率', success: '成功率', ttft: '平均首字', requests: '请求数', latency: '平均延迟',
   short: { usage: '用量', cost: '总价', cache: '缓存', success: '成功率', ttft: '首字' },
@@ -29,10 +29,10 @@ export const insightsZh: typeof insightsEn = {
   chart: '{{metric}}趋势，使用左右方向键查看读数。',
 };
 export const insightsTw: typeof insightsEn = {
-  overview: '社群概覽', scope: '社群統計口徑', updated: '{{time}} UTC 更新', overviewPeriod: '近 31 天 · 含今日',
-  scopeHelp: '統計社群已接收的全部上報，不限於前 100 名。指標包含 UTC 今天和前 30 個完整日，小圖每 3 個完整日合為一點。點選指標卡同時切換排行榜和洞察。',
+  overview: '社群概覽', scope: '社群統計口徑', updated: '{{time}} UTC 更新', overviewPeriod: '近 30 天',
+  scopeHelp: '統計社群已接收的全部上報，不限於前 100 名。近 30 天包含今日（UTC），卡片小圖每 3 天合為一點。點選指標卡同時切換排行榜和洞察。',
   title: '洞察', help: '洞察統計口徑', description: '含今日，週從 UTC 週一開始，昨日仍可能補報。費用按目前目錄估算。成功率為成功請求占比，不等同於榜單得分。首字回應越低越好。',
-  granularity: '洞察粒度', day: '按天', week: '按週', dayLabel: '近 31 天', weekLabel: '近 53 週', dayLive: '今日進行中', weekLive: '本週進行中',
+  granularity: '洞察粒度', day: '按天', week: '按週', dayLabel: '近 30 天', weekLabel: '近 53 週', dayLive: '今日進行中', weekLive: '本週進行中',
   thisWeek: '本週', today: '今日', partial: '進行中', revisable: '可修訂', since: '資料始於 {{date}}', unpriced: '不含缺價模型',
   usage: 'Token', cost: '預估費用', cache: '快取復用率', success: '成功率', ttft: '平均首字', requests: '請求數', latency: '平均延遲',
   short: { usage: '用量', cost: '總價', cache: '快取', success: '成功率', ttft: '首字' },

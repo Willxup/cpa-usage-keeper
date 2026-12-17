@@ -1127,12 +1127,13 @@ $spring-ease: $ease-spring;
 
   .card > :global(.card-header) > :global(.keeper-card-actions) {
     width: auto;
-    max-width: 48%;
+    max-width: 40%;
   }
-  .card :global(.keeper-card-title) { font-size: 16px; flex: none; }
-  .card :global(.keeper-card-title-track) { gap: 3px; }
+  .card :global(.keeper-card-heading) { flex: 1 1 0; }
+  .card :global(.keeper-card-title) { font-size: 16px; white-space: normal; }
+  .card :global(.keeper-card-title-track) { gap: 3px; flex-wrap: wrap; }
+  .card :global(.keeper-card-title-meta) { flex: none; }
   .meta { gap: 3px; }
-  .meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
   .podiumStage { padding: 2px 14px 14px; }
   .podiumGrid { gap: 7px; }
   .podiumCard { min-height: 128px; padding: 10px 5px; border-radius: 14px; gap: 6px; }
@@ -1159,7 +1160,7 @@ $spring-ease: $ease-spring;
   .table .instanceBadge { flex-shrink: 0; font-size: 10px; padding: 3px 5px; }
   .table .rowAvatarFrame img { width: 24px; height: 24px; }
   @media (max-width: 374px) {
-    .meta > span:last-child { display: none; }
+    .card :global(.keeper-card-title) { font-size: 14px; }
     .table .instanceBadge { font-size: 0; gap: 0; padding: 0; }
     .table .metricValue { font-size: 11px; }
   }

@@ -6,7 +6,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PillSwitcher } from '@/components/ui/PillSwitcher';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { modelProvider } from '../models/modelCatalogUtils';
-import { additive, dateRange, formatInsight, sortedModels, sumBuckets, valueOf, type Granularity, type Insights, type Metric, type Series, type Totals } from './insights';
+import { additive, dateRange, formatInsight, sortedModels, valueOf, type Granularity, type Insights, type Metric, type Series, type Totals } from './insights';
 import { InsightTrend, seriesColor, Sparkline } from './InsightTrend';
 import { ListFooter, scrollBehavior } from './RankingOverview';
 import type { Board } from './rankingApi';
@@ -85,7 +85,7 @@ function Comparison({ row, metric }: { row: Series; metric: Metric }) {
   const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
   // previous 没有上期费用；本期剔除 UTC 今天，避免拿进行中数据比较完整日。
   const previous = valueOf(row.previous, metric);
-  const current = valueOf(sumBuckets(row.buckets.slice(0, -1)), metric);
+  const current = valueOf(row.complete, metric);
   if (previous === null || current === null || (additive(metric) && !previous)) return null;
   const delta = current - previous, absolute = Math.abs(delta);
   const text = additive(metric) ? `${(absolute / previous * 100).toFixed(1)}%`

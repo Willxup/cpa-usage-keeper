@@ -90,7 +90,7 @@ export function RankingOverview({ data, loading, board, onChange, leader, insigh
         <span><i><BoardLensIcon board={key} /></i>{t(`ranking.board_${key}`)}</span>
         {total && points && <>
           <strong>{formatInsight(valueOf(total.sum, key), key)}{key === 'usage' && <small>Token</small>}</strong>
-          <small>{t('ranking.today')} <b>{formatInsight(valueOf(total.buckets[30], key), key)}</b></small>
+          <small>{t('ranking.today')} <b>{formatInsight(valueOf(total.buckets[total.buckets.length - 1], key), key)}</b></small>
           <Sparkline values={points.map(p => valueOf(p, key))} color="var(--accent)" />
         </>}
       </button>)}
