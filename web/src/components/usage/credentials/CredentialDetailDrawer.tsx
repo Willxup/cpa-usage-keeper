@@ -90,6 +90,22 @@ function appendCredentialErrorEvents(
   return merged
 }
 
+function resolveCredentialDetailAccountName(selection: CredentialDetailSelection): string | null {
+  if (selection.kind !== 'credential') return null
+  const { identity, displayName } = selection.row
+  // 只有用户设置了别名时才补充原账号/邮箱名，避免与默认展示名、文件名或内部 auth_index 重复。
+  if (!identity.alias?.trim()) return null
+  const accountName = identity.name?.trim() ?? ''
+  if (!accountName) return null
+  const normalizedDisplayName = displayName.trim()
+  const fileName = identity.file_name?.trim() ?? ''
+  const authIndex = identity.identity.trim()
+  if (accountName === normalizedDisplayName || accountName === fileName || accountName === authIndex) {
+    return null
+  }
+  return accountName
+}
+
 export function CredentialDetailDrawer({
   open,
   selection,
@@ -448,15 +464,31 @@ export function CredentialDetailDrawer({
   // 订阅信息只属于认证文件；AI Provider 即使响应里有该字段也不展示。
   const subscriptionBilling = selection.kind === 'credential' ? identity.subscription_billing ?? null : null
 
+  const accountName = resolveCredentialDetailAccountName(selection)
+  const subtitleText = selection.kind === 'credential'
+    ? identity.file_name?.trim() || '-'
+    : `${row.providerLabel} · ${row.typeLabel} · ${row.authTypeLabel}`
+
   const title = (
     <div className={styles.drawerTitle}>
       <ProviderBrandIcon providerType={(selection.kind === 'credential' ? credentialBrandOverride(identity.type)?.iconType : undefined) ?? identity.type} size={36} ariaLabel={row.typeLabel} />
       <div className={styles.drawerTitleText}>
-        <strong>{row.displayName}</strong>
-        <span data-credential-detail-subtitle>
-          {selection.kind === 'credential'
-            ? identity.file_name?.trim() || '-'
-            : `${row.providerLabel} · ${row.typeLabel} · ${row.authTypeLabel}`}
+        {accountName ? (
+          <div className={styles.drawerTitlePrimary}>
+            <strong className={styles.drawerTitleName} title={row.displayName}>{row.displayName}</strong>
+            <span className={styles.drawerTitleAccount} data-credential-detail-account="" title={accountName}>
+              {accountName}
+            </span>
+          </div>
+        ) : (
+          <strong className={styles.drawerTitleName} title={row.displayName}>{row.displayName}</strong>
+        )}
+        <span
+          className={accountName ? `${styles.drawerTitleSubtitle} ${styles.drawerTitleSubtitleMuted}` : styles.drawerTitleSubtitle}
+          data-credential-detail-subtitle
+          title={subtitleText !== '-' ? subtitleText : undefined}
+        >
+          {subtitleText}
         </span>
       </div>
       <div className={styles.drawerTitleBadges}>
