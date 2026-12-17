@@ -8,7 +8,7 @@ import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { modelProvider } from '../models/modelCatalogUtils';
 import { additive, dateRange, formatInsight, sortedModels, sumBuckets, valueOf, type Granularity, type Insights, type Metric, type Series, type Totals } from './insights';
 import { InsightTrend, seriesColor, Sparkline } from './InsightTrend';
-import { ListFooter } from './RankingOverview';
+import { ListFooter, scrollBehavior } from './RankingOverview';
 import type { Board } from './rankingApi';
 import type { useRankingResource } from './useRankingResource';
 import styles from './RankingInsights.module.scss';
@@ -22,6 +22,37 @@ interface Props {
   requestWeek: () => void;
 }
 interface Detail { board: Board; model: string; granularity: Granularity; metric: Metric }
+
+// 只移动页面，不让 scrollIntoView 同时移动嵌套的模型列表。用户开始操作时立即让出滚动权。
+function movePageTo(target: number) {
+  const from = window.scrollY;
+  const to = Math.max(0, Math.min(target, document.documentElement.scrollHeight - window.innerHeight));
+  if (Math.abs(to - from) < 2) return;
+  if (scrollBehavior() === 'instant') {
+    window.scrollTo({ top: to, behavior: 'instant' });
+    return;
+  }
+  let lastFrame = performance.now();
+  let elapsed = 0;
+  const controller = new AbortController();
+  let frame: number;
+  const stop = () => { cancelAnimationFrame(frame); controller.abort(); };
+  for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+    window.addEventListener(event, stop, { capture: true, passive: true, signal: controller.signal });
+  }
+  const tick = (now: number) => {
+    // 首次绘制图表可能占用一帧以上，不把主线程停顿直接折算成一次大幅跳动。
+    elapsed += Math.max(0, Math.min(50, now - lastFrame));
+    lastFrame = now;
+    const progress = Math.min(1, elapsed / 275);
+    const eased = progress * progress * (3 - 2 * progress);
+    window.scrollTo({ top: from + (to - from) * eased, behavior: 'instant' });
+    if (progress < 1) frame = requestAnimationFrame(tick);
+    else controller.abort();
+  };
+  frame = requestAnimationFrame(tick);
+  return stop;
+}
 
 function ModelName({ name }: { name: string }) {
   const { icon } = modelProvider(name);
@@ -138,16 +169,20 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
   if (detail && detail.board !== board) setDetail(undefined);
   useLayoutEffect(() => { returnPoint.current = null; }, [board]);
   useLayoutEffect(() => {
+    const section = panel.current;
+    if (!section) return;
+    const inset = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
     if (viewing) {
       backButton.current?.focus({ preventScroll: true });
-      panel.current?.scrollIntoView({ block: 'nearest' });
-      if ((panel.current?.getBoundingClientRect().top ?? 0) < 90) panel.current?.scrollIntoView({ block: 'start' });
+      const { top } = section.getBoundingClientRect();
+      if (top < inset || top > window.innerHeight / 2) return movePageTo(window.scrollY + top - inset);
     } else if (returnPoint.current) {
       const { node, y, legendIndex } = returnPoint.current;
       returnPoint.current = null;
-      const trigger = node.isConnected ? node : panel.current?.querySelectorAll<HTMLButtonElement>(`.${styles.legend} button`)[legendIndex];
+      const trigger = node.isConnected ? node : section.querySelectorAll<HTMLButtonElement>(`.${styles.legend} button`)[legendIndex];
       trigger?.focus({ preventScroll: true });
-      if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
+      // 返回的目标是打开时的阅读位置，不能只判断原按钮是否还露在视口边缘。
+      return movePageTo(y);
     }
   }, [viewing, panel]);
   const switcher = <PillSwitcher variant="toolbar" ariaLabel={t('granularity')} value={grain} onChange={changeGrain}

@@ -67,6 +67,8 @@
 .date { color: var(--text-secondary); font-size: 11.5px; line-height: 1.35; font-weight: 500; white-space: nowrap; }
 .podiumControls, .shortcuts { display: none; }
 .pair {
+  // 手机上详情高度改变时，下方榜单不能成为浏览器的页面滚动锚点。
+  overflow-anchor: none;
   display: grid;
   grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
   border-top: 1px solid var(--border-color);
@@ -76,7 +78,7 @@
 .leader, .panel { min-width: 0; scroll-margin-top: 94px; }
 .leader { padding-right: 20px; }
 .panel { border-left: 1px solid var(--border-color); padding-left: 20px; }
-.listView:not([hidden]) { display: flex; flex-direction: column; height: 100%; animation: enter .2s ease-out; }
+.listView:not([hidden]) { display: flex; flex-direction: column; height: 100%; animation: drill .2s ease-out; --slide-from: -8px; }
 .head, .detailHead, .detailTools, .footer, .summary, .readout, .note {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
 }
@@ -176,7 +178,7 @@
   button { width: 30px; height: 28px; }
 }
 .detail { position: sticky; top: 90px; animation: drill .2s ease-out; }
-@keyframes drill { from { transform: translateX(10px); opacity: .4; } }
+@keyframes drill { from { transform: translateX(var(--slide-from, 8px)); opacity: .4; } }
 .detailHead {
   gap: 5px; margin-bottom: 12px;
   button { width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-secondary); }
