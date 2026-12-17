@@ -115,6 +115,9 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
             {stacked && <path d={fill} fill={s.color} fillOpacity=".42" />}
             <path d={d} fill="none" stroke={s.color} strokeWidth="1.6" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
             {!s.benchmark && <path d={d} clipPath={`url(#${id})`} fill="none" stroke={s.color} strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />}
+            {/* 孤立值无法连线或填充面积，单独画圆点，不受进行中区间的裁剪和虚线间隔影响。 */}
+            {top.map((v, i) => v !== null && top[i - 1] == null && top[i + 1] == null &&
+              <path key={i} d={`M${x(i)} ${y(v)}h0.01`} stroke={s.color} strokeWidth="5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />)}
           </g>;
         })}
       </svg>}
