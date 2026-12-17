@@ -96,6 +96,53 @@ func TestPublicCacheAndAvatarAllowlist(t *testing.T) {
 	}
 }
 
+func TestInsightsBackoffAllowsFreshSnapshot(t *testing.T) {
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			const snapshot = `{"granularity":"day","series":[]}`
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					io.WriteString(w, snapshot)
+					return
+				}
+				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(status)
+				io.WriteString(w, `{"error":{"code":"busy"}}`)
+			}))
+			defer srv.Close()
+			now := time.Now()
+			s := ranking.NewService(nil, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
+			check := func(refresh bool, retryAfter int) {
+				t.Helper()
+				res, err := s.GetModelInsights(t.Context(), "day", refresh)
+				if retryAfter == 0 {
+					if err != nil || string(res.Body) != snapshot {
+						t.Fatal("expected fresh snapshot", err)
+					}
+					return
+				}
+				var limited *ranking.HTTPError
+				if !errors.As(err, &limited) || limited.Status != status || limited.RetryAfter != retryAfter {
+					t.Fatalf("expected %d with Retry-After %d, got %+v", status, retryAfter, limited)
+				}
+			}
+			check(false, 0)
+			now = now.Add(5 * time.Second)
+			check(true, 60)
+			now = now.Add(4 * time.Second)
+			check(false, 0)
+			check(true, 56)
+			// 失败的手动刷新不能延长最初快照的 30 秒有效期。
+			now = now.Add(21 * time.Second)
+			check(false, 35)
+			if calls.Load() != 2 {
+				t.Fatal("retried upstream during backoff", calls.Load())
+			}
+		})
+	}
+}
+
 func TestCancelSharedBoardWaiter(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
