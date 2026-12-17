@@ -153,10 +153,10 @@
 .modelScroll {
   flex: 1 0 0; height: 0; min-height: 200px; overflow-y: auto; overflow-anchor: none;
   scroll-margin-top: 135px;
+  scrollbar-width: thin;
 }
 .leader tbody, .modelScroll {
   --scroll-thumb: transparent;
-  scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
   transition: scrollbar-color .18s ease;
   &[data-scroll-boundary-contained='true'] { overscroll-behavior-y: contain; }

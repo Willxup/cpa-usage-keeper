@@ -769,11 +769,11 @@ $ranking-list-height: 20 * $ranking-row-height;
   table-layout: fixed;
 
   // 表头与滚动区分开，20 行高度不含表头、底栏或领奖台。
-  thead, tbody { display: block; }
-  thead { position: sticky; top: 85px; z-index: 3; background: var(--bg-primary); }
+  // 两区由浏览器预留相同的滚动条宽度，覆盖式滚动条无需额外留白。
+  thead, tbody { display: block; scrollbar-gutter: stable; scrollbar-width: thin; }
+  thead { position: sticky; top: 85px; z-index: 3; background: var(--bg-primary); overflow: hidden; }
   tbody {
     height: $ranking-list-height;
-    scrollbar-gutter: stable;
     overflow-y: auto;
     overflow-anchor: none;
     scroll-margin-top: 128px;
@@ -1157,7 +1157,6 @@ $ranking-list-height: 20 * $ranking-row-height;
     height: auto;
     max-height: $available;
     max-height: round(down, $available, $ranking-row-height);
-    scrollbar-gutter: auto;
     scroll-margin-top: $list-top;
   }
   .table .primaryMetricCell { min-width: 0; }
