@@ -263,6 +263,9 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-board="cost"]')).not.toBeNull();
     expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(firstSlot);
     expect(firstSlot.querySelector('[data-ranking-podium-gauge]')).toBe(firstGauge);
+    // 新数据落位的第一帧就只展示一种读数，不能在动画结束前把两套数字和单位叠在一起。
+    expect(firstSlot.textContent).toContain('$1.23 M');
+    expect(firstSlot.textContent).not.toContain('9007199.25 B');
     expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Total cost']);
     expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
@@ -986,7 +989,7 @@ describe('admin ranking', () => {
     const swappedRow1 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(1)')!;
     const swappedRow2 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(2)')!;
     expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(podium1);
-    expect(podium1.querySelector('strong[title="Bob"]')).not.toBeNull();
+    expect(podium1.querySelector('strong[title="Bob"]')?.textContent).toBe('Bob');
     expect(swappedRow1.textContent).toContain('Bob');
     expect(swappedRow2.textContent).toContain('Alice');
     const aliceKeeperAfterSwap = swappedRow2.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;

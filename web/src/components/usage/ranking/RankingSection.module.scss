@@ -183,20 +183,13 @@ $spring-ease: $ease-spring;
   }
 }
 
-@keyframes podiumFade { from { opacity: 0; } to { opacity: 1; } }
+// 切榜时只让新内容入场，不叠印不同长度的数字和单位。卡片、名次和进度条保持原位。
+@keyframes podiumContentIn {
+  from { opacity: .4; transform: translateY(4px); }
+}
 
-.podiumField {
-  position: relative;
-  display: grid;
-  min-width: 0;
-  > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  > span:first-child:not(:only-child) { animation: podiumFade .18s ease-out; }
-  > span[aria-hidden] {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    animation: podiumFade .18s ease-out reverse forwards;
-  }
+.podiumIdentitySide, .podiumValue {
+  animation: podiumContentIn .2s cubic-bezier(.2, .75, .22, 1);
 }
 
 .podiumCard {
@@ -1213,10 +1206,9 @@ $spring-ease: $ease-spring;
     transition: none;
   }
 
-  .podiumCard, .podiumField > span:first-child:not(:only-child) {
+  .podiumCard, .podiumIdentitySide, .podiumValue {
     animation: none;
   }
-  .podiumField > span[aria-hidden] { display: none; }
 
   .liveDot {
     animation: none;
