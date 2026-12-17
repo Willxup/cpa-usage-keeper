@@ -83,7 +83,7 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
     <div className={styles.plot} role="group" tabIndex={0} aria-label={t('chart', { metric: t(metric) })}
       onPointerMove={e => { if (e.pointerType !== 'touch') inspectAt(e); }}
       onClick={inspectAt}
-      onFocus={() => setIndex(0)} onBlur={() => setIndex(undefined)}
+      onFocus={() => setIndex(current => current ?? 0)} onBlur={() => setIndex(undefined)}
       onPointerLeave={e => { if (e.pointerType !== 'touch') setIndex(undefined); }}
       onKeyDown={e => {
         if (e.key === 'Escape' && index !== undefined) { e.stopPropagation(); setIndex(undefined); }
