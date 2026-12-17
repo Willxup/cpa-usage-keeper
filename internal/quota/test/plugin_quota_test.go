@@ -315,7 +315,7 @@ func TestZCodeHistoryUsesPaidWindowClock(t *testing.T) {
 		t.Fatalf("rows: %+v", rows)
 	}
 	now := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
-	obs := BuildQuotaHistoryObservations("zcode", "test", out, now)
+	obs := BuildQuotaHistoryObservations("zcode", "test", out, now, nil)
 	if len(obs) != 1 || !obs[0].ResetAt.Equal(now.Add(2*time.Hour)) || obs[0].RemainingPercent != 68 || obs[0].WindowSeconds != 18000 {
 		t.Fatalf("observations: %+v", obs)
 	}

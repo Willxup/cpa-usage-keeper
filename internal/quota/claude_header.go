@@ -7,9 +7,7 @@ import (
 	"time"
 )
 
-type claudeUsageHeaderSnapshotProcessor struct{}
-
-func (claudeUsageHeaderSnapshotProcessor) TryBuildUsageHeaderSnapshot(input UsageHeaderSnapshotInput) (*UsageHeaderSnapshot, bool) {
+func buildClaudeUsageHeaderSnapshot(input UsageHeaderSnapshotInput) (*UsageHeaderSnapshot, bool) {
 	// 只保留四个账号主窗口字段；状态、模型窗口和其它命名空间都不参与额度采样。
 	filtered := make(http.Header, 4)
 	for key, values := range input.Headers {
@@ -36,7 +34,8 @@ func (claudeUsageHeaderSnapshotProcessor) TryBuildUsageHeaderSnapshot(input Usag
 	if seven != nil && seven.Utilization >= 0 {
 		cacheUsage.SevenDay = seven
 	}
-	observations := BuildMainQuotaObservations(input.AuthIndex, historyOutput, input.ObservedAt)
+	// Claude Header 不含 Profile，套餐仅由异步批量身份校验提供。
+	observations := BuildQuotaHistoryObservations("claude", input.AuthIndex, historyOutput, input.ObservedAt, nil)
 	if cacheUsage.FiveHour == nil && cacheUsage.SevenDay == nil && len(observations) == 0 {
 		return nil, false
 	}

@@ -803,11 +803,12 @@ export interface CodexQuotaHistoryTransition {
   cost_per_point_available: boolean
 }
 
-// plan 是生效值，automatic 是恢复后使用的值。二者相等时也可能是手动指定。
+// plan 是生效值，automatic 保留原始快照。自动识别为混合时，只有人工指定才能给出有效套餐。
 export interface QuotaCyclePlan {
   plan: string | null
   automatic: string | null
   overridden: boolean
+  mixed: boolean
 }
 
 // CodexQuotaHistoryCycle 同时提供周期真实边界、Keeper 观察边界、周期总量和效率区间。

@@ -49,7 +49,7 @@ func claudeMaxPlan(organization *ClaudeProfileOrganization) string {
 	if organization == nil {
 		return "max"
 	}
-	switch organization.RateLimitTier {
+	switch strings.ToLower(strings.TrimSpace(organization.RateLimitTier)) {
 	case "default_claude_max_5x":
 		return "max-5x"
 	case "default_claude_max_20x":

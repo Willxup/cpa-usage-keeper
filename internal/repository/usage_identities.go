@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
-	"cpa-usage-keeper/internal/helper"
 	"cpa-usage-keeper/internal/repository/dto"
 	"cpa-usage-keeper/internal/timeutil"
 
@@ -1078,34 +1077,4 @@ func UpdateCodexUsageIdentityActiveUntil(ctx context.Context, db *gorm.DB, ident
 	return db.WithContext(ctx).Model(&entities.UsageIdentity{}).
 		Where("id = ? AND auth_type = ? AND identity = ? AND account_id = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", identity.ID, entities.UsageIdentityAuthTypeCredential, identity.Identity, *identity.AccountID, "codex", false).
 		Update("active_until", timeutil.FormatStorageTime(activeUntil)).Error
-}
-
-// UpdateUsageIdentitySubscription 只更新主动刷新对应的活跃凭证。
-func UpdateUsageIdentitySubscription(ctx context.Context, db *gorm.DB, identity entities.UsageIdentity, provider, plan, tierID, tierName string) error {
-	query := db.WithContext(ctx).Model(&entities.UsageIdentity{}).
-		Where("id = ? AND auth_type = ? AND identity = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", identity.ID, entities.UsageIdentityAuthTypeCredential, identity.Identity, provider, false)
-	if provider == "codex" && trimOptionalString(identity.AccountID) != nil {
-		query = query.Where("account_id = ?", *identity.AccountID)
-	}
-	return query.Updates(map[string]any{
-		"subscription_plan":      plan,
-		"subscription_tier_id":   trimOptionalString(&tierID),
-		"subscription_tier_name": trimOptionalString(&tierName),
-	}).Error
-}
-
-func usageIdentitySubscriptionPlan(identity entities.UsageIdentity, provider string) string {
-	plan := trimOptionalString(identity.SubscriptionPlan)
-	if provider == "codex" {
-		if plan == nil {
-			plan = trimOptionalString(identity.PlanType)
-		}
-		if plan != nil {
-			return helper.NormalizeCodexSubscriptionPlan(*plan)
-		}
-	}
-	if plan != nil {
-		return strings.ToLower(*plan)
-	}
-	return ""
 }

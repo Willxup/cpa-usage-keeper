@@ -18,38 +18,34 @@ var quotaHistoryExtractors = map[string]QuotaHistoryExtractor{
 	"zcode":       extractZCodeQuotaHistoryObservations,
 }
 
-func hasQuotaHistoryProvider(provider string) bool {
-	provider = normalizeIdentityType(provider)
-	if provider == "" {
-		return false
-	}
-	if _, ok := quotaHistoryExtractors[provider]; !ok {
-		return false
-	}
-	_, ok := repositorydto.LookupQuotaHistoryProvider(provider)
-	return ok
-}
-
-// BuildQuotaHistoryObservations 按权威 provider 身份分发到对应渠道提取器，并过滤任何不匹配的观测。
-func BuildQuotaHistoryObservations(provider string, authIndex string, output ProviderOutput, observedAt time.Time) []repositorydto.CodexMainQuotaObservation {
+// BuildQuotaHistoryObservations 按凭证渠道提取额度历史。主动刷新传入同次响应的套餐，Header 传 nil。
+func BuildQuotaHistoryObservations(provider, authIndex string, output ProviderOutput, observedAt time.Time, subscription *SubscriptionInfo) []repositorydto.CodexMainQuotaObservation {
 	provider = normalizeIdentityType(provider)
 	authIndex = strings.TrimSpace(authIndex)
 	if provider == "" || authIndex == "" || observedAt.IsZero() {
 		return nil
 	}
-	extractor, ok := quotaHistoryExtractors[provider]
-	if !ok {
+	extractor := quotaHistoryExtractors[provider]
+	if _, ok := repositorydto.LookupQuotaHistoryProvider(provider); !ok || extractor == nil {
 		return nil
 	}
 	observations := extractor(authIndex, output, observedAt)
 	if len(observations) == 0 {
 		return nil
 	}
+	var plan string
+	if subscription != nil && subscription.Provider == provider {
+		switch provider {
+		case "codex", "claude", "antigravity":
+			plan = subscription.Plan
+		}
+	}
 	filtered := observations[:0]
 	for _, observation := range observations {
 		if normalizeIdentityType(observation.Provider) != provider {
 			continue
 		}
+		observation.SubscriptionPlan = plan
 		filtered = append(filtered, observation)
 	}
 	if len(filtered) == 0 {

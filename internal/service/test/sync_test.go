@@ -233,8 +233,8 @@ func TestProcessRedisUsageInboxNotifiesUsageHeaderQuotaAfterTransactionCommit(t 
 			if snapshot.AuthType != "oauth" || snapshot.AuthIndex != "codex-auth" || snapshot.Provider != "codex" {
 				t.Fatalf("unexpected snapshot identity: %+v", snapshot)
 			}
-			if codexSnapshotPlan(snapshot) != "pro" {
-				t.Fatalf("expected decoded Codex snapshot, got %#v", snapshot.CacheOutput)
+			if used, ok := codexSnapshotPrimaryUsedPercent(snapshot); !ok || used != 4 || quota.NormalizeSubscription(snapshot.CacheOutput) != nil {
+				t.Fatalf("expected quota progress without a plan, got %#v", snapshot.CacheOutput)
 			}
 		})
 	}

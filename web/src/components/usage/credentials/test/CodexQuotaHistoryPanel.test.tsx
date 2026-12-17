@@ -87,7 +87,7 @@ const response: CodexQuotaHistoryResponse = {
   selected_window: { window_role: 'primary', window_kind: 'weekly', window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
   cycles: [{
     id: 2,
-    subscription_plan: { plan: 'plus', automatic: 'plus', overridden: false },
+    subscription_plan: { plan: 'plus', automatic: 'plus', mixed: false, overridden: false },
     status: 'current',
     window_seconds: 604800,
     window_started_at: '2026-08-17T00:00:00Z',
@@ -128,7 +128,7 @@ const response: CodexQuotaHistoryResponse = {
     ],
   }, {
     id: 1,
-    subscription_plan: { plan: null, automatic: null, overridden: false },
+    subscription_plan: { plan: null, automatic: null, mixed: false, overridden: false },
     status: 'completed',
     window_seconds: 604800,
     window_started_at: '2026-08-10T00:00:00Z',
@@ -160,7 +160,7 @@ describe('CodexQuotaHistoryPanel', () => {
     latestChartPlugins = []
     setQuotaCyclePlan.mockReset().mockImplementation(async (_auth, id, plan) => {
       const automatic = response.cycles.find(cycle => cycle.id === id)!.subscription_plan.automatic
-      return { plan: plan ?? automatic, automatic, overridden: plan !== null }
+      return { plan: plan ?? automatic, automatic, mixed: false, overridden: plan !== null }
     })
     fetchCodexQuotaHistory.mockReset()
     deleteCodexQuotaHistoryCycle.mockReset()
@@ -227,6 +227,30 @@ describe('CodexQuotaHistoryPanel', () => {
     await click(choices()[4])
     expect(undo(1)).toBeUndefined()
     expect(undo(2)).toBeTruthy()
+  })
+
+  it.each([2, 1])('allows immediate selection and restoration on mixed cycle %i', async id => {
+    const history = cloneResponse()
+    history.cycles.find(cycle => cycle.id === id)!.subscription_plan = { plan: null, automatic: 'plus', mixed: true, overridden: false }
+    fetchCodexQuotaHistory.mockResolvedValue(history)
+    setQuotaCyclePlan.mockImplementation(async (_auth, _id, plan) => ({ plan, automatic: 'plus', mixed: true, overridden: plan !== null }))
+    await renderPanel()
+    expect(planButton(id).textContent).toContain('history_plan_mixed')
+    await click(planButton(id))
+    expect(menu()?.querySelector('[aria-checked="true"]')).toBeNull()
+    expect(restore()).toBeNull()
+    await click(choices()[2])
+    expect(menu()).toBeNull()
+    expect(setQuotaCyclePlan).toHaveBeenLastCalledWith('codex-auth', id, 'plus', expect.any(AbortSignal))
+    expect(planButton(id).textContent).toContain('subscription_codex_plus')
+    expect(planButton(id).textContent).not.toContain('history_plan_mixed')
+    await click(planButton(id))
+    expect(restore()?.textContent).toContain('history_plan_mixed')
+    await click(restore()!)
+    expect(setQuotaCyclePlan).toHaveBeenLastCalledWith('codex-auth', id, null, expect.any(AbortSignal))
+    expect(planButton(id).textContent).toContain('history_plan_mixed')
+    await click(undo(id)!)
+    expect(planButton(id).textContent).toContain('subscription_codex_plus')
   })
 
   it('distinguishes one-step undo from restoring the original automatic plan', async () => {
@@ -298,7 +322,7 @@ describe('CodexQuotaHistoryPanel', () => {
     await click(choices()[0])
     expect(undo(2)).toBeTruthy()
     const newer = cloneResponse()
-    newer.cycles[0].subscription_plan = { plan: 'team', automatic: 'team', overridden: false }
+    newer.cycles[0].subscription_plan = { plan: 'team', automatic: 'team', mixed: false, overridden: false }
     fetchCodexQuotaHistory.mockResolvedValueOnce(newer)
     await click(windowButton('primary'))
     expect(undo(2)).toBeUndefined()
@@ -324,7 +348,7 @@ describe('CodexQuotaHistoryPanel', () => {
     }
     expect(menu()).toBeNull()
     expect(setQuotaCyclePlan.mock.calls[0][3].aborted).toBe(true)
-    await act(async () => finish({ plan: 'free', automatic: 'plus', overridden: true }))
+    await act(async () => finish({ plan: 'free', automatic: 'plus', mixed: false, overridden: true }))
     expect(undo(2)).toBeUndefined()
     expect(planButton(2).textContent).toContain('subscription_codex_plus')
   })

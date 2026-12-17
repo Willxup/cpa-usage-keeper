@@ -84,7 +84,7 @@ describe('CodexQuotaHistoryPanel usage_ready placeholders', () => {
       cycles: [
         {
           id: 101,
-          subscription_plan: { plan: null, automatic: null, overridden: false },
+          subscription_plan: { plan: null, automatic: null, mixed: false, overridden: false },
           status: 'completed',
           window_seconds: 18000,
           window_started_at: '2026-11-25T05:00:00Z',

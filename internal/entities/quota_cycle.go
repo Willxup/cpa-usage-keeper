@@ -28,6 +28,8 @@ type QuotaCycle struct {
 	SubscriptionPlan *string
 	// 人工指定只影响本周期，保留自动快照供恢复识别。
 	SubscriptionPlanOverride *string
+	// 同一周期确认过不同套餐后保留首个快照。混合周期只有人工指定后才参与估值。
+	SubscriptionPlanMixed bool `gorm:"not null;default:false"`
 	// 以下派生统计列由后台 Reader 池基于热表 usage_events 幂等重算后回写，观测列仍是唯一事实来源。
 	Requests             int64   `gorm:"not null;default:0"`
 	SuccessfulRequests   int64   `gorm:"not null;default:0"`

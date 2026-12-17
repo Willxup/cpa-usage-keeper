@@ -7,6 +7,7 @@ import (
 
 	"cpa-usage-keeper/internal/cpa/dto/credentials"
 	"cpa-usage-keeper/internal/repository"
+	"cpa-usage-keeper/internal/repository/dto"
 )
 
 func TestCredentialQuotaPluginFollowsMetadataSnapshot(t *testing.T) {
@@ -59,7 +60,8 @@ func TestSyncMetadataPreservesSubscriptionUntilCredentialChangesAccount(t *testi
 			}
 			persist := func() {
 				t.Helper()
-				if err := repository.UpdateUsageIdentitySubscription(ctx, db, identity, "codex", "pro-20x", "tier-id", "tier-name"); err != nil {
+				subscription := dto.SubscriptionInfo{Provider: "codex", Plan: "pro-20x", TierID: "tier-id", TierName: "tier-name"}
+				if err := repository.UpdateUsageIdentitySubscription(ctx, db, identity, subscription, time.Now(), nil); err != nil {
 					t.Fatal(err)
 				}
 			}

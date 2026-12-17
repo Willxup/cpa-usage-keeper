@@ -25,6 +25,9 @@ type CodexMainQuotaObservation struct {
 	LastObservedAt time.Time
 	// ObservationCount 是本批实际合并的新 observation 数量，最小值为一。
 	ObservationCount int64
+	// SubscriptionPlan 来自本次响应或 Header 批次校验时的本地身份；同批合并保留套餐冲突。
+	SubscriptionPlan      string
+	SubscriptionPlanMixed bool
 	// Authoritative 仅在运行期标识专门额度接口的可信事实，允许 repository 校准同周期 reset 并纠正错误低值；不写入数据库。
 	Authoritative bool
 	// ZeroUsage 仅在运行期标识上游原始未四舍五入值处于 0 已用状态；不写入数据库。

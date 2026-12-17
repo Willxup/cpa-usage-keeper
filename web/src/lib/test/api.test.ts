@@ -849,7 +849,7 @@ describe('fetchUsageEvents', () => {
   });
 
   it.each(['free', null])('updates only the specified quota cycle with %s', async (plan) => {
-    const result = { plan, automatic: null, overridden: plan !== null };
+    const result = { plan, automatic: null, mixed: false, overridden: plan !== null };
     const fetchMock = mockJSON(result);
     expect(await setQuotaCyclePlan('test + user', 15, plan)).toEqual(result);
     const [url, init] = fetchMock.mock.calls[0];

@@ -22,6 +22,11 @@ type codexQuotaEfficiencyCyclePeriod struct {
 	current bool
 }
 
+// 历史列表与订阅估值都使用相邻周期裁剪后的结束时间，刚好结束于下界的周期仍保留。
+func (p codexQuotaEfficiencyCyclePeriod) inHistory(rangeStart, now time.Time) bool {
+	return p.start.Before(p.end) && !p.end.Before(rangeStart) && (p.current || !p.end.After(now))
+}
+
 // codexQuotaEfficiencySegmentRow 保留百分比摘要、下降区间及持久化统计所需的字段。
 type codexQuotaEfficiencySegmentRow struct {
 	ID                             int64
@@ -139,10 +144,7 @@ func BuildCodexQuotaEfficiencyHistory(ctx context.Context, db *gorm.DB, query re
 	cycleIDs := make([]int64, 0, len(selectedCycles))
 	for _, cycle := range selectedCycles {
 		period := periods[cycle.ID]
-		if !period.start.Before(period.end) || period.end.Before(query.RangeStart) {
-			continue
-		}
-		if !period.current && period.end.After(query.Now) {
+		if !period.inHistory(query.RangeStart, query.Now) {
 			continue
 		}
 		returnedCycles = append(returnedCycles, cycle)

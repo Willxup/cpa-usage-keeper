@@ -332,16 +332,23 @@ describe('subscriptionPlanPrices', () => {
       subscription: { provider: 'codex', plan: 'pro-50x' },
       pools: [makePool({ cost_per_point_usd: null, settled_points: 0, tokens_per_point: null, avg_used_percent: null })],
     }))
+    const switched = calculateSubscriptionAccountValuation(makeAccount({
+      identity_id: '23',
+      provider: 'claude',
+      subscription: { provider: 'claude', plan: 'max-20x' },
+      pools: [],
+    }))
 
     const summary = calculateSubscriptionQuotaSummary([
       antigravityDualPool,
       duplicateAntigravity,
       firstWeekSettledOnly,
       brandNewUnvalued,
+      switched,
     ])
 
-    // 199.99（Antigravity 双池去重只算一次）+ 25（首周未完结 Team）+ 500（新开通未估值）= 724.99
-    expect(summary.monthlyPlanSpendUSD).toBeCloseTo(724.99, 6)
+    // 双池只计一次月费，首周、尚无下降样本和换档后无合格周的账号也都计入月费。
+    expect(summary.monthlyPlanSpendUSD).toBeCloseTo(199.99 + 25 + 500 + 200, 6)
     // 满额月等效总价值计入 Antigravity ($600/wk) 与首周已结算 Claude Team ($100/wk)
     expect(summary.fullMonthlyValueUSD).toBeCloseTo(700 * WEEKS_PER_MONTH, 6)
     expect(summary.valuedAccountCount).toBe(2)

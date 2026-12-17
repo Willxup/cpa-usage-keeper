@@ -24,8 +24,6 @@ type codexDecodedHeaderAdditional struct {
 
 // codexDecodedHeaderQuota 是一次性 Header 数值解码结果，可分别投影为 cache 和主额度历史。
 type codexDecodedHeaderQuota struct {
-	// PlanType 是 X-Codex-Plan-Type，用于现有 subscription cache 输出。
-	PlanType string
 	// ActiveLimit 是 X-Codex-Active-Limit，用于判断无 group 窗口是否只是 Additional 的兼容投影。
 	ActiveLimit string
 	// LimitReached 只接收 Header 明确的布尔值；nil 表示保留已有缓存标记。
@@ -38,15 +36,6 @@ type codexDecodedHeaderQuota struct {
 	Additional []codexDecodedHeaderAdditional
 }
 
-func parseCodexHeaderQuota(headers http.Header) (ProviderOutput, bool) {
-	// 兼容入口复用共享单次解码层，只返回现有 cache 合同投影。
-	decoded, ok := decodeCodexHeaderQuota(headers)
-	if !ok {
-		return ProviderOutput{}, false
-	}
-	return decoded.cacheOutput()
-}
-
 func decodeCodexHeaderQuota(headers http.Header) (codexDecodedHeaderQuota, bool) {
 	// 先执行一次白名单 canonical/filter；异步快照不会保存返回 map。
 	filtered := codexQuotaSnapshotHeaders(headers)
@@ -55,12 +44,11 @@ func decodeCodexHeaderQuota(headers http.Header) (codexDecodedHeaderQuota, bool)
 	}
 	// 主额度两个窗口各解析一次，通用结果同时服务 cache/history 投影。
 	decoded := codexDecodedHeaderQuota{
-		PlanType:        strings.TrimSpace(firstHeaderValue(filtered, "X-Codex-Plan-Type")),
-		ActiveLimit:     strings.TrimSpace(firstHeaderValue(filtered, "X-Codex-Active-Limit")),
+		ActiveLimit:     filtered.Get("X-Codex-Active-Limit"),
 		PrimaryWindow:   parseCodexDecodedHeaderUsageWindow(filtered, codexHeaderPrefix+"Primary-"),
 		SecondaryWindow: parseCodexDecodedHeaderUsageWindow(filtered, codexHeaderPrefix+"Secondary-"),
 	}
-	switch strings.ToLower(strings.TrimSpace(firstHeaderValue(filtered, "X-Codex-Limit-Reached"))) {
+	switch strings.ToLower(filtered.Get("X-Codex-Limit-Reached")) {
 	case "true":
 		decoded.LimitReached = boolPtr(true)
 	case "false":
@@ -127,7 +115,7 @@ func normalizeCodexLimitAlias(value string) string {
 }
 
 func (decoded codexDecodedHeaderQuota) cacheOutput() (ProviderOutput, bool) {
-	usage := &CodexUsagePayload{PlanType: decoded.PlanType}
+	usage := &CodexUsagePayload{}
 	activeAlias := normalizeCodexLimitAlias(decoded.ActiveLimit)
 	// Active-Limit 命中 Additional 时，无 group 窗口是同一额度的兼容投影，由下方 Additional 行唯一输出。
 	if !decoded.activeLimitMatchesAdditionalGroup(activeAlias) {
@@ -149,7 +137,7 @@ func (decoded codexDecodedHeaderQuota) cacheOutput() (ProviderOutput, bool) {
 			RateLimit:      rateLimit,
 		})
 	}
-	// 与旧 parser 一致：没有任何 cache 可消费窗口时返回 false，即使 plan type 存在。
+	// 没有任何 cache 可消费窗口时返回 false。
 	if usage.RateLimit == nil && len(usage.AdditionalRateLimits) == 0 {
 		return ProviderOutput{}, false
 	}
@@ -184,11 +172,11 @@ func codexDecodedCacheRateLimit(primary *CodexUsageWindow, secondary *CodexUsage
 }
 
 func codexDecodedCacheWindow(window *CodexUsageWindow) *CodexUsageWindow {
-	// 旧 parser 拒绝负 used percent；history 仍可在独立投影保留有限超界 raw。
+	// 缓存拒绝负的已用百分比，历史采集仍可保留有限的越界值。
 	if window == nil || window.UsedPercent < 0 {
 		return nil
 	}
-	// 旧 cache 只识别 5h、7d、30d 和平均月，未知正窗口只能进入 history。
+	// 缓存只识别 5h、7d、30d 和平均月，其他正时长窗口仅进入历史。
 	if !codexHeaderWindowSecondsSupportedByCache(window.LimitWindowSeconds) {
 		return nil
 	}
@@ -239,13 +227,13 @@ func parseCodexDecodedAdditionalHeaderLimits(headers http.Header) []codexDecoded
 		if group == "" {
 			continue
 		}
-		limitName := firstHeaderValue(headers, key)
+		limitName := headers.Get(key)
 		if limitName == "" {
 			continue
 		}
 		groups = append(groups, codexDecodedHeaderAdditional{Group: group, LimitName: limitName})
 	}
-	// 先按展示名再按 group 排序，保持旧 parser 产生 quota rows 的稳定顺序。
+	// 先按展示名再按 group 排序，保持额度行顺序稳定。
 	sort.Slice(groups, func(i int, j int) bool {
 		if groups[i].LimitName == groups[j].LimitName {
 			return groups[i].Group < groups[j].Group
@@ -276,31 +264,9 @@ func codexHeaderWindowSecondsSupportedByCache(seconds int64) bool {
 	}
 }
 
-func codexHeaderWindowSecondsFromMinutes(minutes int64) (int64, bool) {
-	// 保留旧 helper 合同供定向测试和兼容调用；内部共享解码先保存通用正秒数。
-	if minutes <= 0 || minutes > math.MaxInt64/60 {
-		return 0, false
-	}
-	seconds := minutes * 60
-	if !codexHeaderWindowSecondsSupportedByCache(seconds) {
-		return 0, false
-	}
-	return seconds, true
-}
-
-func firstHeaderValue(headers http.Header, key string) string {
-	// 快照过滤层已经把每个 key 收敛为单值，但保留循环兼容直接 parser 调用。
-	for _, value := range headers.Values(key) {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
-}
-
 func parseFiniteFloatHeader(headers http.Header, key string) (float64, bool) {
 	// Header 数值允许字符串小数；空值和解析失败直接视为当前窗口缺失。
-	value := firstHeaderValue(headers, key)
+	value := headers.Get(key)
 	if value == "" {
 		return 0, false
 	}
@@ -313,7 +279,7 @@ func parseFiniteFloatHeader(headers http.Header, key string) (float64, bool) {
 
 func parseIntHeader(headers http.Header, key string) (int64, bool) {
 	// reset/window 字段必须是完整十进制整数，禁止浮点截断改变周期身份。
-	value := firstHeaderValue(headers, key)
+	value := headers.Get(key)
 	if value == "" {
 		return 0, false
 	}

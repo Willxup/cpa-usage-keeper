@@ -2,7 +2,6 @@ package test
 
 import (
 	"context"
-	"net/http"
 	"reflect"
 	"time"
 	"unsafe"
@@ -20,9 +19,6 @@ const (
 	quotaWindowThirtyDaySeconds    int64 = 30 * 24 * 60 * 60
 	quotaWindowAverageMonthSeconds int64 = 365 * 24 * 60 * 60 / 12
 )
-
-//go:linkname parseCodexHeaderQuota cpa-usage-keeper/internal/quota.parseCodexHeaderQuota
-func parseCodexHeaderQuota(headers http.Header) (quota.ProviderOutput, bool)
 
 //go:linkname quotaRowUsageWindow cpa-usage-keeper/internal/quota.quotaRowUsageWindow
 func quotaRowUsageWindow(row quota.QuotaRow, now time.Time) (time.Time, time.Time, bool)
@@ -53,8 +49,8 @@ func applyUsageHeaderSnapshots(service *quota.Service, ctx context.Context, snap
 	applyUsageHeaderSnapshotPointers(service, ctx, pointers)
 }
 
-//go:linkname mergePendingUsageHeaderSnapshots cpa-usage-keeper/internal/quota.mergePendingUsageHeaderSnapshots
-func mergePendingUsageHeaderSnapshots(pending map[string]quota.UsageHeaderSnapshot, snapshots []quota.UsageHeaderSnapshot)
+//go:linkname mergePendingUsageHeaderSnapshotPointers cpa-usage-keeper/internal/quota.mergePendingUsageHeaderSnapshotPointers
+func mergePendingUsageHeaderSnapshotPointers(pending map[string]*quota.UsageHeaderSnapshot, snapshots []*quota.UsageHeaderSnapshot)
 
 //go:linkname cleanupExpiredRefreshTasks cpa-usage-keeper/internal/quota.(*Service).cleanupExpiredRefreshTasks
 func cleanupExpiredRefreshTasks(service *quota.Service, now time.Time)

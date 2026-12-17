@@ -61,6 +61,51 @@ func TestQuotaCyclePlanUsesCredentialTypeAndExactOptions(t *testing.T) {
 	}
 }
 
+func TestQuotaCyclePlanNormalizesAutomaticValuesWithoutRewritingSnapshots(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Now().Truncate(time.Second)
+	for _, tc := range []struct {
+		auth, provider, stored, want string
+	}{
+		{"classic", "codex", " PRO ", "pro-20x"},
+		{"lite", "codex", "prolite", "pro-10x"},
+		{"max", "codex", " Pro_Max ", "pro-50x"},
+		{"business", "codex", "Business", "business"},
+		{"blank", "codex", "   ", ""},
+		{"claude", "claude", " PRO ", "pro"},
+		{"plain-max", "claude", "Max", "max"},
+		{"ag", "antigravity", " PRO ", "pro"},
+	} {
+		if err := db.Create(&entities.UsageIdentity{Identity: tc.auth, Type: tc.provider, AuthType: entities.UsageIdentityAuthTypeCredential}).Error; err != nil {
+			t.Fatal(err)
+		}
+		spec, _ := dto.LookupQuotaHistoryProvider(tc.provider)
+		id := seedSubscriptionQuotaCycle(t, db, tc.provider, tc.auth, spec.Windows[0].QuotaKey, now.Add(-7*24*time.Hour), now, &tc.stored, 100, 80, 1, 20, false, true)
+		var want dto.QuotaCyclePlan
+		if tc.want != "" {
+			want.Plan, want.Automatic = &tc.want, &tc.want
+		}
+		manual, err := repository.SetQuotaCyclePlan(t.Context(), db, tc.auth, id, new("free"))
+		if err != nil || !reflect.DeepEqual(manual, dto.QuotaCyclePlan{Plan: new("free"), Automatic: want.Automatic, Overridden: true}) {
+			t.Fatalf("%s manual: %+v, %v", tc.auth, manual, err)
+		}
+		got, err := repository.SetQuotaCyclePlan(t.Context(), db, tc.auth, id, nil)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s restored: %+v, %v", tc.auth, got, err)
+		}
+		history, err := repository.BuildCodexQuotaEfficiencyHistory(t.Context(), db, dto.CodexQuotaEfficiencyQuery{
+			Provider: tc.provider, AuthIndex: tc.auth, Now: now, RangeStart: repository.QuotaHistoryRangeStart(now),
+		})
+		if err != nil || len(history.Cycles) != 1 || !reflect.DeepEqual(history.Cycles[0].SubscriptionPlan, want) {
+			t.Fatalf("%s history: %+v, %v", tc.auth, history.Cycles, err)
+		}
+		var saved entities.QuotaCycle
+		if err := db.First(&saved, id).Error; err != nil || saved.SubscriptionPlan == nil || *saved.SubscriptionPlan != tc.stored || saved.SubscriptionPlanOverride != nil {
+			t.Fatalf("%s snapshot: %+v, %v", tc.auth, saved, err)
+		}
+	}
+}
+
 func TestQuotaCyclePlanRequiresMatchingActiveCredentialAndWindow(t *testing.T) {
 	db := openTestDatabase(t)
 	for _, tc := range []struct {
