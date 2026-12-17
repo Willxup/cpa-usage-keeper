@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { IconButton } from '@/components/ui/IconButton'
 import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Modal } from '@/components/ui/Modal'
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { Button } from '@/components/ui/Button'
 import { IconRefreshCw } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
@@ -475,21 +476,18 @@ export function CredentialDetailDrawer({
       <div className={styles.drawerTitleText}>
         {accountName ? (
           <div className={styles.drawerTitlePrimary}>
-            <strong className={styles.drawerTitleName} title={row.displayName}>{row.displayName}</strong>
-            <span className={styles.drawerTitleAccount} data-credential-detail-account="" title={accountName}>
-              {accountName}
-            </span>
+            <DrawerOverflowText as="strong" text={row.displayName} className={styles.drawerTitleName} />
+            <DrawerOverflowText text={accountName} className={styles.drawerTitleAccount} data-credential-detail-account="" />
           </div>
         ) : (
-          <strong className={styles.drawerTitleName} title={row.displayName}>{row.displayName}</strong>
+          <DrawerOverflowText as="strong" text={row.displayName} className={styles.drawerTitleName} />
         )}
-        <span
+        <DrawerOverflowText
+          text={subtitleText}
+          tooltipEnabled={subtitleText !== '-'}
           className={accountName ? `${styles.drawerTitleSubtitle} ${styles.drawerTitleSubtitleMuted}` : styles.drawerTitleSubtitle}
-          data-credential-detail-subtitle
-          title={subtitleText !== '-' ? subtitleText : undefined}
-        >
-          {subtitleText}
-        </span>
+          data-credential-detail-subtitle=""
+        />
       </div>
       <div className={styles.drawerTitleBadges}>
         {selection.kind === 'credential' && <CredentialKimiSiteBadge identityType={identity.type} />}
@@ -742,6 +740,105 @@ export function CredentialDetailDrawer({
           downloading={requestLogDownloading}
         />
       ) : null}
+    </>
+  )
+}
+
+function DrawerOverflowText({
+  as = 'span',
+  text,
+  className,
+  tooltipEnabled = true,
+  ...rest
+}: {
+  as?: 'strong' | 'span'
+  text: string
+  className?: string
+  tooltipEnabled?: boolean
+  'data-credential-detail-account'?: string
+  'data-credential-detail-subtitle'?: string
+}) {
+  const open = useContext(CredentialDetailOpenContext)
+  const enabled = open && tooltipEnabled
+  const anchor = useRef<HTMLElement>(null)
+  const pointerType = useRef<string | null>(null)
+  const [overflowing, setOverflowing] = useState(false)
+  const id = `credential-detail-text-${useId()}`
+  const { tooltip, showOnMouseEnter, hideOnMouseLeave, showOnFocus, dismiss } = usePortalTooltip({ trackAnchor: true })
+  const interactive = enabled && overflowing
+
+  const measureOverflow = useCallback(() => {
+    const node = anchor.current
+    if (!node) return
+    // 只有真实被省略号截断时才启用自定义 Tooltip，未截断文本不弹多余提示。
+    const next = enabled && node.scrollWidth > node.clientWidth
+    if (!next) dismiss()
+    setOverflowing((current) => (current === next ? current : next))
+  }, [dismiss, enabled])
+
+  useLayoutEffect(() => {
+    const node = anchor.current
+    if (!node) return
+    const frame = window.requestAnimationFrame(measureOverflow)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureOverflow)
+    observer?.observe(node)
+    window.addEventListener('resize', measureOverflow)
+    document.fonts?.addEventListener('loadingdone', measureOverflow)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      observer?.disconnect()
+      window.removeEventListener('resize', measureOverflow)
+      document.fonts?.removeEventListener('loadingdone', measureOverflow)
+    }
+  }, [measureOverflow, text])
+
+  useEffect(() => {
+    // 抽屉进入关闭动画快照或切换凭证/文本时立即收起浮层，避免旧提示残留或继续拦截 Escape。
+    dismiss()
+    pointerType.current = null
+  }, [enabled, text, dismiss])
+
+  useTooltipDismiss({ open: interactive && tooltip !== null, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
+
+  const sharedProps = {
+    ...rest,
+    className,
+    tabIndex: interactive ? 0 : undefined,
+    'aria-describedby': interactive && tooltip ? id : undefined,
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      if (interactive) pointerType.current = event.pointerType
+    },
+    onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => {
+      if (interactive && event.pointerType !== 'touch' && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        showOnMouseEnter([text], event.currentTarget)
+      }
+    },
+    onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.pointerType !== 'touch') hideOnMouseLeave(event.currentTarget)
+    },
+    onFocus: (event: ReactFocusEvent<HTMLElement>) => {
+      if (interactive && !pointerType.current && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        showOnFocus([text], event.currentTarget)
+      }
+    },
+    onBlur: () => {
+      pointerType.current = null
+      dismiss()
+    },
+    onClick: (event: ReactMouseEvent<HTMLElement>) => {
+      const currentPointerType = pointerType.current
+      pointerType.current = null
+      if (interactive && (currentPointerType === 'touch' || currentPointerType === 'pen') && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        if (tooltip) dismiss()
+        else showOnFocus([text], event.currentTarget)
+      }
+    },
+  }
+
+  return (
+    <>
+      {as === 'strong' ? <strong ref={anchor} {...sharedProps}>{text}</strong> : <span ref={anchor} {...sharedProps}>{text}</span>}
+      <PortalTooltip id={id} tooltip={interactive ? tooltip : null} />
     </>
   )
 }
