@@ -757,6 +757,10 @@ $spring-ease: $ease-spring;
   }
 }
 
+$ranking-table-head: 35px;
+$ranking-row-height: 44px;
+$ranking-list-height: 20 * $ranking-row-height;
+
 .table {
   border-collapse: separate;
   border-spacing: 0;
@@ -768,15 +772,15 @@ $spring-ease: $ease-spring;
   thead, tbody { display: block; }
   thead { position: sticky; top: 85px; z-index: 3; background: var(--bg-primary); }
   tbody {
-    height: calc(20 * 44px);
+    height: $ranking-list-height;
     scrollbar-gutter: stable;
     overflow-y: auto;
     overflow-anchor: none;
     scroll-margin-top: 128px;
   }
   tr { display: table; table-layout: fixed; width: 100%; }
-  th { height: 35px; }
-  td { height: 44px; }
+  th { height: $ranking-table-head; }
+  td { height: $ranking-row-height; }
   td,
   th {
     padding: 0 4px;
@@ -1144,9 +1148,18 @@ $spring-ease: $ease-spring;
   .podiumCard .podiumValue { font-size: clamp(12px, 3.5vw, 16px); white-space: nowrap; }
   .podiumCard .podiumValueCompact { font-size: 11px; }
   .podiumGaugeTrack { height: 4px; margin-block: 1px; }
-  .table thead { top: 217px; }
-  .table tbody { scrollbar-gutter: auto; }
-  .table tbody { scroll-margin-top: 255px; }
+  $mobile-table-top: 217px;
+  .table thead { top: $mobile-table-top; }
+  .table tbody {
+    // 滚动隔离后，末行要能完整露在吸顶表头与回顶按钮之间；短榜不补空行。
+    $list-top: $mobile-table-top + $ranking-table-head;
+    $available: clamp($ranking-row-height, 100dvh - $list-top - 80px - env(safe-area-inset-bottom), $ranking-list-height);
+    height: auto;
+    max-height: $available;
+    max-height: round(down, $available, $ranking-row-height);
+    scrollbar-gutter: auto;
+    scroll-margin-top: $list-top;
+  }
   .table .primaryMetricCell { min-width: 0; }
   .table .identity { gap: 5px; }
   .identityClients { max-width: 36px; overflow: hidden; }

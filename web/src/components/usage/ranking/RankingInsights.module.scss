@@ -247,6 +247,7 @@
   .head [role=group] button { padding-inline: 8px; }
   .panel .head { gap: 4px; }
   .leader .head { padding-block: 4px; position: sticky; top: 126px; z-index: 4; background: var(--bg-primary); margin-bottom: 0; gap: 5px; }
+  .leader .footer { padding-right: 40px; }
   .footer .locate { display: none; }
   .head .locate { display: inline-block; min-height: 34px; }
   .leader .head > div:first-child { flex: 1; min-height: 34px; }
