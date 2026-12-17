@@ -37,6 +37,11 @@
   background: #fff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='cohere'] {
+  --provider-brand-icon-avatar-scale: 0.6;
+  background: #39594d;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='deepseek'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #4d6bfe;
@@ -52,6 +57,11 @@
   background: #fff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='hunyuan'] {
+  --provider-brand-icon-avatar-scale: 0.75;
+  background: #0053e0;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='kimi'] {
   --provider-brand-icon-avatar-scale: 0.6;
   background: #000;
@@ -62,6 +72,17 @@
   background: #0866ff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='minimax'] {
+  --provider-brand-icon-avatar-scale: 0.75;
+  background: linear-gradient(to right, #e2167e, #fe603c);
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='mistral'] {
+  --provider-brand-icon-avatar-scale: 0.75;
+  background: #fa520f;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='doubao'],
 .providerBrandIconAvatar[data-provider-brand-icon='muse'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #fff;
@@ -77,6 +98,11 @@
   background: #082dff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='stepfun'] {
+  --provider-brand-icon-avatar-scale: 0.65;
+  background: #fff;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='vertex'] {
   --provider-brand-icon-avatar-scale: 0.6;
   background: #4285f4;
@@ -87,34 +113,48 @@
   background: #000;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='xiaomimimo'] {
+  --provider-brand-icon-avatar-scale: 0.7;
+  background: #000;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='zai'] {
   --provider-brand-icon-avatar-scale: 0.6;
   background: #000;
 }
 
 .providerBrandIconAvatar[data-provider-brand-icon='claude'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='cohere'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='deepseek'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='devin'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='hunyuan'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='meta'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='minimax'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='mistral'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='openai'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='qwen'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='vertex'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='xiaomimimo'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='zai'] .providerBrandIconAsset {
   filter: invert(1);
 }
 
 .providerBrandIconAvatar[data-provider-brand-icon='antigravity'],
 .providerBrandIconAvatar[data-provider-brand-icon='codex'],
+.providerBrandIconAvatar[data-provider-brand-icon='doubao'],
 .providerBrandIconAvatar[data-provider-brand-icon='gemini'],
-.providerBrandIconAvatar[data-provider-brand-icon='muse'] {
+.providerBrandIconAvatar[data-provider-brand-icon='muse'],
+.providerBrandIconAvatar[data-provider-brand-icon='stepfun'] {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.05) inset;
 }
 
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='antigravity'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='codex'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='doubao'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='gemini'],
-:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='muse'] {
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='muse'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='stepfun'] {
   box-shadow: none;
 }
 
@@ -122,6 +162,7 @@
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='kimi'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='openai'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='xai'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='xiaomimimo'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='zai'] {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
 }

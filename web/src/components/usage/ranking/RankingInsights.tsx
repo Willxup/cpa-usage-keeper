@@ -106,7 +106,8 @@ function movePage(section: HTMLElement, restoreY?: number) {
 }
 
 function ModelName({ name }: { name: string }) {
-  const { icon } = modelProvider(name);
+  // Ranking 目录将 gpt-chat-latest 归一为 chat-latest，不把通用的 chat 别名推广到本地模型目录。
+  const { icon } = modelProvider(name, name === 'chat-latest' ? 'openai' : undefined);
   return <span className={styles.modelName} title={name}>
     {icon && <ProviderBrandIcon providerType={icon} size={16} />}<b>{name}</b>
   </span>;

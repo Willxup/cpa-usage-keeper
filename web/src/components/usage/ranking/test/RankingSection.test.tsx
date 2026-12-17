@@ -454,6 +454,28 @@ describe('admin ranking', () => {
     expect(onAuthRequired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
   });
 
+  it('shows model brands without owner metadata in both the insights list and model detail', async () => {
+    const day = insightsSample('day');
+    const brands = {
+      'MiniMax-M3.1-Flash': 'minimax', 'MiniMax-M4': 'minimax', 'doubao-seed-evolving': 'doubao',
+      hy4: 'hunyuan', 'hy4-flash': 'hunyuan', 'mimo-v2.6-flash': 'xiaomimimo', 'mimo-v2.6-pro': 'xiaomimimo',
+      'mistral-large-4': 'mistral', 'step-3.7-flash': 'stepfun', 'step-5': 'stepfun', 'step-5-preview': 'stepfun',
+      'command-a-plus': 'cohere', 'chat-latest': 'openai',
+    };
+    day.series = Object.keys(brands).map(model => ({ ...day.series[0], model }));
+    day.models = [];
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(day)) : respond(input, init));
+    await render();
+    for (const [name, brand] of Object.entries(brands)) {
+      expect(host.querySelector(`button[data-series="${name}"] [data-provider-brand-icon="${brand}"] img`), name).not.toBeNull();
+    }
+    await act(async () => host.querySelector<HTMLButtonElement>('button[data-series="hy4"]')!.click());
+    const header = host.querySelector('[aria-label="Back to insights"]')!.parentElement!;
+    expect(header.querySelector('[data-provider-brand-icon="hunyuan"] img')).not.toBeNull();
+  });
+
   it('shows just the unclassified token remainder without counting cache or reasoning twice', async () => {
     const day = insightsSample('day');
     const alpha = day.series[0];
