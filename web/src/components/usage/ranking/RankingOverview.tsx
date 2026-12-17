@@ -31,8 +31,21 @@ export function ListFooter({ list, count, ranks = false, children }: {
     sync();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync);
     observer?.observe(node);
-    node.addEventListener('scroll', sync, { passive: true });
-    return () => { observer?.disconnect(); node.removeEventListener('scroll', sync); };
+    // 保留原生滚动条的拖动能力和占位，只在滚动过程中临时显色。
+    let idle: number;
+    const onScroll = () => {
+      sync();
+      node.dataset.scrolling = 'true';
+      window.clearTimeout(idle);
+      idle = window.setTimeout(() => { delete node.dataset.scrolling; }, 800);
+    };
+    node.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      observer?.disconnect();
+      node.removeEventListener('scroll', onScroll);
+      window.clearTimeout(idle);
+      delete node.dataset.scrolling;
+    };
   }, [list, count]);
   return <div className={styles.footer}>
     {children}

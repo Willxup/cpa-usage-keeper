@@ -764,8 +764,6 @@ $spring-ease: $ease-spring;
     overflow-y: auto;
     overflow-anchor: none;
     scroll-margin-top: 128px;
-    scrollbar-color: var(--text-quaternary) transparent;
-    scrollbar-width: thin;
   }
   tr { display: table; table-layout: fixed; width: 100%; }
   th { height: 35px; }
