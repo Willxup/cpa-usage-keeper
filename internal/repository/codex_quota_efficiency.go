@@ -58,7 +58,12 @@ type codexQuotaEfficiencyUsageEventRow struct {
 	CostAvailable       bool
 }
 
-// BuildCodexQuotaEfficiencyHistory 将额度历史与已存 UsageEvent 费用按真实周期和下降区间关联，不改写历史表。
+// QuotaHistoryRangeStart 保持额度历史、订阅分析与可回填范围一致，按项目时区回溯 90 个自然日。
+func QuotaHistoryRangeStart(now time.Time) time.Time {
+	return usageEventsArchiveCutoff(now)
+}
+
+// BuildCodexQuotaEfficiencyHistory 按真实周期和下降区间读取已存汇总。
 func BuildCodexQuotaEfficiencyHistory(ctx context.Context, db *gorm.DB, query repositorydto.CodexQuotaEfficiencyQuery) (repositorydto.CodexQuotaEfficiencyHistory, error) {
 	// 先构造空响应，使“账号暂时没有历史”仍返回稳定的时间口径。
 	result := repositorydto.CodexQuotaEfficiencyHistory{GeneratedAt: query.Now, RangeStart: query.RangeStart}
@@ -68,7 +73,7 @@ func BuildCodexQuotaEfficiencyHistory(ctx context.Context, db *gorm.DB, query re
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// auth_index 必须精确限定 UsageEvent；空值会退化成跨账号全表扫描，因此直接拒绝。
+	// 按稳定凭证标识限定周期归属，拒绝跨账号查询。
 	query.AuthIndex = strings.TrimSpace(query.AuthIndex)
 	query.Provider = strings.ToLower(strings.TrimSpace(query.Provider))
 	if query.Provider == "" {
@@ -186,6 +191,7 @@ func BuildCodexQuotaEfficiencyHistory(ctx context.Context, db *gorm.DB, query re
 		firstPercent, lastPercent, observationCount := quotaCyclePercentSummary(segmentsByCycle[cycle.ID])
 		record := repositorydto.CodexQuotaEfficiencyCycle{
 			ID:                    cycle.ID,
+			SubscriptionPlan:      quotaCyclePlan(cycle),
 			Status:                status,
 			WindowSeconds:         cycle.WindowSeconds,
 			WindowStartedAt:       cycle.WindowStartedAt,

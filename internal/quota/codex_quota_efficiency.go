@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const codexQuotaHistoryRange = 30 * 24 * time.Hour
-
 // CodexQuotaHistoryRequest 选择一个 Codex Credential 及可选的上游主额度角色。
 type CodexQuotaHistoryRequest struct {
 	// AuthIndex 来自详情抽屉当前 Credential，不接受 AI Provider 身份。
@@ -25,13 +23,18 @@ type CodexQuotaHistoryRequest struct {
 	Now time.Time `json:"-"`
 }
 
+type QuotaCyclePlan = repositorydto.QuotaCyclePlan
+
 // CodexQuotaHistoryResponse 是额度历史标签一次请求即可复用的完整响应。
 type CodexQuotaHistoryResponse struct {
+	// 用当前凭证的供应商解释套餐键，不从套餐名称猜测来源。
+	Provider                string   `json:"provider"`
+	SubscriptionPlanOptions []string `json:"subscription_plan_options,omitempty"`
 	// GeneratedAt 固定当前周期统计截点。
 	GeneratedAt time.Time `json:"generated_at"`
-	// RangeStart 明确已结束周期只回溯最近三十天。
+	// RangeStart 与订阅分析共用项目时区的 90 天历史下界。
 	RangeStart time.Time `json:"range_start"`
-	// Windows 列出近 30 天内各自有记录的角色，每个角色最多一项且标题取其最新周期。
+	// Windows 列出历史范围内各自有记录的角色，每个角色最多一项且标题取其最新周期。
 	Windows []CodexQuotaHistoryWindow `json:"windows"`
 	// SelectedWindow 是本响应实际展示的单个窗口；无历史时为 nil。
 	SelectedWindow *CodexQuotaHistoryWindow `json:"selected_window"`
@@ -60,7 +63,8 @@ type CodexQuotaHistoryWindow struct {
 // CodexQuotaHistoryCycle 汇总一个真实周期及相邻百分比状态形成的效率样本。
 type CodexQuotaHistoryCycle struct {
 	// ID 是父周期稳定 ID，前端可用于 React 分组 key。
-	ID int64 `json:"id"`
+	ID               int64          `json:"id"`
+	SubscriptionPlan QuotaCyclePlan `json:"subscription_plan"`
 	// Status 由后端按同一个 GeneratedAt 判定，前端只负责展示。
 	Status string `json:"status"`
 	// WindowSeconds 是这条历史周期自身的真实长度，不跟随角色最新周期变化。
@@ -144,7 +148,7 @@ type CodexQuotaHistoryUsage struct {
 	CostAvailable bool `json:"cost_available"`
 }
 
-// GetCodexQuotaHistory 校验 Credential 身份后，按原周期边界归属已存事件费用。
+// GetCodexQuotaHistory 校验凭证后，读取已保存的周期和百分比段汇总。
 func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHistoryRequest) (CodexQuotaHistoryResponse, error) {
 	response := CodexQuotaHistoryResponse{}
 	if s == nil || s.db == nil {
@@ -173,7 +177,8 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		return response, fmt.Errorf("get codex quota history identity: %w", err)
 	}
 	provider := normalizeIdentityType(identity.Type)
-	if _, ok := repositorydto.LookupQuotaHistoryProvider(provider); !ok {
+	spec, ok := repositorydto.LookupQuotaHistoryProvider(provider)
+	if !ok {
 		return response, fmt.Errorf("%w: %s", ErrUnsupportedType, provider)
 	}
 	if request.WindowRole != nil {
@@ -191,13 +196,32 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		Provider:   provider,
 		AuthIndex:  request.AuthIndex,
 		Now:        now,
-		RangeStart: now.Add(-codexQuotaHistoryRange),
+		RangeStart: repository.QuotaHistoryRangeStart(now),
 		WindowRole: request.WindowRole,
 	})
 	if err != nil {
 		return response, fmt.Errorf("get codex quota history: %w", err)
 	}
-	return codexQuotaHistoryResponseFromRepository(history), nil
+	response = codexQuotaHistoryResponseFromRepository(history)
+	response.Provider = spec.Provider
+	response.SubscriptionPlanOptions = spec.SubscriptionPlanOptions
+	return response, nil
+}
+
+// SetQuotaCyclePlan 仅纠正本地历史，不启动采样或刷新上游额度。
+func (s *Service) SetQuotaCyclePlan(ctx context.Context, authIndex string, cycleID int64, plan *string) (QuotaCyclePlan, error) {
+	if s == nil || s.db == nil {
+		return QuotaCyclePlan{}, fmt.Errorf("set quota cycle plan: service database is nil")
+	}
+	result, err := repository.SetQuotaCyclePlan(ctx, s.db, authIndex, cycleID, plan)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return QuotaCyclePlan{}, ErrNotFound
+	case errors.Is(err, repository.ErrInvalidQuotaCyclePlan):
+		return QuotaCyclePlan{}, ErrValidation
+	default:
+		return result, err
+	}
 }
 
 func codexQuotaHistoryResponseFromRepository(history repositorydto.CodexQuotaEfficiencyHistory) CodexQuotaHistoryResponse {
@@ -243,6 +267,7 @@ func cloneCodexQuotaHistoryString(value *string) *string {
 func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficiencyCycle) CodexQuotaHistoryCycle {
 	response := CodexQuotaHistoryCycle{
 		ID:                    cycle.ID,
+		SubscriptionPlan:      cycle.SubscriptionPlan,
 		Status:                cycle.Status,
 		WindowSeconds:         cycle.WindowSeconds,
 		WindowStartedAt:       cycle.WindowStartedAt,

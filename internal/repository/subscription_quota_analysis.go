@@ -134,11 +134,11 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []string, subscriptions map[string]dto.SubscriptionInfo) (map[string][]*subscriptionQuotaPoolPeriods, []int64, error) {
 	type roleKey struct{ provider, authIndex, role string }
 	cyclesByRole := make(map[roleKey][]entities.QuotaCycle)
-	cutoff := timeutil.FormatSortableStorageTime(usageEventsArchiveCutoff(now))
+	cutoff := timeutil.FormatSortableStorageTime(QuotaHistoryRangeStart(now))
 	end := timeutil.FormatSortableStorageTime(now)
 	for batch := range slices.Chunk(authIndexes, subscriptionQuotaAuthIndexBatchSize) {
 		var cycles []entities.QuotaCycle
-		if err := tx.Select("id, provider, auth_index, quota_key, window_seconds, window_started_at, reset_at, last_observed_at, subscription_plan, usage_ready, cost_stale").
+		if err := tx.Select("id, provider, auth_index, quota_key, window_seconds, window_started_at, reset_at, last_observed_at, subscription_plan, subscription_plan_override, usage_ready, cost_stale").
 			Where("provider IN ? AND auth_index IN ? AND reset_at >= ? AND window_started_at < ?", subscriptionQuotaProviders, batch, cutoff, end).
 			Order("reset_at DESC, id DESC").Find(&cycles).Error; err != nil {
 			return nil, nil, fmt.Errorf("list subscription quota cycles: %w", err)
@@ -164,9 +164,10 @@ func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []st
 		periods := buildCodexQuotaEfficiencyCyclePeriods(cycles, latestCodexQuotaEfficiencyCycleID(cycles), now)
 		for _, cycle := range cycles {
 			period := periods[cycle.ID]
+			plan := quotaCyclePlan(cycle).Plan
 			if !period.start.Before(period.end) || (!period.current && period.end.After(now)) ||
 				cycle.WindowSeconds != subscriptionQuotaWeekSeconds ||
-				(cycle.SubscriptionPlan != nil && !strings.EqualFold(*cycle.SubscriptionPlan, subscriptions[key.authIndex].Plan)) {
+				(plan != nil && !strings.EqualFold(*plan, subscriptions[key.authIndex].Plan)) {
 				continue
 			}
 			pools := poolsByAuthIndex[key.authIndex]

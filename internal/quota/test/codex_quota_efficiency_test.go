@@ -14,6 +14,31 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestQuotaHistoryStartsAtLocalMidnightNinetyDaysAgo(t *testing.T) {
+	db := openQuotaTestDB(t)
+	seedUsageIdentity(t, db, entities.UsageIdentity{AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "history", Type: "codex"})
+	svc := newQuotaServiceWithRegistry(t, db, quota.NewProviderRegistry(nil))
+	// 洛杉矶此区间跨越夏令时结束。调用方给出 UTC 瞬间，边界仍应取项目时区的零点。
+	now := time.Date(2026, 12, 14, 23, 47, 0, 0, time.Local).UTC()
+	cutoff := time.Date(2026, 9, 15, 0, 0, 0, 0, time.Local)
+	req := quota.CodexQuotaHistoryRequest{AuthIndex: "history", Now: now}
+	empty, err := svc.GetCodexQuotaHistory(context.Background(), req)
+	if err != nil || !empty.RangeStart.Equal(cutoff) || len(empty.Cycles) != 0 {
+		t.Fatalf("empty history starts at %v, want %v, err=%v", empty.RangeStart, cutoff, err)
+	}
+	seed := func(end time.Time) entities.QuotaCycle {
+		return seedQuotaEfficiencyServiceCycle(t, db, "history", entities.CodexQuotaWindowRolePrimary, 5*time.Hour, end.Add(-5*time.Hour), end)
+	}
+	seed(cutoff.Add(-time.Second))
+	edge := seed(cutoff)
+	older := seed(now.AddDate(0, 0, -60))
+	got, err := svc.GetCodexQuotaHistory(context.Background(), req)
+	if err != nil || !got.RangeStart.Equal(cutoff) || len(got.Cycles) != 2 || got.Cycles[0].ID != older.ID || got.Cycles[1].ID != edge.ID ||
+		!got.Cycles[1].EffectiveStartedAt.Equal(edge.WindowStartedAt) {
+		t.Fatalf("unexpected history at cutoff %v: %+v, err=%v", cutoff, got, err)
+	}
+}
+
 func TestGetCodexQuotaHistorySelectsCurrentRealWindow(t *testing.T) {
 	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
 	db := openQuotaTestDB(t)

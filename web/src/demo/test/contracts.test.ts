@@ -206,6 +206,7 @@ describe('demo endpoint contracts', () => {
       ['POST /usage/identities/:param/stats/reset', () => ['/usage/identities/codex-plus/stats/reset', { method: 'POST' }]],
       ['POST /quota/cache', () => ['/quota/cache', write('POST', { auth_indexes: ['codex-pro20'] })]],
       ['GET /quota/history/:param', () => ['/quota/history/codex-pro20?window_role=primary']],
+      ['PUT /quota/history/:param/cycles/:param/subscription-plan', ctx => [`/quota/history/codex-pro20/cycles/${ctx.cycleId}/subscription-plan`, write('PUT', { plan: 'plus' })]],
       ['DELETE /quota/history/:param/cycles/:param', ctx => [`/quota/history/codex-pro20/cycles/${ctx.cycleId}`, { method: 'DELETE' }]],
       ['POST /quota/refresh', () => ['/quota/refresh', write('POST', { auth_indexes: ['codex-pro20'] })]],
       ['GET /quota/inspection', () => ['/quota/inspection']],

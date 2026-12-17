@@ -19,6 +19,7 @@ import type { CodexQuotaHistoryCycle, CodexQuotaHistoryResponse, CodexQuotaHisto
 import { useThemeStore } from '@/stores'
 import { formatCompactNumber, formatUsd } from '@/utils/usage'
 import { buildUsageChartTooltipStyle, getUsageChartTheme, toUsageChartGradientFill, USAGE_CHART_TOKEN_COLORS, type UsageChartGradientColor } from '@/utils/usage/chartConfig'
+import { QuotaCyclePlanEditor, QuotaCyclePlanButton } from './QuotaCyclePlanEditor'
 import { quotaRemainingStatus } from './credentialViewModels'
 import { createQuotaHistoryDateTimeFormatter, formatQuotaSummaryPercentage, formatQuotaSummaryRequests } from './quotaHistoryFormatters'
 import { createQuotaHistoryTimeFormatter, type QuotaHistoryTimeFormatter } from './quotaHistoryTimeLabels'
@@ -333,13 +334,16 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
             chartRef={chartRef}
           />
           </ChartLifecycleProvider>
-          <CyclesList key={history.selected_window?.window_role ?? 'empty'}
-            cycles={history.cycles} groupLabel={history.selected_window?.group_label} formatTime={formatTime} summaries={cycleSummaries}
-            selectedCycleId={selectedCycle?.id ?? null}
-            onSelect={selectCycle}
-            onReturnToChart={returnToChart}
-            deleteDisabled={loading || deleting}
-            onDelete={openDelete} />
+          <QuotaCyclePlanEditor key={history.selected_window?.window_role ?? 'empty'}
+            authIndex={authIndex.trim()} history={history} onAuthRequired={onAuthRequired} disabled={loading || deleting}>
+            <CyclesList
+              cycles={history.cycles} groupLabel={history.selected_window?.group_label} formatTime={formatTime} summaries={cycleSummaries}
+              selectedCycleId={selectedCycle?.id ?? null}
+              onSelect={selectCycle}
+              onReturnToChart={returnToChart}
+              deleteDisabled={loading || deleting}
+              onDelete={openDelete} />
+          </QuotaCyclePlanEditor>
         </>
       ) : !error ? (
         <div className={styles.emptyState}>{t('usage_stats.credentials_quota_history_empty')}</div>
@@ -852,26 +856,31 @@ const CycleCard = memo(function CycleCard({
     >
       {/* 标题和摘要共用选择区域；原生按钮提供键盘入口，明细和删除保留独立操作。 */}
       <div className={styles.cycleSelection} onClick={() => onSelect(cycle.id)}>
-        <button type="button" className={`${styles.boundaryRow} ${styles.startBoundary}`.trim()}
-          aria-pressed={selected} data-codex-quota-cycle-select="true">
-          <span className={styles.screenReaderOnly}>{t('usage_stats.credentials_quota_history_cycle_label')}</span>
+        <div className={styles.boundaryRow}>
           <div className={styles.cycleHeaderMain}>
-            <strong>
-              <span className={styles.cycleTimeRange}>
-                {formatTime(cycle.effective_started_at)}
-                {' → '}
-                {formatTime(cycle.status === 'current' ? cycle.reset_at : cycle.effective_ended_at)}
-              </span>
-              <i className={cycle.status === 'current' ? styles.currentStatus : styles.completedStatus}>{statusLabel}</i>
-              {selected ? <span className={styles.selectedIndicator}><IconCheck size={11} aria-hidden="true" />{t('usage_stats.credentials_quota_history_selected')}</span> : null}
-            </strong>
-            <small className={styles.cycleHeaderMeta}>
-              {formatCycleWindowLabel(cycle.window_seconds, t, groupLabel)}
-              {' · '}
-              {t('usage_stats.credentials_quota_history_first_observed', { value: formatTime(cycle.first_observed_at) })}
-            </small>
+            <button type="button" className={styles.startBoundary} aria-pressed={selected}
+              aria-describedby={`${detailsId}-meta ${detailsId}-remaining`} data-codex-quota-cycle-select="true">
+              <span className={styles.screenReaderOnly}>{t('usage_stats.credentials_quota_history_cycle_label')}</span>
+              <strong>
+                <span className={styles.cycleTimeRange}>
+                  {formatTime(cycle.effective_started_at)}
+                  {' → '}
+                  {formatTime(cycle.status === 'current' ? cycle.reset_at : cycle.effective_ended_at)}
+                </span>
+                <i className={cycle.status === 'current' ? styles.currentStatus : styles.completedStatus}>{statusLabel}</i>
+                {selected ? <span className={styles.selectedIndicator}><IconCheck size={11} aria-hidden="true" />{t('usage_stats.credentials_quota_history_selected')}</span> : null}
+              </strong>
+            </button>
+            <div className={styles.cycleHeaderMeta}>
+              <QuotaCyclePlanButton cycle={cycle} />
+              <small id={`${detailsId}-meta`}>
+                {formatCycleWindowLabel(cycle.window_seconds, t, groupLabel)}
+                {' · '}
+                {t('usage_stats.credentials_quota_history_first_observed', { value: formatTime(cycle.first_observed_at) })}
+              </small>
+            </div>
           </div>
-          <div className={styles.cycleHeaderPercent} data-status={quotaRemainingStatus(cycle.last_remaining_percent)}>
+          <div id={`${detailsId}-remaining`} className={styles.cycleHeaderPercent} data-status={quotaRemainingStatus(cycle.last_remaining_percent)}>
             <span className={styles.cycleRemainingValue}>
               {cycle.last_remaining_percent ?? '—'}
               {cycle.last_remaining_percent !== null ? <small>%</small> : null}
@@ -883,7 +892,7 @@ const CycleCard = memo(function CycleCard({
               })}
             </small>
           </div>
-        </button>
+        </div>
         <div className={styles.cycleSummaryContainer}>
           <CycleQuotaSummary status={cycle.status} summary={summary} />
         </div>
