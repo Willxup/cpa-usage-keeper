@@ -98,8 +98,8 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
         const n = Math.round((count - 1) * i / 4);
         return <span key={i} className={styles.tick} data-current={i === 4} style={{ left: `${x(n)}%` }}>{i === 4 ? ongoing : short(data.starts[n])}</span>;
       })}
-      {bars ? <div className={styles.columns}>{data.starts.map((day, i) => <div key={day} style={{ animationDelay: `${i * 65 / count}ms` }}>
-        {traces.map((s, j) => <i key={j} style={{ height: `${100 * (s.values[i] ?? 0) / high}%`, backgroundColor: s.color, opacity: opacity(s) }} />)}
+      {bars ? <div className={styles.columns}>{data.starts.map((day, i) => <div key={day} data-bucket={day} style={{ animationDelay: `${i * 65 / count}ms` }}>
+        {traces.map((s, j) => <i key={j} data-model={s.model} style={{ height: `${100 * (s.values[i] ?? 0) / high}%`, backgroundColor: s.color, opacity: opacity(s) }} />)}
       </div>)}</div> : <svg aria-hidden="true" className={styles.curves} viewBox="0 0 100 100" preserveAspectRatio="none">
         <defs><clipPath id={id}><rect width={x(count - 2)} height="100" /></clipPath></defs>
         {traces.map((s, j) => {

@@ -78,7 +78,26 @@
 .leader, .panel { min-width: 0; scroll-margin-top: 94px; }
 .leader { padding-right: 20px; }
 .panel { border-left: 1px solid var(--border-color); padding-left: 20px; }
-.listView:not([hidden]) { display: flex; flex-direction: column; height: 100%; animation: drill .2s ease-out; --slide-from: -8px; }
+.listView:not([hidden]) { display: flex; flex-direction: column; height: 100%; }
+.listView:not([hidden]), .detail {
+  animation: viewFadeIn .3s ease-out;
+  &[data-arriving] { animation: viewFadeIn .21s ease-in-out .14s backwards; }
+}
+@keyframes viewFadeIn { from { opacity: 0; } }
+
+// 仅副本跨视图移动；原位元素保留布局、可访问名称和焦点。
+.modelName[data-in-flight] { opacity: 0; }
+.columns [data-in-flight] { visibility: hidden; }
+.flight {
+  position: fixed; inset: 0; z-index: 4; pointer-events: none; contain: strict; overflow: clip;
+  > * { position: absolute; top: 0; left: 0; }
+  > i { border-radius: 2px 2px 0 0; }
+  > i[data-live] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, #ffffff99 3px 4px); }
+  .modelName { color: var(--text-primary); background: var(--bg-primary); border-radius: 6px; animation: liftName .5s ease-in-out; }
+}
+@keyframes liftName {
+  28%, 70% { box-shadow: 0 0 0 6px var(--bg-primary), 0 5px 18px 6px rgb(0 0 0 / 14%); }
+}
 .head, .detailHead, .detailTools, .footer, .summary, .readout, .note {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
 }
@@ -127,6 +146,7 @@
 .tick[data-current=true] { color: var(--success-color); font-weight: 650; }
 .columns, .curves { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .curves { animation: draw .3s ease-out; overflow: visible; }
+.chart[data-static] .curves, .chart[data-static] .columns > div { animation: none; }
 .columns {
   display: flex; gap: 2px;
   > div { display: flex; flex: 1; flex-direction: column-reverse; transform-origin: bottom; animation: grow .23s ease-out backwards; }
@@ -189,8 +209,7 @@
   input { min-width: 0; height: 28px; border: 0; background: none; color: var(--text-primary); font-size: 12px; flex: 1; }
   button { width: 30px; height: 28px; }
 }
-.detail { position: sticky; top: 90px; animation: drill .2s ease-out; }
-@keyframes drill { from { transform: translateX(var(--slide-from, 8px)); opacity: .4; } }
+.detail { position: sticky; top: 90px; }
 .detailHead {
   gap: 5px; margin-bottom: 12px;
   button { width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-secondary); }
@@ -203,7 +222,7 @@
 .mix {
   margin: 32px 0; padding: 18px; border: 1px solid var(--border-color); background: var(--bg-secondary); border-radius: 16px;
   > b { font-size: 14px; }
-  > div { display: flex; height: 14px; border-radius: 9px; overflow: hidden; gap: 1px; margin: 14px 0; transform-origin: left; animation: draw .25s ease-out; }
+  > div { display: flex; height: 14px; border-radius: 9px; overflow: hidden; gap: 1px; margin: 14px 0; }
   span { display: inline-flex; align-items: center; gap: 5px; margin: 3px 10px 3px 0; color: var(--text-secondary); }
   b { color: var(--text-primary); }
 }

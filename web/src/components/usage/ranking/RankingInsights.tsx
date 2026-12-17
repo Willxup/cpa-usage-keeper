@@ -8,6 +8,7 @@ import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { modelProvider } from '../models/modelCatalogUtils';
 import { additive, dateRange, formatInsight, sortedModels, valueOf, type Granularity, type Insights, type Metric, type Series, type Totals } from './insights';
 import { InsightTrend, seriesColor, Sparkline } from './InsightTrend';
+import { startModelFlight } from './modelFlight';
 import { ListFooter, scrollBehavior } from './RankingOverview';
 import type { Board } from './rankingApi';
 import type { useRankingResource } from './useRankingResource';
@@ -24,9 +25,16 @@ interface Props {
 interface Detail { board: Board; model: string; granularity: Granularity; metric: Metric }
 
 // 只移动页面，不让 scrollIntoView 同时移动嵌套的模型列表。用户开始操作时立即让出滚动权。
-function movePageTo(target: number) {
+function movePage(section: HTMLElement, restoreY?: number) {
   const from = window.scrollY;
-  const to = Math.max(0, Math.min(target, document.documentElement.scrollHeight - window.innerHeight));
+  let to = restoreY;
+  if (to === undefined) {
+    const inset = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+    const { top } = section.getBoundingClientRect();
+    if (top >= inset && top <= window.innerHeight / 2) return;
+    to = Math.max(0, from + top - inset);
+  }
+  // 返回时列表可能比当前详情更高，不要按淡出前的文档高度截断目标位置。
   if (Math.abs(to - from) < 2) return;
   if (scrollBehavior() === 'instant') {
     window.scrollTo({ top: to, behavior: 'instant' });
@@ -145,8 +153,11 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
   const [listGrain, setListGrain] = useState<Granularity>('day');
   const [detail, setDetail] = useState<Detail>();
   const [highlight, setHighlight] = useState<string>();
-  const returnPoint = useRef<{ node: HTMLElement; y: number; legendIndex: number } | null>(null);
+  const returnPoint = useRef<{ node: HTMLElement; y: number; legendIndex: number; hasBars: boolean } | null>(null);
   const backButton = useRef<HTMLButtonElement>(null);
+  const fadeOut = useRef<Animation | null>(null);
+  const flight = useRef<ReturnType<typeof startModelFlight>>(undefined);
+  const stopScroll = useRef<ReturnType<typeof movePage>>(undefined);
   const listData = (listGrain === 'day' ? day : week).data;
   const rows = useMemo(() => listData ? sortedModels(listData, board) : [], [listData, board]);
   const grain = detail?.granularity ?? listGrain;
@@ -158,37 +169,77 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
   const date = data && <span className={styles.date}>{dateRange(data.starts[0], data.today)}</span>;
   const live = t(grain === 'day' ? 'dayLive' : 'weekLive');
 
+  // 页面滚动与淡出同时开始。等旧内容完全消失再换视图，避免两份文字重叠。
+  const navigate = useCallback((subject: Detail, opening: boolean) => {
+    const section = panel.current;
+    if (!section || fadeOut.current) return;
+    const next = opening ? subject : undefined;
+    stopScroll.current?.();
+    flight.current?.cancel();
+    flight.current = undefined;
+    const outgoing = section.querySelector<HTMLElement>(next ? `.${styles.listView}` : `.${styles.detail}`);
+    if (!outgoing?.offsetWidth || scrollBehavior() === 'instant' || typeof outgoing.animate !== 'function') {
+      setDetail(next);
+      return;
+    }
+    // 图例、切换后的其他模型仍回到原触发点，但不把当前模型飞向错误的行。
+    const point = returnPoint.current;
+    if (point?.node.dataset.series === subject.model) {
+      const withBars = subject.metric === 'usage' && subject.granularity === listGrain && (opening || point.hasBars);
+      flight.current = startModelFlight(section, opening ? point.node : outgoing, subject.model, withBars);
+      if (opening) point.hasBars = !!flight.current?.hasBars;
+    }
+    stopScroll.current = movePage(section, next ? undefined : returnPoint.current?.y);
+    const fade = outgoing.animate([{ opacity: getComputedStyle(outgoing).opacity }, { opacity: 0 }],
+      { duration: 150, easing: 'ease-in', fill: 'forwards' });
+    fadeOut.current = fade;
+    fade.onfinish = () => {
+      if (fadeOut.current === fade) setDetail(next);
+    };
+  }, [panel, listGrain]);
+
   // 粒度只在打开时从列表复制一次。详情中切换模型或粒度均不改变后台列表和它的滚动位置。
   const open = useCallback((model: string, node: HTMLElement) => {
+    if (fadeOut.current) return;
     const legendIndex = Array.from(panel.current?.querySelectorAll(`.${styles.legend} button`) ?? []).indexOf(node);
-    returnPoint.current = { node, y: window.scrollY, legendIndex };
+    returnPoint.current = { node, y: window.scrollY, legendIndex, hasBars: false };
     setHighlight(undefined);
-    setDetail({ board, model, granularity: listGrain, metric: board });
-  }, [board, listGrain, panel]);
+    navigate({ board, model, granularity: listGrain, metric: board }, true);
+  }, [board, listGrain, panel, navigate]);
   function changeGrain(next: Granularity) {
     if (next === 'week') requestWeek();
     if (detail) setDetail({ ...detail, granularity: next });
     else setListGrain(next);
   }
-  const close = () => setDetail(undefined);
+  const close = () => { if (detail) navigate(detail, false); };
   const viewing = !!detail;
   if (detail && detail.board !== board) setDetail(undefined);
-  useLayoutEffect(() => { returnPoint.current = null; }, [board]);
+  useLayoutEffect(() => () => {
+    returnPoint.current = null;
+    stopScroll.current?.();
+    flight.current?.cancel();
+    flight.current = undefined;
+    fadeOut.current?.cancel();
+    fadeOut.current = null;
+  }, [board]);
   useLayoutEffect(() => {
     const section = panel.current;
-    if (!section) return;
-    const inset = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+    if (!section || !returnPoint.current) return;
+    // 无淡出时等新视图完成布局再定位，避免在较短的手机详情页提前滚动。
+    if (!fadeOut.current) stopScroll.current = movePage(section, viewing ? undefined : returnPoint.current.y);
+    fadeOut.current?.cancel();
+    fadeOut.current = null;
+    // 仅本次进出使用静态图表；切换榜种、模型或粒度会挂载新图表，保留正常绘入。
+    section.querySelector(`.${styles.chart}`)?.setAttribute('data-static', '');
     if (viewing) {
+      flight.current?.land(section.querySelector<HTMLElement>(`.${styles.detailHead}`) ?? undefined);
       backButton.current?.focus({ preventScroll: true });
-      const { top } = section.getBoundingClientRect();
-      if (top < inset || top > window.innerHeight / 2) return movePageTo(window.scrollY + top - inset);
-    } else if (returnPoint.current) {
+    } else {
       const { node, y, legendIndex } = returnPoint.current;
+      flight.current?.land(node, y);
       returnPoint.current = null;
       const trigger = node.isConnected ? node : section.querySelectorAll<HTMLButtonElement>(`.${styles.legend} button`)[legendIndex];
       trigger?.focus({ preventScroll: true });
-      // 返回的目标是打开时的阅读位置，不能只判断原按钮是否还露在视口边缘。
-      return movePageTo(y);
     }
   }, [viewing, panel]);
   const switcher = <PillSwitcher variant="toolbar" ariaLabel={t('granularity')} value={grain} onChange={changeGrain}

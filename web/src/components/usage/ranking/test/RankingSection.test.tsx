@@ -475,6 +475,68 @@ describe('admin ranking', () => {
     expect(host.textContent).not.toContain('Unclassified');
   });
 
+  async function animatedInsights() {
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(insightsSample('day'))) : respond(input, init));
+    await render();
+    const model = host.querySelector<HTMLButtonElement>('[aria-label="View alpha"]')!;
+    const back = () => host.querySelector<HTMLButtonElement>('[aria-label="Back to insights"]');
+    // happy-dom 不做布局；手动结束每次淡出，覆盖两端的切换时机而不依赖定时器。
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 100, 120, 22));
+    const animate = vi.spyOn(HTMLElement.prototype, 'animate').mockImplementation(() => new Animation());
+    const finish = () => act(async () => {
+      animate.mock.results.at(-1)!.value.dispatchEvent(new Event('finish'));
+    });
+    return { model, back, animate, finish };
+  }
+
+  it('waits for the outgoing view, shares only matching bars and cleans up on interruption', async () => {
+    const { model, back, animate, finish } = await animatedInsights();
+    const bars = () => host.querySelectorAll('i[data-in-flight]');
+    await act(async () => model.click());
+    expect(back()).toBeNull();
+    expect(model.querySelector('[data-in-flight][title="alpha"]')).not.toBeNull();
+    expect(Array.from(bars(), el => el.getAttribute('data-model'))).toEqual(['alpha', 'alpha']);
+    await finish();
+    expect(document.activeElement).toBe(back());
+    expect(bars()).toHaveLength(2);
+    window.dispatchEvent(new Event('wheel'));
+    expect(host.querySelector('[data-in-flight]')).toBeNull();
+    await act(async () => back()!.click());
+    expect(back()).not.toBeNull();
+    await finish();
+    expect(bars()).toHaveLength(2);
+    expect(back()).toBeNull();
+    expect(document.activeElement).toBe(model);
+
+    await act(async () => model.click());
+    const cancel = vi.spyOn(animate.mock.results.at(-1)!.value, 'cancel');
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-metric="cost"]')!.click());
+    expect(cancel).toHaveBeenCalled();
+    expect(back()).toBeNull();
+    expect(host.querySelector('[data-in-flight]')).toBeNull();
+  });
+
+  it('does not fly a different model to the original row or morph request bars into token bars', async () => {
+    const { model, back, finish } = await animatedInsights();
+    await act(async () => model.click());
+    await finish();
+    await click('Requests');
+    await act(async () => back()!.click());
+    expect(host.querySelector('[data-in-flight][title="alpha"]')).not.toBeNull();
+    expect(host.querySelector('i[data-in-flight]')).toBeNull();
+    await finish();
+    await act(async () => model.click());
+    await finish();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Next model"]')!.click());
+    await act(async () => back()!.click());
+    expect(host.querySelector('[data-in-flight]')).toBeNull();
+    await finish();
+    expect(document.activeElement).toBe(model);
+  });
+
   it('copies list granularity only on entry; late weekly data cannot change the list, search, focus or scroll on return', async () => {
     const weekly = Promise.withResolvers<Response>();
     const respond = fetchMock.getMockImplementation()!;
