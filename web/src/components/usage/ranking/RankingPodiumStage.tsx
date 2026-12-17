@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatRankingDuration } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
@@ -238,6 +238,20 @@ function PodiumEmblem({ rank }: { rank: number }) {
   );
 }
 
+// 名次槽位常驻，只让变动的头像、名称和值交叉淡化，快速切榜时至多保留上一帧。
+function PodiumField({ value, children }: { value: string; children: ReactNode }) {
+  const [current, setCurrent] = useState({ value, children });
+  const [outgoing, setOutgoing] = useState<typeof current>();
+  if (current.value !== value) {
+    setOutgoing(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? undefined : current);
+    setCurrent({ value, children });
+  }
+  return <span className={styles.podiumField}>
+    <span key={value}>{children}</span>
+    {outgoing && <span key={outgoing.value} aria-hidden="true" onAnimationEnd={() => setOutgoing(undefined)}>{outgoing.children}</span>}
+  </span>;
+}
+
 export function RankingPodiumStage({
   board,
   entries,
@@ -298,7 +312,7 @@ export function RankingPodiumStage({
 
           return (
             <article
-              key={entry.client_id}
+              key={slot}
               className={`${styles.podiumCard} ${slotClass} ${toneClass}`.trim()}
               style={{
                 '--podium-step': stageOrder,
@@ -312,17 +326,19 @@ export function RankingPodiumStage({
                   <div className={styles.podiumAvatarStage}>
                     <div className={styles.podiumAvatarOrbit}>
                       <div className={styles.podiumAvatarInner}>
-                        <RankingAvatar url={entry.avatar_url} path={catalog.pathFor(entry.avatar_id)} defaultPath={catalog.defaultPath} size={avatarSize} />
+                        <PodiumField value={`${entry.client_id}/${entry.avatar_url}/${catalog.pathFor(entry.avatar_id)}`}>
+                          <RankingAvatar url={entry.avatar_url} path={catalog.pathFor(entry.avatar_id)} defaultPath={catalog.defaultPath} size={avatarSize} />
+                        </PodiumField>
                       </div>
                     </div>
                   </div>
 
                   <div className={styles.podiumTitleStack}>
                     <strong className={styles.podiumName} title={entry.display_name}>
-                      {entry.display_name}
+                      <PodiumField value={entry.display_name}>{entry.display_name}</PodiumField>
                     </strong>
                     {showMetaRow && (
-                      <div className={styles.podiumMetaRow} data-ranking-podium-meta="">
+                      <div key={entry.client_id} className={styles.podiumMetaRow} data-ranking-podium-meta="">
                         <RankingClientBadges
                           resolvedClients={resolvedClients}
                           tooltip={tooltip}
@@ -353,7 +369,7 @@ export function RankingPodiumStage({
               <div className={styles.podiumHeroZone}>
                 <div className={styles.podiumHeroRow}>
                   <span className={`${styles.podiumValue} ${sizeClass}`.trim()}>
-                    {rawText}
+                    <PodiumField value={rawText}>{rawText}</PodiumField>
                   </span>
                   {board === 'ttft' && (
                     isFastestTtft ? (

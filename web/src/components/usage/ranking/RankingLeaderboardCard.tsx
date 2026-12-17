@@ -392,7 +392,7 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
         {periodSwitch}
       </div>
       <div className={styles.results} data-board={snapshot?.board} aria-busy={loading}>
-        {!!snapshot?.entries.length && <RankingPodiumStage key={`${snapshot.board}/${snapshot.period}`} board={snapshot.board} entries={snapshot.entries} tooltip={tooltipController} {...score} />}
+        {!!snapshot?.entries.length && <RankingPodiumStage board={snapshot.board} entries={snapshot.entries} tooltip={tooltipController} {...score} />}
       </div>
       <div className={layout.pair}>
         <section ref={leader} className={layout.leader} aria-label={t('ranking.leaderboard_title')}>

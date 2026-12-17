@@ -245,6 +245,8 @@ describe('admin ranking', () => {
       '/sub/api/v1/ranking/insights/models?granularity=day&refresh=1',
     ]));
 
+    const firstSlot = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    const firstGauge = firstSlot.querySelector('[data-ranking-podium-gauge]');
     const pending = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(pending.promise);
     await click('Total Cost');
@@ -259,6 +261,8 @@ describe('admin ranking', () => {
       ],
     })));
     expect(host.querySelector('[data-board="cost"]')).not.toBeNull();
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(firstSlot);
+    expect(firstSlot.querySelector('[data-ranking-podium-gauge]')).toBe(firstGauge);
     expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Total cost']);
     expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
@@ -981,6 +985,8 @@ describe('admin ranking', () => {
 
     const swappedRow1 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(1)')!;
     const swappedRow2 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(2)')!;
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(podium1);
+    expect(podium1.querySelector('strong[title="Bob"]')).not.toBeNull();
     expect(swappedRow1.textContent).toContain('Bob');
     expect(swappedRow2.textContent).toContain('Alice');
     const aliceKeeperAfterSwap = swappedRow2.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;
