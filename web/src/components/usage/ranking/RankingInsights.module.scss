@@ -159,6 +159,7 @@
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
   transition: scrollbar-color .18s ease;
+  &[data-scroll-boundary-contained='true'] { overscroll-behavior-y: contain; }
   &[data-scrolling], &:focus-visible, &:has(:focus-visible), &:active { --scroll-thumb: var(--text-tertiary); }
   @media (hover: hover) { &:hover { --scroll-thumb: var(--text-tertiary); } }
   &::-webkit-scrollbar-track { background: transparent; }

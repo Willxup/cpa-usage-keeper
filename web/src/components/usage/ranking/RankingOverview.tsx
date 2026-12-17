@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconChevronDown, IconChevronUp } from '@/components/ui/icons';
+import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import { boards, type Board } from './rankingApi';
 import { BoardLensIcon, RankingBoardLensBar } from './RankingBoardControls';
 import { formatInsight, sumBuckets, valueOf, type Insights } from './insights';
@@ -15,6 +16,7 @@ export function ListFooter({ list, count, ranks = false, children }: {
   list: RefObject<HTMLElement | null>; count: number; ranks?: boolean; children?: React.ReactNode;
 }) {
   const { t } = useTranslation();
+  useScrollBoundaryContainment(list, count > 0);
   const [range, setRange] = useState('');
   const [scrolled, setScrolled] = useState(false);
   useLayoutEffect(() => {
