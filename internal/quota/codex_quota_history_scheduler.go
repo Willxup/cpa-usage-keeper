@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
 	repositorydto "cpa-usage-keeper/internal/repository/dto"
 
@@ -176,10 +175,8 @@ func sortCodexQuotaHistoryCandidates(candidates []codexQuotaHistoryCandidate) {
 
 // quotaHeaderAccount 的状态只在本批有效。两个 Header 渠道都只采集账号的主、次窗口。
 type quotaHeaderAccount struct {
-	identity           *entities.UsageIdentity
 	provider           string
 	plan               string
-	changes            []repositorydto.QuotaSubscriptionObservation
 	primary, secondary *repositorydto.CodexMainQuotaObservation
 }
 
@@ -193,31 +190,19 @@ func (a *quotaHeaderAccount) observe(candidate *codexQuotaHistoryCandidate) {
 	} else {
 		a.secondary = observation
 	}
-	if observation.SubscriptionPlan == "" {
-		if !candidate.IdentityVerified {
-			observation.SubscriptionPlan = a.plan
-		}
+	if !candidate.IdentityVerified {
+		observation.SubscriptionPlan = a.plan
 		return
 	}
-	if len(candidate.Windows) == 1 && other != nil && other.ResetAt.After(observation.LastObservedAt) &&
+	if observation.SubscriptionPlan == "" || !codexQuotaHistorySourceIsAuthoritative(candidate.Source) {
+		return
+	}
+	if candidate.SingleWindow && other != nil && other.ResetAt.After(observation.LastObservedAt) &&
 		other.SubscriptionPlan != "" && other.SubscriptionPlan != observation.SubscriptionPlan {
 		other.SubscriptionPlanMixed = true
 	}
-	if candidate.IdentityVerified {
-		// 主动查询已自行保存套餐，较早的 Header 不得再覆盖它。
-		if codexQuotaHistorySourceIsAuthoritative(candidate.Source) {
-			a.plan = observation.SubscriptionPlan
-			a.changes = nil
-		}
-	} else if a.provider == "codex" {
-		// 记录每次换档的首份响应。随后同套餐的部分上报不能抹掉换档时的重置边界。
-		if len(a.changes) == 0 || a.plan != observation.SubscriptionPlan {
-			a.changes = append(a.changes, repositorydto.QuotaSubscriptionObservation{
-				Plan: observation.SubscriptionPlan, ObservedAt: observation.LastObservedAt, Windows: candidate.Windows,
-			})
-		}
-		a.plan = observation.SubscriptionPlan
-	}
+	// 主动查询已保存新套餐，同批后续 Header 从此时起用新值。
+	a.plan = observation.SubscriptionPlan
 }
 
 // loadQuotaHeaderAccounts 批量确认 Header 的凭证类型，主动查询已经在 Check 中确认身份。
@@ -244,11 +229,10 @@ func (s *Service) loadQuotaHeaderAccounts(candidates []codexQuotaHistoryCandidat
 	}
 	// 复用批量查询得到的身份，避免每个新周期再发一次本地查询。
 	accounts := make(map[string]*quotaHeaderAccount, len(identities))
-	for i := range identities {
-		identity := &identities[i]
+	for _, identity := range identities {
 		provider := normalizeIdentityType(identity.Type)
 		accounts[strings.TrimSpace(identity.Identity)] = &quotaHeaderAccount{
-			identity: identity, provider: provider, plan: repository.UsageIdentitySubscriptionPlan(*identity, provider),
+			provider: provider, plan: repository.UsageIdentitySubscriptionPlan(identity, provider),
 		}
 	}
 	// 批量确认身份时，主动查询已写入新套餐。先还原本批最早一次主动查询前的本地值，
@@ -302,19 +286,6 @@ func (s *Service) verifyCodexQuotaHistoryCandidates(state *codexQuotaHistoryRunn
 		verified = append(verified, candidate)
 		if account != nil && account.provider == key.Provider {
 			account.observe(&verified[len(verified)-1])
-		}
-	}
-	if len(accounts) == 0 {
-		return verified
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), codexQuotaHistoryDatabaseTimeout)
-	defer cancel()
-	for auth, account := range accounts {
-		if len(account.changes) == 0 {
-			continue
-		}
-		if err := repository.UpdateCodexHeaderSubscription(ctx, s.db, *account.identity, account.changes); err != nil {
-			logrus.WithError(err).WithField("auth_index", auth).Warn("codex header subscription update skipped")
 		}
 	}
 	return verified

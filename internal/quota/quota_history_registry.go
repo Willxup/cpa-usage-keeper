@@ -37,7 +37,7 @@ func buildQuotaHistoryObservations(provider string, authIndex string, output Pro
 	if len(observations) == 0 {
 		return nil
 	}
-	// 复用同次响应的套餐。Header 没有套餐时不发起任何额外查询。
+	// 主动刷新复用同次响应的套餐。Header 只在异步身份校验时读取本地套餐。
 	var plan string
 	if subscription != nil && subscription.Provider == provider {
 		switch provider {

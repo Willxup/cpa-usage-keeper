@@ -24,8 +24,6 @@ type codexDecodedHeaderAdditional struct {
 
 // codexDecodedHeaderQuota 是一次性 Header 数值解码结果，可分别投影为 cache 和主额度历史。
 type codexDecodedHeaderQuota struct {
-	// PlanType 是 X-Codex-Plan-Type，供缓存和已确认归属的主额度历史共用。
-	PlanType string
 	// ActiveLimit 是 X-Codex-Active-Limit，用于判断无 group 窗口是否只是 Additional 的兼容投影。
 	ActiveLimit string
 	// LimitReached 只接收 Header 明确的布尔值；nil 表示保留已有缓存标记。
@@ -55,7 +53,6 @@ func decodeCodexHeaderQuota(headers http.Header) (codexDecodedHeaderQuota, bool)
 	}
 	// 主额度两个窗口各解析一次，通用结果同时服务 cache/history 投影。
 	decoded := codexDecodedHeaderQuota{
-		PlanType:        strings.TrimSpace(firstHeaderValue(filtered, "X-Codex-Plan-Type")),
 		ActiveLimit:     strings.TrimSpace(firstHeaderValue(filtered, "X-Codex-Active-Limit")),
 		PrimaryWindow:   parseCodexDecodedHeaderUsageWindow(filtered, codexHeaderPrefix+"Primary-"),
 		SecondaryWindow: parseCodexDecodedHeaderUsageWindow(filtered, codexHeaderPrefix+"Secondary-"),
@@ -127,7 +124,7 @@ func normalizeCodexLimitAlias(value string) string {
 }
 
 func (decoded codexDecodedHeaderQuota) cacheOutput() (ProviderOutput, bool) {
-	usage := &CodexUsagePayload{PlanType: decoded.PlanType}
+	usage := &CodexUsagePayload{}
 	activeAlias := normalizeCodexLimitAlias(decoded.ActiveLimit)
 	// Active-Limit 命中 Additional 时，无 group 窗口是同一额度的兼容投影，由下方 Additional 行唯一输出。
 	if !decoded.activeLimitMatchesAdditionalGroup(activeAlias) {
@@ -149,7 +146,7 @@ func (decoded codexDecodedHeaderQuota) cacheOutput() (ProviderOutput, bool) {
 			RateLimit:      rateLimit,
 		})
 	}
-	// 与旧 parser 一致：没有任何 cache 可消费窗口时返回 false，即使 plan type 存在。
+	// 没有任何 cache 可消费窗口时返回 false。
 	if usage.RateLimit == nil && len(usage.AdditionalRateLimits) == 0 {
 		return ProviderOutput{}, false
 	}

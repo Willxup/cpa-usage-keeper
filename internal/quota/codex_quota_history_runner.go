@@ -29,7 +29,7 @@ type codexQuotaHistoryInput struct {
 	Snapshot *UsageHeaderSnapshot
 	// Observations 是主动查询成功后构造的最多两条主额度事实；该切片所有权随入队转交 runner。
 	Observations []repositorydto.CodexMainQuotaObservation
-	// PreviousPlan 是主动查询开始时本地已知的套餐，供本批更早到达的无套餐 Header 使用。
+	// PreviousPlan 是主动查询开始时本地已知的套餐，供本批更早到达的 Header 使用。
 	PreviousPlan string
 	// IdentityVerified 表示主动查询入口已确认对应 provider 的活跃 Credential；Header 来源固定为 false 并批量回查。
 	IdentityVerified bool
@@ -41,8 +41,8 @@ type codexQuotaHistoryInput struct {
 type codexQuotaHistoryCandidate struct {
 	// Observation 保存单个 Primary/Secondary 状态，不包含 token、cost 或 Header。
 	Observation repositorydto.CodexMainQuotaObservation
-	// Windows 复用同次响应中的只读窗口，用于区分换档时未上报的窗口与已经重置的窗口。
-	Windows      []repositorydto.CodexMainQuotaObservation
+	// 单窗口主动刷新换档时，另一个排队中的窗口也可能受影响。
+	SingleWindow bool
 	PreviousPlan string
 	// IdentityVerified 区分主动查询已验证来源和仍需批量验证的 Header 来源。
 	IdentityVerified bool
@@ -246,7 +246,7 @@ func codexQuotaHistoryCandidates(inputs []codexQuotaHistoryInput) []codexQuotaHi
 		for _, observation := range windows {
 			candidates = append(candidates, codexQuotaHistoryCandidate{
 				Observation:      observation,
-				Windows:          windows,
+				SingleWindow:     len(windows) == 1,
 				PreviousPlan:     input.PreviousPlan,
 				IdentityVerified: input.Snapshot == nil && input.IdentityVerified,
 				Source:           input.Source,

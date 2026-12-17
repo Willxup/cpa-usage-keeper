@@ -38,13 +38,6 @@ type CodexMainQuotaObservation struct {
 	HeaderStarted bool
 }
 
-// QuotaSubscriptionObservation 关联账号套餐与同次返回的全部窗口，避免误判提前重置。
-type QuotaSubscriptionObservation struct {
-	Plan       string
-	ObservedAt time.Time
-	Windows    []CodexMainQuotaObservation
-}
-
 // CodexQuotaHistoryState 是 runner 缓存缺失时从 writer 数据库恢复的当前周期和尾段状态。
 type CodexQuotaHistoryState struct {
 	// Found 表示账号与窗口角色已经存在当前周期；false 时其余字段均不可作为事实使用。

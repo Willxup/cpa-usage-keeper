@@ -3,6 +3,7 @@ package test
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -183,9 +184,10 @@ func TestSubscriptionQuotaHeadersUseOnlyLocalPlanEvidence(t *testing.T) {
 		stored, legacy         *string
 		want                   string
 	}{
-		{"upgraded", "codex", " Pro_Max ", new("plus"), new("team"), "pro-50x"},
-		{"first-plan", "codex", "Pro", nil, nil, "pro-20x"},
-		{"legacy", "codex", "", nil, new("ProLite"), "pro-10x"},
+		{"conflict", "codex", " Pro_Max ", new("plus"), new("team"), "plus"},
+		{"header-only", "codex", "pro", nil, nil, ""},
+		{"legacy", "codex", "free", nil, new("ProLite"), "pro-10x"},
+		{"stored", "codex", "", new("Pro"), nil, "pro-20x"},
 		{"known", "claude", "", new(" MAX-5X "), nil, "max-5x"},
 		{"no-codex-plan", "codex", "", nil, nil, ""},
 		{"no-claude-plan", "claude", "", nil, new("plus"), ""},
@@ -196,8 +198,8 @@ func TestSubscriptionQuotaHeadersUseOnlyLocalPlanEvidence(t *testing.T) {
 			Identity: tc.auth, Type: tc.provider, SubscriptionPlan: tc.stored, PlanType: tc.legacy})
 		snapshots = append(snapshots, subscriptionWeeklyHeader(t, tc.auth, tc.provider, tc.header, now, now.Add(time.Hour)))
 	}
-	// 同一分钟的后一条 Header 没有套餐，不能抹掉已明确上报的变更。
-	snapshots = append(snapshots, subscriptionWeeklyHeader(t, "upgraded", "codex", "", now.Add(time.Second), now.Add(time.Hour)))
+	// 同一批次不同的 Header 套餐不代表换档，正常合并额度采样。
+	snapshots = append(snapshots, subscriptionWeeklyHeader(t, "conflict", "codex", "free", now.Add(time.Second), now.Add(time.Hour)))
 	if !service.TryAppendUsageHeaderSnapshots(snapshots) {
 		t.Fatal("header enqueue failed")
 	}
@@ -212,61 +214,56 @@ func TestSubscriptionQuotaHeadersUseOnlyLocalPlanEvidence(t *testing.T) {
 		}
 		if cycle.SubscriptionPlanMixed || (tc.want == "" && cycle.SubscriptionPlan != nil) ||
 			(tc.want != "" && (cycle.SubscriptionPlan == nil || *cycle.SubscriptionPlan != tc.want)) {
-			t.Fatalf("%s: wrong plan, want %q: %+v", tc.auth, tc.want, cycle)
+			t.Errorf("%s: wrong cycle plan, want %q: %+v", tc.auth, tc.want, cycle)
 		}
-		identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(context.Background(), db, tc.auth)
-		if err != nil {
-			t.Fatal(err)
+		task, err := service.GetRefreshTaskByAuthIndex(t.Context(), tc.auth)
+		if err != nil || task.Quota == nil || len(task.Quota.Quota) != 1 {
+			t.Fatalf("%s: missing quota cache: %+v, %v", tc.auth, task, err)
 		}
-		if tc.header != "" && (identity.SubscriptionPlan == nil || *identity.SubscriptionPlan != tc.want) {
-			t.Fatalf("%s: current plan not persisted, want %q", tc.auth, tc.want)
+		if got := task.Quota.Subscription; (tc.want == "" && got != nil) ||
+			(tc.want != "" && (got == nil || got.Provider != tc.provider || got.Plan != tc.want)) {
+			t.Errorf("%s: cached subscription = %+v, want %q", tc.auth, got, tc.want)
 		}
-		if tc.header == "" && tc.stored == nil && identity.SubscriptionPlan != nil {
-			t.Fatalf("%s: a planless header wrote an inferred plan", tc.auth)
+		identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(t.Context(), db, tc.auth)
+		if err != nil || !reflect.DeepEqual(identity.SubscriptionPlan, tc.stored) || !reflect.DeepEqual(identity.PlanType, tc.legacy) {
+			t.Errorf("%s: header changed local plan, err=%v", tc.auth, err)
 		}
 	}
-	// 丢弃内存缓存后也必须能按新的 Codex 套餐统计。
-	analysis, err := repository.BuildSubscriptionQuotaAnalysis(context.Background(), db, now.Add(time.Minute), nil)
-	if err != nil {
-		t.Fatal(err)
+	analysis, err := service.GetSubscriptionQuotaAnalysis(t.Context())
+	if err != nil || len(analysis.Items) != 4 {
+		t.Fatalf("only accounts with local plans should be valued: %+v, err=%v", analysis.Items, err)
 	}
 	for _, account := range analysis.Items {
-		if account.DisplayName == "upgraded" && account.Subscription.Plan == "pro-50x" && len(account.Pools) == 1 {
-			return
+		if len(account.Pools) != 1 {
+			t.Errorf("expected one local weekly sample for %s: %+v", account.DisplayName, account.Pools)
 		}
 	}
-	t.Fatalf("header plan missing after restart: %+v", analysis.Items)
 }
 
-func TestSubscriptionQuotaHeaderPreservesBothResetBoundariesAndRejectsLatePlan(t *testing.T) {
+func TestSubscriptionQuotaActiveRefreshPreservesResetBoundaries(t *testing.T) {
 	db := openQuotaTestDB(t)
 	const auth = "both-windows"
 	seedUsageIdentity(t, db, codexHistoryUsageIdentity(auth))
 	now := time.Now().Truncate(time.Second)
-	send := func(plan string, at, reset time.Time) {
+	check := func(plan string, at, reset time.Time, both bool) {
 		t.Helper()
-		service := newCodexHistoryService(db, nil)
-		snapshot := codexUsageHeaderSnapshotWithHeaders(auth, at, http.Header{
-			"X-Codex-Plan-Type":            {plan},
-			"X-Codex-Primary-Used-Percent": {"20"}, "X-Codex-Primary-Window-Minutes": {"300"},
-			"X-Codex-Primary-Reset-At":       {strconv.FormatInt(reset.Unix(), 10)},
-			"X-Codex-Secondary-Used-Percent": {"20"}, "X-Codex-Secondary-Window-Minutes": {"10080"},
-			"X-Codex-Secondary-Reset-At": {strconv.FormatInt(reset.Unix(), 10)},
-		})
-		if !service.TryAppendUsageHeaderSnapshots([]*quota.UsageHeaderSnapshot{&snapshot}) {
-			t.Fatal("header enqueue failed")
+		windows := &quota.CodexRateLimitInfo{SecondaryWindow: codexHistoryUsageWindow(20, 604800, reset)}
+		if both {
+			windows.PrimaryWindow = codexHistoryUsageWindow(20, 18000, reset)
 		}
-		service.StopRefreshTasks()
+		handler := &recordingProviderHandler{output: quota.ProviderOutput{Provider: "codex", ObservedAt: at,
+			Result: quota.CodexResult{Usage: &quota.CodexUsagePayload{PlanType: plan, RateLimit: windows}}}}
+		service := newCodexHistoryService(db, handler)
+		defer service.StopRefreshTasks()
+		if _, err := service.Check(t.Context(), quota.CheckRequest{AuthIndex: auth, Source: quota.RefreshSourceManual}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	firstReset := now.Add(time.Hour)
-	send("plus", now.Add(-time.Hour), firstReset)
+	nextReset := firstReset.Add(2 * time.Hour)
+	check("plus", now.Add(-time.Hour), firstReset, true)
 	// 两个窗口都提前切到新的 reset。即使旧 reset 还未到，也没有在原周期换档。
-	send("pro", now, firstReset.Add(2*time.Hour))
-	send("team", now.Add(-time.Minute), firstReset)
-	identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(context.Background(), db, auth)
-	if err != nil || identity.SubscriptionPlan == nil || *identity.SubscriptionPlan != "pro-20x" {
-		t.Fatalf("older header replaced a newer plan, err=%v", err)
-	}
+	check("pro", now, nextReset, true)
 	cycles := loadCodexQuotaCycles(t, db, auth)
 	if len(cycles) != 4 {
 		t.Fatalf("expected two independent resets per role: %+v", cycles)
@@ -280,18 +277,8 @@ func TestSubscriptionQuotaHeaderPreservesBothResetBoundariesAndRejectsLatePlan(t
 			t.Fatalf("wrong plan on %s, reset %s, want %s: %+v", cycle.QuotaKey, cycle.ResetAt, want, cycle)
 		}
 	}
-	// 下一批只有周窗口，既有重放的旧值，也有同套餐的新观测。只有两个当前窗口受影响。
-	service := newCodexHistoryService(db, nil)
-	late := subscriptionWeeklyHeader(t, auth, "codex", "team", now.Add(-time.Minute), firstReset)
-	partial := subscriptionWeeklyHeader(t, auth, "codex", "team", now.Add(time.Minute), firstReset.Add(2*time.Hour))
-	if !service.TryAppendUsageHeaderSnapshots([]*quota.UsageHeaderSnapshot{late, partial}) {
-		t.Fatal("partial header enqueue failed")
-	}
-	service.StopRefreshTasks()
-	identity, err = repository.GetActiveCredentialUsageIdentityByAuthIndex(context.Background(), db, auth)
-	if err != nil || identity.SubscriptionPlan == nil || *identity.SubscriptionPlan != "team" {
-		t.Fatalf("a replay must not suppress a newer observation of the same plan, err=%v", err)
-	}
+	// 只有周窗口返回，在途的两个窗口均应标为混合，已被新窗口接替的旧周期不受影响。
+	check("team", now.Add(time.Minute), nextReset, false)
 	for _, cycle := range loadCodexQuotaCycles(t, db, auth) {
 		if cycle.SubscriptionPlanMixed != cycle.ResetAt.After(firstReset) {
 			t.Fatalf("partial refresh changed a superseded window or missed a current window: %+v", cycle)
@@ -299,178 +286,104 @@ func TestSubscriptionQuotaHeaderPreservesBothResetBoundariesAndRejectsLatePlan(t
 	}
 }
 
-func TestSubscriptionQuotaTrustedPercentageRetainsHeaderPlanEvidence(t *testing.T) {
-	for _, test := range []struct {
-		header, active, current string
-		mixed                   bool
+func TestSubscriptionQuotaRefreshUsesLocalPlanForQueuedHeader(t *testing.T) {
+	for _, tc := range []struct {
+		name, active, current string
+		primaryOnly, mixed    bool
 	}{
-		{"plus", "", "plus", false},
-		{"plus", "pro", "pro-20x", true},
-		{"", "pro", "pro-20x", true},
+		{"no-plan", "", "plus", false, false},
+		{"same-plan", "plus", "plus", false, false},
+		{"upgrade", "pro", "pro-20x", false, true},
+		{"upgrade-without-weekly-window", "pro", "pro-20x", true, true},
 	} {
-		t.Run(test.header+"-to-"+test.current, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			db := openQuotaTestDB(t)
 			const auth = "earlier-header"
 			identity := codexHistoryUsageIdentity(auth)
-			if test.header == "" {
-				// 批次开始时已知 plus，不允许稍后主动查询写入的 pro 反向覆盖早到的 Header。
-				identity.SubscriptionPlan = new("plus")
-			}
+			identity.SubscriptionPlan = new("plus")
 			seedUsageIdentity(t, db, identity)
 			now := time.Now().Truncate(time.Second)
 			reset := now.Add(time.Hour)
-			handler := &recordingProviderHandler{output: quota.ProviderOutput{
-				Provider: "codex", ObservedAt: now,
-				Result: quota.CodexResult{Usage: &quota.CodexUsagePayload{PlanType: test.active, RateLimit: &quota.CodexRateLimitInfo{
-					SecondaryWindow: codexHistoryUsageWindow(10, 604800, reset),
-				}}},
-			}}
+			windows := &quota.CodexRateLimitInfo{SecondaryWindow: codexHistoryUsageWindow(10, 604800, reset)}
+			if tc.primaryOnly {
+				windows = &quota.CodexRateLimitInfo{PrimaryWindow: codexHistoryUsageWindow(10, 18000, reset)}
+			}
+			handler := &recordingProviderHandler{output: quota.ProviderOutput{Provider: "codex", ObservedAt: now,
+				Result: quota.CodexResult{Usage: &quota.CodexUsagePayload{PlanType: tc.active, RateLimit: windows}}}}
 			service := newCodexHistoryService(db, handler)
-			t.Cleanup(service.StopRefreshTasks)
-			header := subscriptionWeeklyHeader(t, auth, "codex", test.header, now.Add(-time.Minute), reset)
+			// 本地是 Plus，先到的 Header 声称 Team。主动刷新只能从它自己的观察时间起生效。
+			header := subscriptionWeeklyHeader(t, auth, "codex", "team", now.Add(-time.Minute), reset)
 			if !service.TryAppendUsageHeaderSnapshots([]*quota.UsageHeaderSnapshot{header}) {
 				t.Fatal("header enqueue failed")
 			}
-			if _, err := service.Check(context.Background(), quota.CheckRequest{AuthIndex: auth, Source: quota.RefreshSourceManual}); err != nil {
+			_, err := service.Check(t.Context(), quota.CheckRequest{AuthIndex: auth, Source: quota.RefreshSourceManual})
+			service.StopRefreshTasks()
+			if err != nil {
 				t.Fatal(err)
 			}
-			service.StopRefreshTasks()
-			identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(context.Background(), db, auth)
-			if err != nil || identity.SubscriptionPlan == nil || *identity.SubscriptionPlan != test.current {
-				t.Fatalf("expected current plan %q, err=%v", test.current, err)
+			identity, err = repository.GetActiveCredentialUsageIdentityByAuthIndex(t.Context(), db, auth)
+			if err != nil || identity.SubscriptionPlan == nil || *identity.SubscriptionPlan != tc.current {
+				t.Fatalf("expected current plan %q, err=%v", tc.current, err)
 			}
-			cycles := loadCodexQuotaCycles(t, db, auth)
-			if len(cycles) != 1 || cycles[0].SubscriptionPlan == nil || *cycles[0].SubscriptionPlan != "plus" || cycles[0].SubscriptionPlanMixed != test.mixed {
-				t.Fatalf("superseded header plan lost: %+v", cycles)
+			var week entities.QuotaCycle
+			if err := db.Where("auth_index = ? AND window_seconds = ?", auth, 604800).Take(&week).Error; err != nil {
+				t.Fatal(err)
 			}
-			segments := loadCodexQuotaSegments(t, db, cycles[0].ID)
-			if len(segments) != 1 || segments[0].RemainingPercent != 90 || segments[0].ObservationCount != 1 {
-				t.Fatalf("trusted percentage should still win: %+v", segments)
+			if week.SubscriptionPlan == nil || *week.SubscriptionPlan != "plus" || week.SubscriptionPlanMixed != tc.mixed {
+				t.Fatalf("wrong local plan on queued week: %+v", week)
 			}
-		})
-	}
-}
-
-func TestSubscriptionQuotaHeaderPlanChangesSurviveCoalescing(t *testing.T) {
-	db := openQuotaTestDB(t)
-	const auth = "same-percent"
-	seedUsageIdentity(t, db, entities.UsageIdentity{AuthType: entities.UsageIdentityAuthTypeCredential, Identity: auth, Type: "codex"})
-	base := time.Now().Truncate(time.Second).Add(-8 * 24 * time.Hour)
-	reset := base.Add(6 * 24 * time.Hour)
-	service := newCodexHistoryService(db, nil)
-	t.Cleanup(service.StopRefreshTasks)
-	header := func(plan string, offset time.Duration, end time.Time) *quota.UsageHeaderSnapshot {
-		return subscriptionWeeklyHeader(t, auth, "codex", plan, base.Add(offset), end)
-	}
-	// 观察顺序与入队顺序不同，A → B → A 的中间套餐不能被相同百分比合并掉。
-	next := reset.Add(7 * 24 * time.Hour)
-	if !service.TryAppendUsageHeaderSnapshots([]*quota.UsageHeaderSnapshot{
-		header("plus", 0, reset), header("plus", 2*time.Minute, reset), header("pro", time.Minute, reset),
-		header("pro-5x", 7*24*time.Hour, next), header("Pro_Lite", 7*24*time.Hour+time.Minute, next),
-	}) {
-		t.Fatal("header enqueue failed")
-	}
-	service.StopRefreshTasks()
-	cycles := loadCodexQuotaCycles(t, db, auth)
-	if len(cycles) != 2 || cycles[0].SubscriptionPlan == nil || *cycles[0].SubscriptionPlan != "plus" || !cycles[0].SubscriptionPlanMixed ||
-		cycles[1].SubscriptionPlan == nil || *cycles[1].SubscriptionPlan != "pro-10x" || cycles[1].SubscriptionPlanMixed {
-		t.Fatalf("incorrect cycle plans: %+v", cycles)
-	}
-	if segments := loadCodexQuotaSegments(t, db, cycles[0].ID); len(segments) != 1 || segments[0].ObservationCount != 3 {
-		t.Fatalf("a plan change split or lost stable samples: %+v", segments)
-	}
-}
-
-func TestSubscriptionQuotaPartialHeaderFlagsPendingWeek(t *testing.T) {
-	db := openQuotaTestDB(t)
-	const auth = "pending-week"
-	seedUsageIdentity(t, db, codexHistoryUsageIdentity(auth))
-	now := time.Now().Truncate(time.Second)
-	weekly := subscriptionWeeklyHeader(t, auth, "codex", "plus", now.Add(-time.Minute), now.Add(time.Hour))
-	primary := func(plan string, at time.Time) *quota.UsageHeaderSnapshot {
-		snapshot := codexUsageHeaderSnapshotWithHeaders(auth, at, http.Header{
-			"X-Codex-Plan-Type": {plan}, "X-Codex-Primary-Used-Percent": {"20"},
-			"X-Codex-Primary-Window-Minutes": {"300"}, "X-Codex-Primary-Reset-At": {strconv.FormatInt(now.Add(time.Hour).Unix(), 10)},
-		})
-		return &snapshot
-	}
-	service := newCodexHistoryService(db, nil)
-	// 周窗口还在同一批队列中，只有短窗口报告了换档和换回。
-	if !service.TryAppendUsageHeaderSnapshots([]*quota.UsageHeaderSnapshot{
-		weekly, primary("pro", now.Add(-time.Second)), primary("plus", now),
-	}) {
-		t.Fatal("header enqueue failed")
-	}
-	service.StopRefreshTasks()
-	cycles := loadCodexQuotaCycles(t, db, auth)
-	if len(cycles) != 2 || !cycles[0].SubscriptionPlanMixed || !cycles[1].SubscriptionPlanMixed {
-		t.Fatalf("a plan change should flag both pending windows: %+v", cycles)
-	}
-}
-
-func TestSubscriptionQuotaHeaderUpgradeKeepsPlanEvidenceWhenRemainingIncreases(t *testing.T) {
-	for _, stage := range []string{"new", "persisted"} {
-		t.Run(stage, func(t *testing.T) {
-			db := openQuotaTestDB(t)
-			const auth = "rebound"
-			seedUsageIdentity(t, db, codexHistoryUsageIdentity(auth))
-			now := time.Now().Truncate(time.Second)
-			reset := now.Add(time.Hour)
-			flush := func(snapshots ...*quota.UsageHeaderSnapshot) {
-				t.Helper()
-				service := newCodexHistoryService(db, nil)
-				defer service.StopRefreshTasks()
-				if !service.TryAppendUsageHeaderSnapshots(snapshots) {
-					t.Fatal("header enqueue failed")
+			remaining := 90
+			if tc.primaryOnly {
+				remaining = 80
+				var short entities.QuotaCycle
+				if err := db.Where("auth_index = ? AND window_seconds = ?", auth, 18000).Take(&short).Error; err != nil ||
+					short.SubscriptionPlan == nil || *short.SubscriptionPlan != tc.current || short.SubscriptionPlanMixed {
+					t.Fatalf("new primary window should use the refreshed plan: %+v, %v", short, err)
 				}
 			}
-			before := subscriptionWeeklyHeader(t, auth, "codex", "plus", now.Add(-time.Minute), reset)
-			upgrade := codexUsageHeaderSnapshotWithHeaders(auth, now.Add(-time.Second), http.Header{
-				"X-Codex-Plan-Type": {"pro"}, "X-Codex-Secondary-Used-Percent": {"2"},
-				"X-Codex-Secondary-Window-Minutes": {"10080"}, "X-Codex-Secondary-Reset-At": {strconv.FormatInt(reset.Unix(), 10)},
-			})
-			after := subscriptionWeeklyHeader(t, auth, "codex", "plus", now, reset)
-			if stage == "persisted" {
-				flush(before)
-				flush(&upgrade, after)
-			} else {
-				flush(before, &upgrade, after)
-			}
-			cycles := loadCodexQuotaCycles(t, db, auth)
-			if len(cycles) != 1 || !cycles[0].SubscriptionPlanMixed {
-				t.Fatalf("a discarded percentage must not erase a plan switch: %+v", cycles)
-			}
-			if segments := loadCodexQuotaSegments(t, db, cycles[0].ID); len(segments) != 1 || segments[0].RemainingPercent != 80 || segments[0].ObservationCount != 2 {
-				t.Fatalf("a header rebound must still be discarded: %+v", segments)
+			if segments := loadCodexQuotaSegments(t, db, week.ID); len(segments) != 1 || segments[0].RemainingPercent != remaining || segments[0].ObservationCount != 1 {
+				t.Fatalf("unexpected weekly quota sample: %+v", segments)
 			}
 		})
 	}
 }
 
-func TestSubscriptionQuotaHeaderRejectsLatePlanBeforeHeartbeat(t *testing.T) {
+func TestSubscriptionQuotaLateHeaderAfterReboundKeepsLocalPlan(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := openQuotaTestDB(t)
-		const auth = "stable"
-		seedUsageIdentity(t, db, codexHistoryUsageIdentity(auth))
+		const auth = "rebound"
+		identity := codexHistoryUsageIdentity(auth)
+		identity.SubscriptionPlan = new("pro-20x")
+		seedUsageIdentity(t, db, identity)
 		service := newCodexHistoryService(db, nil)
 		defer service.StopRefreshTasks()
 		timers := newCodexHistoryManualTimers(service, 3)
 		now := time.Now()
-		send := func(plan string, offset time.Duration) {
+		send := func(plan, used string, offset time.Duration) {
 			t.Helper()
-			header := subscriptionWeeklyHeader(t, auth, "codex", plan, now.Add(offset), now.Add(time.Hour))
-			if !service.TryAppendUsageHeaderSnapshots([]*quota.UsageHeaderSnapshot{header}) {
+			header := codexUsageHeaderSnapshotWithHeaders(auth, now.Add(offset), http.Header{
+				"X-Codex-Plan-Type": {plan}, "X-Codex-Secondary-Used-Percent": {used},
+				"X-Codex-Secondary-Window-Minutes": {"10080"}, "X-Codex-Secondary-Reset-At": {strconv.FormatInt(now.Add(time.Hour).Unix(), 10)},
+			})
+			if !service.TryAppendUsageHeaderSnapshots([]*quota.UsageHeaderSnapshot{&header}) {
 				t.Fatal("header enqueue failed")
 			}
 			waitForCodexQuotaHistoryManualTimer(t, timers).fire <- now
 			synctest.Wait()
 		}
-		send("plus", -2*time.Minute)
-		send("pro", 0)
-		send("plus", -time.Minute)
-		identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(context.Background(), db, auth)
-		if err != nil || identity.SubscriptionPlan == nil || *identity.SubscriptionPlan != "pro-20x" {
-			t.Fatalf("a late header reverted the plan before the stable percentage was written, err=%v", err)
+		send("pro", "20", -20*time.Minute)
+		send("pro", "2", -4*time.Minute)
+		send("plus", "21", -5*time.Minute)
+		account, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(t.Context(), db, auth)
+		if err != nil || account.SubscriptionPlan == nil || *account.SubscriptionPlan != "pro-20x" {
+			t.Fatalf("late header reverted the local plan, err=%v", err)
+		}
+		cycles := loadCodexQuotaCycles(t, db, auth)
+		if len(cycles) != 1 || cycles[0].SubscriptionPlanMixed {
+			t.Fatalf("header plan changes must not mark a week mixed: %+v", cycles)
+		}
+		if segments := loadCodexQuotaSegments(t, db, cycles[0].ID); len(segments) != 2 || segments[0].RemainingPercent != 80 || segments[1].RemainingPercent != 79 {
+			t.Fatalf("header progress must still ignore the rebound: %+v", segments)
 		}
 	})
 }

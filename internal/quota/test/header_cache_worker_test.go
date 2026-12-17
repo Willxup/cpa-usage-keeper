@@ -25,7 +25,7 @@ import (
 
 func TestApplyUsageHeaderSnapshotWritesCompletedCacheWithWindowUsageStats(t *testing.T) {
 	db := openQuotaTestDatabase(t)
-	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth", Name: "   ", Provider: "Codex Team", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential})
+	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth", Name: "   ", Provider: "Codex Team", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential, SubscriptionPlan: new("ProLite")})
 	seedUsageEvent(t, db, entities.UsageEvent{
 		AuthType:      "oauth",
 		AuthIndex:     "codex-auth",
@@ -60,8 +60,8 @@ func TestApplyUsageHeaderSnapshotWritesCompletedCacheWithWindowUsageStats(t *tes
 	if task.Status != RefreshTaskStatusCompleted || task.Quota == nil || len(task.Quota.Quota) != 1 {
 		t.Fatalf("unexpected task: %+v", task)
 	}
-	if task.Quota.Subscription == nil || task.Quota.Subscription.Provider != "codex" || task.Quota.Subscription.Plan != "pro-20x" {
-		t.Fatalf("expected header subscription, got %+v", task.Quota.Subscription)
+	if task.Quota.Subscription == nil || task.Quota.Subscription.Provider != "codex" || task.Quota.Subscription.Plan != "pro-10x" {
+		t.Fatalf("expected local subscription, got %+v", task.Quota.Subscription)
 	}
 	row := task.Quota.Quota[0]
 	if row.WindowUsageTokens == nil || *row.WindowUsageTokens != 123 || row.WindowUsageCost == nil {
@@ -622,13 +622,14 @@ func TestUsageHeaderPendingDoesNotOverrideNewerManualLimitReached(t *testing.T) 
 	assertFloatField(t, row.UsedPercent, 17, "updated primary usedPercent")
 }
 
-func TestApplyUsageHeaderSnapshotOverridesCachedSubscriptionWhenHeaderHasPlan(t *testing.T) {
+func TestApplyUsageHeaderSnapshotIgnoresPlanAndPreservesCachedSubscription(t *testing.T) {
 	db := openQuotaTestDatabase(t)
 	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth", Provider: "codex", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential})
 	service := NewServiceWithRegistry(db, NewProviderRegistry(nil))
 	defer service.StopRefreshTasks()
 	refreshTasks(service)["codex-auth"] = &RefreshTaskRecord{
 		AuthIndex:   "codex-auth",
+		Type:        "codex",
 		Status:      RefreshTaskStatusCompleted,
 		Source:      RefreshSourceManual,
 		RefreshedAt: time.Date(2026, 6, 22, 10, 0, 0, 0, time.Local),
@@ -650,9 +651,10 @@ func TestApplyUsageHeaderSnapshotOverridesCachedSubscriptionWhenHeaderHasPlan(t 
 		t.Fatal("expected newer header snapshot to apply")
 	}
 	task := refreshTasks(service)["codex-auth"]
-	if task.Quota == nil || task.Quota.Subscription == nil || task.Quota.Subscription.Plan != "pro-20x" {
-		t.Fatalf("expected header subscription to override cache, got %+v", task.Quota)
+	if task.Quota == nil || task.Quota.Subscription == nil || task.Quota.Subscription.Plan != "plus" {
+		t.Fatalf("expected manual subscription to survive a conflicting header, got %+v", task.Quota)
 	}
+	assertFloatField(t, task.Quota.Quota[0].UsedPercent, 4, "header progress")
 }
 
 func TestApplyUsageHeaderSnapshotMergesRowsAndPreservesResetCredits(t *testing.T) {

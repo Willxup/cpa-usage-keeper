@@ -92,8 +92,8 @@ func (codexUsageHeaderSnapshotProcessor) TryBuildUsageHeaderSnapshot(input Usage
 	// history 只在来源可信时复用同一 decoded 主窗口；cache 始终保持原有投影。
 	var observations []repositorydto.CodexMainQuotaObservation
 	if decoded.mainQuotaHistoryAllowed() {
-		// 仅使用已解码的套餐字段，无值时交给异步批量身份校验。
-		observations = buildQuotaHistoryObservations("codex", authIndex, decoded.mainQuotaOutput(), input.ObservedAt, newCodexSubscription(decoded.PlanType))
+		// 与 Claude 一致，Header 只采集额度，套餐由异步批量身份校验提供。
+		observations = buildQuotaHistoryObservations("codex", authIndex, decoded.mainQuotaOutput(), input.ObservedAt, nil)
 	}
 	// 只有 cache 或 history 至少一个消费者可处理时才创建异步快照。
 	if !cacheOK && len(observations) == 0 {
@@ -131,7 +131,7 @@ func codexQuotaSnapshotHeaders(headers http.Header) http.Header {
 }
 
 func isCodexQuotaHeaderKey(key string) bool {
-	if key == "X-Codex-Plan-Type" || key == "X-Codex-Active-Limit" || key == "X-Codex-Limit-Reached" {
+	if key == "X-Codex-Active-Limit" || key == "X-Codex-Limit-Reached" {
 		return true
 	}
 	if !strings.HasPrefix(key, codexHeaderPrefix) {

@@ -46,9 +46,8 @@ func TestParseCodexHeaderQuotaParsesPrimarySecondaryAndAdditionalWindows(t *test
 	if rows[0].Key != "rate_limit.primary_window" || rows[0].Window == nil || rows[0].Window.Seconds == nil || *rows[0].Window.Seconds != quotaWindowFiveHourSeconds {
 		t.Fatalf("unexpected primary row: %#v", rows[0])
 	}
-	subscription := NormalizeSubscription(output)
-	if subscription == nil || subscription.Provider != "codex" || subscription.Plan != "pro-20x" {
-		t.Fatalf("unexpected subscription: %#v", subscription)
+	if subscription := NormalizeSubscription(output); subscription != nil {
+		t.Fatalf("quota headers must not supply a subscription: %#v", subscription)
 	}
 	if rows[0].UsedPercent == nil || *rows[0].UsedPercent != 4 || rows[0].ResetAfterSeconds == nil || *rows[0].ResetAfterSeconds != 7404 {
 		t.Fatalf("unexpected primary usage fields: %#v", rows[0])
@@ -128,6 +127,9 @@ func TestBuildCodexUsageHeaderSnapshotCreatesImmutableCacheAndHistoryProjections
 		t.Fatalf("expected one main quota observation, got %+v", snapshot.MainQuotaObservations)
 	}
 	observation := snapshot.MainQuotaObservations[0]
+	if observation.SubscriptionPlan != "" || NormalizeSubscription(snapshot.CacheOutput) != nil {
+		t.Fatal("a Codex header plan reached the history or cache snapshot")
+	}
 	if observation.AuthIndex != "codex-auth" || observation.WindowRole != "primary" || observation.WindowSeconds != 18_000 || observation.RemainingPercent != 96 || !observation.FirstObservedAt.Equal(observedAt) {
 		t.Fatalf("unexpected main quota observation: %+v", observation)
 	}
