@@ -226,13 +226,11 @@ func mergePendingUsageHeaderCacheSnapshot(existing *UsageHeaderSnapshot, candida
 
 	// 整体身份、ObservedAt 和 history observation 仍取最新 Header；cache 组件在下方独立选择。
 	baseSnapshot := existing
-	baseUsage := existingUsage
 	if usageHeaderSnapshotIsNewer(candidate, existing) {
 		baseSnapshot = candidate
-		baseUsage = candidateUsage
 	}
 	mergedSnapshot := *baseSnapshot
-	mergedUsage := *baseUsage
+	var mergedUsage CodexUsagePayload
 
 	existingMainObservedAt := pendingUsageHeaderMainObservedAt(existing, existingUsage)
 	candidateMainObservedAt := pendingUsageHeaderMainObservedAt(candidate, candidateUsage)
@@ -246,7 +244,6 @@ func mergePendingUsageHeaderCacheSnapshot(existing *UsageHeaderSnapshot, candida
 		mergedUsage.RateLimit = existingUsage.RateLimit
 		mergedSnapshot.pendingMainObservedAt = existingMainObservedAt
 	default:
-		mergedUsage.RateLimit = nil
 		mergedSnapshot.pendingMainObservedAt = time.Time{}
 	}
 
@@ -480,28 +477,6 @@ func usageHeaderObservedAtBefore(candidate time.Time, existing time.Time) bool {
 		return false
 	}
 	return candidate.Before(existing)
-}
-
-// mergePendingUsageHeaderSnapshots 保留值批次测试入口；生产路径始终使用共享指针版本。
-func mergePendingUsageHeaderSnapshots(pending map[string]UsageHeaderSnapshot, snapshots []UsageHeaderSnapshot) {
-	// 测试兼容层把本地值地址交给生产合并逻辑，不进行 Header 或嵌套对象深拷贝。
-	pointerPending := make(map[string]*UsageHeaderSnapshot, len(pending))
-	for key, snapshot := range pending {
-		cloned := snapshot
-		pointerPending[key] = &cloned
-	}
-	pointers := make([]*UsageHeaderSnapshot, 0, len(snapshots))
-	for index := range snapshots {
-		pointers = append(pointers, &snapshots[index])
-	}
-	mergePendingUsageHeaderSnapshotPointers(pointerPending, pointers)
-	// 将测试可观察结果写回值 map；生产 Service 不调用该兼容层。
-	clear(pending)
-	for key, snapshot := range pointerPending {
-		if snapshot != nil {
-			pending[key] = *snapshot
-		}
-	}
 }
 
 func usageHeaderSnapshotIsNewer(candidate *UsageHeaderSnapshot, existing *UsageHeaderSnapshot) bool {

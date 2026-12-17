@@ -18,12 +18,8 @@ var quotaHistoryExtractors = map[string]QuotaHistoryExtractor{
 	"zcode":       extractZCodeQuotaHistoryObservations,
 }
 
-// BuildQuotaHistoryObservations 按权威 provider 身份分发到对应渠道提取器，并过滤任何不匹配的观测。
-func BuildQuotaHistoryObservations(provider string, authIndex string, output ProviderOutput, observedAt time.Time) []repositorydto.CodexMainQuotaObservation {
-	return buildQuotaHistoryObservations(provider, authIndex, output, observedAt, NormalizeSubscription(output))
-}
-
-func buildQuotaHistoryObservations(provider string, authIndex string, output ProviderOutput, observedAt time.Time, subscription *SubscriptionInfo) []repositorydto.CodexMainQuotaObservation {
+// BuildQuotaHistoryObservations 按凭证渠道提取额度历史。主动刷新传入同次响应的套餐，Header 传 nil。
+func BuildQuotaHistoryObservations(provider, authIndex string, output ProviderOutput, observedAt time.Time, subscription *SubscriptionInfo) []repositorydto.CodexMainQuotaObservation {
 	provider = normalizeIdentityType(provider)
 	authIndex = strings.TrimSpace(authIndex)
 	if provider == "" || authIndex == "" || observedAt.IsZero() {
@@ -37,7 +33,6 @@ func buildQuotaHistoryObservations(provider string, authIndex string, output Pro
 	if len(observations) == 0 {
 		return nil
 	}
-	// 主动刷新复用同次响应的套餐。Header 只在异步身份校验时读取本地套餐。
 	var plan string
 	if subscription != nil && subscription.Provider == provider {
 		switch provider {

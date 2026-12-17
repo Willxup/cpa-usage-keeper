@@ -372,7 +372,7 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 		observedAt = time.Now()
 	}
 	provider := normalizeIdentityType(identity.Type)
-	observations := buildQuotaHistoryObservations(provider, authIndex, providerOutput, observedAt, subscription)
+	observations := BuildQuotaHistoryObservations(provider, authIndex, providerOutput, observedAt, subscription)
 	switch request.Source {
 	case RefreshSourceManual, RefreshSourceScheduled, RefreshSourceInspection:
 		if subscription != nil && (subscription.Plan != subscriptionField(identity.SubscriptionPlan) ||

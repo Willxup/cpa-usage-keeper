@@ -54,10 +54,6 @@ type UsageHeaderSnapshotAppender interface {
 	TryAppendUsageHeaderSnapshots([]*UsageHeaderSnapshot) bool
 }
 
-type usageHeaderSnapshotProcessor interface {
-	TryBuildUsageHeaderSnapshot(UsageHeaderSnapshotInput) (*UsageHeaderSnapshot, bool)
-}
-
 func BuildUsageHeaderSnapshot(input UsageHeaderSnapshotInput) (*UsageHeaderSnapshot, bool) {
 	input.AuthType = strings.ToLower(strings.TrimSpace(input.AuthType))
 	input.AuthIndex = strings.TrimSpace(input.AuthIndex)
@@ -68,21 +64,14 @@ func BuildUsageHeaderSnapshot(input UsageHeaderSnapshotInput) (*UsageHeaderSnaps
 	// 协议仅由已归一化的身份字段决定；未知 provider 不推测 Header 命名空间。
 	switch input.Provider {
 	case "codex":
-		return codexUsageHeaderSnapshotProcessor{}.TryBuildUsageHeaderSnapshot(input)
+		return buildCodexUsageHeaderSnapshot(input)
 	case "claude":
-		return claudeUsageHeaderSnapshotProcessor{}.TryBuildUsageHeaderSnapshot(input)
+		return buildClaudeUsageHeaderSnapshot(input)
 	}
 	return nil, false
 }
 
-type codexUsageHeaderSnapshotProcessor struct{}
-
-func (codexUsageHeaderSnapshotProcessor) TryBuildUsageHeaderSnapshot(input UsageHeaderSnapshotInput) (*UsageHeaderSnapshot, bool) {
-	authType := strings.ToLower(strings.TrimSpace(input.AuthType))
-	authIndex := strings.TrimSpace(input.AuthIndex)
-	if authType != "oauth" || authIndex == "" || len(input.Headers) == 0 {
-		return nil, false
-	}
+func buildCodexUsageHeaderSnapshot(input UsageHeaderSnapshotInput) (*UsageHeaderSnapshot, bool) {
 	// Header 只在构造阶段过滤和数值解析一次，同时生成 cache 与 history 两个独立投影。
 	decoded, ok := decodeCodexHeaderQuota(input.Headers)
 	if !ok {
@@ -93,16 +82,16 @@ func (codexUsageHeaderSnapshotProcessor) TryBuildUsageHeaderSnapshot(input Usage
 	var observations []repositorydto.CodexMainQuotaObservation
 	if decoded.mainQuotaHistoryAllowed() {
 		// 与 Claude 一致，Header 只采集额度，套餐由异步批量身份校验提供。
-		observations = buildQuotaHistoryObservations("codex", authIndex, decoded.mainQuotaOutput(), input.ObservedAt, nil)
+		observations = BuildQuotaHistoryObservations("codex", input.AuthIndex, decoded.mainQuotaOutput(), input.ObservedAt, nil)
 	}
 	// 只有 cache 或 history 至少一个消费者可处理时才创建异步快照。
 	if !cacheOK && len(observations) == 0 {
 		return nil, false
 	}
 	return &UsageHeaderSnapshot{
-		AuthType:              authType,
-		AuthIndex:             authIndex,
-		Provider:              strings.TrimSpace(input.Provider),
+		AuthType:              input.AuthType,
+		AuthIndex:             input.AuthIndex,
+		Provider:              input.Provider,
 		ObservedAt:            input.ObservedAt,
 		CacheOutput:           cacheOutput,
 		MainQuotaObservations: observations,

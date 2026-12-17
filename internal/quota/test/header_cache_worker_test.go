@@ -560,7 +560,7 @@ func TestUsageHeaderLimitReachedUpdatesCacheOnlyWhenPresent(t *testing.T) {
 
 func TestUsageHeaderPendingPreservesLatestExplicitLimitReached(t *testing.T) {
 	base := time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC)
-	pending := make(map[string]UsageHeaderSnapshot)
+	pending := make(map[string]*UsageHeaderSnapshot)
 	// 缺字段的新 Header 不应吞掉明确值；乱序到达时按字段自己的观察时间选择。
 	for _, step := range []struct {
 		seconds int
@@ -577,7 +577,7 @@ func TestUsageHeaderPendingPreservesLatestExplicitLimitReached(t *testing.T) {
 			headers.Set("X-Codex-Limit-Reached", step.value)
 		}
 		snapshot := codexUsageHeaderSnapshotWithHeaders("codex-auth", base.Add(time.Duration(step.seconds)*time.Second), headers)
-		mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{snapshot})
+		mergePendingUsageHeaderSnapshotPointers(pending, []*UsageHeaderSnapshot{&snapshot})
 		rows := NormalizeQuotaRows(pending["codex-auth"].CacheOutput)
 		if len(rows) != 1 || rows[0].LimitReached == nil || *rows[0].LimitReached != step.want {
 			t.Fatalf("after %ds Header: expected limitReached=%v, got %+v", step.seconds, step.want, rows)
@@ -591,12 +591,12 @@ func TestUsageHeaderPendingDoesNotOverrideNewerManualLimitReached(t *testing.T) 
 	service := NewServiceWithRegistry(db, NewProviderRegistry(nil))
 	defer service.StopRefreshTasks()
 	base := time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC)
-	pending := make(map[string]UsageHeaderSnapshot)
+	pending := make(map[string]*UsageHeaderSnapshot)
 	headers := codexUsageHeader("100")
 	headers.Set("X-Codex-Limit-Reached", "true")
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{
+	mergePendingUsageHeaderSnapshotPointers(pending, usageHeaderSnapshotPointers(
 		codexUsageHeaderSnapshotWithHeaders("codex-auth", base.Add(10*time.Second), headers),
-	})
+	))
 	// Header 尚未 flush 时，主动刷新已用更新的 false 替换缓存。
 	refreshTasks(service)["codex-auth"] = &RefreshTaskRecord{
 		AuthIndex: "codex-auth", Type: "codex", Status: RefreshTaskStatusCompleted,
@@ -605,10 +605,10 @@ func TestUsageHeaderPendingDoesNotOverrideNewerManualLimitReached(t *testing.T) 
 			Key: "rate_limit.primary_window", UsedPercent: floatPtr(5), LimitReached: boolPtr(false),
 		}}},
 	}
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{
+	mergePendingUsageHeaderSnapshotPointers(pending, usageHeaderSnapshotPointers(
 		codexUsageHeaderSnapshot("codex-auth", base.Add(30*time.Second), "17"),
-	})
-	if !applyUsageHeaderSnapshot(service, context.Background(), pending["codex-auth"]) {
+	))
+	if !applyUsageHeaderSnapshot(service, context.Background(), *pending["codex-auth"]) {
 		t.Fatal("expected newer Header progress to update cache")
 	}
 	task, err := service.GetRefreshTaskByAuthIndex(context.Background(), "codex-auth")
@@ -1221,18 +1221,18 @@ func TestTryAppendUsageHeaderSnapshotsKeepsLatestPendingSnapshotPerAuthIndex(t *
 
 func TestUsageHeaderPendingKeepsNewestOneThousandIdentities(t *testing.T) {
 	// 一分钟内身份种类异常增长时内存必须有硬上限，并按真实观察时间保留最新身份。
-	pending := make(map[string]UsageHeaderSnapshot)
-	firstBatch := make([]UsageHeaderSnapshot, 0, 1000)
+	pending := make(map[string]*UsageHeaderSnapshot)
+	firstBatch := make([]*UsageHeaderSnapshot, 0, 1000)
 	baseTime := time.Date(2026, 6, 22, 11, 0, 0, 0, time.Local)
 	for index := 0; index < 1000; index++ {
-		firstBatch = append(firstBatch, UsageHeaderSnapshot{
+		firstBatch = append(firstBatch, &UsageHeaderSnapshot{
 			AuthType: "oauth", AuthIndex: fmt.Sprintf("bounded-auth-%04d", index), Provider: "codex", ObservedAt: baseTime.Add(time.Duration(index) * time.Second),
 		})
 	}
-	mergePendingUsageHeaderSnapshots(pending, firstBatch)
+	mergePendingUsageHeaderSnapshotPointers(pending, firstBatch)
 	newerExisting := UsageHeaderSnapshot{AuthType: "oauth", AuthIndex: "bounded-auth-0000", Provider: "codex", ObservedAt: baseTime.Add(1000 * time.Second)}
 	overflow := UsageHeaderSnapshot{AuthType: "oauth", AuthIndex: "bounded-auth-overflow", Provider: "codex", ObservedAt: baseTime.Add(1001 * time.Second)}
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{newerExisting, overflow})
+	mergePendingUsageHeaderSnapshotPointers(pending, []*UsageHeaderSnapshot{&newerExisting, &overflow})
 
 	if len(pending) != 1000 {
 		t.Fatalf("expected pending identity cap 1000, got %d", len(pending))
@@ -1249,7 +1249,7 @@ func TestUsageHeaderPendingKeepsNewestOneThousandIdentities(t *testing.T) {
 
 	// 迟到但观察时间更旧的新身份不能反向挤掉已经保留的更新数据。
 	stale := UsageHeaderSnapshot{AuthType: "oauth", AuthIndex: "bounded-auth-stale", Provider: "codex", ObservedAt: baseTime.Add(-time.Second)}
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{stale})
+	mergePendingUsageHeaderSnapshotPointers(pending, []*UsageHeaderSnapshot{&stale})
 	if _, ok := pending["bounded-auth-stale"]; ok {
 		t.Fatal("expected an out-of-order stale identity not to evict newer pending data")
 	}
