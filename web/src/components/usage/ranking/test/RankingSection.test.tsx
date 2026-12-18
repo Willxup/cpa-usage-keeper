@@ -583,6 +583,33 @@ describe('admin ranking', () => {
     expect(document.activeElement).toBe(model);
   });
 
+  it('dismisses a hovered trend with Escape before closing model details, even without chart focus', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(insightsSample('day'))) : respond(input, init));
+    await render();
+    const escape = () => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    const dismissHover = async () => {
+      const plot = host.querySelector<HTMLElement>('[tabindex="0"][role="group"]')!;
+      vi.spyOn(plot, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 200));
+      await act(async () => { plot.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: 100 })); });
+      expect(plot.querySelector('[role="status"]')).not.toBeNull();
+      await escape();
+      expect(plot.querySelector('[role="status"]')).toBeNull();
+    };
+    await dismissHover();
+    const model = host.querySelector<HTMLButtonElement>('[data-series="alpha"]')!;
+    await act(async () => model.click());
+    const back = host.querySelector('[aria-label="Back to insights"]');
+    expect(document.activeElement).toBe(back);
+    await dismissHover();
+    expect(document.activeElement).toBe(back);
+    await escape();
+    expect(document.activeElement).toBe(model);
+  });
+
   it('keeps all seven metrics local to model details and starts each visit on the outer board', async () => {
     const respond = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')

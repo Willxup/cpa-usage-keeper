@@ -1,5 +1,6 @@
-import { useId, useMemo, useState, type MouseEvent } from 'react';
+import { useCallback, useId, useMemo, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useTooltipDismiss } from '@/components/ui/PortalTooltip';
 import { additive, formatInsight, inclusiveEnd, valueOf, type Insights, type Metric, type Series } from './insights';
 import styles from './RankingInsights.module.scss';
 
@@ -43,6 +44,13 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
   const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
   const [index, setIndex] = useState<number>();
   const [hover, setHover] = useState<string>();
+  const inspecting = index !== undefined;
+  const dismiss = useCallback(() => {
+    if (!inspecting) return false;
+    setIndex(undefined);
+    return true;
+  }, [inspecting]);
+  useTooltipDismiss({ open: inspecting, dismiss });
   const id = useId();
   const count = data.starts.length, week = data.granularity === 'week';
   const stacked = additive(metric), bars = metric === 'usage' || metric === 'requests';
@@ -86,7 +94,6 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
       onFocus={() => setIndex(current => current ?? 0)} onBlur={() => setIndex(undefined)}
       onPointerLeave={e => { if (e.pointerType !== 'touch') setIndex(undefined); }}
       onKeyDown={e => {
-        if (e.key === 'Escape' && index !== undefined) { e.stopPropagation(); setIndex(undefined); }
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           e.preventDefault(); e.stopPropagation();
           setIndex(Math.max(0, Math.min(count - 1, (index ?? 0) + (e.key === 'ArrowRight' ? 1 : -1))));
@@ -121,7 +128,7 @@ export function InsightTrend({ data, rows, metric, focus, highlight, onOpen }: P
           </g>;
         })}
       </svg>}
-      {index !== undefined && <>
+      {inspecting && <>
         <i className={styles.probe} style={{ left: `${x(index)}%` }} />
         <div className={styles.tip} role="status" style={index > count / 2 ? { left: 0 } : { right: 0 }}>
           <b>{heading(index)}{!data.final[index] && ` · ${t(index === count - 1 ? 'partial' : 'revisable')}`}</b>
