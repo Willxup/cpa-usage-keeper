@@ -899,7 +899,7 @@ export interface UsageQuotaRefreshRejectedAuthIndex {
 }
 
 export interface UsageQuotaRefreshResponse {
-  tasks: UsageQuotaRefreshTaskRef[]
+  tasks: UsageQuotaRefreshTaskRef[] | null
   rejected: UsageQuotaRefreshRejectedAuthIndex[]
   accepted: number
   skipped: number
