@@ -26,7 +26,7 @@ const boardAccentClasses: Record<Board, string> = {
   ttft: styles.lensTtft,
 };
 
-function BoardLensIcon({ board }: { board: Board }): JSX.Element {
+export function BoardLensIcon({ board }: { board: Board }): JSX.Element {
   switch (board) {
     case 'usage':
       return (
@@ -72,10 +72,11 @@ function BoardLensIcon({ board }: { board: Board }): JSX.Element {
 /**
  * 同步测量激活按钮的像素位置与宽度驱动滑块胶囊；在 offsetWidth === 0 的测试 DOM 中自动降级为纯 CSS 激活样式。
  */
-function useSlidingGlider<T extends string>(
+export function useSlidingGlider<T extends string>(
   activeValue: T,
   optionsSignature: string,
   scrollActiveIntoView = false,
+  onMeasure?: (track: HTMLDivElement) => void,
 ) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const gliderRef = useRef<HTMLSpanElement | null>(null);
@@ -117,7 +118,9 @@ function useSlidingGlider<T extends string>(
       }
 
       // 窄屏横向溢出时仅滚动轨道自身的 scrollLeft，避免 scrollIntoView 牵动页面纵向跳动。
-      if (allowScroll && scrollActiveIntoView && track.scrollWidth > track.clientWidth + 1) {
+      onMeasure?.(track);
+      const clipped = x < track.scrollLeft || x + width > track.scrollLeft + track.clientWidth;
+      if ((allowScroll || clipped) && scrollActiveIntoView && track.scrollWidth > track.clientWidth + 1) {
         const targetLeft = x - (track.clientWidth - width) / 2;
         const clampedLeft = Math.max(0, Math.min(targetLeft, track.scrollWidth - track.clientWidth));
         const prefersReduced = typeof window !== 'undefined'
@@ -151,7 +154,7 @@ function useSlidingGlider<T extends string>(
       if (observer) observer.disconnect();
       else window.removeEventListener('resize', handleResize);
     };
-  }, [activeValue, optionsSignature, scrollActiveIntoView]);
+  }, [activeValue, optionsSignature, scrollActiveIntoView, onMeasure]);
 
   return { trackRef, gliderRef };
 }

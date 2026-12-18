@@ -1,4 +1,7 @@
+import { insightsEn, insightsTw, insightsZh } from './rankingInsights';
+
 export const rankingEn = {
+  insights: insightsEn,
   participation_title: 'Participation', participation_help_label: 'About participation',
   participation_help: 'Display name and avatar are synced from GitHub upon authorization (with an optional fallback avatar). Only model names, token usage, request counts and average latency are reported by UTC day; API keys, request URLs and conversation content are not included.',
   unregistered: 'Not joined', pending_oauth: 'Pending authorization', active: 'Participating', disabled: 'Restricted',
@@ -26,6 +29,7 @@ export const rankingEn = {
   empty_title: 'No leaderboard entries', not_ready_title: 'Leaderboard cache is being generated. Refresh later.', load_failed: 'Could not load ranking data.', action_failed: 'The ranking action failed. Try again.',
 };
 export const rankingZh: typeof rankingEn = {
+  insights: insightsZh,
   participation_title: '本机参榜', participation_help_label: '参榜上报说明', participation_help: '参榜昵称与头像默认由 GitHub 授权自动同步（可选设置备用头像）；仅按 UTC 自然日汇总上报模型名称、Token 用量、请求数与平均延迟，不包含 API Key、请求地址或对话内容。',
   unregistered: '未加入', pending_oauth: '待授权', active: '已参榜', disabled: '已受限', join_action: '加入排行榜', waiting: '等待 GitHub 授权', reopen: '打开授权页',
   sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '加入排行榜',
@@ -49,6 +53,7 @@ export const rankingZh: typeof rankingEn = {
   empty_title: '暂无上榜数据', not_ready_title: '榜单缓存生成中，请稍后刷新', load_failed: '排行榜数据加载失败', action_failed: '参榜操作失败，请重试',
 };
 export const rankingTw: typeof rankingEn = {
+  insights: insightsTw,
   participation_title: '本機參榜', participation_help_label: '參榜上報說明', participation_help: '參榜暱稱與頭像預設由 GitHub 授權自動同步（可選設定備用頭像）；僅按 UTC 自然日彙總上報模型名稱、Token 用量、請求數與平均延遲，不包含 API Key、請求網址或對話內容。',
   unregistered: '未加入', pending_oauth: '待授權', active: '已參榜', disabled: '已受限', join_action: '加入排行榜', waiting: '等待 GitHub 授權', reopen: '開啟授權頁',
   sync_now: '立即同步', leave: '退出', last_sync: '最近同步', join_modal_title: '加入排行榜',

@@ -6,9 +6,15 @@ The following SVG additions are vendored from [Lobe Icons](https://github.com/lo
 
 | Local asset | Upstream path | Avatar background / foreground / scale |
 | --- | --- | --- |
+| `cohere.svg` | `packages/static-svg/icons/cohere.svg` | `#39594D` / white / `0.6` |
 | `deepseek.svg` | `packages/static-svg/icons/deepseek.svg` | `#4D6BFE` / white / `0.75` |
+| `hunyuan.svg` | `packages/static-svg/icons/hunyuan.svg` | `#0053E0` / white / `0.75` |
+| `minimax.svg` | `packages/static-svg/icons/minimax.svg` | `#E2167E` → `#FE603C` / white / `0.75` |
+| `mistral.svg` | `packages/static-svg/icons/mistral.svg` | `#FA520F` / white / `0.75` |
 | `muse.svg` | `packages/static-svg/icons/muse.svg` | white / `#0082FB` / `0.75` |
 | `qwen.svg` | `packages/static-svg/icons/qwen.svg` | `#082DFF` / white / `0.6` |
+| `stepfun.svg` | `src/Stepfun/components/Inner.tsx` | white / black / `0.65` |
+| `xiaomimimo.svg` | `packages/static-svg/icons/xiaomimimo.svg` | black / white / `0.7` |
 | `zai.svg` | `packages/static-svg/icons/zai.svg` | black / white / `0.6` |
 | `workbuddy.svg` | `packages/static-svg/icons/workbuddy.svg` | WorkBuddy radial gradient / white / `1` |
 | `qoder-color.svg` | `packages/static-svg/icons/qoder-color.svg` | black / white and green / `0.7` |
@@ -16,11 +22,11 @@ The following SVG additions are vendored from [Lobe Icons](https://github.com/lo
 | `doubao-color.svg` | `packages/static-svg/icons/doubao-color.svg` | white / multicolor / `0.75` |
 | `opencode.svg` | `packages/static-svg/icons/opencode.svg` | black / white / `0.75` |
 
-Avatar values follow each upstream `src/<brand>/style.ts` and `components/Avatar.tsx`. `ProviderBrandIcon.module.scss` applies the shared circular container, background, scale, and white foreground inversion. External SVG images cannot inherit the surrounding text color, so `muse.svg` uses `#0082FB` in place of `currentColor`.
-The Qoder avatar uses `#fff` in place of `currentColor`, keeping its green accent unchanged.
+Avatar values and variants follow each brand’s upstream `src/<brand>/style.ts` and `components/Avatar.tsx`. `ProviderBrandIcon.module.scss` applies the shared circular container, background, scale, and white foreground inversion. External SVG images cannot inherit the surrounding text color, so `muse.svg` uses `#0082FB` in place of `currentColor`.
+The Qoder avatar uses `#fff` in place of `currentColor`, keeping its green accent unchanged. StepFun uses the avatar’s inner glyph serialized as a standalone SVG, not the already-framed monochrome icon.
 
 Muse is the Meta Muse model family, distinct from the existing generic Meta icon. GLM model entries and ZCode credentials use the Z.ai brand icon.
-Doubao Work uses the Doubao avatar.
+Doubao models and Doubao Work share `doubao-color.svg`.
 OpenCode Zen Free uses the OpenCode avatar. Reusing artwork does not alias credential types or filters.
 
 ## Session clients

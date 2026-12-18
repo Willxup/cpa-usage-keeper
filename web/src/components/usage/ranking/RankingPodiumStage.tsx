@@ -298,7 +298,7 @@ export function RankingPodiumStage({
 
           return (
             <article
-              key={entry.client_id}
+              key={slot}
               className={`${styles.podiumCard} ${slotClass} ${toneClass}`.trim()}
               style={{
                 '--podium-step': stageOrder,
@@ -308,7 +308,7 @@ export function RankingPodiumStage({
               data-ranking-podium-rank={actualRank}
             >
               <header className={styles.podiumHeader}>
-                <div className={styles.podiumIdentitySide}>
+                <div key={entry.client_id} className={styles.podiumIdentitySide}>
                   <div className={styles.podiumAvatarStage}>
                     <div className={styles.podiumAvatarOrbit}>
                       <div className={styles.podiumAvatarInner}>
@@ -352,7 +352,7 @@ export function RankingPodiumStage({
 
               <div className={styles.podiumHeroZone}>
                 <div className={styles.podiumHeroRow}>
-                  <span className={`${styles.podiumValue} ${sizeClass}`.trim()}>
+                  <span key={rawText} className={`${styles.podiumValue} ${sizeClass}`.trim()}>
                     {rawText}
                   </span>
                   {board === 'ttft' && (

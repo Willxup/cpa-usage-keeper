@@ -4,14 +4,18 @@ import claudeIcon from '@/assets/icons/claude.svg'
 import clineIcon from '@/assets/icons/cline.svg'
 import codeBuddyIcon from '@/assets/icons/codebuddy.svg'
 import codexIcon from '@/assets/icons/codex.svg'
+import cohereIcon from '@/assets/icons/cohere.svg'
 import deepseekIcon from '@/assets/icons/deepseek.svg'
 import devinIcon from '@/assets/icons/devin.svg'
 import doubaoIcon from '@/assets/icons/doubao-color.svg'
 import geminiIcon from '@/assets/icons/gemini.svg'
 import githubCopilotIcon from '@/assets/icons/githubcopilot.svg'
 import grokIcon from '@/assets/icons/grok.svg'
+import hunyuanIcon from '@/assets/icons/hunyuan.svg'
 import kimiIcon from '@/assets/icons/kimi.svg'
 import metaIcon from '@/assets/icons/meta.svg'
+import minimaxIcon from '@/assets/icons/minimax.svg'
+import mistralIcon from '@/assets/icons/mistral.svg'
 import museIcon from '@/assets/icons/muse.svg'
 import openCodeIcon from '@/assets/icons/opencode.svg'
 import openaiIcon from '@/assets/icons/openai.svg'
@@ -19,9 +23,11 @@ import piIcon from '@/assets/icons/pi.svg'
 import qoderIcon from '@/assets/icons/qoder-color.svg'
 import qwenIcon from '@/assets/icons/qwen.svg'
 import rooCodeIcon from '@/assets/icons/roocode.svg'
+import stepfunIcon from '@/assets/icons/stepfun.svg'
 import traeIcon from '@/assets/icons/trae-color.svg'
 import vertexIcon from '@/assets/icons/vertex.svg'
 import workbuddyIcon from '@/assets/icons/workbuddy.svg'
+import xiaomiMiMoIcon from '@/assets/icons/xiaomimimo.svg'
 import zaiIcon from '@/assets/icons/zai.svg'
 import styles from './ProviderBrandIcon.module.scss'
 
@@ -32,13 +38,18 @@ export const PROVIDER_BRAND_ICON_KEYS = [
   'cline',
   'codebuddy',
   'codex',
+  'cohere',
   'deepseek',
   'devin',
+  'doubao',
   'doubaowork',
   'gemini',
   'githubcopilot',
+  'hunyuan',
   'kimi',
   'meta',
+  'minimax',
+  'mistral',
   'muse',
   'opencode',
   'opencode-zen-free',
@@ -47,10 +58,12 @@ export const PROVIDER_BRAND_ICON_KEYS = [
   'qoder',
   'qwen',
   'roocode',
+  'stepfun',
   'trae',
   'vertex',
   'workbuddy',
   'xai',
+  'xiaomimimo',
   'zai',
 ] as const
 
@@ -71,18 +84,23 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   cline: 'cline',
   codebuddy: 'codebuddy',
   codex: 'codex',
+  cohere: 'cohere',
   deepseek: 'deepseek',
   devin: 'devin',
+  doubao: 'doubao',
   doubaowork: 'doubaowork',
   gemini: 'gemini',
   'gemini-cli': 'gemini',
   'gemini-interactions': 'gemini',
   githubcopilot: 'githubcopilot',
+  hunyuan: 'hunyuan',
   kimi: 'kimi',
   'kimi-ai': 'kimi',
   'kimi.ai': 'kimi',
   'kimi.com': 'kimi',
   meta: 'meta',
+  minimax: 'minimax',
+  mistral: 'mistral',
   muse: 'muse',
   opencode: 'opencode',
   'opencode-zen-free': 'opencode-zen-free',
@@ -91,10 +109,13 @@ const providerBrandIconKeyByType: Readonly<Record<string, ProviderBrandIconKey>>
   qoder: 'qoder',
   qwen: 'qwen',
   roocode: 'roocode',
+  stepfun: 'stepfun',
   trae: 'trae',
   vertex: 'vertex',
   workbuddy: 'workbuddy',
   xai: 'xai',
+  xiaomimimo: 'xiaomimimo',
+  mimo: 'xiaomimimo',
   zai: 'zai',
   zcode: 'zai',
   'z.ai': 'zai',
@@ -112,13 +133,18 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   cline: clineIcon,
   codebuddy: codeBuddyIcon,
   codex: codexIcon,
+  cohere: cohereIcon,
   deepseek: deepseekIcon,
   devin: devinIcon,
+  doubao: doubaoIcon,
   doubaowork: doubaoIcon,
   gemini: geminiIcon,
   githubcopilot: githubCopilotIcon,
+  hunyuan: hunyuanIcon,
   kimi: kimiIcon,
   meta: metaIcon,
+  minimax: minimaxIcon,
+  mistral: mistralIcon,
   muse: museIcon,
   opencode: openCodeIcon,
   'opencode-zen-free': openCodeIcon,
@@ -127,10 +153,12 @@ const providerBrandIconUrlByKey: Readonly<Record<ProviderBrandIconKey, string>> 
   qoder: qoderIcon,
   qwen: qwenIcon,
   roocode: rooCodeIcon,
+  stepfun: stepfunIcon,
   trae: traeIcon,
   vertex: vertexIcon,
   workbuddy: workbuddyIcon,
   xai: grokIcon,
+  xiaomimimo: xiaomiMiMoIcon,
   zai: zaiIcon,
 }
 

@@ -1,17 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ProviderBrandIcon, providerBrandIconKey } from '../ProviderBrandIcon'
+import { PROVIDER_BRAND_ICON_KEYS, ProviderBrandIcon, providerBrandIconKey } from '../ProviderBrandIcon'
 
 describe('ProviderBrandIcon', () => {
-  it.each([
-    'antigravity', 'claude', 'codex', 'codebuddy', 'deepseek', 'devin', 'gemini', 'kimi', 'meta', 'muse', 'openai', 'qwen', 'vertex', 'xai', 'zai',
-    'workbuddy',
-    'qoder',
-    'trae',
-    'doubaowork',
-    'opencode',
-    'opencode-zen-free',
-  ])(
+  it.each(PROVIDER_BRAND_ICON_KEYS)(
     'renders the shared avatar for %s', (providerType) => {
       expect(providerBrandIconKey(providerType)).toBe(providerType)
       const html = renderToStaticMarkup(<ProviderBrandIcon providerType={providerType} size={30} />)

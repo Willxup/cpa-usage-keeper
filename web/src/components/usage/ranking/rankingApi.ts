@@ -1,5 +1,7 @@
 import { ApiError, apiFetch, apiPath } from '@/lib/api';
 
+import { parseInsights, type Granularity } from './insights';
+
 export const boards = ['usage', 'cost', 'cache', 'success', 'ttft'] as const;
 export const periods = ['today', 'yesterday', 'week', 'month'] as const;
 export type Board = typeof boards[number];
@@ -102,6 +104,15 @@ export async function fetchLeaderboard(board: Board, period: Period, signal: Abo
   if (data?.board !== board || data.period !== period || !Array.isArray(data.entries)) throw new Error('Invalid leaderboard snapshot');
   return data;
 }
+function loadInsights(granularity: Granularity) {
+  return async (signal: AbortSignal, refresh: boolean) => {
+    const response = await request(`insights/models?granularity=${granularity}${refresh ? '&refresh=1' : ''}`, { signal });
+    return parseInsights(await response.json(), granularity);
+  };
+}
+export const fetchDailyInsights = loadInsights('day');
+export const fetchWeeklyInsights = loadInsights('week');
+
 export async function fetchCatalog(signal: AbortSignal): Promise<AvatarCatalog> {
   const data = await (await request('avatars/catalog', { signal })).json();
   if (!Array.isArray(data?.avatars)) throw new Error('Invalid avatar catalog');

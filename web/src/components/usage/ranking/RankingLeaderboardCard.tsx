@@ -11,9 +11,14 @@ import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { ApiError } from '@/lib/api';
 import { RANKING_SERVICE_REPOSITORY_URL, RANKING_SERVICE_URL } from '@/utils/constants';
 import { formatRankingCount, formatRankingCurrency, formatRankingDuration, parseRankingCents } from './formatRankingMetrics';
-import { boards, fetchLeaderboard, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
+import { fetchDailyInsights, fetchLeaderboard, fetchWeeklyInsights, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
+import { IconChevronDown } from '@/components/ui/icons';
+import { RankingInsights } from './RankingInsights';
+import { dateRange, inclusiveEnd } from './insights';
+import { ListFooter, RankingOverview, scrollBehavior } from './RankingOverview';
+import layout from './RankingInsights.module.scss';
 import { RankingAvatar } from './RankingAvatar';
-import { RankingBoardLensBar, RankingHeaderControls } from './RankingBoardControls';
+import { RankingHeaderControls } from './RankingBoardControls';
 import { RankingClientBadges, type RankingTooltipController } from './RankingClientBadges';
 import { buildTtftScale, RankingPodiumStage, RankingTtftRuler } from './RankingPodiumStage';
 import { useRankingResource, type CatalogResource } from './useRankingResource';
@@ -58,8 +63,7 @@ function computeMetricRatios(board: Board, entries: ReadonlyArray<Entry>): numbe
   });
 }
 
-function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Props, 'catalog' | 'highlightClientId'> & { data: Leaderboard; loading: boolean }) {
-  const { t } = useTranslation();
+function useRankingTooltips(data?: Leaderboard) {
   const tooltipId = useId();
   const {
     tooltip,
@@ -177,21 +181,21 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
     dismiss: dismissTip,
   }), [tooltipId, effectiveActiveKey, syncActiveTipKey, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismissTip]);
 
-  const ratios = useMemo(() => computeMetricRatios(data.board, data.entries), [data.board, data.entries]);
-  const ttftScale = useMemo(
-    () => (data.board === 'ttft' ? buildTtftScale(data.entries) : undefined),
-    [data.board, data.entries],
-  );
+  return { tooltipController, tooltipId, tooltip };
+}
 
-  const formatPrimaryText = (value: string) => {
-    switch (data.board) {
-      case 'usage': return formatRankingCount(value);
-      case 'cost': return formatRankingCurrency(value);
-      case 'cache': return `${value} %`;
-      case 'success': return `${value} ${t('ranking.points')}`;
-      case 'ttft': return formatRankingDuration(value);
-    }
-  };
+interface ResultProps extends Pick<Props, 'catalog' | 'highlightClientId'> {
+  data: Leaderboard;
+  ratios: number[];
+  ttftScale: ReturnType<typeof buildTtftScale> | undefined;
+  tooltipController: RankingTooltipController;
+  locateButton: ReactNode;
+  formatPrimaryText: (value: string) => string;
+}
+
+function RankingTable({ data, catalog, highlightClientId, ratios, ttftScale, tooltipController, formatPrimaryText, locateButton }: ResultProps) {
+  const { t } = useTranslation();
+  const list = useRef<HTMLTableSectionElement>(null);
 
   const renderRankBadge = (rank: number) => {
     if (rank > 3) return <span className={styles.rankPlain}>{rank}</span>;
@@ -200,18 +204,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
   };
 
   return (
-    <div className={styles.results} data-board={data.board} aria-busy={loading}>
-      <RankingPodiumStage
-        board={data.board}
-        entries={data.entries}
-        ratios={ratios}
-        ttftScale={ttftScale}
-        catalog={catalog}
-        highlightClientId={highlightClientId}
-        tooltip={tooltipController}
-        formatPrimaryText={formatPrimaryText}
-      />
-
+    <>
       <div className={styles.tableWrapper}>
         <table className={styles.table}>
           <thead>
@@ -221,7 +214,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
               <th scope="col">{t(`ranking.metric_${data.board}`)}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={list} tabIndex={0} aria-label={t('ranking.leaderboard_title')}>
             {data.entries.map((entry, idx) => {
               const local = entry.client_id === highlightClientId;
               const ratio = ratios[idx] ?? 0;
@@ -236,7 +229,8 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                 <tr
                   key={entry.client_id}
                   className={`${styles.tableRow} ${rowToneClass} ${local ? styles.local : ''}`.trim()}
-                  style={{ '--row-index': Math.min(idx, 12) } as CSSProperties}
+                  data-local={local}
+                  tabIndex={local ? -1 : undefined}
                 >
                   <td>{renderRankBadge(entry.rank)}</td>
                   <td>
@@ -244,7 +238,7 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
                       <span className={styles.rowAvatarFrame}>
                         <RankingAvatar url={entry.avatar_url} path={catalog.pathFor(entry.avatar_id)} defaultPath={catalog.defaultPath} size={28} />
                       </span>
-                      <span className={styles.participantName}>{entry.display_name}</span>
+                      <span className={styles.participantName} title={entry.display_name}>{entry.display_name}</span>
                       <RankingClientBadges
                         clients={entry.reporting_clients}
                         tooltip={tooltipController}
@@ -280,8 +274,10 @@ function RankingResults({ data, loading, catalog, highlightClientId }: Pick<Prop
           </tbody>
         </table>
       </div>
-      <PortalTooltip id={tooltipId} tooltip={tooltip} />
-    </div>
+      <ListFooter list={list} count={data.entries.length} ranks>
+        {locateButton}
+      </ListFooter>
+    </>
   );
 }
 
@@ -319,14 +315,50 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
   const [period, setPeriod] = useState<Period>('today');
   const load = useCallback((signal: AbortSignal, force: boolean) => fetchLeaderboard(board, period, signal, force), [board, period]);
   const { data, loading, error, refresh } = useRankingResource(load, onAuthRequired);
-  useImperativeHandle(ref, () => ({ refresh }), [refresh]);
+  const [weekRequested, setWeekRequested] = useState(false);
+  const day = useRankingResource(fetchDailyInsights, onAuthRequired);
+  const week = useRankingResource(fetchWeeklyInsights, onAuthRequired, weekRequested);
+  const { refresh: refreshDay } = day, { refresh: refreshWeek } = week;
+  useImperativeHandle(ref, () => ({ refresh: async force => {
+    await Promise.all([refresh(force), refreshDay(force), weekRequested && refreshWeek(force)]);
+  } }), [refresh, refreshDay, refreshWeek, weekRequested]);
+  const leader = useRef<HTMLElement>(null);
+  const insights = useRef<HTMLElement>(null);
   const snapshot = error ? undefined : data;
   const help = t(`ranking.help_${board}`);
-  const interval = snapshot?.board === board && snapshot.period === period
+  const matchesSelection = snapshot?.board === board && snapshot.period === period;
+  const interval = matchesSelection && snapshot.start && snapshot.end
     ? t('ranking.interval', { start: snapshot.start, end: snapshot.end })
     : '';
-  const boardOptions = boards.map((value) => ({ value, label: t(`ranking.board_${value}`) }));
+  const { tooltipController, tooltip, tooltipId } = useRankingTooltips(snapshot);
+  const ratios = useMemo(() => snapshot ? computeMetricRatios(snapshot.board, snapshot.entries) : [], [snapshot]);
+  const ttftScale = useMemo(() => snapshot?.board === 'ttft' ? buildTtftScale(snapshot.entries) : undefined, [snapshot]);
+  const formatPrimaryText = (value: string) => {
+    switch (snapshot?.board ?? board) {
+      case 'usage': return formatRankingCount(value);
+      case 'cost': return formatRankingCurrency(value);
+      case 'cache': return `${value} %`;
+      case 'success': return `${value} ${t('ranking.points')}`;
+      case 'ttft': return formatRankingDuration(value);
+    }
+  };
+  // 切榜时保留旧槽位和读数做过渡，但不能用旧快照标记或定位当前排名。
+  const score = { ratios, ttftScale, catalog, highlightClientId: matchesSelection ? highlightClientId : undefined, formatPrimaryText };
+  const local = matchesSelection && snapshot.entries.find(entry => entry.client_id === highlightClientId);
+  const locate = () => {
+    const row = leader.current?.querySelector<HTMLElement>('[data-local=true]');
+    if (!row) return;
+    const behavior = scrollBehavior();
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'center', behavior });
+    if (behavior === 'smooth') row.animate([{ opacity: .45 }, { opacity: 1 }], { duration: 750 });
+  };
+  const locateButton = local && <button type="button" className={layout.locate} aria-label={t('ranking.insights.locate')} onClick={locate}>
+    {t('ranking.this_instance')} <b>#{local.rank}</b>
+  </button>;
+  const scope = t('ranking.insights.scopeHelp');
   const periodOptions = periods.map((value) => ({ value, label: t(`ranking.${value}`) }));
+  const periodSwitch = <RankingHeaderControls period={period} periodOptions={periodOptions} onPeriodChange={setPeriod} periodAriaLabel={t('ranking.period')} />;
   const unavailable = error instanceof ApiError && error.status === 503 && error.code === 'leaderboard_unavailable';
   const sourceLinks = [
     {
@@ -347,53 +379,61 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
     <Card
       variant="flush"
       className={styles.card}
-      title={t('ranking.leaderboard_title')}
-      titleMeta={
-        <div className={styles.meta}>
-          <QuestionMarkHelp label={t('ranking.leaderboard_help_label')} description={[help, interval].filter(Boolean).join(' ')}>
-            <span>{help}</span>
-            {interval && <><br /><span>{interval}</span></>}
-          </QuestionMarkHelp>
-        </div>
-      }
-      extra={
-        <RankingHeaderControls
-          period={period}
-          periodOptions={periodOptions}
-          onPeriodChange={setPeriod}
-          periodAriaLabel={t('ranking.period')}
-          action={action}
-        />
-      }
+      title={t('ranking.insights.overview')}
+      titleMeta={<div className={styles.meta}>
+        <QuestionMarkHelp label={t('ranking.insights.scope')} description={scope}>{scope}</QuestionMarkHelp>
+        <span className={layout.date}>{t('ranking.insights.overviewPeriod')}
+          {day.data && <span className={layout.updated}> · {t('ranking.insights.updated', { time: new Date(day.data.generated).toISOString().slice(11, 16) })}</span>}
+        </span>
+      </div>}
+      extra={action}
     >
-      <RankingBoardLensBar
-        board={board}
-        boardOptions={boardOptions}
-        onBoardChange={setBoard}
-        boardAriaLabel={t('ranking.board')}
-      />
-      {unavailable ? (
-        <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.not_ready_title')} />
-      ) : error ? (
-        <InlineNotice
-          variant="danger"
-          role="alert"
-          className={styles.cardErrorNotice}
-          action={
-            <Button variant="secondary" size="sm" appearance="action" onClick={() => void refresh(true)}>
-              {t('common.retry')}
-            </Button>
-          }
-        >
-          {t('ranking.load_failed')}
-        </InlineNotice>
-      ) : !snapshot ? (
-        <div className={styles.busy}><LoadingSpinner size={24} /></div>
-      ) : !snapshot.entries.length ? (
-        <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.empty_title')} />
-      ) : (
-        <RankingResults key={`${snapshot.board}/${snapshot.period}`} data={snapshot} loading={loading} catalog={catalog} highlightClientId={highlightClientId} />
-      )}
+      {day.data && day.error && <div className={layout.overviewNotice} role="status">{t('ranking.insights.stale')}</div>}
+      <RankingOverview data={day.data} loading={day.loading} board={board} onChange={setBoard} leader={leader} insights={insights} />
+      <div className={layout.podiumControls}>
+        <button type="button" onClick={() => leader.current?.scrollIntoView({ behavior: scrollBehavior() })}>{t(`ranking.board_${board}`)} <IconChevronDown size={14} /></button>
+        {periodSwitch}
+      </div>
+      <div className={styles.results} data-board={snapshot?.board} aria-busy={loading}>
+        {!!snapshot?.entries.length && <RankingPodiumStage board={snapshot.board} entries={snapshot.entries} tooltip={tooltipController} {...score} />}
+      </div>
+      <div className={layout.pair}>
+        <section ref={leader} className={layout.leader} aria-label={t('ranking.leaderboard_title')}>
+          <div className={layout.head}>
+            <div>
+              <h2>{t('ranking.leaderboard_title')}</h2>
+              <QuestionMarkHelp label={t('ranking.leaderboard_help_label')} description={[help, interval].filter(Boolean).join(' ')}>
+                <span>{help}</span>
+                {interval && <><br /><span>{interval}</span></>}
+              </QuestionMarkHelp>
+              {interval && snapshot && <span className={layout.date}>{dateRange(snapshot.start, inclusiveEnd(snapshot.end))}</span>}
+            </div>
+            {locateButton}
+            {periodSwitch}
+          </div>
+          <div className={styles.results} aria-busy={loading}>
+            {unavailable ? (
+              <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.not_ready_title')} />
+            ) : error ? (
+              <InlineNotice variant="danger" role="alert" className={styles.cardErrorNotice} action={
+                <Button variant="secondary" size="sm" appearance="action" onClick={() => void refresh(true)}>
+                  {t('common.retry')}
+                </Button>
+              }>
+                {t('ranking.load_failed')}
+              </InlineNotice>
+            ) : !snapshot ? (
+              <div className={styles.busy}><LoadingSpinner size={24} /></div>
+            ) : !snapshot.entries.length ? (
+              <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.empty_title')} />
+            ) : (
+              <RankingTable key={`${snapshot.board}/${snapshot.period}`} data={snapshot} tooltipController={tooltipController} locateButton={locateButton} {...score} />
+            )}
+          </div>
+        </section>
+        <RankingInsights board={board} panel={insights} day={day} week={week} requestWeek={() => setWeekRequested(true)} />
+      </div>
+      <PortalTooltip id={tooltipId} tooltip={tooltip} />
       <div className={styles.sourceFooter} data-ranking-source-footer="">
         <span className={styles.sourcePrefix}>{t('ranking.service_source_prefix')}</span>
         <div className={styles.sourceIconGroup}>

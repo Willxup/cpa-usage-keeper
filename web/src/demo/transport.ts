@@ -512,7 +512,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     advanceQuotaRefresh()
     if (path === '/version' && method === 'GET') return json({ version, updateCheckEnabled: false } satisfies VersionResponse)
     if (path === '/status' && method === 'GET') return json({ running: true, sync_running: true, timezone: DEMO_TIMEZONE, cpa_request_log_access_enabled: false } satisfies StatusResponse)
-    // 榜单与头像目录同时向管理员和 API Key 访客开放（对齐 internal/api/ranking.go）。
+    // 榜单、洞察与头像目录同时向管理员和 API Key 访客开放（对齐 internal/api/ranking.go）。
+    if (path === '/ranking/insights/models' && method === 'GET') return ranking.insights(p.get('granularity') ?? 'day', p.get('refresh') === '1', signal)
     const leaderboardMatch = /^\/ranking\/leaderboards\/([^/]+)\/([^/]+)$/.exec(path)
     if (leaderboardMatch && method === 'GET') {
       return ranking.leaderboard(decodeURIComponent(leaderboardMatch[1]), decodeURIComponent(leaderboardMatch[2]), p.get('refresh') === '1', signal)

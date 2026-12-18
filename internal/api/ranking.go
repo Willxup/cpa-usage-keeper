@@ -20,6 +20,7 @@ type RankingProvider interface {
 	TriggerSync(context.Context) error
 	Withdraw(context.Context) error
 	GetLeaderboard(context.Context, string, string, bool) (ranking.Response, error)
+	GetModelInsights(context.Context, string, bool) (ranking.Response, error)
 	GetAvatarCatalog(context.Context) (ranking.Response, error)
 	GetAvatarImage(context.Context, string, string) (ranking.Response, error)
 }
@@ -33,6 +34,22 @@ func registerRankingRoutes(group *gin.RouterGroup, h *authHandler, p RankingProv
 			return
 		}
 		c.Data(200, "application/json", res.Body)
+	})
+	read.GET("/insights/models", func(c *gin.Context) {
+		res, err := p.GetModelInsights(c.Request.Context(), c.DefaultQuery("granularity", "day"), c.Query("refresh") == "1")
+		if err != nil {
+			rankingError(c, err)
+			return
+		}
+		c.Header("Cache-Control", "private, no-cache")
+		if etag := res.Header.Get("ETag"); etag != "" {
+			c.Header("ETag", etag)
+			if c.GetHeader("If-None-Match") == etag {
+				c.Status(http.StatusNotModified)
+				return
+			}
+		}
+		c.Data(http.StatusOK, "application/json", res.Body)
 	})
 	// Gin 不允许固定子路由与同级 catch-all 并存；catalog 使用同一只读权限分派。
 	read.GET("/avatars/*filepath", func(c *gin.Context) {

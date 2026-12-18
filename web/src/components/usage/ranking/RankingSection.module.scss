@@ -130,6 +130,9 @@ $spring-ease: $ease-spring;
 
 .results[aria-busy='true'] {
   opacity: 0.62;
+
+  // 快速切榜时不闪烁；等待较久才让旧领奖台随表格淡下去。
+  &[data-board] { transition-delay: 180ms; }
 }
 
 // -----------------------------------------------------------------------------
@@ -183,13 +186,13 @@ $spring-ease: $ease-spring;
   }
 }
 
-@keyframes podiumGaugeReveal {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(var(--podium-ratio, 0));
-  }
+// 切榜时只让新内容入场，不叠印不同长度的数字和单位。卡片、名次和进度条保持原位。
+@keyframes podiumContentIn {
+  from { opacity: .4; transform: translateY(4px); }
+}
+
+.podiumIdentitySide, .podiumValue {
+  animation: podiumContentIn .2s cubic-bezier(.2, .75, .22, 1);
 }
 
 .podiumCard {
@@ -203,9 +206,11 @@ $spring-ease: $ease-spring;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
-  padding: 16px 17px;
+  padding: 12px 15px;
+  // 为首字延迟标尺和较长的金额预留空间，避免切榜时下方两栏上下跳动。
+  min-height: 156px;
   overflow: hidden;
   border-radius: 20px;
   border: 1px solid var(--border-color);
@@ -238,7 +243,8 @@ $spring-ease: $ease-spring;
 .podiumCard1 {
   grid-column: 2;
   grid-row: 1;
-  padding: 18px 19px;
+  padding: 15px 16px;
+  min-height: 170px;
 }
 
 .podiumCard2 {
@@ -282,6 +288,7 @@ $spring-ease: $ease-spring;
   background: linear-gradient(135deg, var(--podium-c1), var(--podium-c2));
 }
 
+.podiumAvatarInner .avatar { display: block; }
 .podiumAvatarInner {
   display: inline-grid;
   place-items: center;
@@ -481,9 +488,13 @@ $spring-ease: $ease-spring;
   flex-direction: column;
   gap: 9px;
   min-width: 0;
+  min-height: 63px;
 }
 
+.podiumCard1 .podiumHeroZone { min-height: 67px; }
+.podiumCard1 .podiumHeroRow { min-height: 35px; }
 .podiumHeroRow {
+  min-height: 31px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -522,6 +533,7 @@ $spring-ease: $ease-spring;
 }
 
 .podiumGaugeTrack {
+  margin-block: auto;
   position: relative;
   width: 100%;
   height: 6px;
@@ -538,9 +550,7 @@ $spring-ease: $ease-spring;
   background: linear-gradient(90deg, var(--podium-c1), var(--podium-c2));
   transform: scaleX(var(--podium-ratio, 0));
   transform-origin: left center;
-  animation: podiumGaugeReveal 0.52s $spring-ease backwards;
-  animation-delay: calc(var(--podium-step) * 45ms + 60ms);
-  transition: transform 0.45s $spring-ease;
+  transition: transform .2s ease-out;
 }
 
 // 首字响应榜专属：三段式延迟阈值标尺 + 游标圆点 + 相对差值标签
@@ -675,6 +685,8 @@ $spring-ease: $ease-spring;
   background: #1d1b18;
 }
 
+.podiumCard .ttftPin { animation: none; }
+
 .ttftRulerCompact {
   width: 98px;
   height: 5px;
@@ -724,9 +736,8 @@ $spring-ease: $ease-spring;
 // Kinetic Proportion-Bar Leaderboard — 透明表头 + 比例条/延迟标尺
 // -----------------------------------------------------------------------------
 .tableWrapper {
-  max-width: 100%;
-  overflow-x: auto;
-  border-radius: 0 0 var(--keeper-card-radius, 24px) var(--keeper-card-radius, 24px);
+  min-width: 0;
+  animation: rankingRowCascade .18s ease-out;
 }
 
 @keyframes rankingRowCascade {
@@ -749,14 +760,33 @@ $spring-ease: $ease-spring;
   }
 }
 
+$ranking-table-head: 35px;
+$ranking-row-height: 44px;
+$ranking-list-height: 20 * $ranking-row-height;
+
 .table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   width: 100%;
   font-size: 12px;
+  table-layout: fixed;
 
+  // 表头与滚动区分开，20 行高度不含表头、底栏或领奖台。
+  // 两区由浏览器预留相同的滚动条宽度，覆盖式滚动条无需额外留白。
+  thead, tbody { display: block; scrollbar-gutter: stable; scrollbar-width: thin; }
+  thead { position: sticky; top: 85px; z-index: 3; background: var(--bg-primary); overflow: hidden; }
+  tbody {
+    height: $ranking-list-height;
+    overflow-y: auto;
+    overflow-anchor: none;
+    scroll-margin-top: 128px;
+  }
+  tr { display: table; table-layout: fixed; width: 100%; }
+  th { height: $ranking-table-head; }
+  td { height: $ranking-row-height; }
   td,
   th {
-    padding: 11px 14px;
+    padding: 0 4px;
     text-align: right;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -781,8 +811,7 @@ $spring-ease: $ease-spring;
   td:first-child,
   th:first-child {
     text-align: center;
-    width: 68px;
-    padding-left: var(--keeper-card-header-padding-x, 22px);
+    width: 42px;
   }
 
   td:nth-child(2),
@@ -792,7 +821,8 @@ $spring-ease: $ease-spring;
 
   td:last-child,
   th:last-child {
-    padding-right: var(--keeper-card-header-padding-x, 22px);
+    width: 135px;
+    padding-right: 9px;
   }
 
   tbody tr:last-child td {
@@ -801,12 +831,8 @@ $spring-ease: $ease-spring;
 }
 
 .tableRow {
-  --row-index: 0;
   --bar-c1: var(--board-c1);
   --bar-c2: var(--board-c2);
-
-  animation: rankingRowCascade 0.34s $spring-ease backwards;
-  animation-delay: calc(var(--row-index) * 20ms);
 
   &:hover {
     td {
@@ -864,7 +890,8 @@ $spring-ease: $ease-spring;
 }
 
 .identity {
-  display: inline-flex;
+  display: flex;
+  overflow: hidden;
   align-items: center;
   gap: 9px;
   min-width: 0;
@@ -885,7 +912,9 @@ $spring-ease: $ease-spring;
   min-width: 0;
   color: var(--text-primary);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 // 主指标列：等宽数值 + 渐变比例条 / TTFT 迷你标尺
@@ -1085,106 +1114,79 @@ $spring-ease: $ease-spring;
 }
 
 @media (max-width: 960px) {
-  .podiumGrid,
-  .podiumGrid[data-count='1'],
-  .podiumGrid[data-count='2'] {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-
-  .podiumCard1,
-  .podiumCard2,
-  .podiumCard3,
-  .podiumGrid[data-count='1'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard2 {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .podiumCard1 {
-    order: 1;
-  }
-
-  .podiumCard2 {
-    order: 2;
-  }
-
-  .podiumCard3 {
-    order: 3;
-  }
-}
-
-@include mobile {
   .emptyState {
     margin: 6px 16px 0;
   }
 
   .card:global(.card-flush) > :global(.card-header) {
-    padding: 16px 16px 10px;
+    padding: 12px 14px 8px;
     border-bottom: 0;
-    gap: 10px 12px;
+    gap: 4px;
+    flex-wrap: nowrap;
   }
 
   .card > :global(.card-header) > :global(.keeper-card-actions) {
-    width: 100%;
-    justify-content: space-between;
+    width: auto;
+    max-width: 40%;
   }
-
-  .podiumStage {
-    padding: 2px 16px 14px;
+  .card :global(.keeper-card-heading) { flex: 1 1 0; }
+  .card :global(.keeper-card-title) { font-size: 16px; white-space: normal; }
+  .card :global(.keeper-card-title-track) { gap: 3px; flex-wrap: wrap; }
+  .card :global(.keeper-card-title-meta) { flex: none; }
+  .meta { gap: 3px; }
+  .podiumStage { padding: 2px 14px 14px; }
+  .podiumGrid { gap: 7px; }
+  .podiumCard { min-height: 128px; padding: 10px 5px; border-radius: 14px; gap: 6px; }
+  .podiumCard1 { min-height: 142px; padding-block: 15px; }
+  .podiumHeader, .podiumIdentitySide { flex-direction: column; gap: 4px; align-items: center; }
+  .podiumIdentitySide, .podiumTitleStack { width: 100%; text-align: center; }
+  .podiumTitleStack { align-items: center; }
+  .podiumName, .podiumCard1 .podiumName { width: 100%; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+  .podiumAvatarStage { transform: scale(.78); margin-block: -5px; }
+  .podiumCard .podiumCrest { position: absolute; right: 3px; top: 5px; padding: 0 4px; height: 19px; border-radius: 9px; }
+  .podiumCard .podiumRankNum { font-size: 10px; }
+  .podiumEmblemBox, .podiumRankPrefix, .podiumMetaRow, .ttftDeltaDiff, .ttftDeltaFastest, .ttftScaleTicks { display: none; }
+  .podiumCard .podiumHeroZone { min-height: 0; }
+  .podiumCard .podiumHeroRow { justify-content: center; min-height: 0; }
+  .podiumCard .podiumValue { font-size: clamp(12px, 3.5vw, 16px); white-space: nowrap; }
+  .podiumCard .podiumValueCompact { font-size: 11px; }
+  .podiumGaugeTrack { height: 4px; margin-block: 1px; }
+  $mobile-table-top: 217px;
+  .table thead { top: $mobile-table-top; }
+  .table tbody {
+    // 滚动隔离后，末行要能完整露在吸顶表头与回顶按钮之间；短榜不补空行。
+    $list-top: $mobile-table-top + $ranking-table-head;
+    $available: clamp($ranking-row-height, 100dvh - $list-top - 80px - env(safe-area-inset-bottom), $ranking-list-height);
+    height: auto;
+    max-height: $available;
+    max-height: round(down, $available, $ranking-row-height);
+    scroll-margin-top: $list-top;
   }
-
-  .podiumGrid,
-  .podiumGrid[data-count='1'],
-  .podiumGrid[data-count='2'] {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .podiumCard1,
-  .podiumCard2,
-  .podiumCard3,
-  .podiumGrid[data-count='1'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard1,
-  .podiumGrid[data-count='2'] .podiumCard2 {
-    grid-column: 1;
-    grid-row: auto;
-    padding: 14px 15px;
-  }
-
-  .podiumCard1 {
-    order: 1;
-  }
-
-  .podiumCard2 {
-    order: 2;
-  }
-
-  .podiumCard3 {
-    order: 3;
-  }
-
-  .podiumValue,
-  .podiumCard1 .podiumValue {
-    font-size: 22px;
+  .table .primaryMetricCell { min-width: 0; }
+  .table .identity { gap: 5px; }
+  .identityClients { max-width: 36px; overflow: hidden; }
+  .table .instanceBadge { flex-shrink: 0; font-size: 10px; padding: 3px 5px; }
+  .table .rowAvatarFrame img { width: 24px; height: 24px; }
+  @media (max-width: 374px) {
+    .card :global(.keeper-card-title) { font-size: 14px; }
+    .table .instanceBadge { font-size: 0; gap: 0; padding: 0; }
+    .table .metricValue { font-size: 11px; }
   }
 
   .table {
     td:first-child,
     th:first-child {
-      padding-left: 14px;
-      width: 52px;
+      padding: 0;
+      width: 30px;
     }
 
     td:last-child,
     th:last-child {
-      padding-right: 14px;
+      padding-right: 5px;
+      width: 99px;
+      white-space: normal;
     }
-  }
-
-  .identity {
-    gap: 8px;
+    td:last-child { white-space: nowrap; font-size: 11px; }
   }
 
   .metricMeterWrap,
@@ -1219,7 +1221,7 @@ $spring-ease: $ease-spring;
     transition: none;
   }
 
-  .podiumCard {
+  .podiumCard, .podiumIdentitySide, .podiumValue {
     animation: none;
   }
 

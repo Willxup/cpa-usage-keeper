@@ -3,7 +3,9 @@ package ranking
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +18,10 @@ type cacheEntry struct {
 	err      error
 }
 
+func (e cacheEntry) fresh(now time.Time, ttl time.Duration) bool {
+	return !e.fetched.IsZero() && now.Sub(e.fetched) < ttl
+}
+
 func (s *Service) cached(ctx context.Context, key string, ttl time.Duration, refresh bool, load func(context.Context) (Response, error)) (Response, error) {
 	read := func() (Response, error, bool) {
 		s.cacheMu.Lock()
@@ -25,7 +31,7 @@ func (s *Service) cached(ctx context.Context, key string, ttl time.Duration, ref
 		if refresh {
 			return entry.response, entry.err, ok && now.Sub(entry.attempt) < 3*time.Second
 		}
-		return entry.response, nil, ok && !entry.fetched.IsZero() && now.Sub(entry.fetched) < ttl
+		return entry.response, nil, ok && entry.fresh(now, ttl)
 	}
 	if res, err, hit := read(); hit {
 		return res, err
@@ -64,6 +70,43 @@ func (s *Service) GetLeaderboard(ctx context.Context, board, period string, refr
 	}
 	return s.cached(ctx, board+"/"+period, 30*time.Second, refresh, func(ctx context.Context) (Response, error) { return s.client.FetchLeaderboard(ctx, board, period) })
 }
+
+func (s *Service) GetModelInsights(ctx context.Context, granularity string, refresh bool) (Response, error) {
+	if granularity != "day" && granularity != "week" {
+		return Response{}, ErrInvalidRequest
+	}
+	const ttl = 30 * time.Second
+	key := "insights/" + granularity
+	s.cacheMu.Lock()
+	entry := s.cache[key]
+	s.cacheMu.Unlock()
+	var upstream *HTTPError
+	if errors.As(entry.err, &upstream) && upstream.RetryAfter > 0 {
+		// 退避只限制上游请求；手动刷新失败不影响普通请求读取仍有效的快照。
+		now := s.now()
+		if !refresh && entry.fresh(now, ttl) {
+			return entry.response, nil
+		}
+		remaining := upstream.RetryAfter - int(now.Sub(entry.attempt).Seconds())
+		if remaining > 0 {
+			limited := *upstream
+			limited.RetryAfter = remaining
+			return Response{}, &limited
+		}
+	}
+	return s.cached(ctx, key, ttl, refresh, func(ctx context.Context) (Response, error) {
+		etag := entry.response.Header.Get("ETag")
+		res, err := s.client.fetchModelInsights(ctx, granularity, etag)
+		if err == nil && res.Status == http.StatusNotModified {
+			if etag == "" {
+				return Response{}, errors.New("unexpected ranking insights 304")
+			}
+			return entry.response, nil
+		}
+		return res, err
+	})
+}
+
 func (s *Service) GetAvatarCatalog(ctx context.Context) (Response, error) {
 	return s.cached(ctx, "avatars", time.Hour, false, s.client.FetchAvatarCatalog)
 }

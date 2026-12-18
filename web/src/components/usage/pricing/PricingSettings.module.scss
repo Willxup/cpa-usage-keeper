@@ -66,6 +66,10 @@
   margin-top: 16px;
 }
 
+.modelList[data-scroll-boundary-contained='true'] {
+  overscroll-behavior-y: contain;
+}
+
 .modelList {
   display: grid;
   gap: 8px;
