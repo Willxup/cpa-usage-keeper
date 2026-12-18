@@ -13,10 +13,12 @@ type QuotaWindowSpec struct {
 
 // QuotaHistoryProviderSpec 封装一种凭证类型在存储与汇总层的全部差异。
 type QuotaHistoryProviderSpec struct {
-	Provider    string
-	Windows     []QuotaWindowSpec
-	ModelScoped bool                                     // false=整号归属（无需按 model 过滤）；true=按模型前缀分池归属
-	MatchModel  func(quotaKey string, model string) bool // 分池渠道判断事件 model 是否归属当前 quotaKey
+	Provider string
+	// SubscriptionPlanOptions 是允许手选的有序规范键，与付费估值和上游别名分开。
+	SubscriptionPlanOptions []string
+	Windows                 []QuotaWindowSpec
+	ModelScoped             bool                                     // false=整号归属（无需按 model 过滤）；true=按模型前缀分池归属
+	MatchModel              func(quotaKey string, model string) bool // 分池渠道判断事件 model 是否归属当前 quotaKey
 }
 
 type quotaWindowLookupKey struct {
@@ -30,6 +32,10 @@ var quotaHistoryProviderSpecs = []QuotaHistoryProviderSpec{
 	claudeQuotaHistoryProviderSpec,
 	antigravityQuotaHistoryProviderSpec,
 	xaiQuotaHistoryProviderSpec,
+	{Provider: "zcode", Windows: []QuotaWindowSpec{
+		{WindowRole: "primary", QuotaKey: "five_hour", Order: 0},
+		{WindowRole: "secondary", QuotaKey: "seven_day", Order: 1},
+	}},
 }
 
 var (

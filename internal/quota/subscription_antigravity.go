@@ -24,7 +24,7 @@ func resolveAntigravitySubscription(result any) *SubscriptionInfo {
 	tierName := strings.TrimSpace(tier.Name)
 
 	plan := "unknown"
-	switch tierID {
+	switch strings.ToLower(tierID) {
 	case "free-tier":
 		plan = "free"
 	case "g1-pro-tier":

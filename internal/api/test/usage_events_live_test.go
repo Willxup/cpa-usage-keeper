@@ -117,7 +117,7 @@ func TestUsageEventsLiveSnapshotReconnectAndCostGate(t *testing.T) {
 	now := time.Now()
 	seed := liveTestInsert(t, db, []entities.UsageEvent{
 		{ID: 9007199254740993, Timestamp: now.Add(-time.Minute), Model: "match", RequestID: "same"},
-		{Timestamp: now.Add(-time.Minute), Model: "match", RequestID: "same"},
+		{Timestamp: now.Add(-time.Minute), Model: "match", RequestID: "same", UserAgent: new("test-client/1.0")},
 		{Timestamp: now.Add(-time.Minute), Model: "other"},
 	})
 	notifier := service.NewUsageEventsNotifier()
@@ -134,13 +134,18 @@ func TestUsageEventsLiveSnapshotReconnectAndCostGate(t *testing.T) {
 	if len(rows) != 2 || snap.data["total_count"] != float64(2) || rows[0].(map[string]any)["id"] != fmt.Sprint(seed[1].ID) {
 		t.Fatalf("unexpected snapshot: %+v", snap.data)
 	}
+	for _, row := range rows {
+		if client, ok := row.(map[string]any)["client"]; !ok || client != nil {
+			t.Fatalf("missing and unknown User-Agents should yield a null client: %+v", row)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	resume, err := gate.BlockAndDrain(ctx)
 	if err != nil {
 		t.Fatalf("idle SSE retained cost permit: %v", err)
 	}
-	late := liveTestInsert(t, db, []entities.UsageEvent{{Timestamp: now.Add(-2 * time.Hour), Model: "match", RequestID: "same"}, {Timestamp: now, Model: "other"}})
+	late := liveTestInsert(t, db, []entities.UsageEvent{{Timestamp: now.Add(-2 * time.Hour), Model: "match", RequestID: "same", UserAgent: new("pi")}, {Timestamp: now, Model: "other"}})
 	notifier.NotifyUsageEventsCommitted(late)
 	busy := liveTestReadKind(t, reader, "busy")
 	if busy.data["code"] != "costs_busy" {
@@ -151,6 +156,10 @@ func TestUsageEventsLiveSnapshotReconnectAndCostGate(t *testing.T) {
 	appended := appendFrame.data["events"].([]any)
 	if len(appended) != 1 || appended[0].(map[string]any)["id"] != fmt.Sprint(late[0].ID) || appended[0].(map[string]any)["cost_usd"] != 1.25 {
 		t.Fatalf("unexpected late append: %+v", appendFrame.data)
+	}
+	appendedClient, _ := appended[0].(map[string]any)["client"].(map[string]any)
+	if appendedClient["id"] != "pi" || appendedClient["name"] != "Pi" {
+		t.Fatalf("expected the appended event's own client: %+v", appended[0])
 	}
 	resp.Body.Close()
 	missed := liveTestInsert(t, db, []entities.UsageEvent{{Timestamp: now.Add(-3 * time.Hour), Model: "match", RequestID: "same"}})
@@ -378,6 +387,11 @@ type failingLiveIdentityProvider struct {
 	calls atomic.Int32
 }
 
+func (p *failingLiveIdentityProvider) ListUsageIdentities(context.Context) ([]entities.UsageIdentity, error) {
+	p.calls.Add(1)
+	return nil, errors.New("identity lookup failed")
+}
+
 func (p *failingLiveIdentityProvider) ListActiveUsageIdentities(context.Context) ([]entities.UsageIdentity, error) {
 	p.calls.Add(1)
 	return nil, errors.New("identity lookup failed")
@@ -422,6 +436,13 @@ type blockingLiveIdentityProvider struct {
 	service.UsageIdentityProvider
 	started  chan struct{}
 	canceled chan error
+}
+
+func (p *blockingLiveIdentityProvider) ListUsageIdentities(ctx context.Context) ([]entities.UsageIdentity, error) {
+	close(p.started)
+	<-ctx.Done()
+	p.canceled <- ctx.Err()
+	return nil, ctx.Err()
 }
 
 func (p *blockingLiveIdentityProvider) ListActiveUsageIdentities(ctx context.Context) ([]entities.UsageIdentity, error) {

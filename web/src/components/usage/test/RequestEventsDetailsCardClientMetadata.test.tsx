@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import { RequestEventsTestCard } from './requestEventsFixtures';
+import type { RequestEventColumnId } from '../requestEventColumns';
 import type { UsageEvent } from '@/lib/types';
 
 const clientIP = '2001:0db8:85a3:0000:0000:8a2e:0370:7334';
@@ -39,24 +40,26 @@ const baseEvent: UsageEvent = {
   pricing_style: 'openai',
 };
 
-const renderCardElement = (events: UsageEvent[]) => (
+const renderCardElement = (events: UsageEvent[], columns: RequestEventColumnId[] = ['client_ip', 'x_forwarded_for', 'user_agent']) => (
   <RequestEventsTestCard
     events={events}
     modelOptions={['gpt-5']}
     sourceOptions={[{ value: 'source-a', label: 'Provider A' }]}
-    visibleColumnIds={['client_ip', 'x_forwarded_for', 'user_agent']}
-    columnOrder={['client_ip', 'x_forwarded_for', 'user_agent']}
+    visibleColumnIds={columns}
+    onVisibleColumnIdsChange={vi.fn()}
+    columnOrder={columns}
   />
 );
 
-const mountCard = async (events: UsageEvent[]) => {
+const mountCard = async (events: UsageEvent[], columns?: RequestEventColumnId[]) => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  await act(async () => root.render(renderCardElement(events)));
+  await act(async () => root.render(renderCardElement(events, columns)));
   return {
     container,
+    setColumns: (next: RequestEventColumnId[]) => act(async () => root.render(renderCardElement(events, next))),
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
@@ -65,6 +68,41 @@ const mountCard = async (events: UsageEvent[]) => {
 };
 
 describe('RequestEventsDetailsCard client metadata columns', () => {
+  it('keeps the client icon and its tooltip with the timestamp when columns move or hide', async () => {
+    const mounted = await mountCard([
+      { ...baseEvent, client: { id: 'codex', name: 'Codex Desktop' } },
+      { ...baseEvent, id: '102', client: null, user_agent: null },
+    ], ['user_agent', 'timestamp']);
+    const tooltip = () => document.body.querySelector('[role="tooltip"]:not([aria-hidden="true"])');
+    try {
+      const cells = mounted.container.querySelectorAll('tbody td:nth-child(2)');
+      const icon = cells[0].querySelector<HTMLElement>('[role="img"][aria-label="Codex Desktop"]')!;
+      expect(icon).not.toBeNull();
+      expect(icon.querySelector('[data-provider-brand-icon="codex"]')).not.toBeNull();
+      expect(icon.closest('[title]')).toBeNull();
+      expect(cells[0].textContent).toBe('02:00:002026/07/29');
+      expect(cells[0].querySelector('[title]')?.getAttribute('title')).toBe(baseEvent.timestamp);
+      expect(cells[1].querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Unknown client');
+      await act(async () => icon.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+      expect(tooltip()?.textContent).toBe('Codex Desktop');
+      await act(async () => icon.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
+      expect(tooltip()).toBeNull();
+      await act(async () => icon.focus());
+      expect(tooltip()?.textContent).toBe('Codex Desktop');
+      await act(async () => { icon.closest('[data-virtualized]')!.dispatchEvent(new Event('scroll')); });
+      expect(tooltip()).toBeNull();
+      expect(document.activeElement).toBe(icon);
+      await act(async () => icon.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+      expect(tooltip()?.textContent).toBe('Codex Desktop');
+      await mounted.setColumns(['user_agent']);
+      expect(tooltip()).toBeNull();
+      expect(mounted.container.querySelector('tbody [aria-label="Codex Desktop"]')).toBeNull();
+      expect(mounted.container.querySelector('tbody td')?.getAttribute('aria-label')).toBe(userAgent);
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
   it('limits displayed metadata and exposes complete raw values to keyboard users and tooltips', async () => {
     const mounted = await mountCard([baseEvent]);
 

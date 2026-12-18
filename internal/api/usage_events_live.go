@@ -401,13 +401,9 @@ func (s *usageEventsLiveStream) buildEvents(ctx context.Context, rows []serviced
 	if len(rows) == 0 {
 		return []usageEventPayload{}, nil
 	}
-	var resolver usageIdentityResolver
-	if s.identities != nil {
-		identities, err := s.identities.ListActiveUsageIdentities(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("load usage resolution data: %w", err)
-		}
-		resolver = newUsageIdentityResolver(identities)
+	resolver, err := loadUsageIdentityResolver(ctx, s.identities)
+	if err != nil {
+		return nil, fmt.Errorf("load usage resolution data: %w", err)
 	}
 	var keyInfos map[string]analysisAPIKeyInfo
 	if s.keys != nil {

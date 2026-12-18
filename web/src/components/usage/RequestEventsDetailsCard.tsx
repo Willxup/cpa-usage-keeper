@@ -16,17 +16,14 @@ import { IconButton } from '@/components/ui/IconButton';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
-import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
+import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon';
+import { modelProvider } from '@/components/usage/models/modelCatalogUtils';
 import { Select } from '@/components/ui/Select';
 import {
-  IconArrowDownToLine,
   IconArrowUpFromLine,
-  IconBrain,
   IconCheck,
   IconCopy,
   IconChevronDown,
-  IconDatabaseArrowDown,
-  IconDatabaseArrowUp,
   IconDownload,
   IconSettings,
 } from '@/components/ui/icons';
@@ -60,7 +57,9 @@ import {
 import { RequestEventsColumnSettingsModal } from './RequestEventsColumnSettingsModal';
 import { RequestEventLogModal } from './RequestEventLogModal';
 import { RequestEventResultBadge } from './RequestEventResultBadge';
+import { RequestEventsTokenMetric, RequestEventsReasoningMetric, RequestEventsCacheMetric, formatRequestEventTimestamp } from './RequestEventMetrics';
 import { RequestEventRequestCell, RequestEventRequestType } from './RequestEventRequestCell';
+import { SessionClientIcon } from './SessionClientIcon';
 
 export { splitRequestLogVirtualChunks } from './RequestEventLogModal';
 
@@ -240,78 +239,6 @@ type RequestEventsModelCellProps = {
   upstreamResponseLabel: string;
 };
 
-function RequestEventsTokenMetric({
-  direction,
-  label,
-  value,
-  fullValue,
-}: {
-  direction: 'input' | 'output';
-  label: string;
-  value: string;
-  fullValue: string;
-}) {
-  const Icon = direction === 'input' ? IconArrowUpFromLine : IconArrowDownToLine;
-  return (
-    <span
-      className={`${styles.requestEventsTokenMetric} ${direction === 'input' ? styles.requestEventsTokenMetricInput : styles.requestEventsTokenMetricOutput}`}
-      role="img"
-      aria-label={`${label}: ${fullValue}`}
-      data-token-direction={direction}
-      data-token-flow={direction === 'input' ? 'upload' : 'download'}
-    >
-      <span className={styles.requestEventsMetricIconSlot} aria-hidden="true">
-        <Icon size={14} aria-hidden="true" />
-      </span>
-      <span>{value}</span>
-    </span>
-  );
-}
-
-function RequestEventsReasoningMetric({ label, value, fullValue }: { label: string; value: string; fullValue: string }) {
-  return (
-    <span
-      className={`${styles.requestEventsTokenMetric} ${styles.requestEventsTokenMetricReasoning}`}
-      role="img"
-      aria-label={`${label}: ${fullValue}`}
-      data-token-direction="reasoning"
-    >
-      <span className={styles.requestEventsMetricIconSlot} aria-hidden="true">
-        <IconBrain size={12} aria-hidden="true" />
-      </span>
-      <span>{value}</span>
-    </span>
-  );
-}
-
-function RequestEventsCacheMetric({
-  operation,
-  label,
-  value,
-  fullValue,
-}: {
-  operation: 'read' | 'write';
-  label: string;
-  value: string;
-  fullValue: string;
-}) {
-  const Icon = operation === 'read' ? IconDatabaseArrowUp : IconDatabaseArrowDown;
-  return (
-    <span
-      className={`${styles.requestEventsCacheMetric} ${operation === 'read' ? styles.requestEventsCacheMetricRead : styles.requestEventsCacheMetricWrite}`}
-      role="img"
-      aria-label={`${label}: ${fullValue}`}
-      data-cache-operation={operation}
-      data-cache-flow={operation === 'read' ? 'upload' : 'download'}
-    >
-      <span className={styles.requestEventsMetricIconSlot} aria-hidden="true">
-        <Icon className={styles.requestEventsCacheIcon} size={14} aria-hidden="true" />
-      </span>
-      <span>{value}</span>
-    </span>
-  );
-}
-
 function RequestEventsModelCell({
   row,
   tooltipLines,
@@ -330,6 +257,7 @@ function RequestEventsModelCell({
   }, [tooltipActions]);
 
   const interactive = tooltipLines.length > 0;
+  const modelIcon = modelProvider(row.model).icon;
   return (
     <td
       ref={cellRef}
@@ -349,13 +277,16 @@ function RequestEventsModelCell({
         ? (event) => tooltipActions.hideOnBlur(event.currentTarget)
         : undefined}
     >
-      <span className={styles.requestEventsStackedPrimary}>{row.model}</span>
+      <span className={styles.requestEventsModelIdentity}>
+        {modelIcon ? <ProviderBrandIcon providerType={modelIcon} size={22} /> : null}
+        <span className={`${styles.requestEventsStackedPrimary} ${styles.requestEventsModelPrimary}`}>{row.model}</span>
+      </span>
       {row.responseModel ? (
-        <span className={styles.requestEventsStackedResponse}>
+        <span className={`${styles.requestEventsStackedResponse} ${modelIcon ? styles.requestEventsModelSubline : ''}`.trim()}>
           <span aria-hidden="true">↳ </span>{upstreamResponseLabel}: {row.responseModel}
         </span>
       ) : null}
-      {row.modelAlias ? <span className={styles.requestEventsStackedSecondary}>{row.modelAlias}</span> : null}
+      {row.modelAlias ? <span className={`${styles.requestEventsStackedSecondary} ${modelIcon ? styles.requestEventsModelSubline : ''}`.trim()}>{row.modelAlias}</span> : null}
     </td>
   );
 }
@@ -425,15 +356,6 @@ const toNumber = (value: unknown): number => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 0;
   return parsed;
-};
-
-const formatRequestEventTimestamp = (timestamp: string): { time: string; date: string } => {
-  const match = timestamp.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2}):(\d{2})/);
-  if (!match) return { time: timestamp || '-', date: '' };
-  return {
-    time: `${match[4]}:${match[5]}:${match[6]}`,
-    date: `${match[1]}/${match[2]}/${match[3]}`,
-  };
 };
 
 const formatCacheReadRate = (cacheReadTokens: number, inputTokens: number): string => {
@@ -599,10 +521,11 @@ function RequestEventsViewport({
   onStartReading,
   onReturnToTop,
   onTablePositionChange,
+  dismissTooltip,
 }: Pick<RequestEventsDetailsCardProps,
   'totalCount' | 'loading' | 'loadingMore' | 'hasMore' | 'autoLoadMore' | 'reading' | 'restoring'
   | 'onLoadMore' | 'onStartReading' | 'onReturnToTop' | 'onTablePositionChange'
-> & { rows: RequestEventRow[]; columns: readonly RequestEventColumnDefinition[] }) {
+> & { rows: RequestEventRow[]; columns: readonly RequestEventColumnDefinition[]; dismissTooltip: () => void }) {
   const { t } = useTranslation();
   const requestEventsTableWrapperRef = useRef<HTMLDivElement | null>(null);
   const lastScrollTopRef = useRef(0);
@@ -656,6 +579,7 @@ function RequestEventsViewport({
     onLoadMore?.();
   }, [onLoadMore, onStartReading]);
   const handleTableScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    dismissTooltip();
     const scroller = event.currentTarget;
     const top = scroller.scrollTop;
     const direction = Math.sign(top - lastScrollTopRef.current);
@@ -691,7 +615,7 @@ function RequestEventsViewport({
     if (!atTop && autoLoadMore && hasMore && !loading && !loadingMore && onLoadMore && shouldLoadMoreRequestEvents(scroller)) {
       handleLoadMore();
     }
-  }, [autoLoadMore, handleLoadMore, hasMore, loading, loadingMore, onLoadMore, onReturnToTop, onStartReading, onTablePositionChange]);
+  }, [autoLoadMore, dismissTooltip, handleLoadMore, hasMore, loading, loadingMore, onLoadMore, onReturnToTop, onStartReading, onTablePositionChange]);
   useEffect(() => {
     const scroller = requestEventsTableWrapperRef.current;
     if (!reading || !scroller || !autoLoadMore || !hasMore || loading || loadingMore || !onLoadMore) return;
@@ -838,6 +762,7 @@ export function RequestEventsDetailsCard({
     hideOnMouseLeave: handleRequestEventsTooltipMouseLeave,
     showOnFocus: handleRequestEventsTooltipFocus,
     hideOnBlur: handleRequestEventsTooltipBlur,
+    dismiss: dismissRequestEventsTooltip,
   } = usePortalTooltip();
   const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
   const [columnSettingsSession, setColumnSettingsSession] = useState(0);
@@ -1081,12 +1006,14 @@ export function RequestEventsDetailsCard({
   const effectiveSourceFilter = sourceOptionSet.has(sourceFilter) ? sourceFilter : ALL_FILTER;
   const effectiveResultFilter = resultOptionSet.has(resultFilter) ? resultFilter : ALL_FILTER;
 
-  const modelTooltipActions = useMemo<RequestEventsModelTooltipActions>(() => ({
+  const cellTooltipActions = useMemo(() => ({
     showOnMouseEnter: handleRequestEventsTooltipMouseEnter,
     hideOnMouseLeave: handleRequestEventsTooltipMouseLeave,
     showOnFocus: handleRequestEventsTooltipFocus,
     hideOnBlur: handleRequestEventsTooltipBlur,
+    dismiss: dismissRequestEventsTooltip,
   }), [
+    dismissRequestEventsTooltip,
     handleRequestEventsTooltipBlur,
     handleRequestEventsTooltipFocus,
     handleRequestEventsTooltipMouseEnter,
@@ -1094,15 +1021,23 @@ export function RequestEventsDetailsCard({
   ]);
 
   const columnDefinitions = useMemo<RequestEventColumnDefinition[]>(() => {
+    const timestampCell = `${styles.requestEventsNoWrapCell} ${styles.requestEventsTimestampCell}`;
     const definitions: RequestEventColumnDefinition[] = [
       {
         id: 'timestamp',
         label: t('usage_stats.request_events_timestamp'),
-        header: <th className={styles.requestEventsNoWrapCell}>{t('usage_stats.request_events_timestamp')}</th>,
+        header: <th className={timestampCell}>{t('usage_stats.request_events_timestamp')}</th>,
         renderCell: (row) => (
-          <td title={row.timestamp} className={`${styles.requestEventsNoWrapCell} ${styles.requestEventsStackedCell}`}>
-            <span className={styles.requestEventsStackedPrimary}>{row.timestampTimeLabel}</span>
-            {row.timestampDateLabel ? <span className={styles.requestEventsStackedSecondary}>{row.timestampDateLabel}</span> : null}
+          <td className={timestampCell}>
+            <div className={styles.requestEventsTimestamp}>
+              <SessionClientIcon
+                client={row.event.client ?? null}
+                fallbackLabel={t('usage_stats.request_sessions_unknown_client')}
+                tooltipActions={cellTooltipActions}
+              />
+              <time dateTime={row.timestamp} title={row.timestamp}>{row.timestampTimeLabel}</time>
+              {row.timestampDateLabel && <span className={styles.requestEventsStackedSecondary} title={row.timestamp}>{row.timestampDateLabel}</span>}
+            </div>
           </td>
         ),
       },
@@ -1120,11 +1055,11 @@ export function RequestEventsDetailsCard({
           <td className={styles.requestEventsSourceCell} title={row.source}>
             <span className={styles.requestEventsSourceStack}>
               <span className={styles.requestEventsSourceIdentity}>
-                <ProviderBrandIcon providerType={row.sourceType} size={25} />
+                <ProviderBrandIcon providerType={row.sourceType} size={22} />
                 <span className={styles.requestEventsSourceValue}>{row.source}</span>
               </span>
               {row.isDelete ? (
-                <span className={styles.requestEventsSourceTags}>
+                <span className={`${styles.requestEventsSourceTags} ${providerBrandIconKey(row.sourceType) ? styles.requestEventsSourceTagsIndented : ''}`.trim()}>
                   <span className={styles.requestEventsDeletedTag}>{t('usage_stats.deleted')}</span>
                 </span>
               ) : null}
@@ -1140,7 +1075,7 @@ export function RequestEventsDetailsCard({
           <RequestEventsModelCell
             row={row}
             tooltipLines={buildModelTooltipLines(row, t)}
-            tooltipActions={modelTooltipActions}
+            tooltipActions={cellTooltipActions}
             upstreamResponseLabel={t('usage_stats.upstream_response_model')}
           />
         ),
@@ -1200,7 +1135,7 @@ export function RequestEventsDetailsCard({
             event={row.event}
             requestType={row.requestType}
             className={`${styles.requestEventsNoWrapCell} ${styles.requestEventsStackedCell}`}
-            tooltipActions={modelTooltipActions}
+            tooltipActions={cellTooltipActions}
           >
             <span className={styles.requestEventsStackedPrimary}>
               <RequestEventRequestType requestType={row.requestType} stream={row.event.stream} />
@@ -1360,8 +1295,8 @@ export function RequestEventsDetailsCard({
     handleRequestEventsTooltipFocus,
     handleRequestEventsTooltipMouseEnter,
     handleRequestEventsTooltipMouseLeave,
+    cellTooltipActions,
     latencyHint,
-    modelTooltipActions,
     onRequestLogOpen,
     requestLogAccessEnabled,
     requestLogLoadingEventId,
@@ -1550,6 +1485,7 @@ export function RequestEventsDetailsCard({
             onStartReading={onStartReading}
             onReturnToTop={onReturnToTop}
             onTablePositionChange={onTablePositionChange}
+            dismissTooltip={dismissRequestEventsTooltip}
           />
         )}
       </Card>

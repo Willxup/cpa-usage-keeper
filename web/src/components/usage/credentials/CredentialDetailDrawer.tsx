@@ -613,7 +613,7 @@ export function CredentialDetailDrawer({
               )}
             />
             <DetailMetric
-              label={t('usage_stats.total_tokens')}
+              label={t(selection.kind === 'credential' && selection.row.tokensEstimated ? 'usage_stats.credentials_plugin_estimate' : 'usage_stats.total_tokens')}
               value={formatCredentialNumber(row.totalTokens)}
               detail={<>{t('usage_stats.input_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.inputTokens)}</span></>}
             />
@@ -640,10 +640,10 @@ export function CredentialDetailDrawer({
             )}
             <CredentialRecentActivity displayName={row.displayName} health={row.credentialHealth} windowCacheReadRate={row.windowCacheReadRate} />
           </div>
-          {selection.kind === 'credential' ? (
+          {selection.kind === 'credential' && identity.plugin_quota_supported !== false ? (
             <section className={styles.overviewSection} data-credential-overview-section="quota">
               <h3>{t('usage_stats.credentials_detail_quota')}</h3>
-              <div className={styles.quotaRows}><DrawerQuotaPanel key={selectionKey} row={selection.row} quotaUsageMode="current" timeZone={timeZone} /></div>
+              <div className={styles.quotaRows}><DrawerQuotaPanel key={selectionKey} row={selection.row} variant="detail" quotaUsageMode="current" timeZone={timeZone} /></div>
             </section>
           ) : null}
           <DrawerModelUsage identityId={identityId} onAuthRequired={onAuthRequired} />

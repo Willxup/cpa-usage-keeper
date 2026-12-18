@@ -169,6 +169,20 @@
   box-shadow: 0 0 0 3px rgba($error-color, 0.18);
 }
 
+.requestEventsViewToolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.requestEventsUpdateTime {
+  margin-right: auto;
+  color: var(--text-tertiary);
+  font-size: var(--keeper-body-font-size);
+}
+
 .toolbarRow {
   display: flex;
   flex-direction: column;

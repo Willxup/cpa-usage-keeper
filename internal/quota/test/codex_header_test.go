@@ -11,7 +11,9 @@ import (
 	. "cpa-usage-keeper/internal/quota"
 )
 
-func TestParseCodexHeaderQuotaParsesPrimarySecondaryAndAdditionalWindows(t *testing.T) {
+var codexHeaderTestTime = time.Date(2026, 6, 22, 3, 10, 44, 0, time.UTC)
+
+func TestBuildCodexUsageHeaderSnapshotParsesPrimarySecondaryAndAdditionalWindows(t *testing.T) {
 	headers := http.Header{
 		"X-Codex-Plan-Type":                                      []string{"pro"},
 		"X-Codex-Primary-Used-Percent":                           []string{"4"},
@@ -35,20 +37,16 @@ func TestParseCodexHeaderQuotaParsesPrimarySecondaryAndAdditionalWindows(t *test
 		"X-Codex-Credits-Has-Credits":                            []string{"False"},
 	}
 
-	output, ok := parseCodexHeaderQuota(headers)
-	if !ok {
-		t.Fatal("expected codex header quota to parse")
-	}
-	rows := NormalizeQuotaRows(output)
+	snapshot := codexUsageHeaderSnapshotWithHeaders("codex-auth", codexHeaderTestTime, headers)
+	rows := NormalizeQuotaRows(snapshot.CacheOutput)
 	if len(rows) != 4 {
 		t.Fatalf("expected 4 rows, got %#v", rows)
 	}
 	if rows[0].Key != "rate_limit.primary_window" || rows[0].Window == nil || rows[0].Window.Seconds == nil || *rows[0].Window.Seconds != quotaWindowFiveHourSeconds {
 		t.Fatalf("unexpected primary row: %#v", rows[0])
 	}
-	subscription := NormalizeSubscription(output)
-	if subscription == nil || subscription.Provider != "codex" || subscription.Plan != "pro-20x" {
-		t.Fatalf("unexpected subscription: %#v", subscription)
+	if subscription := NormalizeSubscription(snapshot.CacheOutput); subscription != nil {
+		t.Fatalf("quota headers must not supply a subscription: %#v", subscription)
 	}
 	if rows[0].UsedPercent == nil || *rows[0].UsedPercent != 4 || rows[0].ResetAfterSeconds == nil || *rows[0].ResetAfterSeconds != 7404 {
 		t.Fatalf("unexpected primary usage fields: %#v", rows[0])
@@ -64,16 +62,13 @@ func TestParseCodexHeaderQuotaParsesPrimarySecondaryAndAdditionalWindows(t *test
 	}
 }
 
-func TestParseCodexHeaderQuotaMapsMonthlyWindowMinutes(t *testing.T) {
-	output, ok := parseCodexHeaderQuota(http.Header{
+func TestBuildCodexUsageHeaderSnapshotMapsMonthlyWindowMinutes(t *testing.T) {
+	snapshot := codexUsageHeaderSnapshotWithHeaders("codex-auth", codexHeaderTestTime, http.Header{
 		"X-Codex-Primary-Used-Percent":   []string{"33"},
 		"X-Codex-Primary-Window-Minutes": []string{"43800"},
 		"X-Codex-Primary-Reset-At":       []string{"1782702643"},
 	})
-	if !ok {
-		t.Fatal("expected monthly window to parse")
-	}
-	rows := NormalizeQuotaRows(output)
+	rows := NormalizeQuotaRows(snapshot.CacheOutput)
 	if len(rows) != 1 || rows[0].Window == nil || rows[0].Window.Seconds == nil || *rows[0].Window.Seconds != quotaWindowAverageMonthSeconds || rows[0].Label != "Monthly" {
 		t.Fatalf("unexpected monthly rows: %#v", rows)
 	}
@@ -81,18 +76,17 @@ func TestParseCodexHeaderQuotaMapsMonthlyWindowMinutes(t *testing.T) {
 
 func TestBuildCodexUsageHeaderSnapshotCreatesImmutableCacheAndHistoryProjections(t *testing.T) {
 	// 固定 observation instant，证明 history 使用真实 UsageEvent 时间而不是 runner 入队时间。
-	observedAt := time.Date(2026, 6, 22, 3, 10, 44, 0, time.UTC)
 	input := UsageHeaderSnapshotInput{
 		AuthType:   "oauth",
 		AuthIndex:  "codex-auth",
 		Provider:   "codex",
-		ObservedAt: observedAt,
+		ObservedAt: codexHeaderTestTime,
 		Headers: http.Header{
 			"Date":                                      []string{"Mon, 22 Jun 2026 03:10:44 GMT"},
 			"Set-Cookie":                                []string{"session=secret"},
 			"X-Codex-Credits-Has-Credits":               []string{"False"},
 			"X-Codex-Plan-Type":                         []string{"pro"},
-			"X-Codex-Primary-Used-Percent":              []string{"", "4", "99"},
+			"X-Codex-Primary-Used-Percent":              []string{"", " 4 ", "99"},
 			"X-Codex-Primary-Window-Minutes":            []string{"300"},
 			"X-Codex-Primary-Reset-At":                  []string{"1782105247"},
 			"X-Codex-Bengalfox-Limit-Name":              []string{"GPT-5.3-Codex-Spark"},
@@ -128,7 +122,10 @@ func TestBuildCodexUsageHeaderSnapshotCreatesImmutableCacheAndHistoryProjections
 		t.Fatalf("expected one main quota observation, got %+v", snapshot.MainQuotaObservations)
 	}
 	observation := snapshot.MainQuotaObservations[0]
-	if observation.AuthIndex != "codex-auth" || observation.WindowRole != "primary" || observation.WindowSeconds != 18_000 || observation.RemainingPercent != 96 || !observation.FirstObservedAt.Equal(observedAt) {
+	if observation.SubscriptionPlan != "" || NormalizeSubscription(snapshot.CacheOutput) != nil {
+		t.Fatal("a Codex header plan reached the history or cache snapshot")
+	}
+	if observation.AuthIndex != "codex-auth" || observation.WindowRole != "primary" || observation.WindowSeconds != 18_000 || observation.RemainingPercent != 96 || !observation.FirstObservedAt.Equal(codexHeaderTestTime) {
 		t.Fatalf("unexpected main quota observation: %+v", observation)
 	}
 	if observation.ResetAtSource != "absolute" {
@@ -238,8 +235,8 @@ func TestBuildCodexUsageHeaderSnapshotKeepsUnknownMainWindowHistoryOnly(t *testi
 	}
 }
 
-func TestParseCodexHeaderQuotaRequiresValidUsedPercentPerWindow(t *testing.T) {
-	output, ok := parseCodexHeaderQuota(http.Header{
+func TestBuildCodexUsageHeaderSnapshotRequiresValidUsedPercentPerWindow(t *testing.T) {
+	snapshot := codexUsageHeaderSnapshotWithHeaders("codex-auth", codexHeaderTestTime, http.Header{
 		"X-Codex-Primary-Window-Minutes":           []string{"300"},
 		"X-Codex-Primary-Reset-After-Seconds":      []string{"60"},
 		"X-Codex-Secondary-Used-Percent":           []string{"22"},
@@ -248,10 +245,7 @@ func TestParseCodexHeaderQuotaRequiresValidUsedPercentPerWindow(t *testing.T) {
 		"X-Codex-Bengalfox-Limit-Name":             []string{"GPT-5.3-Codex-Spark"},
 		"X-Codex-Bengalfox-Primary-Window-Minutes": []string{"300"},
 	})
-	if !ok {
-		t.Fatal("expected secondary window with valid used percent to parse")
-	}
-	rows := NormalizeQuotaRows(output)
+	rows := NormalizeQuotaRows(snapshot.CacheOutput)
 	if len(rows) != 1 {
 		t.Fatalf("expected only windows with valid used percent to parse, got %#v", rows)
 	}
@@ -260,8 +254,8 @@ func TestParseCodexHeaderQuotaRequiresValidUsedPercentPerWindow(t *testing.T) {
 	}
 }
 
-func TestParseCodexHeaderQuotaAcceptsLowercaseHeaderKeys(t *testing.T) {
-	output, ok := parseCodexHeaderQuota(http.Header{
+func TestBuildCodexUsageHeaderSnapshotAcceptsLowercaseHeaderKeys(t *testing.T) {
+	snapshot := codexUsageHeaderSnapshotWithHeaders("codex-auth", codexHeaderTestTime, http.Header{
 		"x-codex-plan-type":                     []string{"pro"},
 		"x-codex-primary-used-percent":          []string{"12"},
 		"x-codex-primary-window-minutes":        []string{"300"},
@@ -270,16 +264,13 @@ func TestParseCodexHeaderQuotaAcceptsLowercaseHeaderKeys(t *testing.T) {
 		"x-codex-secondary-window-minutes":      []string{"43200"},
 		"x-codex-secondary-reset-after-seconds": []string{"120"},
 	})
-	if !ok {
-		t.Fatal("expected lowercase codex headers to parse")
-	}
-	rows := NormalizeQuotaRows(output)
+	rows := NormalizeQuotaRows(snapshot.CacheOutput)
 	if len(rows) != 2 || rows[1].Window == nil || rows[1].Window.Seconds == nil || *rows[1].Window.Seconds != quotaWindowThirtyDaySeconds {
 		t.Fatalf("unexpected rows: %#v", rows)
 	}
 }
 
-func TestParseCodexHeaderQuotaRejectsInvalidHeaders(t *testing.T) {
+func TestBuildCodexUsageHeaderSnapshotRejectsInvalidHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		headers http.Header
@@ -308,8 +299,12 @@ func TestParseCodexHeaderQuotaRejectsInvalidHeaders(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if output, ok := parseCodexHeaderQuota(tc.headers); ok {
-				t.Fatalf("invalid header produced quota: %#v", output)
+			snapshot, ok := BuildUsageHeaderSnapshot(UsageHeaderSnapshotInput{
+				AuthType: "oauth", AuthIndex: "codex-auth", Provider: "codex",
+				ObservedAt: codexHeaderTestTime, Headers: tc.headers,
+			})
+			if ok || snapshot != nil {
+				t.Fatalf("invalid header produced quota: %#v", snapshot)
 			}
 		})
 	}

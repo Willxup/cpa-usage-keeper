@@ -79,8 +79,9 @@ type SyncService struct {
 	usageAggregation UsageAggregationNotifier
 	usageEventsLive  *UsageEventsNotifier
 	// usageHeaderQuota 与聚合 runner 解耦，在 Quota worker 内按一分钟窗口自行合并。
-	usageHeaderQuota UsageHeaderSnapshotAppender
-	pluginAPIKeys    PluginAPIKeyNotifier
+	usageHeaderQuota    UsageHeaderSnapshotAppender
+	pluginAPIKeys       PluginAPIKeyNotifier
+	onCredentialsSynced func([]entities.UsageIdentity)
 }
 
 // NewSyncService 按配置组装 metadata／维护服务；远端 usage 拉取由 poller 独立负责。
@@ -109,8 +110,9 @@ type SyncServiceOptions struct {
 	UsageAggregationNotifier UsageAggregationNotifier
 	UsageEventsLive          *UsageEventsNotifier
 	// UsageHeaderQuota 独立接收原始 Header；是否配置聚合 notifier 不影响它。
-	UsageHeaderQuota UsageHeaderSnapshotAppender
-	PluginAPIKeys    PluginAPIKeyNotifier
+	UsageHeaderQuota    UsageHeaderSnapshotAppender
+	PluginAPIKeys       PluginAPIKeyNotifier
+	OnCredentialsSynced func([]entities.UsageIdentity)
 }
 
 // NewSyncServiceWithOptions 是统一构造入口，负责填充默认时钟和 metadata fetcher。
@@ -138,8 +140,9 @@ func NewSyncServiceWithOptions(db *gorm.DB, opts SyncServiceOptions) *SyncServic
 		usageAggregation: opts.UsageAggregationNotifier,
 		usageEventsLive:  opts.UsageEventsLive,
 		// Header appender 始终独立于聚合 notifier，生产 App 会同时注入两个接收方。
-		usageHeaderQuota: opts.UsageHeaderQuota,
-		pluginAPIKeys:    opts.PluginAPIKeys,
+		usageHeaderQuota:    opts.UsageHeaderQuota,
+		pluginAPIKeys:       opts.PluginAPIKeys,
+		onCredentialsSynced: opts.OnCredentialsSynced,
 	}
 }
 

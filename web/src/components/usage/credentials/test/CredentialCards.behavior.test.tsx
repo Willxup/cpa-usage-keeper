@@ -48,6 +48,92 @@ describe('credential compact card data', () => {
     container.remove()
   })
 
+  it('never puts plugin error bodies in the message or hover title', async () => {
+    const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
+    const [row] = buildCredentialRows([identity])
+    for (const [error, text] of [
+      ['HTTP 403: CPA management access temporarily restricted', 'CPA management access temporarily restricted'],
+      ['HTTP 502: Credential sign-in expired', 'Sign-in expired. Please sign in again.'],
+      ['HTTP 502: {"error":"private https://example.test/?token=secret"}', 'Quota refresh failed. Please try again later.'],
+    ]) {
+      await act(async () => root.render(<CredentialQuotaPanel row={{ ...row, quotaError: error }} quotaUsageMode="current" />))
+      expect(container.textContent).toContain(text)
+      expect(container.querySelector('[title]')?.getAttribute('title')).toBe(text)
+      expect(container.innerHTML).not.toContain('secret')
+    }
+  })
+
+  async function renderBalances(type: string, facts: UsageQuotaRow[], variant: 'compact' | 'full' | 'detail' = 'compact') {
+    const identity = createSectionIdentity({ type, plugin_quota_supported: true })
+    const quota = facts.map((fact) => ({ scope: 'balance', metric: 'credits', ...fact }))
+    const [row] = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota }]]))
+    await act(async () => root.render(<CredentialQuotaPanel row={row} variant={variant} quotaUsageMode="current" />))
+    return Array.from(container.querySelectorAll('dl > div'), (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent])
+  }
+
+  it('keeps card names and unknown counts in Doubao Work details without burying credits', async () => {
+    const facts = [
+      { key: 'doubaowork.subscription', remaining: 4000, displayLimit: '4,800' },
+      { key: 'doubaowork.bonus', remaining: 80 },
+      { key: 'doubaowork.card', label: 'Event card', remaining: 5, metric: 'times' },
+      { key: 'doubaowork.card_2', label: 'Invite card', metric: 'unknown' },
+    ]
+    const details = await renderBalances('doubaowork', facts, 'detail')
+    expect(details.slice(2)).toEqual([['Event card', '5 uses'], ['Invite card', 'Unknown']])
+    expect(await renderBalances('doubaowork', facts)).toEqual(details.slice(0, 2))
+    facts[1].remaining = 0
+    expect(await renderBalances('doubaowork', facts, 'full')).toEqual(details.slice(0, 1))
+    expect(await renderBalances('doubaowork', facts.slice(2))).toEqual(details.slice(2))
+    expect(await renderBalances('doubaowork', [facts[2]])).toEqual([['Card remaining', '5 uses']])
+  })
+
+  it('renders unknown Trae credits separately from zero dollars and unlimited credits', async () => {
+    expect((await renderBalances('trae', [{ key: 'trae.credits', metric: 'unknown' }]))[0][1]).toBe('Unknown')
+    expect((await renderBalances('trae', [{ key: 'trae.usd', metric: 'usd', remaining: 0 }]))[0][1]).toBe('$0.00 USD')
+    expect((await renderBalances('trae', [{ key: 'trae.credits', metric: 'unlimited' }]))[0][1]).toBe('Unlimited')
+  })
+
+  it('keeps Qoder pool names in details and shows usable alternatives when personal balances run out', async () => {
+    const facts = [
+      { key: 'qoder.credits', remaining: 0 },
+      { key: 'qoder.addon_credits', remaining: 400 },
+      { key: 'qoder.shared_credits', remaining: 8 },
+      { key: 'qoder.dedicated_credits_1', label: 'Dedicated A', remaining: 9, metric: 'requests' },
+      { key: 'qoder.dedicated_credits_2', label: 'Dedicated credits 2', remaining: 20 },
+    ]
+    const details = await renderBalances('qoder', facts, 'detail')
+    expect(details.slice(3)).toEqual([['Dedicated A', '9 requests'], ['Dedicated 2', '20 credits']])
+    expect(await renderBalances('qoder', facts)).toEqual(details.slice(0, 2))
+    facts[1].remaining = 0
+    expect(await renderBalances('qoder', facts, 'full')).toEqual([details[2], ['Dedicated 1', '9 requests'], details[4]])
+  })
+
+  it('shows only the WorkBuddy total unless prepaid is the remaining option', async () => {
+    const facts = [
+      { key: 'workbuddy.total_credits', remaining: 415, displayLimit: '540.5' },
+      { key: 'workbuddy.credits', remaining: 400 },
+      { key: 'workbuddy.extra_credits', remaining: 15 },
+      { key: 'workbuddy.prepaid', metric: 'present' },
+    ]
+    const details = await renderBalances('workbuddy', facts, 'detail')
+    expect(details.map(([, value]) => value)).toEqual(['415 / 540.5 credits', '400 credits', '15 credits', 'Available'])
+    expect(await renderBalances('workbuddy', facts)).toEqual(details.slice(0, 1))
+    expect(await renderBalances('workbuddy', facts, 'full')).toEqual(details.slice(0, 1))
+    expect(await renderBalances('workbuddy', [{ key: 'workbuddy.total_credits', remaining: 0 }, facts[3]])).toContainEqual(details[3])
+  })
+
+  it('shows ZCode windows and active gifts in summaries, with supplemental balances only in details', async () => {
+    const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
+    const facts = ['gift', 'mcp', 'pending_claims', 'five_hour_resets'].map((key) => ({ key: `zcode.${key}`, scope: 'balance', metric: 'tokens', remaining: 100 }))
+    const [row] = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota: [quota('five_hour', 18000, { scope: 'window' }), ...facts] }]]))
+    for (const variant of ['compact', 'full', 'detail'] as const) {
+      await act(async () => root.render(<CredentialQuotaPanel row={row} variant={variant} quotaUsageMode="current" />))
+      expect(container.querySelectorAll('[data-quota-key]')).toHaveLength(1)
+      expect(container.querySelectorAll('[data-quota-fact]')).toHaveLength(variant === 'detail' ? 4 : 1)
+      expect(container.querySelector('[data-quota-fact="zcode.gift"]')).not.toBeNull()
+    }
+  })
+
   it('renders Plus with two real windows and each Pro with one Weekly, independently of the health strip', async () => {
     const rows = [
       codexRow('plus', [quota('rate_limit.primary_window', 18_000), quota('rate_limit.secondary_window', 604_800)]),

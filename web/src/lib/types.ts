@@ -312,10 +312,61 @@ export interface UsageEvent {
   client_ip?: string | null
   x_forwarded_for?: string | null
   user_agent?: string | null
+  client?: UsageSession['client']
   tokens: UsageEventTokens
   cost_usd?: number
   cost_available?: boolean
   pricing_style?: PricingStyle
+}
+
+export interface UsageSessionSource {
+  id: string
+  source: string
+  source_type: string
+  total_tokens: number
+  record_count: number
+}
+
+export interface UsageSessionModel {
+  model: string
+  model_alias?: string
+  total_tokens: number
+  record_count: number
+}
+
+export interface UsageSessionHealthBucket {
+  success: number
+  failure: number
+}
+
+export interface UsageSession {
+  id: string
+  root_session_id: string
+  first_activity?: string
+  last_activity: string
+  api_key: string
+  client: { id: string; name: string } | null
+  subagent_count?: number
+  total_count: number
+  success_count: number
+  failed_count: number
+  health_buckets?: UsageSessionHealthBucket[]
+  latency_avg_ms: number | null
+  ttft_avg_ms: number | null
+  tokens: UsageEventTokens
+  cache_read_rate: number | null
+  known_cost_usd: number
+  unpriced_count: number
+  sources: UsageSessionSource[]
+  models: UsageSessionModel[]
+}
+
+export interface UsageSessionsResponse {
+  sessions: UsageSession[]
+  total_count: number
+  has_more: boolean
+  next_cursor?: string
+  data_time: string
 }
 
 export interface UsageSourceFilterOption {
@@ -544,6 +595,7 @@ export interface UsageIdentity {
   priority?: number
   disabled: boolean
   note?: string
+  plugin_quota_supported?: boolean
   siwc_bind_supported?: boolean | null
   siwc_bound?: boolean | null
   use_siwc?: boolean | null
@@ -599,6 +651,8 @@ export interface UsageQuotaWindow {
 }
 
 export interface UsageQuotaRow {
+  displayLimit?: string
+  expiresAt?: string
   usageBreakdown?: { product: string; usedPercent?: number }[]
   key: string
   label?: string
@@ -749,9 +803,18 @@ export interface CodexQuotaHistoryTransition {
   cost_per_point_available: boolean
 }
 
+// plan 是生效值，automatic 保留原始快照。自动识别为混合时，只有人工指定才能给出有效套餐。
+export interface QuotaCyclePlan {
+  plan: string | null
+  automatic: string | null
+  overridden: boolean
+  mixed: boolean
+}
+
 // CodexQuotaHistoryCycle 同时提供周期真实边界、Keeper 观察边界、周期总量和效率区间。
 export interface CodexQuotaHistoryCycle {
   id: number
+  subscription_plan: QuotaCyclePlan
   status: 'current' | 'completed'
   window_seconds: number
   window_started_at: string
@@ -769,8 +832,10 @@ export interface CodexQuotaHistoryCycle {
   transitions: CodexQuotaHistoryTransition[]
 }
 
-// CodexQuotaHistoryResponse 一次请求驱动当前周期图表和包含进行中周期的最近三十天完整列表。
+// CodexQuotaHistoryResponse 一次请求驱动当前周期图表和包含进行中周期的最近 90 天完整列表。
 export interface CodexQuotaHistoryResponse {
+  provider: string
+  subscription_plan_options?: string[]
   generated_at: string
   range_start: string
   windows: CodexQuotaHistoryWindow[]

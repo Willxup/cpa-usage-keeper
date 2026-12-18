@@ -13,4 +13,4 @@ verify-frontend:
 	npm --prefix ./web run build
 
 verify-docker:
-	docker build -t cpa-usage-keeper:ci .
+	docker build --pull -t cpa-usage-keeper:ci .

@@ -119,24 +119,12 @@ func TestDecodeRedisUsageMessageWithHeadersExtractsQuotaSnapshot(t *testing.T) {
 	if snapshot.AuthType != "oauth" || snapshot.AuthIndex != "codex-auth" || snapshot.Provider != "codex" {
 		t.Fatalf("unexpected snapshot identity: %+v", snapshot)
 	}
-	if codexSnapshotPlan(snapshot) != "pro" {
-		t.Fatalf("expected decoded Codex plan, got %#v", snapshot.CacheOutput)
+	if used, ok := codexSnapshotPrimaryUsedPercent(snapshot); !ok || used != 4 || quota.NormalizeSubscription(snapshot.CacheOutput) != nil {
+		t.Fatalf("expected quota progress without a plan, got %#v", snapshot.CacheOutput)
 	}
 	if snapshot.ObservedAt.IsZero() {
 		t.Fatalf("expected observed timestamp")
 	}
-}
-
-func codexSnapshotPlan(snapshot *quota.UsageHeaderSnapshot) string {
-	// 快照已不持有 Header；测试从只读 cache 投影验证同一字段语义。
-	if snapshot == nil {
-		return ""
-	}
-	result, ok := snapshot.CacheOutput.Result.(quota.CodexResult)
-	if !ok || result.Usage == nil {
-		return ""
-	}
-	return result.Usage.PlanType
 }
 
 func codexSnapshotPrimaryUsedPercent(snapshot *quota.UsageHeaderSnapshot) (float64, bool) {

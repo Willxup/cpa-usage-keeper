@@ -9,21 +9,21 @@ import { RequestEventsTestCard } from './requestEventsFixtures';
 const cases = [
   {
     language: 'en',
-    title: 'Request Event Log',
+    title: 'Details',
     label: 'About request event log',
     count: '500 total events',
     help: 'Filter, inspect, and export request events from the most recent 90 days.',
   },
   {
     language: 'zh',
-    title: '请求事件日志',
+    title: '明细',
     label: '请求事件日志说明',
     count: '共 500 条事件',
     help: '筛选、查看并导出最近 90 天内的请求事件。',
   },
   {
     language: 'zh-TW',
-    title: '請求事件記錄',
+    title: '明細',
     label: '請求事件記錄說明',
     count: '共 500 筆事件',
     help: '篩選、查看並匯出最近 90 天內的請求事件。',

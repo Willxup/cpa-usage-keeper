@@ -34,11 +34,20 @@ func TestAdminSubscriptionQuotaAnalysisJSONAndZeroEventQueries(t *testing.T) {
 	if err := db.Create(&identity).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Create(&entities.UsageIdentity{AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "waiting",
+		Name: "New plan", Type: "codex", SubscriptionPlan: new("prolite")}).Error; err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().Truncate(time.Second)
 	if err := repository.WriteCodexMainQuotaObservations(context.Background(), db, []dto.CodexMainQuotaObservation{{
 		Provider: "antigravity", AuthIndex: identity.Identity, WindowRole: "gemini_weekly", WindowSeconds: 604800,
-		ResetAtSource: "absolute", ResetAt: now.Add(24 * time.Hour),
+		SubscriptionPlan: "ultra",
+		ResetAtSource:    "absolute", ResetAt: now.Add(24 * time.Hour),
 		FirstObservedAt: now.Add(-time.Minute), LastObservedAt: now.Add(-time.Minute), ObservationCount: 1, RemainingPercent: 80,
+	}, {
+		Provider: "codex", AuthIndex: "waiting", WindowRole: "secondary", WindowSeconds: 604800,
+		SubscriptionPlan: "plus", ResetAtSource: "absolute", ResetAt: now.Add(24 * time.Hour),
+		FirstObservedAt: now.Add(-time.Minute), LastObservedAt: now.Add(-time.Minute), ObservationCount: 1, RemainingPercent: 50,
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,10 +100,13 @@ func TestAdminSubscriptionQuotaAnalysisJSONAndZeroEventQueries(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Timezone != "Asia/Shanghai" || payload.GeneratedAt.Before(now) || len(payload.Items) != 1 {
+	if payload.Timezone != "Asia/Shanghai" || payload.GeneratedAt.Before(now) || len(payload.Items) != 2 {
 		t.Fatalf("unexpected response: %s", resp.Body)
 	}
-	item := payload.Items[0]
+	if pending := payload.Items[0]; pending.DisplayName != "New plan" || pending.Subscription.Plan != "pro-10x" || pending.Pools == nil || len(pending.Pools) != 0 {
+		t.Fatalf("a paid plan change should return an empty JSON pool array: %+v", pending)
+	}
+	item := payload.Items[1]
 	if item.IdentityID == "" || item.DisplayName != "Gemini account" || item.Provider != "antigravity" ||
 		item.Subscription.Plan != "ultra" || item.Subscription.TierID != "g1-ultra-tier" ||
 		item.Subscription.TierName != "Google AI Ultra" || len(item.Pools) != 1 {

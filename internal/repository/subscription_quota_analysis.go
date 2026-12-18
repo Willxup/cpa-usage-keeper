@@ -26,25 +26,11 @@ const (
 
 var subscriptionQuotaProviders = []string{"codex", "claude", "antigravity"}
 
-func isPaidSubscriptionQuotaPlan(provider, plan string) bool {
-	switch provider {
-	case "codex":
-		switch plan {
-		case "go", "plus", "team", "business", "pro-10x", "pro-20x", "pro-50x":
-			return true
-		}
-	case "claude":
-		switch plan {
-		case "pro", "team", "max", "max-5x", "max-20x":
-			return true
-		}
-	case "antigravity":
-		switch plan {
-		case "pro", "ultra-lite", "ultra":
-			return true
-		}
-	}
-	return false
+// 付费套餐按 Analysis 展示顺序从高档到低档排列。
+var subscriptionQuotaPaidPlans = map[string][]string{
+	"codex":       {"pro-50x", "pro-20x", "pro-10x", "business", "team", "plus", "go"},
+	"claude":      {"max-20x", "max-5x", "max", "team", "pro"},
+	"antigravity": {"ultra", "ultra-lite", "pro"},
 }
 
 type subscriptionQuotaPeriod struct {
@@ -79,7 +65,7 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 		authIndexes := make([]string, 0, len(identities))
 		for _, identity := range identities {
 			provider := strings.ToLower(strings.TrimSpace(identity.Type))
-			subscription := dto.SubscriptionInfo{Provider: provider, Plan: usageIdentitySubscriptionPlan(identity, provider)}
+			subscription := dto.SubscriptionInfo{Provider: provider, Plan: UsageIdentitySubscriptionPlan(identity, provider)}
 			if tierID := trimOptionalString(identity.SubscriptionTierID); tierID != nil {
 				subscription.TierID = *tierID
 			}
@@ -88,8 +74,9 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 			}
 			if cached, ok := cachedSubscriptions[identity.Identity]; subscription.Plan == "" && ok && cached.Provider == provider {
 				subscription = cached
+				subscription.Plan = subscriptionPlanKey(provider, cached.Plan)
 			}
-			if isPaidSubscriptionQuotaPlan(provider, subscription.Plan) {
+			if slices.Contains(subscriptionQuotaPaidPlans[provider], subscription.Plan) {
 				authIndexes = append(authIndexes, identity.Identity)
 				subscriptions[identity.Identity] = subscription
 			}
@@ -107,16 +94,17 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 			return err
 		}
 		for _, identity := range identities {
-			selectedPools := poolsByAuthIndex[identity.Identity]
-			if len(selectedPools) == 0 {
+			subscription, ok := subscriptions[identity.Identity]
+			if !ok {
 				continue
 			}
+			// 新套餐可能暂时没有可估值的周周期。保留账号和月费，空池明确返回 []。
+			selectedPools := poolsByAuthIndex[identity.Identity]
 			slices.SortFunc(selectedPools, func(a, b *subscriptionQuotaPoolPeriods) int { return cmp.Compare(a.spec.Order, b.spec.Order) })
 			pools := make([]dto.SubscriptionQuotaPool, 0, len(selectedPools))
 			for _, pool := range selectedPools {
 				pools = append(pools, summarizeSubscriptionQuotaPool(pool, segmentsByCycle))
 			}
-			subscription := subscriptions[identity.Identity]
 			result.Items = append(result.Items, dto.SubscriptionQuotaAccount{
 				IdentityID: identity.ID, DisplayName: helper.UsageIdentityDisplayName(identity),
 				Provider: subscription.Provider, Subscription: subscription, Pools: pools,
@@ -134,11 +122,12 @@ func BuildSubscriptionQuotaAnalysis(ctx context.Context, db *gorm.DB, now time.T
 func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []string, subscriptions map[string]dto.SubscriptionInfo) (map[string][]*subscriptionQuotaPoolPeriods, []int64, error) {
 	type roleKey struct{ provider, authIndex, role string }
 	cyclesByRole := make(map[roleKey][]entities.QuotaCycle)
-	cutoff := timeutil.FormatSortableStorageTime(usageEventsArchiveCutoff(now))
+	rangeStart := QuotaHistoryRangeStart(now)
+	cutoff := timeutil.FormatSortableStorageTime(rangeStart)
 	end := timeutil.FormatSortableStorageTime(now)
 	for batch := range slices.Chunk(authIndexes, subscriptionQuotaAuthIndexBatchSize) {
 		var cycles []entities.QuotaCycle
-		if err := tx.Select("id, provider, auth_index, quota_key, window_seconds, window_started_at, reset_at, last_observed_at, subscription_plan, usage_ready, cost_stale").
+		if err := tx.Select("id, provider, auth_index, quota_key, window_seconds, window_started_at, reset_at, last_observed_at, subscription_plan, subscription_plan_override, subscription_plan_mixed, usage_ready, cost_stale").
 			Where("provider IN ? AND auth_index IN ? AND reset_at >= ? AND window_started_at < ?", subscriptionQuotaProviders, batch, cutoff, end).
 			Order("reset_at DESC, id DESC").Find(&cycles).Error; err != nil {
 			return nil, nil, fmt.Errorf("list subscription quota cycles: %w", err)
@@ -164,9 +153,11 @@ func selectSubscriptionQuotaPeriods(tx *gorm.DB, now time.Time, authIndexes []st
 		periods := buildCodexQuotaEfficiencyCyclePeriods(cycles, latestCodexQuotaEfficiencyCycleID(cycles), now)
 		for _, cycle := range cycles {
 			period := periods[cycle.ID]
-			if !period.start.Before(period.end) || (!period.current && period.end.After(now)) ||
-				cycle.WindowSeconds != subscriptionQuotaWeekSeconds ||
-				(cycle.SubscriptionPlan != nil && !strings.EqualFold(*cycle.SubscriptionPlan, subscriptions[key.authIndex].Plan)) {
+			if cycle.WindowSeconds != subscriptionQuotaWeekSeconds || !period.inHistory(rangeStart, now) {
+				continue
+			}
+			// 按历史中展示的生效套餐匹配，人工指定可以纠正未标记或混合的整周。
+			if plan := quotaCyclePlan(cycle).Plan; plan == nil || *plan != subscriptions[key.authIndex].Plan {
 				continue
 			}
 			pools := poolsByAuthIndex[key.authIndex]
@@ -327,10 +318,21 @@ func summarizeSubscriptionQuotaPool(selected *subscriptionQuotaPoolPeriods, segm
 }
 
 func compareSubscriptionQuotaAccounts(a, b dto.SubscriptionQuotaAccount) int {
+	if a.Provider != b.Provider {
+		return cmp.Compare(slices.Index(subscriptionQuotaProviders, a.Provider), slices.Index(subscriptionQuotaProviders, b.Provider))
+	}
+	if a.Subscription.Plan != b.Subscription.Plan {
+		plans := subscriptionQuotaPaidPlans[a.Provider]
+		return cmp.Compare(slices.Index(plans, a.Subscription.Plan), slices.Index(plans, b.Subscription.Plan))
+	}
 	accountCost := func(account dto.SubscriptionQuotaAccount) (float64, bool) {
 		var total float64
 		var available bool
 		for _, pool := range account.Pools {
+			// 与页面一致，任一池价格过期时整号暂无估值。
+			if pool.CostStale {
+				return 0, false
+			}
 			if pool.CostPerPointUSD != nil {
 				total += *pool.CostPerPointUSD
 				available = true
