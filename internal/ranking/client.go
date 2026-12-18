@@ -273,7 +273,7 @@ func (c *Client) FetchLeaderboard(ctx context.Context, board, period string) (Re
 	return c.publicJSON(ctx, "/v1/leaderboards/"+board+"/"+period)
 }
 
-// 洞察只读取公开全量序列；按完整日取前 N 会遗漏今天首次出现的模型。
+// top=all 保留全部活跃模型的时间序列，供前端按展示区间和所选指标汇总、排序。
 func (c *Client) fetchModelInsights(ctx context.Context, granularity, etag string) (Response, error) {
 	path := "/v1/insights/models?granularity=" + granularity + "&top=all"
 	r, err := c.request(ctx, http.MethodGet, path, "", nil, etag, http.StatusOK, http.StatusNotModified)

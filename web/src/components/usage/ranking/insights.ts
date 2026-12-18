@@ -75,7 +75,8 @@ export function parseInsights(raw: unknown, granularity: Granularity): Insights 
   check(last <= Date.parse(today) && Date.parse(today) < last + step * 86400000);
   check(starts.every((day, i) => Date.parse(day) === last - (starts.length - 1 - i) * step * 86400000));
 
-  // models 只含完整日有用量的模型，不能拿它当列表或含今天的汇总。
+  // 新版 current 包含今天，旧版只含完整日且没有 current_complete。
+  // 两版都从 series 计算展示值和环比本期值，只从 models 按模型名读取 previous。
   const previous = new Map<string, Totals>();
   for (const summary of models) {
     record(summary);
