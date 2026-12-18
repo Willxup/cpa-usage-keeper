@@ -69,6 +69,7 @@ const analysisWith = (items: AnalysisCompositionItem[]): AnalysisResponse => ({
 });
 
 describe('composition labels after mounted chart updates', () => {
+  const storageKey = 'cli-proxy-usage-analysis-composition-tab-v1';
   let container: HTMLDivElement;
   let root: Root;
 
@@ -92,6 +93,7 @@ describe('composition labels after mounted chart updates', () => {
     act(() => root.unmount());
     container.remove();
     vi.restoreAllMocks();
+    localStorage.removeItem(storageKey);
     await i18n.changeLanguage('en');
   });
 
@@ -102,6 +104,47 @@ describe('composition labels after mounted chart updates', () => {
   };
 
   const drawn = () => frames.get(container.querySelector('canvas')!) ?? [];
+  const selectedTab = () => container.querySelector('[role="tablist"][aria-label="Usage Distribution"] [aria-selected="true"]')?.textContent;
+  const selectTab = (label: string) => act(async () => {
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Usage Distribution"] [role="tab"]');
+    Array.from(tabs).find(tab => tab.textContent === label)!.click();
+  });
+
+  it('restores the chosen distribution and its chart after leaving analysis, even after a model-only visit', async () => {
+    const analysis = {
+      ...analysisWith([item('m', 'Model A', 100)]),
+      api_key_composition: [item('k', 'Key A', 100)],
+    };
+    await render(analysis);
+    expect(selectedTab()).toBe('Models');
+    await selectTab('API Key');
+    expect(selectedTab()).toBe('API Key');
+
+    await act(async () => root.render(null));
+    await render(analysis, false, ['model']);
+    expect(selectedTab()).toBe('Models');
+    await selectTab('Models');
+
+    await act(async () => root.render(null));
+    await render(analysis);
+    expect(selectedTab()).toBe('API Key');
+    expect(drawn().map(label => label.text)).toContain('Key A');
+    expect(container.querySelector('ol')?.textContent).toContain('Key A');
+  });
+
+  it('falls back to the first available tab for an unknown saved dimension', async () => {
+    localStorage.setItem(storageKey, 'unknown');
+    await render(analysisWith([]));
+    expect(selectedTab()).toBe('Models');
+  });
+
+  it('still switches distributions when the browser blocks storage', async () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('blocked'); });
+    await render(analysisWith([]));
+    expect(selectedTab()).toBe('Models');
+    await selectTab('Credentials');
+    expect(selectedTab()).toBe('Credentials');
+  });
 
   it.each(['focus', 'selection', 'chart hover'])('keeps a 0.02 percent slice narrow during %s', async (interaction) => {
     await render(analysisWith([90.73, 4.2, 3.16, 1.89, 0.02].map((share, index) => item(String(index), `Model ${index}`, share))));
