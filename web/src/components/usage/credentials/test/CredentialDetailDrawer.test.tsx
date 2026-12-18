@@ -317,8 +317,211 @@ describe('CredentialDetailDrawer', () => {
   it('shows the concrete Credential filename as the subtitle', async () => {
     await renderDrawer({ selection: credentialSelection })
 
+    expect(document.body.querySelector('[data-credential-detail-account]')).toBeNull()
     expect(document.body.querySelector('[data-credential-detail-subtitle]')?.textContent)
       .toBe('user106@edu.sso.monsterx.it.com.json')
+  })
+
+  it('shows the original account email beside the alias for aliased Credentials without native title tooltips', async () => {
+    const aliasedIdentity = {
+      ...credentialRow.identity,
+      name: 'user@example.com',
+      alias: 'ChatGPT Plus',
+      displayName: 'ChatGPT Plus',
+      file_name: 'codex-1234abcd-user@example.com-plus.json',
+    }
+    const [aliasedRow] = buildCredentialRows([aliasedIdentity])
+    await renderDrawer({ selection: { kind: 'credential', row: aliasedRow } })
+
+    const title = document.body.querySelector<HTMLElement>('.modal-title strong')
+    const account = document.body.querySelector<HTMLElement>('[data-credential-detail-account]')
+    const subtitle = document.body.querySelector<HTMLElement>('[data-credential-detail-subtitle]')
+
+    expect(title?.textContent).toBe('ChatGPT Plus')
+    expect(account?.textContent).toBe('user@example.com')
+    expect(subtitle?.textContent).toBe('codex-1234abcd-user@example.com-plus.json')
+    // 不使用浏览器原生 title 气泡，改由自定义 PortalTooltip 按截断状态按需展示。
+    expect(title?.getAttribute('title')).toBeNull()
+    expect(account?.getAttribute('title')).toBeNull()
+    expect(subtitle?.getAttribute('title')).toBeNull()
+
+    // 无文件名时仍保留原邮箱展示，占位符不触发截断提示。
+    const [noFileRow] = buildCredentialRows([{ ...aliasedIdentity, file_name: '' }])
+    await renderDrawer({ selection: { kind: 'credential', row: noFileRow } })
+    expect(document.body.querySelector<HTMLElement>('[data-credential-detail-account]')?.textContent).toBe('user@example.com')
+    const fallbackSubtitle = document.body.querySelector<HTMLElement>('[data-credential-detail-subtitle]')!
+    expect(fallbackSubtitle.textContent).toBe('-')
+    Object.defineProperties(fallbackSubtitle, {
+      scrollWidth: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 100 },
+    })
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    expect(fallbackSubtitle.getAttribute('tabindex')).toBeNull()
+    await act(async () => { fallbackSubtitle.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })) })
+    expect(document.body.querySelector(':scope > [role="tooltip"]')).toBeNull()
+  })
+
+  it('shows the custom PortalTooltip only when header text overflows and supports hover, keyboard Escape, touch, resize, and close cleanup', async () => {
+    const portalTooltip = () => document.body.querySelector(':scope > [role="tooltip"]')
+    const setWidths = (target: Element, scrollWidth: number, clientWidth: number) => {
+      Object.defineProperties(target, {
+        scrollWidth: { configurable: true, value: scrollWidth },
+        clientWidth: { configurable: true, value: clientWidth },
+      })
+    }
+    const pointer = (target: Element, type: string, pointerType: string) => {
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
+    }
+
+    const aliasedIdentity = {
+      ...credentialRow.identity,
+      name: 'user@example.com',
+      alias: 'ChatGPT Plus',
+      displayName: 'ChatGPT Plus',
+      file_name: 'codex-1234abcd-user@example.com-plus.json',
+    }
+    const [aliasedRow] = buildCredentialRows([aliasedIdentity])
+    const onClose = vi.fn()
+    await renderDrawer({ onClose, selection: { kind: 'credential', row: aliasedRow } })
+
+    const title = document.body.querySelector<HTMLElement>('.modal-title strong')!
+    const account = document.body.querySelector<HTMLElement>('[data-credential-detail-account]')!
+    const subtitle = document.body.querySelector<HTMLElement>('[data-credential-detail-subtitle]')!
+
+    // 1) 未截断时：三项均无 tabIndex，悬停与点击均不弹自定义 Tooltip。
+    setWidths(title, 90, 120)
+    setWidths(account, 150, 180)
+    setWidths(subtitle, 220, 260)
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    for (const el of [title, account, subtitle]) {
+      expect(el.getAttribute('tabindex')).toBeNull()
+      await act(async () => pointer(el, 'pointerover', 'mouse'))
+      expect(portalTooltip()).toBeNull()
+      await act(async () => { pointer(el, 'pointerdown', 'touch'); el.click() })
+      expect(portalTooltip()).toBeNull()
+    }
+
+    // 2) 文件名超长截断时：悬停展示 PortalTooltip，移出消失，鼠标点击后移出不残留。
+    setWidths(subtitle, 340, 220)
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    expect(subtitle.getAttribute('tabindex')).toBe('0')
+    expect(title.getAttribute('tabindex')).toBeNull()
+    expect(account.getAttribute('tabindex')).toBeNull()
+    await act(async () => pointer(subtitle, 'pointerover', 'mouse'))
+    const hoverTip = portalTooltip()
+    expect(hoverTip?.parentElement).toBe(document.body)
+    expect(hoverTip?.textContent).toBe('codex-1234abcd-user@example.com-plus.json')
+    expect(subtitle.getAttribute('aria-describedby')).toBe(hoverTip?.id)
+    await act(async () => { pointer(subtitle, 'pointerdown', 'mouse'); subtitle.focus(); subtitle.click(); pointer(subtitle, 'pointerout', 'mouse') })
+    expect(portalTooltip()).toBeNull()
+
+    // 3) 移动端触控点击切换 Tooltip，点外部收起。
+    await act(async () => { subtitle.blur(); pointer(subtitle, 'pointerdown', 'touch'); subtitle.click() })
+    expect(portalTooltip()?.textContent).toBe('codex-1234abcd-user@example.com-plus.json')
+    await act(async () => { pointer(subtitle, 'pointerdown', 'touch'); subtitle.click() })
+    expect(portalTooltip()).toBeNull()
+    await act(async () => { pointer(subtitle, 'pointerdown', 'touch'); subtitle.click() })
+    expect(portalTooltip()).not.toBeNull()
+    await act(async () => pointer(document.body, 'pointerdown', 'touch'))
+    expect(portalTooltip()).toBeNull()
+
+    // 4) 键盘聚焦展示，第一次 Escape 仅关 Tooltip 不关抽屉，第二次 Escape 才关抽屉。
+    await act(async () => { subtitle.blur(); subtitle.focus() })
+    expect(portalTooltip()?.textContent).toBe('codex-1234abcd-user@example.com-plus.json')
+    await act(async () => subtitle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(portalTooltip()).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    await act(async () => subtitle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(onClose).toHaveBeenCalledOnce()
+
+    // 5) 窗口变宽恢复不截断后自动收起并撤掉 tabIndex；邮箱截断同样生效，抽屉关闭时立即清理。
+    await act(async () => { subtitle.blur(); subtitle.focus() })
+    expect(portalTooltip()).not.toBeNull()
+    setWidths(subtitle, 200, 260)
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    expect(portalTooltip()).toBeNull()
+    expect(subtitle.getAttribute('tabindex')).toBeNull()
+
+    setWidths(account, 220, 120)
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    // 6) 两项同时截断时，鼠标点第一项保持悬停再切焦点到第二项，blur 立即收起第一项提示，不同时出现两个气泡。
+    setWidths(subtitle, 340, 220)
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    await act(async () => {
+      pointer(subtitle, 'pointerover', 'mouse')
+      pointer(subtitle, 'pointerdown', 'mouse')
+      subtitle.focus()
+      subtitle.click()
+    })
+    expect(document.body.querySelectorAll(':scope > [role="tooltip"]')).toHaveLength(1)
+    await act(async () => {
+      subtitle.blur()
+      account.focus()
+    })
+    const visibleTips = [...document.body.querySelectorAll(':scope > [role="tooltip"]')]
+    expect(visibleTips).toHaveLength(1)
+    expect(visibleTips[0]?.textContent).toBe('user@example.com')
+
+    await act(async () => pointer(account, 'pointerover', 'mouse'))
+    expect(portalTooltip()?.textContent).toBe('user@example.com')
+    await renderDrawer({ onClose, selection: { kind: 'credential', row: aliasedRow }, open: false })
+    expect(portalTooltip()).toBeNull()
+  })
+
+  it('omits the extra account label when no alias is set, for AI providers, or when it duplicates displayName, filename, or auth_index', async () => {
+    // 1) 未设别名，即便夹具里 displayName 与 name 不同也不额外展示账号标签。
+    const [unaliased] = buildCredentialRows([{
+      ...credentialRow.identity,
+      alias: '   ',
+      name: 'user@example.com',
+      displayName: 'Custom Display',
+      file_name: 'codex-plus.json',
+    }])
+    await renderDrawer({ selection: { kind: 'credential', row: unaliased } })
+    expect(document.body.querySelector('[data-credential-detail-account]')).toBeNull()
+
+    // 2) 别名与原邮箱相同，不重复展示。
+    const [sameAsAlias] = buildCredentialRows([{
+      ...credentialRow.identity,
+      alias: 'user@example.com',
+      name: 'user@example.com',
+      displayName: 'user@example.com',
+      file_name: 'codex-plus.json',
+    }])
+    await renderDrawer({ selection: { kind: 'credential', row: sameAsAlias } })
+    expect(document.body.querySelector('[data-credential-detail-account]')).toBeNull()
+
+    // 3) 上游缺邮箱导致 name 退化为 file_name，不与副标题文件名重复。
+    const [sameAsFile] = buildCredentialRows([{
+      ...credentialRow.identity,
+      alias: 'ChatGPT Plus',
+      name: 'codex-plus.json',
+      displayName: 'ChatGPT Plus',
+      file_name: 'codex-plus.json',
+    }])
+    await renderDrawer({ selection: { kind: 'credential', row: sameAsFile } })
+    expect(document.body.querySelector('[data-credential-detail-account]')).toBeNull()
+
+    // 4) 极端缺元数据导致 name 退化为 auth_index，不把内部索引当作邮箱展示。
+    const [sameAsAuthIndex] = buildCredentialRows([{
+      ...credentialRow.identity,
+      alias: 'ChatGPT Plus',
+      name: 'credential-identity-1',
+      displayName: 'ChatGPT Plus',
+      file_name: '',
+    }])
+    await renderDrawer({ selection: { kind: 'credential', row: sameAsAuthIndex } })
+    expect(document.body.querySelector('[data-credential-detail-account]')).toBeNull()
+
+    // 5) AI Provider 设了别名也不渲染认证文件的账号标签。
+    const [aliasedProvider] = buildAiProviderCredentialRows([{
+      ...row.identity,
+      alias: 'Primary OpenAI',
+      name: 'upstream-openai',
+      displayName: 'Primary OpenAI',
+    }])
+    await renderDrawer({ selection: { kind: 'ai-provider', row: aliasedProvider } })
+    expect(document.body.querySelector('[data-credential-detail-account]')).toBeNull()
   })
 
   it('shows the shared quota history for Codex and Claude Credentials', async () => {

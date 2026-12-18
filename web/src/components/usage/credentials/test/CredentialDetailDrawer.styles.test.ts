@@ -28,4 +28,12 @@ describe('CredentialDetailDrawer styles', () => {
     expect(desktopStyles).toMatch(/> \[role='tooltip'\]\s*\{[^}]*right:\s*0;\s*left:\s*auto;[\s\S]*?&::after\s*\{\s*right:\s*14px;\s*left:\s*auto;\s*\}/)
     expect(mobileStyles).toMatch(/> \[role='tooltip'\]\s*\{[^}]*right:\s*auto;\s*left:\s*0;[\s\S]*?&::after\s*\{\s*right:\s*auto;\s*left:\s*14px;\s*\}/)
   })
+
+  it('keeps the aliased account label borderless and wraps the primary title row on mobile', () => {
+    const [desktopStyles, mobileStyles = ''] = drawerStyles.split('@include mobile')
+    const accountBlock = desktopStyles.match(/\.drawerTitleAccount\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(accountBlock).toContain('background:')
+    expect(accountBlock).not.toMatch(/\bborder(?:-color)?\s*:/)
+    expect(mobileStyles).toMatch(/\.drawerTitlePrimary\s*\{[^}]*flex-wrap:\s*wrap\s*;/)
+  })
 })
