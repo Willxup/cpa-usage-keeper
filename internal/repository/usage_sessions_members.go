@@ -63,6 +63,7 @@ func ResolveUsageSessionMembership(db *gorm.DB, filter dto.UsageSessionQuery) ([
 	result := make([]dto.UsageSessionMembers, len(keys))
 	owners := make(map[usageSessionKey]int)
 	frontiers := make(map[string][]string)
+	members := make(map[string][]string)
 	for i, key := range keys {
 		result[i] = dto.UsageSessionMembers{APIGroupKey: key.api, RootSessionID: key.session, SessionIDs: []string{key.session}}
 		owners[key] = i
@@ -77,7 +78,6 @@ func ResolveUsageSessionMembership(db *gorm.DB, filter dto.UsageSessionQuery) ([
 				if err := db.Model(&entities.UsageEvent{}).Select("DISTINCT session_id, parent_session_id").Where("api_group_key = ? AND parent_session_id IN ? AND session_id <> '' AND id <= ?", api, parents[from:to], filter.UpperEventID).Scan(&edges).Error; err != nil {
 					return nil, fmt.Errorf("load session descendants: %w", err)
 				}
-				newParents := make(map[string]string)
 				for _, edge := range edges {
 					owner := owners[usageSessionKey{api, edge.ParentSessionID}]
 					key := usageSessionKey{api, edge.SessionID}
@@ -85,30 +85,31 @@ func ResolveUsageSessionMembership(db *gorm.DB, filter dto.UsageSessionQuery) ([
 						if previous != owner {
 							return nil, fmt.Errorf("conflicting root ownership for session %q", edge.SessionID)
 						}
-						// 已访问节点不再入队；父关系冲突由首次入队的完整父查询检查。
+						// 已访问节点不再入队；父关系冲突在遍历结束后统一检查。
 						continue
 					}
 					owners[key] = owner
-					newParents[edge.SessionID] = edge.ParentSessionID
+					members[api] = append(members[api], edge.SessionID)
 					result[owner].SessionIDs = append(result[owner].SessionIDs, edge.SessionID)
 					next[api] = append(next[api], edge.SessionID)
-				}
-				ids := make([]string, 0, len(newParents))
-				for id := range newParents {
-					ids = append(ids, id)
-				}
-				allParents, err := usageSessionParents(db, api, ids, filter.UpperEventID)
-				if err != nil {
-					return nil, err
-				}
-				for _, edge := range allParents {
-					if edge.ParentSessionID != newParents[edge.SessionID] {
-						return nil, fmt.Errorf("conflicting parents for session %q", edge.SessionID)
-					}
 				}
 			}
 		}
 		frontiers = next
+	}
+	// 同一会话可能先后记录不同父会话（例如客户端按请求头上报父代理）。只要所有父会话都属于
+	// 同一个根，归属就是确定的；父会话指向自身、缺失或属于其他根时仍视为冲突。
+	for api, ids := range members {
+		allParents, err := usageSessionParents(db, api, ids, filter.UpperEventID)
+		if err != nil {
+			return nil, err
+		}
+		for _, edge := range allParents {
+			owner, ok := owners[usageSessionKey{api, edge.ParentSessionID}]
+			if edge.ParentSessionID == edge.SessionID || !ok || owner != owners[usageSessionKey{api, edge.SessionID}] {
+				return nil, fmt.Errorf("conflicting parents for session %q", edge.SessionID)
+			}
+		}
 	}
 	return result, nil
 }
