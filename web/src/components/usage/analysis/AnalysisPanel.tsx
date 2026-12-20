@@ -43,6 +43,7 @@ interface AnalysisPanelProps {
 export type AnalysisCompositionDimension = 'api_key' | 'model' | 'credentials' | 'ai_provider';
 
 const DEFAULT_COMPOSITION_DIMENSIONS: readonly AnalysisCompositionDimension[] = ['model', 'api_key', 'credentials', 'ai_provider'];
+const COMPOSITION_TAB_STORAGE_KEY = 'cli-proxy-usage-analysis-composition-tab-v1';
 
 type ChartRow = {
   label: string;
@@ -1121,8 +1122,19 @@ type CompositionTab = {
 
 function CompositionPanel({ tabs, loading, isDark, windowMinutes }: { tabs: CompositionTab[]; loading: boolean; isDark: boolean; windowMinutes: number | null }) {
   const { t } = useTranslation();
-  const [activeTabId, setActiveTabId] = useState<CompositionTab['id']>(tabs[0]?.id ?? 'model');
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const [preferredTabId, setPreferredTabId] = useState(() => {
+    if (tabs.length < 2) return null;
+    try { return window.localStorage.getItem(COMPOSITION_TAB_STORAGE_KEY); }
+    catch { return null; }
+  });
+  const activeTab = tabs.find((tab) => tab.id === preferredTabId) ?? tabs[0];
+  const selectTab = (id: AnalysisCompositionDimension) => {
+    // 仅显示模型的 Key 访客视图不应覆盖管理员的选择。
+    if (tabs.length < 2) return;
+    setPreferredTabId(id);
+    try { window.localStorage.setItem(COMPOSITION_TAB_STORAGE_KEY, id); }
+    catch { /* 浏览器存储受限时仍允许本次切换。 */ }
+  };
   const items = activeTab?.items ?? EMPTY_COMPOSITION_ITEMS;
   const highlight = useAnalysisHighlight(activeTab?.id ?? 'empty');
   const rankingItems = useMemo<AnalysisRankingItem[]>(() => items.map((item, index) => ({
@@ -1177,7 +1189,7 @@ function CompositionPanel({ tabs, loading, isDark, windowMinutes }: { tabs: Comp
             {tabs.map((tab) => (
               <button key={tab.id} type="button" role="tab" aria-selected={tab.id === activeTab?.id}
                 className={`${styles.compositionTab} ${tab.id === activeTab?.id ? styles.compositionTabActive : ''}`}
-                onClick={() => setActiveTabId(tab.id)}>{tab.label}</button>
+                onClick={() => selectTab(tab.id)}>{tab.label}</button>
             ))}
           </div>
         )}
