@@ -7,7 +7,33 @@ import (
 
 	"cpa-usage-keeper/internal/cpa/dto/credentials"
 	"cpa-usage-keeper/internal/repository"
+	"cpa-usage-keeper/internal/repository/dto"
 )
+
+func TestCredentialQuotaPluginFollowsMetadataSnapshot(t *testing.T) {
+	ctx := context.Background()
+	db := openMetadataTestDatabase(t, "quota-plugin.db")
+	fetcher := newMetadataTestFetcher()
+	syncer := newMetadataTestSyncer(db, fetcher, time.Now)
+	const plugin = "omc-zcode-oauth"
+	for _, step := range []struct {
+		id        string
+		supported *bool
+		want      string
+	}{{"", nil, ""}, {plugin, new(true), plugin}, {plugin, new(false), ""}, {plugin, nil, plugin}, {"", nil, ""}} {
+		fetcher.setCredentials([]credentials.Credential{{AuthIndex: "z", Type: "zcode", Name: "test", QuotaPluginID: step.id, SupportsQuota: step.supported}})
+		if err := syncer.SyncMetadata(ctx); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(ctx, db, "z")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id := identity.QuotaPluginID; (id == nil) != (step.want == "") || id != nil && *id != step.want {
+			t.Fatalf("unexpected quota capability for %+v: %+v", step, identity)
+		}
+	}
+}
 
 func TestSyncMetadataPreservesSubscriptionUntilCredentialChangesAccount(t *testing.T) {
 	ctx := context.Background()
@@ -34,7 +60,8 @@ func TestSyncMetadataPreservesSubscriptionUntilCredentialChangesAccount(t *testi
 			}
 			persist := func() {
 				t.Helper()
-				if err := repository.UpdateUsageIdentitySubscription(ctx, db, identity, "codex", "pro-20x", "tier-id", "tier-name"); err != nil {
+				subscription := dto.SubscriptionInfo{Provider: "codex", Plan: "pro-20x", TierID: "tier-id", TierName: "tier-name"}
+				if err := repository.UpdateUsageIdentitySubscription(ctx, db, identity, subscription, time.Now(), nil); err != nil {
 					t.Fatal(err)
 				}
 			}

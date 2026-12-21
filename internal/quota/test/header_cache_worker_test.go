@@ -25,7 +25,7 @@ import (
 
 func TestApplyUsageHeaderSnapshotWritesCompletedCacheWithWindowUsageStats(t *testing.T) {
 	db := openQuotaTestDatabase(t)
-	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth", Name: "   ", Provider: "Codex Team", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential})
+	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth", Name: "   ", Provider: "Codex Team", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential, SubscriptionPlan: new("ProLite")})
 	seedUsageEvent(t, db, entities.UsageEvent{
 		AuthType:      "oauth",
 		AuthIndex:     "codex-auth",
@@ -60,8 +60,8 @@ func TestApplyUsageHeaderSnapshotWritesCompletedCacheWithWindowUsageStats(t *tes
 	if task.Status != RefreshTaskStatusCompleted || task.Quota == nil || len(task.Quota.Quota) != 1 {
 		t.Fatalf("unexpected task: %+v", task)
 	}
-	if task.Quota.Subscription == nil || task.Quota.Subscription.Provider != "codex" || task.Quota.Subscription.Plan != "pro-20x" {
-		t.Fatalf("expected header subscription, got %+v", task.Quota.Subscription)
+	if task.Quota.Subscription == nil || task.Quota.Subscription.Provider != "codex" || task.Quota.Subscription.Plan != "pro-10x" {
+		t.Fatalf("expected local subscription, got %+v", task.Quota.Subscription)
 	}
 	row := task.Quota.Quota[0]
 	if row.WindowUsageTokens == nil || *row.WindowUsageTokens != 123 || row.WindowUsageCost == nil {
@@ -560,7 +560,7 @@ func TestUsageHeaderLimitReachedUpdatesCacheOnlyWhenPresent(t *testing.T) {
 
 func TestUsageHeaderPendingPreservesLatestExplicitLimitReached(t *testing.T) {
 	base := time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC)
-	pending := make(map[string]UsageHeaderSnapshot)
+	pending := make(map[string]*UsageHeaderSnapshot)
 	// 缺字段的新 Header 不应吞掉明确值；乱序到达时按字段自己的观察时间选择。
 	for _, step := range []struct {
 		seconds int
@@ -577,7 +577,7 @@ func TestUsageHeaderPendingPreservesLatestExplicitLimitReached(t *testing.T) {
 			headers.Set("X-Codex-Limit-Reached", step.value)
 		}
 		snapshot := codexUsageHeaderSnapshotWithHeaders("codex-auth", base.Add(time.Duration(step.seconds)*time.Second), headers)
-		mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{snapshot})
+		mergePendingUsageHeaderSnapshotPointers(pending, []*UsageHeaderSnapshot{&snapshot})
 		rows := NormalizeQuotaRows(pending["codex-auth"].CacheOutput)
 		if len(rows) != 1 || rows[0].LimitReached == nil || *rows[0].LimitReached != step.want {
 			t.Fatalf("after %ds Header: expected limitReached=%v, got %+v", step.seconds, step.want, rows)
@@ -591,12 +591,12 @@ func TestUsageHeaderPendingDoesNotOverrideNewerManualLimitReached(t *testing.T) 
 	service := NewServiceWithRegistry(db, NewProviderRegistry(nil))
 	defer service.StopRefreshTasks()
 	base := time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC)
-	pending := make(map[string]UsageHeaderSnapshot)
+	pending := make(map[string]*UsageHeaderSnapshot)
 	headers := codexUsageHeader("100")
 	headers.Set("X-Codex-Limit-Reached", "true")
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{
+	mergePendingUsageHeaderSnapshotPointers(pending, usageHeaderSnapshotPointers(
 		codexUsageHeaderSnapshotWithHeaders("codex-auth", base.Add(10*time.Second), headers),
-	})
+	))
 	// Header 尚未 flush 时，主动刷新已用更新的 false 替换缓存。
 	refreshTasks(service)["codex-auth"] = &RefreshTaskRecord{
 		AuthIndex: "codex-auth", Type: "codex", Status: RefreshTaskStatusCompleted,
@@ -605,10 +605,10 @@ func TestUsageHeaderPendingDoesNotOverrideNewerManualLimitReached(t *testing.T) 
 			Key: "rate_limit.primary_window", UsedPercent: floatPtr(5), LimitReached: boolPtr(false),
 		}}},
 	}
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{
+	mergePendingUsageHeaderSnapshotPointers(pending, usageHeaderSnapshotPointers(
 		codexUsageHeaderSnapshot("codex-auth", base.Add(30*time.Second), "17"),
-	})
-	if !applyUsageHeaderSnapshot(service, context.Background(), pending["codex-auth"]) {
+	))
+	if !applyUsageHeaderSnapshot(service, context.Background(), *pending["codex-auth"]) {
 		t.Fatal("expected newer Header progress to update cache")
 	}
 	task, err := service.GetRefreshTaskByAuthIndex(context.Background(), "codex-auth")
@@ -622,13 +622,14 @@ func TestUsageHeaderPendingDoesNotOverrideNewerManualLimitReached(t *testing.T) 
 	assertFloatField(t, row.UsedPercent, 17, "updated primary usedPercent")
 }
 
-func TestApplyUsageHeaderSnapshotOverridesCachedSubscriptionWhenHeaderHasPlan(t *testing.T) {
+func TestApplyUsageHeaderSnapshotIgnoresPlanAndPreservesCachedSubscription(t *testing.T) {
 	db := openQuotaTestDatabase(t)
 	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "codex-auth", Provider: "codex", Type: "codex", AuthType: entities.UsageIdentityAuthTypeCredential})
 	service := NewServiceWithRegistry(db, NewProviderRegistry(nil))
 	defer service.StopRefreshTasks()
 	refreshTasks(service)["codex-auth"] = &RefreshTaskRecord{
 		AuthIndex:   "codex-auth",
+		Type:        "codex",
 		Status:      RefreshTaskStatusCompleted,
 		Source:      RefreshSourceManual,
 		RefreshedAt: time.Date(2026, 6, 22, 10, 0, 0, 0, time.Local),
@@ -650,9 +651,10 @@ func TestApplyUsageHeaderSnapshotOverridesCachedSubscriptionWhenHeaderHasPlan(t 
 		t.Fatal("expected newer header snapshot to apply")
 	}
 	task := refreshTasks(service)["codex-auth"]
-	if task.Quota == nil || task.Quota.Subscription == nil || task.Quota.Subscription.Plan != "pro-20x" {
-		t.Fatalf("expected header subscription to override cache, got %+v", task.Quota)
+	if task.Quota == nil || task.Quota.Subscription == nil || task.Quota.Subscription.Plan != "plus" {
+		t.Fatalf("expected manual subscription to survive a conflicting header, got %+v", task.Quota)
 	}
+	assertFloatField(t, task.Quota.Quota[0].UsedPercent, 4, "header progress")
 }
 
 func TestApplyUsageHeaderSnapshotMergesRowsAndPreservesResetCredits(t *testing.T) {
@@ -1219,18 +1221,18 @@ func TestTryAppendUsageHeaderSnapshotsKeepsLatestPendingSnapshotPerAuthIndex(t *
 
 func TestUsageHeaderPendingKeepsNewestOneThousandIdentities(t *testing.T) {
 	// 一分钟内身份种类异常增长时内存必须有硬上限，并按真实观察时间保留最新身份。
-	pending := make(map[string]UsageHeaderSnapshot)
-	firstBatch := make([]UsageHeaderSnapshot, 0, 1000)
+	pending := make(map[string]*UsageHeaderSnapshot)
+	firstBatch := make([]*UsageHeaderSnapshot, 0, 1000)
 	baseTime := time.Date(2026, 6, 22, 11, 0, 0, 0, time.Local)
 	for index := 0; index < 1000; index++ {
-		firstBatch = append(firstBatch, UsageHeaderSnapshot{
+		firstBatch = append(firstBatch, &UsageHeaderSnapshot{
 			AuthType: "oauth", AuthIndex: fmt.Sprintf("bounded-auth-%04d", index), Provider: "codex", ObservedAt: baseTime.Add(time.Duration(index) * time.Second),
 		})
 	}
-	mergePendingUsageHeaderSnapshots(pending, firstBatch)
+	mergePendingUsageHeaderSnapshotPointers(pending, firstBatch)
 	newerExisting := UsageHeaderSnapshot{AuthType: "oauth", AuthIndex: "bounded-auth-0000", Provider: "codex", ObservedAt: baseTime.Add(1000 * time.Second)}
 	overflow := UsageHeaderSnapshot{AuthType: "oauth", AuthIndex: "bounded-auth-overflow", Provider: "codex", ObservedAt: baseTime.Add(1001 * time.Second)}
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{newerExisting, overflow})
+	mergePendingUsageHeaderSnapshotPointers(pending, []*UsageHeaderSnapshot{&newerExisting, &overflow})
 
 	if len(pending) != 1000 {
 		t.Fatalf("expected pending identity cap 1000, got %d", len(pending))
@@ -1247,7 +1249,7 @@ func TestUsageHeaderPendingKeepsNewestOneThousandIdentities(t *testing.T) {
 
 	// 迟到但观察时间更旧的新身份不能反向挤掉已经保留的更新数据。
 	stale := UsageHeaderSnapshot{AuthType: "oauth", AuthIndex: "bounded-auth-stale", Provider: "codex", ObservedAt: baseTime.Add(-time.Second)}
-	mergePendingUsageHeaderSnapshots(pending, []UsageHeaderSnapshot{stale})
+	mergePendingUsageHeaderSnapshotPointers(pending, []*UsageHeaderSnapshot{&stale})
 	if _, ok := pending["bounded-auth-stale"]; ok {
 		t.Fatal("expected an out-of-order stale identity not to evict newer pending data")
 	}
@@ -1303,8 +1305,8 @@ func TestTryAppendUsageHeaderSnapshotsFlushesDifferentAuthIndexesTogether(t *tes
 	if got := identityQueries.Load(); got != 2 {
 		t.Fatalf("expected history and cache runners to each batch identity lookup once, got %d", got)
 	}
-	if got := planQueries.Load(); got != 2 {
-		t.Fatalf("expected a narrow plan lookup for each new cycle, got %d", got)
+	if got := planQueries.Load(); got != 0 {
+		t.Fatalf("expected to reuse the batched identity lookup for cycle plans, got %d extra queries", got)
 	}
 	if got := priceQueries.Load(); got != 0 {
 		t.Fatalf("expected flush to use stored window costs without model price queries, got %d", got)

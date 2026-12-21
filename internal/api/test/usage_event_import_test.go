@@ -387,6 +387,53 @@ func TestUsageEventImportRoundTripFromCSVExportDedupesOnlineEvents(t *testing.T)
 	}
 }
 
+func TestUsageEventCSVExportImportKeepsSessionHierarchy(t *testing.T) {
+	source, db, _ := sessionAPISetup(t)
+	at := time.Now().Add(-time.Hour)
+	root := "=root"
+	events := []entities.UsageEvent{
+		{APIGroupKey: "sk-private-session-caller", SessionID: root, Timestamp: at, Model: "gpt-5", InputTokens: 3, OutputTokens: 4, CostUSD: new(0.0), CostAvailable: new(true)},
+		{APIGroupKey: "sk-private-session-caller", SessionID: "child", ParentSessionID: &root, Timestamp: at.Add(time.Minute), Model: "gpt-5", InputTokens: 5, OutputTokens: 6, CostUSD: new(0.0), CostAvailable: new(true)},
+	}
+	if err := db.Create(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	export := serveAPIGet(source, "/api/v1/usage/events/export?range=24h&format=csv")
+	if export.Code != http.StatusOK {
+		t.Fatalf("export failed: %d %s", export.Code, export.Body.String())
+	}
+
+	// 导入空库才能检验父子关系，同库回导会因查重而跳过所有行。
+	target := openAPITestDatabase(t)
+	catalog := pricing.NewCatalog(pricing.EmptySnapshot())
+	syncer := service.NewSyncServiceWithOptions(target, service.SyncServiceOptions{PricingCatalog: catalog})
+	router := keeperapi.NewRouter(nil, nil, service.NewUsageService(target, catalog), nil, keeperapi.AuthConfig{}, nil, "", keeperapi.OptionalProviders{
+		UsageEventImport: service.NewUsageEventImportService(syncer),
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, usageEventImportRequest(t, usageEventImportTestPath, "sessions.csv", export.Body.String(), createUsageEventImportTarget(t, target)))
+	if result := decodeUsageEventImportResult(t, response); result.ImportedCount != 2 {
+		t.Fatalf("expected both requests to be imported, got %+v", result)
+	}
+	sessions := serveAPIGet(router, "/api/v1/usage/sessions?range=24h")
+	if sessions.Code != http.StatusOK {
+		t.Fatalf("session query failed: %d %s", sessions.Code, sessions.Body.String())
+	}
+	var page struct {
+		Sessions []struct {
+			RootSessionID string `json:"root_session_id"`
+			SubagentCount int    `json:"subagent_count"`
+			TotalCount    int    `json:"total_count"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(sessions.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Sessions) != 1 || page.Sessions[0].RootSessionID != root || page.Sessions[0].SubagentCount != 1 || page.Sessions[0].TotalCount != 2 {
+		t.Fatalf("expected a single root with its child after CSV import, got %+v", page.Sessions)
+	}
+}
+
 type blockingUsageEventImportBody struct {
 	io.ReadCloser
 	started, ready chan struct{}

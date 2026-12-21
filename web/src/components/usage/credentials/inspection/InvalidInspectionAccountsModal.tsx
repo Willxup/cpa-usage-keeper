@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { deleteCredentials, setCredentialsDisabled } from '@/lib/api'
 import styles from './QuotaInspection.module.scss'
@@ -18,6 +19,8 @@ export function InvalidInspectionAccountsModal({ session, onClose, onRefreshStat
   const [selectedFileNames, setSelectedFileNames] = useState(() => [...fileNames])
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
+  const listRef = useRef<HTMLDivElement>(null)
+  useScrollBoundaryContainment(listRef)
   const [error, setError] = useState('')
   const onCancel = () => { if (!submittingRef.current) onClose() }
   const onToggleFileName = (fileName: string, checked: boolean) => setSelectedFileNames((current) => checked
@@ -72,7 +75,7 @@ export function InvalidInspectionAccountsModal({ session, onClose, onRefreshStat
             </button>
           </div>
         </div>
-        <div className={styles.credentialInvalidAccountList}>
+        <div ref={listRef} className={styles.credentialInvalidAccountList}>
           {fileNames.map((fileName) => (
             <label key={fileName} className={styles.credentialInvalidAccountItem}>
               <input

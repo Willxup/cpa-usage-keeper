@@ -3,10 +3,12 @@ package quota
 import (
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"cpa-usage-keeper/internal/repository"
 	repositorydto "cpa-usage-keeper/internal/repository/dto"
 
 	"github.com/sirupsen/logrus"
@@ -105,35 +107,34 @@ func (s *Service) runCodexQuotaHistoryRunner() {
 func (s *Service) processPreferredCodexQuotaHistoryInputs(state *codexQuotaHistoryRunnerState, shutdown bool) {
 	// 取得队列后所有状态只由当前 goroutine 持有，生产者可以立即继续投递下一分钟的数据。
 	inputs := s.takeQueuedCodexQuotaHistoryInputs(true, true)
+	// Redis inbox 与主动查询的完成顺序不等于观察时间。先按真实时间确认身份和套餐，再替代同周期的百分比。
 	candidates := codexQuotaHistoryCandidates(inputs)
+	sortCodexQuotaHistoryCandidates(candidates)
+	now := time.Now()
+	candidates = s.verifyCodexQuotaHistoryCandidates(state, candidates, now)
 	trusted, headers := splitPreferredCodexQuotaHistoryCandidates(candidates)
-	// 同账号角色 Header 已由可信事实替代；其它账号角色随后按观察时间排序，共享同一次 writer 调用。
 	preferred := append(trusted, headers...)
-	s.processCodexQuotaHistoryCandidateBatch(state, preferred, time.Now(), shutdown)
+	if len(trusted) > 0 && len(headers) > 0 {
+		sortCodexQuotaHistoryCandidates(preferred)
+	}
+	s.processCodexQuotaHistoryCandidateBatch(state, preferred, now, shutdown)
 }
 
-// processCodexQuotaHistoryCandidateBatch 完成批量身份确认、单调合并和一次低频物化。
-func (s *Service) processCodexQuotaHistoryCandidateBatch(state *codexQuotaHistoryRunnerState, candidates []codexQuotaHistoryCandidate, now time.Time, flushAllStable bool) {
-	verified := s.verifyCodexQuotaHistoryCandidates(candidates)
-	// Redis inbox 与主动查询的完成顺序不等于观察时间；进入状态机前恢复确定顺序。
-	sortCodexQuotaHistoryCandidates(verified)
-
-	// recovery 失败只影响本批同一账号角色；下一批会重新从数据库尝试恢复。
-	failedRecoveries := make(map[codexQuotaHistoryStateKey]struct{})
+// processCodexQuotaHistoryCandidateBatch 完成单调合并和一次低频物化。
+func (s *Service) processCodexQuotaHistoryCandidateBatch(state *codexQuotaHistoryRunnerState, verified []codexQuotaHistoryCandidate, now time.Time, flushAllStable bool) {
 	materializedCohorts := make(map[codexQuotaHistoryCohortKey]struct{})
 	sourceCandidates := verified
 	pending := make([]repositorydto.CodexMainQuotaObservation, 0, len(verified))
 	for _, candidate := range verified {
-		materialized, rejected := s.mergeCodexQuotaHistoryObservation(state, failedRecoveries, &pending, candidate, now)
+		materialized, rejected := s.mergeCodexQuotaHistoryObservation(state, &pending, candidate)
 		if materialized {
 			materializedCohorts[codexQuotaHistoryCandidateCohortKey(candidate)] = struct{}{}
 		}
 		if rejected && len(candidate.SupersededHeaders) > 0 {
 			// 可信替代项被未启动/跨周期门禁拒绝时回放其暂存的已验证 Header，防止真实下降样本随被拒替代项一并丢失。
-			replayed := s.verifyCodexQuotaHistoryCandidates(candidate.SupersededHeaders)
-			sortCodexQuotaHistoryCandidates(replayed)
+			replayed := candidate.SupersededHeaders
 			for _, fallback := range replayed {
-				if fbMaterialized, _ := s.mergeCodexQuotaHistoryObservation(state, failedRecoveries, &pending, fallback, now); fbMaterialized {
+				if fbMaterialized, _ := s.mergeCodexQuotaHistoryObservation(state, &pending, fallback); fbMaterialized {
 					materializedCohorts[codexQuotaHistoryCandidateCohortKey(fallback)] = struct{}{}
 				}
 			}
@@ -168,80 +169,123 @@ func codexQuotaHistoryCandidateCohortKey(candidate codexQuotaHistoryCandidate) c
 // sortCodexQuotaHistoryCandidates 保证同账号角色严格按真实观察时间进入单调状态机。
 func sortCodexQuotaHistoryCandidates(candidates []codexQuotaHistoryCandidate) {
 	sort.SliceStable(candidates, func(left int, right int) bool {
-		leftKey := codexQuotaHistoryCandidateStateKey(candidates[left])
-		rightKey := codexQuotaHistoryCandidateStateKey(candidates[right])
-		if leftKey.Provider != rightKey.Provider {
-			return leftKey.Provider < rightKey.Provider
-		}
-		if leftKey.AuthIndex != rightKey.AuthIndex {
-			return leftKey.AuthIndex < rightKey.AuthIndex
-		}
-		if leftKey.WindowRole != rightKey.WindowRole {
-			return leftKey.WindowRole < rightKey.WindowRole
-		}
 		return candidates[left].Observation.LastObservedAt.Before(candidates[right].Observation.LastObservedAt)
 	})
 }
 
-// verifyCodexQuotaHistoryCandidates 一次查询确认 Header 属于活跃 Codex Credential；可信查询已经在 Check 中确认身份。
-func (s *Service) verifyCodexQuotaHistoryCandidates(candidates []codexQuotaHistoryCandidate) []codexQuotaHistoryCandidate {
-	if len(candidates) == 0 {
+// quotaHeaderAccount 的状态只在本批有效。两个 Header 渠道都只采集账号的主、次窗口。
+type quotaHeaderAccount struct {
+	provider           string
+	plan               string
+	primary, secondary *repositorydto.CodexMainQuotaObservation
+}
+
+func (a *quotaHeaderAccount) observe(candidate *codexQuotaHistoryCandidate) {
+	observation := &candidate.Observation
+	// 单窗口响应也能证明同一账号另一个尚未落库的窗口发生了换档。
+	// 两个窗口都返回时，由各自的周期边界判断，避免误标提前重置的旧周期。
+	other := a.primary
+	if observation.WindowRole == "primary" {
+		other, a.primary = a.secondary, observation
+	} else {
+		a.secondary = observation
+	}
+	if !candidate.IdentityVerified {
+		observation.SubscriptionPlan = a.plan
+		return
+	}
+	if observation.SubscriptionPlan == "" || !codexQuotaHistorySourceIsAuthoritative(candidate.Source) {
+		return
+	}
+	if candidate.SingleWindow && other != nil && other.ResetAt.After(observation.LastObservedAt) &&
+		other.SubscriptionPlan != "" && other.SubscriptionPlan != observation.SubscriptionPlan {
+		other.SubscriptionPlanMixed = true
+	}
+	// 主动查询已保存新套餐，同批后续 Header 从此时起用新值。
+	a.plan = observation.SubscriptionPlan
+}
+
+// loadQuotaHeaderAccounts 批量确认 Header 的凭证类型，主动查询已经在 Check 中确认身份。
+func (s *Service) loadQuotaHeaderAccounts(candidates []codexQuotaHistoryCandidate) map[string]*quotaHeaderAccount {
+	authIndexes := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, candidate := range candidates {
+		auth := strings.TrimSpace(candidate.Observation.AuthIndex)
+		if !candidate.IdentityVerified && auth != "" && !seen[auth] {
+			seen[auth] = true
+			authIndexes = append(authIndexes, auth)
+		}
+	}
+	if len(authIndexes) == 0 {
 		return nil
 	}
 
-	// authIndexes 去重后只产生一次 reader 查询；空账号不会进入数据库条件。
-	authIndexes := make([]string, 0)
-	seen := make(map[string]struct{})
-	for _, candidate := range candidates {
-		if candidate.IdentityVerified {
-			continue
-		}
-		authIndex := strings.TrimSpace(candidate.Observation.AuthIndex)
-		if authIndex == "" {
-			continue
-		}
-		if _, exists := seen[authIndex]; exists {
-			continue
-		}
-		seen[authIndex] = struct{}{}
-		authIndexes = append(authIndexes, authIndex)
+	ctx, cancel := context.WithTimeout(context.Background(), codexQuotaHistoryDatabaseTimeout)
+	defer cancel()
+	identities, err := s.codexQuotaHistoryListIdentities(ctx, s.db, authIndexes)
+	if err != nil {
+		logrus.WithError(err).Warn("codex quota history identity verification failed")
+		identities = nil
 	}
-
-	verifiedProviders := make(map[string]string, len(authIndexes))
-	if len(authIndexes) > 0 {
-		// 身份查询有独立短超时；失败时宁可留下采样缺口，也不猜测 Header 归属。
-		ctx, cancel := context.WithTimeout(context.Background(), codexQuotaHistoryDatabaseTimeout)
-		identities, err := s.codexQuotaHistoryListIdentities(ctx, s.db, authIndexes)
-		cancel()
-		if err != nil {
-			logrus.WithError(err).Warn("codex quota history identity verification failed")
-		} else {
-			for _, identity := range identities {
-				// repository 已限定 Credential；这里只采信权威 identity.Type，与 observation 来源逐条核对。
-				provider := normalizeIdentityType(identity.Type)
-				if _, ok := repositorydto.LookupQuotaHistoryProvider(provider); !ok {
-					continue
-				}
-				authIndex := strings.TrimSpace(identity.Identity)
-				if authIndex != "" {
-					verifiedProviders[authIndex] = provider
-				}
+	// 复用批量查询得到的身份，避免每个新周期再发一次本地查询。
+	accounts := make(map[string]*quotaHeaderAccount, len(identities))
+	for _, identity := range identities {
+		provider := normalizeIdentityType(identity.Type)
+		accounts[strings.TrimSpace(identity.Identity)] = &quotaHeaderAccount{
+			provider: provider, plan: repository.UsageIdentitySubscriptionPlan(identity, provider),
+		}
+	}
+	// 批量确认身份时，主动查询已写入新套餐。先还原本批最早一次主动查询前的本地值，
+	// 再正序应用各次响应，避免把尚在排队的旧 Header 标成新套餐。
+	for _, candidate := range slices.Backward(candidates) {
+		if candidate.IdentityVerified && codexQuotaHistorySourceIsAuthoritative(candidate.Source) && candidate.Observation.SubscriptionPlan != "" {
+			if account := accounts[candidate.Observation.AuthIndex]; account != nil && account.provider == candidate.Observation.Provider {
+				account.plan = candidate.PreviousPlan
 			}
 		}
 	}
 
-	// 保持候选原顺序；只有可信查询或本次查询确认的 Header 可以继续。
-	verified := make([]codexQuotaHistoryCandidate, 0, len(candidates))
+	return accounts
+}
+
+// 先恢复各窗口的最近观察时间，防止重启后重放的旧 Header 参与本批套餐合并。
+// 与百分比合并共用同一份状态，恢复失败的窗口只在下一批重试。
+func (s *Service) verifyCodexQuotaHistoryCandidates(state *codexQuotaHistoryRunnerState, candidates []codexQuotaHistoryCandidate, now time.Time) []codexQuotaHistoryCandidate {
+	accounts := s.loadQuotaHeaderAccounts(candidates)
+	failed := make(map[codexQuotaHistoryStateKey]bool)
+	verified := candidates[:0]
 	for _, candidate := range candidates {
-		if candidate.IdentityVerified {
-			if codexQuotaHistoryCandidateStateKey(candidate).QuotaKey != "" {
-				verified = append(verified, candidate)
-			}
-			continue
-		}
 		key := codexQuotaHistoryCandidateStateKey(candidate)
-		if provider, ok := verifiedProviders[key.AuthIndex]; ok && provider == key.Provider && key.QuotaKey != "" {
-			verified = append(verified, candidate)
+		account := accounts[key.AuthIndex]
+		if key.AuthIndex == "" || key.QuotaKey == "" || failed[key] {
+			continue
+		}
+		if !candidate.IdentityVerified && (account == nil || account.provider != key.Provider) {
+			continue
+		}
+		current, loaded := state.Current[key]
+		if !loaded {
+			recovered, err := s.loadCodexQuotaHistoryCurrentState(key)
+			if err != nil {
+				failed[key] = true
+				logrus.WithError(err).WithFields(logrus.Fields{
+					"auth_index": key.AuthIndex, "window_role": key.WindowRole,
+				}).Warn("codex quota history state recovery failed")
+				continue
+			}
+			current = recovered
+			// 已有尾段视为刚确认，避免重启后立刻产生无意义的稳定写入。
+			if current.Found && current.HasTail {
+				current.LastMaterializedAt = now
+			}
+			state.Current[key] = current
+		}
+		if !candidate.IdentityVerified && current.HasTail && candidate.Observation.LastObservedAt.Before(current.LastObservedAt) {
+			continue
+		}
+		verified = append(verified, candidate)
+		if account != nil && account.provider == key.Provider {
+			account.observe(&verified[len(verified)-1])
 		}
 	}
 	return verified
@@ -249,13 +293,9 @@ func (s *Service) verifyCodexQuotaHistoryCandidates(candidates []codexQuotaHisto
 
 // mergeCodexQuotaHistoryObservation 把一条 observation 合并为语义变化或单个稳定尾段。
 // rejectedReplacement 标识该观测因未满足新周期或切窗门禁而未被当前周期接受。
-func (s *Service) mergeCodexQuotaHistoryObservation(state *codexQuotaHistoryRunnerState, failedRecoveries map[codexQuotaHistoryStateKey]struct{}, pending *[]repositorydto.CodexMainQuotaObservation, candidate codexQuotaHistoryCandidate, now time.Time) (bool, bool) {
+func (s *Service) mergeCodexQuotaHistoryObservation(state *codexQuotaHistoryRunnerState, pending *[]repositorydto.CodexMainQuotaObservation, candidate codexQuotaHistoryCandidate) (bool, bool) {
 	observation := candidate.Observation
 	key := codexQuotaHistoryCandidateStateKey(candidate)
-	// runner 只接受构造层定义的两个主额度角色；repository 仍保留最终完整校验。
-	if key.AuthIndex == "" || key.QuotaKey == "" {
-		return false, true
-	}
 	observation.AuthIndex = key.AuthIndex
 	observation.WindowRole = key.WindowRole
 	observation.Provider = key.Provider
@@ -271,28 +311,7 @@ func (s *Service) mergeCodexQuotaHistoryObservation(state *codexQuotaHistoryRunn
 		return false, true
 	}
 
-	current, loaded := state.Current[key]
-	if !loaded {
-		// 同一批第一次恢复失败后不重复打数据库；下一批仍可自然重试。
-		if _, failed := failedRecoveries[key]; failed {
-			return false, false
-		}
-		recovered, err := s.loadCodexQuotaHistoryCurrentState(key)
-		if err != nil {
-			failedRecoveries[key] = struct{}{}
-			logrus.WithError(err).WithFields(logrus.Fields{
-				"auth_index":  key.AuthIndex,
-				"window_role": key.WindowRole,
-			}).Warn("codex quota history state recovery failed")
-			return false, false
-		}
-		current = recovered
-		// 已有数据库尾段视为本进程刚确认，避免服务重启后立刻产生无意义稳定 UPDATE。
-		if current.Found && current.HasTail {
-			current.LastMaterializedAt = now
-		}
-		state.Current[key] = current
-	}
+	current := state.Current[key]
 
 	if !current.Found {
 		// 主动查询返回 0% 已用且尚无已有周期时，仅当同批真实 Header 已证明窗口启动才允许建首个周期。
@@ -333,6 +352,10 @@ func (s *Service) mergeCodexQuotaHistoryObservation(state *codexQuotaHistoryRunn
 		// 同周期乱序事实不能反向推进百分比或 reset 边界。
 		if current.HasTail && observation.LastObservedAt.Before(current.LastObservedAt) {
 			return false, false
+		}
+		// 已确认属于同一周期。即便普通 Header 的剩余百分比回升被丢弃，换档证据仍然有效。
+		if current.PendingIndex >= 0 && current.PendingIndex < len(*pending) {
+			mergeQuotaObservationPlan(&(*pending)[current.PendingIndex], observation)
 		}
 		boundaryUpgraded := current.ResetAtSource == "relative" && observation.ResetAtSource == "absolute"
 		trustedCalibration := observation.Authoritative && !isNonHeaderZero &&
@@ -440,6 +463,7 @@ func (s *Service) mergeDeferredCodexQuotaHistoryStable(state *codexQuotaHistoryR
 		return
 	}
 	// 第一观察时间保持不变；最后时间、累计次数和最终 reset 校准向前推进。
+	mergeQuotaObservationPlan(&deferred.Observation, observation)
 	deferred.Observation.LastObservedAt = observation.LastObservedAt
 	deferred.Observation.ObservationCount += observation.ObservationCount
 	deferred.Observation.Authoritative = deferred.Observation.Authoritative || observation.Authoritative

@@ -33,6 +33,8 @@ type QuotaPoolCycle struct {
 	WindowStartedAt  time.Time
 	EffectiveEnd     time.Time
 	SubscriptionPlan *string
+	HasPlanMetadata  bool
+	MixedPlan        bool
 	Readings         []QuotaPoolReading
 }
 
@@ -106,7 +108,12 @@ func LoadQuotaPoolCycles(ctx context.Context, db *gorm.DB, credentials []QuotaPo
 					}
 					readings = append(readings, QuotaPoolReading{RemainingPercent: segment.RemainingPercent, FirstObservedAt: at})
 				}
-				result = append(result, QuotaPoolCycle{AuthIndex: credential.AuthIndex, WindowStartedAt: period.start, EffectiveEnd: period.end, SubscriptionPlan: cycle.SubscriptionPlan, Readings: readings})
+				plan := quotaCyclePlan(cycle)
+				result = append(result, QuotaPoolCycle{
+					AuthIndex: credential.AuthIndex, WindowStartedAt: period.start, EffectiveEnd: period.end,
+					SubscriptionPlan: plan.Plan, HasPlanMetadata: plan.Overridden || cycle.SubscriptionPlan != nil,
+					MixedPlan: plan.Mixed, Readings: readings,
+				})
 			}
 		}
 	}

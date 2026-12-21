@@ -122,6 +122,10 @@ func registerQuotasRoute(router gin.IRouter, identities service.UsageIdentityPro
 			if identity.AuthType != entities.UsageIdentityAuthTypeCredential || identity.IsDeleted || (identity.Disabled != nil && *identity.Disabled) || strings.TrimSpace(identity.Identity) == "" {
 				continue
 			}
+			// OMC plugin balances and health-only credentials are outside the viewer's quota projection.
+			if quota.PluginQuotaSupported(identity) != nil {
+				continue
+			}
 			selected = append(selected, identity)
 			indexes = append(indexes, identity.Identity)
 		}

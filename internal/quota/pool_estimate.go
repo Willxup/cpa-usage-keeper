@@ -154,7 +154,9 @@ func (s *Service) PoolEstimate(ctx context.Context, request PoolEstimateRequest)
 			}
 			credentialPlanAllowed := poolPlanAllowed(credential.Provider, out.Plan)
 			for _, cycle := range owned {
-				planAllowed := credentialPlanAllowed && (cycle.SubscriptionPlan == nil || poolPlanAllowed(credential.Provider, cycle.SubscriptionPlan))
+				// A corrected label cannot establish which plan applied to costs within a mixed cycle.
+				planAllowed := credentialPlanAllowed && !cycle.MixedPlan &&
+					(!cycle.HasPlanMetadata || poolPlanAllowed(credential.Provider, cycle.SubscriptionPlan))
 				outCycle := PoolEstimateCycle{WindowStartedAt: cycle.WindowStartedAt, EffectiveEnd: cycle.EffectiveEnd, Steps: []PoolEstimateStep{}}
 				from, start := 100, cycle.WindowStartedAt
 				for _, reading := range cycle.Readings {

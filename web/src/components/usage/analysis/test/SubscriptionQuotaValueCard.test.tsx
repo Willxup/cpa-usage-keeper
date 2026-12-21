@@ -554,6 +554,49 @@ describe('SubscriptionQuotaValueCard', () => {
     expect(activeTooltip(freshTrigger)?.textContent).toContain('Calculating initial cycle usage')
   })
 
+  it('keeps the new plan price while clearing prior estimates and tooltip details after a switch', async () => {
+    const original = dualAndSingleFixture()
+    await renderCard({ data: original, loading: false })
+    const findTrigger = () => container.querySelector<HTMLElement>('tr[data-identity-id="25"] [data-per-point-trigger]')!
+    await act(async () => findTrigger().focus())
+    expect(activeTooltip(findTrigger())?.textContent).toContain('$13.20')
+
+    const changed = { ...original.items[1], subscription: { provider: 'codex', plan: 'pro-10x' }, pools: [] }
+    const data = dualAndSingleFixture({ items: [changed] })
+    await renderCard({ data, loading: false })
+    const cells = Array.from(container.querySelectorAll('tbody tr[data-identity-id="25"] > *'), (cell) => cell.textContent)
+    expect(cells).toEqual(['codex-pro-main', 'Pro 10x$100/mo', 'No samples', '—', '—', '—', '—', '—'])
+    expect(Array.from(container.querySelectorAll('[data-summary-metric]'), (metric) => metric.textContent))
+      .toEqual(['$100', '—', '—', '—'])
+    expect(container.querySelector('[data-weekly-usage-trigger]')).toBeNull()
+    expect(document.querySelector('[data-subscription-quota-tooltip]')).toBeNull()
+    const trigger = findTrigger()
+    expect(trigger.getAttribute('aria-describedby')).toBeNull()
+    expect(trigger.getAttribute('aria-label')).toContain('No samples')
+    const help = container.querySelector<HTMLButtonElement>('[data-question-mark-help]')!
+    expect(document.getElementById(help.getAttribute('aria-controls')!)?.textContent).toContain('current plan')
+
+    await act(async () => {
+      trigger.blur()
+      trigger.focus()
+    })
+    expect(activeTooltip(trigger)?.textContent).toContain('No eligible weekly cycles')
+    await act(async () => { await i18n.changeLanguage('zh') })
+    expect(activeTooltip(trigger)).toBeNull()
+    expect(trigger.textContent).toBe('暂无样本')
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+      trigger.click()
+    })
+    expect(activeTooltip(trigger)?.textContent).toContain('暂不参与综合实际回本计算')
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(activeTooltip(trigger)).toBeNull()
+    await act(async () => { await i18n.changeLanguage('zh-TW') })
+    expect(trigger.textContent).toBe('暫無樣本')
+  })
+
   it('supports touch tap toggle on incomplete-cost asterisk targets', async () => {
     await renderCard({ data: dualAndSingleFixture(), loading: false })
 

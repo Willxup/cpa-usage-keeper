@@ -14,6 +14,27 @@ const open = async (now: number) => {
 }
 
 describe('rich demo scenarios', () => {
+  it('keeps plan edits local to one demo account, pool and cycle', async () => {
+    const { demo, get } = await open(Date.parse('2026-11-13T12:00:00Z'))
+    const path = '/quota/history/antigravity-ultra'
+    const original = await get(path)
+    const cycle = original.cycles[0]
+    const edit = `${base}${path}/cycles/${cycle.id}/subscription-plan`
+    const save = (body: unknown) => demo.request(edit, { method: 'PUT', body: JSON.stringify(body) })
+    expect(original.subscription_plan_options).toEqual(['free', 'pro', 'ultra-lite', 'ultra'])
+    expect((await save({})).status).toBe(400)
+    expect((await save({ plan: 'max-20x' })).status).toBe(400)
+    expect(await (await save({ plan: 'free' })).json()).toEqual({ plan: 'free', automatic: 'ultra', mixed: false, overridden: true })
+    const updated = await get(path)
+    expect(updated.cycles[0].subscription_plan.plan).toBe('free')
+    expect(updated.cycles[1]).toEqual(original.cycles[1])
+    expect((await get(path + '?window_role=claude_gpt_5h')).cycles[0].subscription_plan).toEqual(cycle.subscription_plan)
+    expect(await (await save({ plan: null })).json()).toEqual(cycle.subscription_plan)
+    await demo.request(edit.replace('/subscription-plan', ''), { method: 'DELETE' })
+    expect((await save({ plan: 'ultra' })).status).toBe(404)
+    demo.close()
+  })
+
   it('counts enabled identities in every provider type before filtering the page by type', async () => {
     const { demo, get } = await open(Date.parse('2026-11-13T12:00:00Z'))
     for (const [authType, expected] of [
@@ -224,6 +245,7 @@ describe('rich demo scenarios', () => {
     // Codex、Claude 与 Antigravity Quota History 区间统计校验，不支持的窗口角色返回 400
     expect((await demo.request(base + '/quota/history/antigravity-ultra?window_role=primary')).status).toBe(400)
     const agHistory = await get('/quota/history/antigravity-ultra')
+    expect(agHistory.range_start).toBe('2026-08-15T00:00:00.000Z')
     expect(agHistory.windows.map((w: { window_role: string; group_label?: string }) => [w.window_role, w.group_label])).toEqual([
       ['gemini_5h', 'Gemini'],
       ['gemini_weekly', 'Gemini'],

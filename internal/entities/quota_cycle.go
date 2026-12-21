@@ -10,7 +10,7 @@ const (
 	QuotaResetAtSourceRelative QuotaResetAtSource = "relative"
 )
 
-// QuotaCycle 保存任意 provider 的一个额度周期边界，不包含 Token、Cost 或展示分类。
+// QuotaCycle 保存任意 provider 的一个额度周期边界及其用量汇总。
 type QuotaCycle struct {
 	ID int64 `gorm:"primaryKey"`
 	// Provider 与 QuotaKey 共同表达额度来源和项目；QuotaKey 不限制为 Codex Primary/Secondary。
@@ -26,6 +26,10 @@ type QuotaCycle struct {
 	FirstObservedAt  time.Time `gorm:"serializer:sortableTime;not null;check:chk_quota_cycles_observed_bounds,first_observed_at <= last_observed_at"`
 	LastObservedAt   time.Time `gorm:"serializer:sortableTime;not null"`
 	SubscriptionPlan *string
+	// 人工指定只影响本周期，保留自动快照供恢复识别。
+	SubscriptionPlanOverride *string
+	// 同一周期确认过不同套餐后保留首个快照。混合周期只有人工指定后才参与估值。
+	SubscriptionPlanMixed bool `gorm:"not null;default:false"`
 	// 以下派生统计列由后台 Reader 池基于热表 usage_events 幂等重算后回写，观测列仍是唯一事实来源。
 	Requests             int64   `gorm:"not null;default:0"`
 	SuccessfulRequests   int64   `gorm:"not null;default:0"`

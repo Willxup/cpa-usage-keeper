@@ -1,7 +1,7 @@
 import type { CredentialDetailSelection, CredentialRow } from '../credentialViewModels'
 
 const QUOTA_PROVIDER_TYPES = new Set(['antigravity', 'codex', 'gemini-cli', 'claude', 'kimi', 'meta', 'xai'])
-const QUOTA_HISTORY_PROVIDER_TYPES = new Set(['codex', 'claude', 'antigravity', 'xai'])
+const QUOTA_HISTORY_PROVIDER_TYPES = new Set(['codex', 'claude', 'antigravity', 'xai', 'zcode'])
 
 export function isRowRefreshing(row: CredentialRow): boolean {
   return row.refreshStatus === 'queued' || row.refreshStatus === 'running'
@@ -23,5 +23,6 @@ export function resolveCredentialQuotaHistoryProvider(identity: Pick<CredentialR
 
 export function supportsCredentialQuotaHistory(selection: CredentialDetailSelection | null | undefined): boolean {
   if (selection?.kind !== 'credential') return false
+  // 历史读取不依赖本次刷新的结果或当前插件能力。
   return resolveCredentialQuotaHistoryProvider(selection.row.identity) !== undefined
 }

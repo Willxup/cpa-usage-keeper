@@ -25,7 +25,7 @@ type poolReading struct {
 	first, last time.Time
 }
 
-func seedPoolCycle(t *testing.T, db *gorm.DB, provider, authIndex string, start time.Time, windowSeconds int64, plan *string, readings []poolReading) {
+func seedPoolCycle(t *testing.T, db *gorm.DB, provider, authIndex string, start time.Time, windowSeconds int64, plan *string, readings []poolReading) int64 {
 	t.Helper()
 	reset := start.Add(time.Duration(windowSeconds) * time.Second)
 	cycle := entities.QuotaCycle{Provider: provider, AuthIndex: authIndex, QuotaKey: map[string]string{"codex": "rate_limit.secondary_window", "claude": "seven_day"}[provider],
@@ -40,6 +40,7 @@ func seedPoolCycle(t *testing.T, db *gorm.DB, provider, authIndex string, start 
 			t.Fatalf("create segment: %v", err)
 		}
 	}
+	return cycle.ID
 }
 
 var poolEventID int64
@@ -244,19 +245,30 @@ func TestPoolEstimateUsesPersistedPlanAndGatesIncompatibleCycles(t *testing.T) {
 	if err := db.Create(&identity).Error; err != nil {
 		t.Fatal(err)
 	}
-	start := santiago(5, 0, 0, 0)
-	for _, reading := range []struct {
-		start time.Time
-		plan  string
+	start := santiago(2, 0, 0, 0)
+	cases := []struct {
+		plan     string
+		override *string
+		mixed    bool
+		status   string
 	}{
-		{start: start, plan: "max-5x"},
-		{start: start.AddDate(0, 0, 7), plan: "max-20x"},
-	} {
-		at := reading.start.Add(time.Hour)
-		seedPoolCycle(t, db, identity.Provider, identity.Identity, reading.start, 604_800, &reading.plan, []poolReading{{90, at, at}})
-		seedPoolEvents(t, db, identity.Provider, identity.Identity, "fixture-key", reading.start, at, 1, float(1))
+		{plan: "max-5x", status: quota.PoolStepPlan},
+		{plan: "max-20x", status: quota.PoolStepEstimated},
+		{plan: "max-20x", override: new("max-5x"), status: quota.PoolStepPlan},
+		{plan: "max-5x", override: new("max-20x"), status: quota.PoolStepEstimated},
+		{plan: "max-20x", override: new("max-20x"), mixed: true, status: quota.PoolStepPlan},
 	}
-	now := santiago(14, 0, 0, 0)
+	for index, tc := range cases {
+		windowStart := start.AddDate(0, 0, 7*index)
+		at := windowStart.Add(time.Hour)
+		cycleID := seedPoolCycle(t, db, identity.Provider, identity.Identity, windowStart, 604_800, &tc.plan, []poolReading{{90, at, at}})
+		if err := db.Model(&entities.QuotaCycle{}).Where("id = ?", cycleID).
+			Updates(map[string]any{"subscription_plan_override": tc.override, "subscription_plan_mixed": tc.mixed}).Error; err != nil {
+			t.Fatal(err)
+		}
+		seedPoolEvents(t, db, identity.Provider, identity.Identity, "fixture-key", windowStart, at, 1, float(1))
+	}
+	now := santiago(31, 0, 0, 0)
 	seedPoolEvents(t, db, identity.Provider, identity.Identity, "fixture-key", now.Add(-time.Hour), now, 1, float(0))
 
 	response, err := quota.NewService(db, nil).PoolEstimate(context.Background(), quota.PoolEstimateRequest{AuthIndexes: []string{identity.Identity}, Now: now})
@@ -267,15 +279,19 @@ func TestPoolEstimateUsesPersistedPlanAndGatesIncompatibleCycles(t *testing.T) {
 		t.Fatalf("credentials = %v", response.Credentials)
 	}
 	credential := response.Credentials[0]
-	if credential.Plan == nil || *credential.Plan != "max-20x" || len(credential.Cycles) != 2 {
+	if credential.Plan == nil || *credential.Plan != "max-20x" || len(credential.Cycles) != len(cases) {
 		t.Fatalf("credential = %+v", credential)
 	}
-	if len(credential.Cycles[0].Steps) != 1 || len(credential.Cycles[1].Steps) != 1 {
-		t.Fatalf("cycles = %+v", credential.Cycles)
-	}
-	oldStep, newStep := credential.Cycles[0].Steps[0], credential.Cycles[1].Steps[0]
-	if oldStep.Status != quota.PoolStepPlan || len(oldStep.Keys) != 1 || oldStep.Keys[0].Points != nil || newStep.Status != quota.PoolStepEstimated || stepPoints(newStep) != 2 {
-		t.Fatalf("old step = %+v, new step = %+v", oldStep, newStep)
+	for index, tc := range cases {
+		steps := credential.Cycles[index].Steps
+		if len(steps) != 1 || len(steps[0].Keys) != 1 || steps[0].Status != tc.status {
+			t.Fatalf("cycle %d: expected %s, got %+v", index, tc.status, steps)
+		}
+		points := steps[0].Keys[0].Points
+		if (tc.status == quota.PoolStepEstimated && (points == nil || *points != 2)) ||
+			(tc.status != quota.PoolStepEstimated && points != nil) {
+			t.Fatalf("cycle %d: unexpected key estimate %+v", index, steps[0].Keys[0])
+		}
 	}
 }
 

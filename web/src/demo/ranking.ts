@@ -15,7 +15,7 @@ const rankingError = (status: number, code: string, retryAfter?: string | null) 
   { status, headers: retryAfter ? { 'Retry-After': retryAfter } : undefined },
 )
 
-// 榜单与头像目录直接读取真实排行服务的公开只读接口（允许跨域），错误语义对齐 internal/api/ranking.go。
+// 榜单、洞察与头像目录直接读取真实排行服务的公开只读接口（允许跨域），错误语义对齐 internal/api/ranking.go。
 export function createRankingProxy(fetcher: RankingFetch, clock: () => number) {
   const cache = new Map<string, { at: number; body: string }>()
   const request = async (upstreamPath: string, accept: string, signal: AbortSignal | null | undefined, read: (res: Response) => Promise<Response>) => {
@@ -54,6 +54,10 @@ export function createRankingProxy(fetcher: RankingFetch, clock: () => number) {
     leaderboard(board: string, period: string, refresh: boolean, signal?: AbortSignal | null) {
       if (!BOARDS.has(board) || !PERIODS.has(period)) return Promise.resolve(rankingError(400, 'invalid_request'))
       return load(`leaderboard:${board}/${period}`, `/v1/leaderboards/${board}/${period}`, LEADERBOARD_TTL_MS, refresh, signal)
+    },
+    insights(granularity: string, refresh: boolean, signal?: AbortSignal | null) {
+      if (granularity !== 'day' && granularity !== 'week') return Promise.resolve(rankingError(400, 'invalid_request'))
+      return load(`insights:${granularity}`, `/v1/insights/models?granularity=${granularity}&top=all`, LEADERBOARD_TTL_MS, refresh, signal)
     },
     catalog,
     async image(encodedPath: string, signal?: AbortSignal | null) {

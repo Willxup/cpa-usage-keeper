@@ -74,6 +74,7 @@ describe('CodexQuotaHistoryPanel usage_ready placeholders', () => {
 
   it('shows dash placeholders for uncomputed cycles and excludes uncomputed transitions from chart, summaries, and accessible list', async () => {
     const payload: CodexQuotaHistoryResponse = {
+      provider: 'codex',
       generated_at: '2026-11-25T12:00:00Z',
       range_start: '2026-10-26T12:00:00Z',
       windows: [
@@ -83,6 +84,7 @@ describe('CodexQuotaHistoryPanel usage_ready placeholders', () => {
       cycles: [
         {
           id: 101,
+          subscription_plan: { plan: null, automatic: null, mixed: false, overridden: false },
           status: 'completed',
           window_seconds: 18000,
           window_started_at: '2026-11-25T05:00:00Z',

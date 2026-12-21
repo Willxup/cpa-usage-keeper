@@ -272,6 +272,17 @@ func (c *Client) publicJSON(ctx context.Context, path string) (Response, error) 
 func (c *Client) FetchLeaderboard(ctx context.Context, board, period string) (Response, error) {
 	return c.publicJSON(ctx, "/v1/leaderboards/"+board+"/"+period)
 }
+
+// top=all 保留全部活跃模型的时间序列，供前端按展示区间和所选指标汇总、排序。
+func (c *Client) fetchModelInsights(ctx context.Context, granularity, etag string) (Response, error) {
+	path := "/v1/insights/models?granularity=" + granularity + "&top=all"
+	r, err := c.request(ctx, http.MethodGet, path, "", nil, etag, http.StatusOK, http.StatusNotModified)
+	if err == nil && r.Status == http.StatusOK && !json.Valid(r.Body) {
+		return Response{}, errors.New("invalid ranking insights JSON response")
+	}
+	return r, err
+}
+
 func (c *Client) FetchAvatarCatalog(ctx context.Context) (Response, error) {
 	return c.publicJSON(ctx, "/avatars/catalog.json")
 }

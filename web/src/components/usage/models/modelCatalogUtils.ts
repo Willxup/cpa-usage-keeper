@@ -9,6 +9,7 @@ const aliases: Record<string, string> = { anthropic: 'claude', google: 'gemini',
 const labels: Readonly<Record<string, string>> = {
   antigravity: 'Antigravity', claude: 'Claude', codex: 'Codex', devin: 'Devin', gemini: 'Gemini', kimi: 'Kimi', meta: 'Meta', openai: 'OpenAI', vertex: 'Vertex', xai: 'xAI',
   deepseek: 'DeepSeek', muse: 'Muse', qwen: 'Qwen', mistral: 'Mistral', minimax: 'MiniMax', zai: 'Z.ai', 'z.ai': 'Z.ai',
+  cohere: 'Cohere', doubao: 'Doubao', hunyuan: 'Hunyuan', stepfun: 'StepFun', xiaomimimo: 'Xiaomi MiMo',
 }
 
 // 只识别明确的模型家族前缀；边界避免把 gptish、o365 等自定义别名误归类。
@@ -24,6 +25,11 @@ const modelPrefixes: ReadonlyArray<readonly [RegExp, string]> = [
   [/^qwen(?:[-_.:]|\d|$)/, 'qwen'],
   [/^(?:mistral|mixtral|codestral|ministral|devstral|pixtral|magistral|voxtral)(?:[-_.:]|\d|$)/, 'mistral'],
   [/^minimax(?:[-_.:]|\d|$)/, 'minimax'],
+  [/^doubao(?:[-_.:]|\d|$)/, 'doubao'],
+  [/^(?:hunyuan(?:[-_.:]|\d|$)|hy4(?:[-_.:]|$))/, 'hunyuan'],
+  [/^mimo(?:[-_.:]|\d|$)/, 'xiaomimimo'],
+  [/^step-\d/, 'stepfun'],
+  [/^command-a(?:[-_.:]|$)/, 'cohere'],
   [/^(?:chat)?glm(?:[-_.:]|\d|$)/, 'z.ai'],
 ]
 

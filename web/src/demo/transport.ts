@@ -3,10 +3,10 @@ import { demoIdentities, demoIdentityById } from './catalog'
 import { decimal, defaultPrice, DEEPSEEK_FLASH, priceEvent, pricingRuleFields } from './pricing'
 import { createRankingProxy, demoRankingStatus, type RankingFetch } from './ranking'
 import { compareDemoSubscriptionExpiry, demoSubscriptionBillingView, handleDemoSubscriptionBilling, type DemoSubscriptionBilling } from './subscriptionBilling'
-import { DEMO_TIMEZONE } from './timezone'
+import { dayStart, DEMO_TIMEZONE } from './timezone'
 import type {
   AuthManagedSessionItem, AuthManagedSessionsResponse, AuthRole, AuthSessionResponse,
-  ClaudeResetGrantsResponse, CodexQuotaHistoryResponse, CpaApiKeyDisplayItem,
+  ClaudeResetGrantsResponse, CodexQuotaHistoryResponse, QuotaCyclePlan, CpaApiKeyDisplayItem,
   CpaApiKeyOptionsResponse, CpaApiKeySettingsResponse, CpaApiKeysResponse,
   CredentialsManagementResponse, DeletePricingModelResponse, ErrorEventsResponse,
   ModelPricingConfig, PricingBasePrices, PricingErrorResponse, PricingModelOptionsResponse,
@@ -19,13 +19,19 @@ import type {
   UsageQuotaCacheResponse, UsageQuotaCheckResponse, UsageQuotaInspectionResult,
   UsageQuotaInspectionStatusResponse, UsageQuotaRefreshRejectedAuthIndex,
   UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse, UsageQuotaResetCredit, UsageQuotaResetCreditsResponse,
-  UsageQuotaResetResponse, UsageQuotaRow, VersionResponse,
+  UsageQuotaResetResponse, UsageQuotaRow, UsageSessionsResponse, VersionResponse,
 } from '@/lib/types'
 import type { AvailableModel, CredentialPriorityResponse, CredentialStatusResponse } from '@/lib/api'
 import type { StartupStatus } from '@/lib/startup'
 
 export const DEMO_PASSWORD = 'keeper-demo'
 export const DEMO_API_KEY = 'demo-key-1'
+// 离线演示模拟服务端按供应商返回的有序选项，正式页面只消费接口数据。
+const demoPlanOptions = new Map<string, string[]>([
+  ['codex', ['free', 'go', 'plus', 'team', 'pro-10x', 'pro-20x', 'pro-50x']],
+  ['claude', ['free', 'pro', 'team', 'max-5x', 'max-20x']],
+  ['antigravity', ['free', 'pro', 'ultra-lite', 'ultra']],
+])
 const AI_PROVIDER_STATUS_SUPPORTED_TYPES = new Set(['codex', 'xai', 'gemini', 'gemini-interactions', 'claude', 'vertex'])
 const AI_PROVIDER_PRIORITY_SUPPORTED_TYPES = new Set([...AI_PROVIDER_STATUS_SUPPORTED_TYPES, 'meta', 'openai'])
 type IdentityState = { alias: string | null; priority: number; disabled: boolean; deleted: boolean; resetAt: number; subscriptionBilling?: DemoSubscriptionBilling }
@@ -76,6 +82,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
   let role: AuthRole | null = null, viewerKeyId: string | null = null, sessionAlias = '', sessionLoginAt = sessionStart, revision = 1, taskSeq = 0, task: PricingRecalculationTask | null = null, inspectionComplete = false
   let autoRefresh: QuotaAutoRefreshSettings = { enabled: false, schedule: null }, autoDueAt = 0
   const streams = new Set<() => void>(), deletedCycles = new Set<string>()
+  const cyclePlanOverrides = new Map<string, string>()
   const fiveHours = 5 * 3600000, week = 7 * 86400000
   const quotaWindows = new Map<string, { end: number; used: number; previousUsed?: number }>()
   const codexResetCredits = new Map<string, UsageQuotaResetCredit[]>(demoIdentities
@@ -304,10 +311,18 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       { window_role: 'secondary', window_kind: 'weekly', window_seconds: 604800, roleCode: 3, usedPercent: secondaryUsed },
     ]
   }
+  // 个位区分同一账号同时重置的窗口角色。跨周期时人工值仍跟随原来的结束时间。
+  const cycleId = (roleCode: number, end: number) => end * 10 + roleCode
+  const cyclePlan = (id: string, cycle: number): QuotaCyclePlan => {
+    const automatic = demoIdentityById.get(id)?.plan ?? null
+    const override = cyclePlanOverrides.get(`${id}:${cycle}`)
+    return { plan: override ?? automatic, automatic, mixed: false, overridden: override !== undefined }
+  }
   const history = (id: string, roleName: string | null): CodexQuotaHistoryResponse => {
-    const specs = historySpecs(id).map(spec => ({ ...spec, cycle: quotaWindow(id, spec.window_seconds * 1000, clock()) }))
-    // 固定窗口宽度下，绝对结束时间确定起止区间；个位区分同一账号同时重置的窗口角色。
-    const cycleId = (roleCode: number, end: number) => end * 10 + roleCode
+    const now = clock()
+    const provider = demoIdentityById.get(id)!.type
+    const range = { provider, subscription_plan_options: demoPlanOptions.get(provider), generated_at: iso(now), range_start: iso(dayStart(now, -90)) }
+    const specs = historySpecs(id).map(spec => ({ ...spec, cycle: quotaWindow(id, spec.window_seconds * 1000, now) }))
     const toWindow = (spec: typeof specs[number]) => ({
       window_role: spec.window_role,
       ...(spec.group_key ? { group_key: spec.group_key } : {}),
@@ -315,15 +330,15 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       window_kind: spec.window_kind,
       window_seconds: spec.window_seconds,
       has_current_cycle: !deletedCycles.has(`${id}:${cycleId(spec.roleCode, spec.cycle.end)}`),
-      last_observed_at: iso(clock()),
+      last_observed_at: iso(now),
     })
     const windows = specs.map(toWindow)
     const selectedSpec = roleName ? (specs.find(w => w.window_role === roleName) ?? null) : (specs[0] ?? null)
     const selected = selectedSpec ? toWindow(selectedSpec) : null
-    if (!selectedSpec || !selected) return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
+    if (!selectedSpec || !selected) return { ...range, windows, selected_window: null, cycles: [] } satisfies CodexQuotaHistoryResponse
     const width = selectedSpec.window_seconds * 1000
     const cycles = ([0, 1] as const).map(index => {
-      const end = selectedSpec.cycle.end - index * width, start = end - width, observedEnd = Math.min(end, clock())
+      const end = selectedSpec.cycle.end - index * width, start = end - width, observedEnd = Math.min(end, now)
       const rows = data.all().filter(e => e.identityId === id && e.time >= start && e.time <= observedEnd && (!selectedSpec.modelFilter || selectedSpec.modelFilter(e.model)))
       const usageOf = (items: DemoEvent[]) => {
         const count = (f: (e: DemoEvent) => number) => items.reduce((n, e) => n + f(e), 0)
@@ -356,11 +371,12 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         fromPercent -= step
         return transition
       })
-      return { id: cycleId(selectedSpec.roleCode, end), status: (index ? 'completed' : 'current') as 'current' | 'completed', window_seconds: selected.window_seconds, window_started_at: iso(start), reset_at: iso(end),
+      const cycle = cycleId(selectedSpec.roleCode, end)
+      return { id: cycle, subscription_plan: cyclePlan(id, cycle), status: (index ? 'completed' : 'current') as 'current' | 'completed', window_seconds: selected.window_seconds, window_started_at: iso(start), reset_at: iso(end),
         effective_started_at: iso(start), effective_ended_at: iso(observedEnd), first_observed_at: iso(start), last_observed_at: iso(observedEnd), first_remaining_percent: steps.length ? 100 : 100 - consumed, last_remaining_percent: 100 - consumed,
         observation_count: steps.length + 1, usage_ready: true, cost_stale: false, usage: usageOf(rows), transitions }
     }).filter(cycle => !deletedCycles.has(`${id}:${cycle.id}`))
-    return { generated_at: iso(clock()), range_start: iso(clock() - 30 * 86400000), windows, selected_window: selected, cycles } satisfies CodexQuotaHistoryResponse
+    return { ...range, windows, selected_window: selected, cycles } satisfies CodexQuotaHistoryResponse
   }
   const closeStreams = () => { for (const close of [...streams]) close() }
   const live = (params: URLSearchParams, signal?: AbortSignal | null): Response => {
@@ -496,7 +512,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     advanceQuotaRefresh()
     if (path === '/version' && method === 'GET') return json({ version, updateCheckEnabled: false } satisfies VersionResponse)
     if (path === '/status' && method === 'GET') return json({ running: true, sync_running: true, timezone: DEMO_TIMEZONE, cpa_request_log_access_enabled: false } satisfies StatusResponse)
-    // 榜单与头像目录同时向管理员和 API Key 访客开放（对齐 internal/api/ranking.go）。
+    // 榜单、洞察与头像目录同时向管理员和 API Key 访客开放（对齐 internal/api/ranking.go）。
+    if (path === '/ranking/insights/models' && method === 'GET') return ranking.insights(p.get('granularity') ?? 'day', p.get('refresh') === '1', signal)
     const leaderboardMatch = /^\/ranking\/leaderboards\/([^/]+)\/([^/]+)$/.exec(path)
     if (leaderboardMatch && method === 'GET') {
       return ranking.leaderboard(decodeURIComponent(leaderboardMatch[1]), decodeURIComponent(leaderboardMatch[2]), p.get('refresh') === '1', signal)
@@ -520,6 +537,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         return json({ generated_at: iso(clock()), timezone: DEMO_TIMEZONE, items: [] } satisfies SubscriptionQuotaAnalysisResponse)
       }
       if (method === 'GET' && path === '/usage/events') return json(data.page(p))
+      if (method === 'GET' && path === '/usage/sessions') {
+        // 演示请求没有会话 ID，按正式接口的规则不参与会话汇总。
+        return json({ sessions: [], total_count: 0, has_more: false, data_time: iso(clock()) } satisfies UsageSessionsResponse)
+      }
       if (method === 'GET' && path === '/usage/events/live') return live(p, signal)
       if (method === 'GET' && path === '/usage/events/filters/models') return json({ models: distinct(data.all().map(e => e.model)).sort() } satisfies UsageEventModelFilterOptionsResponse)
       if (method === 'GET' && path === '/usage/events/filters/sources') {
@@ -706,7 +727,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         quotaWindow(id, week, now).used = 0
         return json({ authIndex: id, code: 'reset', windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
       }
-      const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+))?$/.exec(path)
+      const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+)(\/subscription-plan)?)?$/.exec(path)
       if (quotaMatch) {
         const id = decodeURIComponent(quotaMatch[2]), found = activeIdentity(id)
         if (!found || found.definition.authType !== 1) return error('Identity not found', 404)
@@ -728,10 +749,30 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         }
         if (quotaMatch[1] === 'history') {
           if (definition.type !== 'codex' && definition.type !== 'claude' && definition.type !== 'antigravity') return error('quota history request is invalid', 400)
+          if (quotaMatch[4]) {
+            if (method !== 'PUT') return error('Method not allowed', 405)
+            const cycle = Number(quotaMatch[3])
+            const plan = body?.plan
+            if (!Number.isSafeInteger(cycle) || cycle <= 0 || !body || Object.keys(body).length !== 1 ||
+              (plan !== null && (typeof plan !== 'string' || !demoPlanOptions.get(definition.type)?.includes(plan)))) {
+              return error('invalid quota cycle plan', 400)
+            }
+            const key = `${id}:${cycle}`, now = clock()
+            const exists = historySpecs(id).some(spec => {
+              const width = spec.window_seconds * 1000
+              const { end } = quotaWindow(id, width, now)
+              return cycle === cycleId(spec.roleCode, end) || cycle === cycleId(spec.roleCode, end - width)
+            })
+            if (!exists || deletedCycles.has(key)) return error('quota cycle not found', 404)
+            if (plan === null) cyclePlanOverrides.delete(key)
+            else cyclePlanOverrides.set(key, plan)
+            return json(cyclePlan(id, cycle))
+          }
           if (method === 'DELETE' && quotaMatch[3]) {
             const cycleId = Number(quotaMatch[3])
             if (!Number.isSafeInteger(cycleId) || cycleId <= 0) return error('auth_index and positive cycle_id are required', 400)
             deletedCycles.add(`${id}:${cycleId}`)
+            cyclePlanOverrides.delete(`${id}:${cycleId}`)
             return json({})
           }
           if (method === 'GET') {

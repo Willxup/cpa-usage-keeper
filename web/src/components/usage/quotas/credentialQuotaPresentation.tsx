@@ -12,7 +12,8 @@ import styles from './QuotaFreshness.module.scss'
 // Admin data is adapted only for shared presentation. Viewer data comes from
 // the dedicated server-side allowlist, never from these credential rows.
 function credentialQuotaAccount(row: CredentialRow): ViewerQuotaAccount {
-  const unavailable = row.quotaLoading || row.quotaError || row.refreshStatus === 'queued' || row.refreshStatus === 'running' || row.refreshStatus === 'failed' || row.displayQuotas.length === 0
+  const hasDisplayQuota = row.displayQuotas.length > 0 || row.quota.some((item) => item.scope === 'balance')
+  const unavailable = row.quotaLoading || row.quotaError || row.refreshStatus === 'queued' || row.refreshStatus === 'running' || row.refreshStatus === 'failed' || !hasDisplayQuota
   return {
     id: row.identity.id || row.identity.identity,
     label: row.displayName,

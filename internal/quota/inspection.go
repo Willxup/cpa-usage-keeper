@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -108,6 +109,11 @@ func (s *Service) GetInspectionStatus(ctx context.Context) (InspectionStatus, er
 		return InspectionStatus{}, err
 	}
 	// Total 先落定，后续 cached/unknown 都围绕这批身份计算。
+	// 插件能力未匹配时不会入队，也不作为可巡检账号计数。
+	identities = slices.DeleteFunc(identities, func(identity entities.UsageIdentity) bool {
+		supported := PluginQuotaSupported(identity)
+		return supported != nil && !*supported
+	})
 	status := InspectionStatus{Total: len(identities)}
 
 	// 读状态前清理过期短期任务，避免过期失败缓存继续影响 unknown/result 分类。
@@ -287,6 +293,10 @@ func inspectionResultForTask(identity entities.UsageIdentity, task *RefreshTaskR
 			// completed 但缺 quota 是不可展示缓存，不能误报 normal。
 			return InspectionResult{}, false
 		}
+		if supported := PluginQuotaSupported(identity); supported != nil {
+			result.Status = pluginInspection(normalizeIdentityType(identity.Type), task.Quota.Quota)
+			return result, result.Status != ""
+		}
 		// 到达限额不是通用判断，各 provider 的字段语义不同，必须走专用解析。
 		if inspectionQuotaLimitReached(identity, task, task.Quota.Quota) {
 			result.Status = InspectionResultStatusLimitReached
@@ -297,6 +307,11 @@ func inspectionResultForTask(identity entities.UsageIdentity, task *RefreshTaskR
 		return result, true
 	case RefreshTaskStatusFailed:
 		// failed 只按 HTTP 状态细分 401/402，其余错误统一归到 other_failed。
+		if PluginQuotaSupported(identity) != nil {
+			// 这里的状态来自 CPA 管理接口，而非账号本身。
+			result.Status = InspectionResultStatusOtherFailed
+			return result, true
+		}
 		result.Status = inspectionFailedResultStatus(task.HTTPStatusCode)
 		return result, true
 	default:

@@ -158,6 +158,7 @@ func TestKeyQuotaCannotReachAdministratorRoutes(t *testing.T) {
 	router, viewer, admin, _ := quotaViewerRouter(t, true, nil, cache)
 	for _, route := range []struct{ method, path string }{
 		{"POST", "/quota/refresh"}, {"POST", "/quota/reset"}, {"GET", "/quota/reset-credits/auth-secret"}, {"POST", "/quota/cache"}, {"GET", "/quota/refresh/auth-secret"}, {"POST", "/quota/inspection"}, {"GET", "/quota/inspection"}, {"GET", "/quota/auto-refresh/settings"}, {"PUT", "/quota/auto-refresh/settings"}, {"DELETE", "/quota/history/auth-secret/cycles/1"}, {"PATCH", "/credentials/auth-secret/status"}, {"DELETE", "/credentials"}, {"GET", "/usage/identities"}, {"GET", "/usage/api-keys"},
+		{"PUT", "/quota/history/auth-secret/cycles/1/subscription-plan"}, {"GET", "/usage/sessions"},
 		{"PATCH", "/credentials/status"}, {"PATCH", "/credentials/auth-secret/priority"}, {"PATCH", "/ai-providers/auth-secret/status"}, {"PATCH", "/ai-providers/auth-secret/priority"},
 		{"GET", "/models"}, {"GET", "/usage/events/live?range=24h"}, {"POST", "/usage/events/import"},
 		{"GET", "/usage/analysis/subscription-quotas"}, {"PUT", "/usage/identities/1/subscription-billing"}, {"DELETE", "/usage/identities/1/subscription-billing"},
@@ -248,14 +249,24 @@ func TestKeyQuotaSafeSharedCacheProjection(t *testing.T) {
 	other.ID = 21
 	other.Identity = "no-cache"
 	other.Type = "claude"
+	plugin := active
+	plugin.ID = 22
+	plugin.Identity = "plugin-auth-index"
+	plugin.Type = "qoder"
+	plugin.QuotaPluginID = new("omc-qoder-oauth")
+	zen := active
+	zen.ID = 23
+	zen.Identity = "zen-auth-index"
+	zen.Type = "opencode-zen-free"
 	cache := &viewerCacheStub{settings: quota.AutoRefreshSettings{Enabled: true, Schedule: &quota.AutoRefreshSchedule{Unit: quota.AutoRefreshScheduleUnitHour, Value: 6}}, cache: quota.CacheResponse{Items: []quota.CachedQuotaItem{
 		{AuthIndex: active.Identity, FileName: new(secret), Status: quota.RefreshTaskStatusCompleted, Error: secret, UpstreamResponses: []quota.UpstreamResponse{{URL: secret, Body: secret, Header: map[string][]string{"X-Secret": {secret}}}}, RefreshedAt: &now, Quota: &quota.CheckResponse{ID: secret, Subscription: &quota.SubscriptionInfo{Provider: "codex", Plan: "pro-20x", TierID: secret, TierName: secret}, RateLimitResetCreditsAvailableCount: new(7), Quota: []quota.QuotaRow{
 			{Key: "rate_limit.primary_window", Label: secret, Metric: secret, GroupDescription: secret, UsedPercent: new(0.0), ResetAfterSeconds: new(int64(3600)), Window: &quota.QuotaWindow{Seconds: new(int64(18000))}, WindowUsageTokens: new(int64(123)), WindowUsageCost: new(3.0)},
 			{Key: "unknown", Label: secret, ResetAt: secret},
 			{Key: "counts", Used: new(0.0), Remaining: new(0.0), Limit: new(100.0)},
 		}}},
+		{AuthIndex: plugin.Identity, Status: quota.RefreshTaskStatusCompleted, RefreshedAt: &now, Quota: &quota.CheckResponse{Quota: []quota.QuotaRow{{Key: "qoder.shared_credits", Scope: "balance", Metric: "credits", Remaining: new(42.0)}}}},
 	}}}
-	router, viewer, admin, _ := quotaViewerRouter(t, true, []entities.UsageIdentity{active, disabled, deleted, provider, other}, cache)
+	router, viewer, admin, _ := quotaViewerRouter(t, true, []entities.UsageIdentity{active, disabled, deleted, provider, other, plugin, zen}, cache)
 	response := quotaGet(router, viewer)
 	result := decodeQuota(t, response)
 	adminResponse := quotaGet(router, admin)

@@ -76,7 +76,7 @@ func TestClaudeActiveHistoryRequiresExplicitUtilization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	observations := quota.BuildMainQuotaObservations("claude-auth", output, now)
+	observations := quota.BuildQuotaHistoryObservations("claude", "claude-auth", output, now, nil)
 	if len(observations) != 1 || observations[0].Provider != "claude" || observations[0].QuotaKey != "seven_day" || observations[0].RemainingPercent != 100 {
 		t.Fatalf("missing utilization must not become trusted 100%% history; got %+v", observations)
 	}

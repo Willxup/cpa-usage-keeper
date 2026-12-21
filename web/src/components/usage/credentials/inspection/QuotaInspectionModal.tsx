@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Modal } from '@/components/ui/Modal'
 import { PaginationBar } from '@/components/ui/PaginationBar'
@@ -73,6 +74,8 @@ export function QuotaInspectionModal({
   const results = status?.results ?? []
   const invalidFileNames = buildInvalidInspectionAccountFileNames(results)
   const resultPageData = buildInspectionResultsPage(results, resultStatusFilter, resultPage, resultPageSize)
+  const resultsRef = useRef<HTMLDivElement>(null)
+  useScrollBoundaryContainment(resultsRef, open && resultPageData.total > 0)
   const handleSelectResultStatus = (nextStatus: InspectionResultStatusFilter) => {
     // 切换状态筛选时回到第一页，避免沿用上一个筛选的高页码导致空页。
     setResultStatusFilter((current) => nextInspectionResultStatusFilter(current, nextStatus))
@@ -225,7 +228,7 @@ export function QuotaInspectionModal({
             <div className={shared.credentialEmptyState}>{t('usage_stats.credentials_inspection_empty_results')}</div>
           ) : (
             <>
-              <div className={styles.credentialInspectionResultsTable}>
+              <div ref={resultsRef} className={styles.credentialInspectionResultsTable}>
                 {resultPageData.results.map((result) => <InspectionResultRow key={result.auth_index} result={result} />)}
               </div>
               <PaginationBar

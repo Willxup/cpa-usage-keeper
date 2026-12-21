@@ -27,6 +27,12 @@
   "Cycles": [
     {
       "ID": 2,
+      "SubscriptionPlan": {
+        "plan": null,
+        "automatic": null,
+        "overridden": false,
+        "mixed": false
+      },
       "Status": "current",
       "WindowSeconds": 18000,
       "WindowStartedAt": "2026-10-21T00:00:00Z",

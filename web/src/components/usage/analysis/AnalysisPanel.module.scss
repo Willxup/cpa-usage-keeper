@@ -226,6 +226,10 @@
   }
 }
 
+.rankingList[data-scroll-boundary-contained='true'] {
+  overscroll-behavior-y: contain;
+}
+
 .rankingList {
   display: flex;
   flex-direction: column;

@@ -263,6 +263,18 @@ describe('credentialViewModels', () => {
     ])
   })
 
+  it('drops stale plugin quota, keeps the saved plan and excludes unsupported requests', () => {
+    const zcode = identity({ type: 'zcode', plugin_quota_supported: false, subscription: { provider: 'zcode', plan: 'GLM Coding Lite', tierName: 'Coding Plan' } })
+    const cache = new Map([['auth-1', quotaResponse('auth-1', [{ key: 'five_hour', remainingFraction: 0.5 }], null, { provider: 'zcode', plan: 'Coding Pro', tierName: 'Coding Plan' })]])
+    const [row] = buildCredentialRows([zcode], cache)
+    expect(selectQuotaEligibleAuthIndexes([zcode])).toEqual([])
+    expect(row.displayQuotas).toEqual([])
+    expect(row.subscriptionBadge?.fallbackLabel).toBe('Lite')
+    const [enabled] = buildCredentialRows([{ ...zcode, plugin_quota_supported: true }], cache)
+    expect(enabled.subscriptionBadge?.fallbackLabel).toBe('Pro')
+    expect(enabled.displayQuotas[0].barPercent).toBe(50)
+  })
+
   it('selects only active current-page credentials for quota requests', () => {
     const rows = [
       identity({ id: '1', auth_type: 1, identity: 'active-credential' }),

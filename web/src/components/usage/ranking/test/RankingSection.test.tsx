@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/i18n';
 import { RankingSection, type RankingHandle } from '../RankingSection';
 import type { Participation } from '../rankingApi';
+import { insightsSample } from './insightsSample';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const fetchMock = vi.fn<typeof fetch>();
@@ -85,6 +86,9 @@ beforeEach(() => {
   fetchMock.mockReset().mockImplementation(async (input) => {
     const path = String(input).split('/api/v1/ranking/')[1];
     switch (path) {
+      case 'insights/models?granularity=day':
+      case 'insights/models?granularity=day&refresh=1':
+        return json({}, 404);
       case 'avatars/catalog':
         return json({ default_avatar_id: 3, avatars: [{ avatar_id: 3, path: 'images/default.webp' }] });
       case 'status':
@@ -236,13 +240,20 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-ranking-podium-rank] > :not(header) [tabindex]')).toBeNull();
 
     await act(async () => ref.current!.refresh(true));
-    expect(calls().slice(-2)).toEqual(expect.arrayContaining(['/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/usage/today?refresh=1']));
+    expect(calls().slice(-3)).toEqual(expect.arrayContaining([
+      '/sub/api/v1/ranking/status', '/sub/api/v1/ranking/leaderboards/usage/today?refresh=1',
+      '/sub/api/v1/ranking/insights/models?granularity=day&refresh=1',
+    ]));
 
+    const firstSlot = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    const firstGauge = firstSlot.querySelector('[data-ranking-podium-gauge]');
     const pending = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(pending.promise);
     await click('Total Cost');
     expect(host.querySelectorAll('th')).toHaveLength(3);
     expect(host.querySelector('tbody')?.textContent).toContain('9007199.25 B');
+    expect(host.querySelector('[aria-label="Find my rank"]')).toBeNull();
+    expect(firstSlot.textContent).not.toContain('My Rank');
     await act(async () => pending.resolve(json({
       ...snapshot,
       board: 'cost',
@@ -252,6 +263,12 @@ describe('admin ranking', () => {
       ],
     })));
     expect(host.querySelector('[data-board="cost"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Find my rank"]')?.textContent).toContain('#1');
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(firstSlot);
+    expect(firstSlot.querySelector('[data-ranking-podium-gauge]')).toBe(firstGauge);
+    // 新数据落位的第一帧就只展示一种读数，不能在动画结束前把两套数字和单位叠在一起。
+    expect(firstSlot.textContent).toContain('$1.23 M');
+    expect(firstSlot.textContent).not.toContain('9007199.25 B');
     expect(Array.from(host.querySelectorAll('th'), (th) => th.textContent)).toEqual(['Rank', 'Participant', 'Total cost']);
     expect(host.querySelectorAll('[data-ranking-podium-gauge]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-ranking-ttft-ruler]')).toHaveLength(0);
@@ -429,6 +446,27 @@ describe('admin ranking', () => {
     expect(periodButtons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
   });
 
+  it('keeps the podium but hides the previous period’s local rank until the selected period arrives', async () => {
+    await render();
+    const locate = () => host.querySelectorAll('[aria-label="Find my rank"]');
+    const firstSlot = host.querySelector('[data-ranking-podium-slot="1"]')!;
+    expect(locate()[0].textContent).toContain('#1');
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    await click('Yesterday');
+    expect(host.querySelector('[data-board="usage"]')?.getAttribute('aria-busy')).toBe('true');
+    expect(locate()).toHaveLength(0);
+    expect(host.querySelector('tbody [data-local=true]')).toBeNull();
+    expect(firstSlot.textContent).toContain('Alice');
+    expect(firstSlot.textContent).not.toContain('My Rank');
+    await act(async () => pending.resolve(json({ ...snapshot, period: 'yesterday', entries: [{ ...snapshot.entries[1], rank: 1 }] })));
+    expect(locate()).toHaveLength(0);
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(firstSlot);
+    expect(firstSlot.textContent).toContain('Bob');
+    await click('Today');
+    expect(locate()[0].textContent).toContain('#1');
+  });
+
   it.each([401, 403])('clears the previous seat when status refresh returns %i', async (status) => {
     const onAuthRequired = vi.fn();
     const ref = await render(onAuthRequired);
@@ -438,6 +476,257 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).not.toContain('My Rank');
     expect(host.querySelector('tbody')?.textContent).not.toContain('My Rank');
     expect(onAuthRequired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+  });
+
+  it('shows model brands without owner metadata in both the insights list and model detail', async () => {
+    const day = insightsSample('day');
+    const brands = {
+      'MiniMax-M3.1-Flash': 'minimax', 'MiniMax-M4': 'minimax', 'doubao-seed-evolving': 'doubao',
+      hy4: 'hunyuan', 'hy4-flash': 'hunyuan', 'mimo-v2.6-flash': 'xiaomimimo', 'mimo-v2.6-pro': 'xiaomimimo',
+      'mistral-large-4': 'mistral', 'step-3.7-flash': 'stepfun', 'step-5': 'stepfun', 'step-5-preview': 'stepfun',
+      'command-a-plus': 'cohere', 'chat-latest': 'openai',
+    };
+    day.series = Object.keys(brands).map(model => ({ ...day.series[0], model }));
+    day.models = [];
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(day)) : respond(input, init));
+    await render();
+    for (const [name, brand] of Object.entries(brands)) {
+      expect(host.querySelector(`button[data-series="${name}"] [data-provider-brand-icon="${brand}"] img`), name).not.toBeNull();
+    }
+    await act(async () => host.querySelector<HTMLButtonElement>('button[data-series="hy4"]')!.click());
+    const header = host.querySelector('[aria-label="Back to insights"]')!.parentElement!;
+    expect(header.querySelector('[data-provider-brand-icon="hunyuan"] img')).not.toBeNull();
+  });
+
+  it('shows just the unclassified token remainder without counting cache or reasoning twice', async () => {
+    const day = insightsSample('day');
+    const alpha = day.series[0];
+    alpha.input_tokens[29] = '50';
+    alpha.cache_read_tokens[29] = '20';
+    alpha.cache_write_tokens[29] = '10';
+    alpha.output_tokens[29] = '20';
+    alpha.reasoning_tokens[29] = '5';
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(day)) : respond(input, init));
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-series="alpha"]')!.click());
+    expect(host.textContent).toContain('Unclassified 20.0%');
+    expect(host.textContent).toContain('Other input 20.0%');
+    expect(host.textContent).toContain('Other output 15.0%');
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Next model"]')!.click());
+    expect(host.textContent).toContain('Token breakdown');
+    expect(host.textContent).not.toContain('Unclassified');
+  });
+
+  async function animatedInsights() {
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(insightsSample('day'))) : respond(input, init));
+    await render();
+    const model = host.querySelector<HTMLButtonElement>('[aria-label="View alpha"]')!;
+    const back = () => host.querySelector<HTMLButtonElement>('[aria-label="Back to insights"]');
+    // happy-dom 不做布局；手动结束每次淡出，覆盖两端的切换时机而不依赖定时器。
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 100, 120, 22));
+    const animate = vi.spyOn(HTMLElement.prototype, 'animate').mockImplementation(() => new Animation());
+    const finish = () => act(async () => {
+      animate.mock.results.at(-1)!.value.dispatchEvent(new Event('finish'));
+    });
+    return { model, back, animate, finish };
+  }
+
+  it('waits for the outgoing view, shares only matching bars and cleans up on interruption', async () => {
+    const { model, back, animate, finish } = await animatedInsights();
+    const bars = () => host.querySelectorAll('i[data-in-flight]');
+    await act(async () => model.click());
+    expect(back()).toBeNull();
+    expect(model.querySelector('[data-in-flight][title="alpha"]')).not.toBeNull();
+    expect(Array.from(bars(), el => el.getAttribute('data-model'))).toEqual(['alpha', 'alpha']);
+    await finish();
+    expect(document.activeElement).toBe(back());
+    expect(bars()).toHaveLength(2);
+    window.dispatchEvent(new Event('wheel'));
+    expect(host.querySelector('[data-in-flight]')).toBeNull();
+    await act(async () => back()!.click());
+    expect(back()).not.toBeNull();
+    await finish();
+    expect(bars()).toHaveLength(2);
+    expect(back()).toBeNull();
+    expect(document.activeElement).toBe(model);
+
+    await act(async () => model.click());
+    const cancel = vi.spyOn(animate.mock.results.at(-1)!.value, 'cancel');
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-metric="cost"]')!.click());
+    expect(cancel).toHaveBeenCalled();
+    expect(back()).toBeNull();
+    expect(host.querySelector('[data-in-flight]')).toBeNull();
+  });
+
+  it('does not fly a different model to the original row or morph request bars into token bars', async () => {
+    const { model, back, finish } = await animatedInsights();
+    await act(async () => model.click());
+    await finish();
+    await click('Reqs');
+    await act(async () => back()!.click());
+    expect(host.querySelector('[data-in-flight][title="alpha"]')).not.toBeNull();
+    expect(host.querySelector('i[data-in-flight]')).toBeNull();
+    await finish();
+    await act(async () => model.click());
+    await finish();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Next model"]')!.click());
+    await act(async () => back()!.click());
+    expect(host.querySelector('[data-in-flight]')).toBeNull();
+    await finish();
+    expect(document.activeElement).toBe(model);
+  });
+
+  it('dismisses a hovered trend with Escape before closing model details, even without chart focus', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(insightsSample('day'))) : respond(input, init));
+    await render();
+    const escape = () => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    const dismissHover = async () => {
+      const plot = host.querySelector<HTMLElement>('[tabindex="0"][role="group"]')!;
+      vi.spyOn(plot, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 200));
+      await act(async () => { plot.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: 100 })); });
+      expect(plot.querySelector('[role="status"]')).not.toBeNull();
+      await escape();
+      expect(plot.querySelector('[role="status"]')).toBeNull();
+    };
+    await dismissHover();
+    const model = host.querySelector<HTMLButtonElement>('[data-series="alpha"]')!;
+    await act(async () => model.click());
+    const back = host.querySelector('[aria-label="Back to insights"]');
+    expect(document.activeElement).toBe(back);
+    await dismissHover();
+    expect(document.activeElement).toBe(back);
+    await escape();
+    expect(document.activeElement).toBe(model);
+  });
+
+  it('keeps all seven metrics local to model details and starts each visit on the outer board', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/insights/models?granularity=day')
+      ? Promise.resolve(json(insightsSample('day'))) : respond(input, init));
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-metric="success"]')!.click());
+    const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const open = () => act(async () => button('View alpha').click());
+    const active = () => host.querySelector('[aria-label="Model metrics"] [aria-pressed=true]')?.textContent;
+    const before = calls();
+    const models = () => Array.from(host.querySelectorAll('[data-series]'), el => el.getAttribute('data-series'));
+    const order = models();
+    await open();
+    expect(active()).toBe('OK%');
+    const options = host.querySelectorAll<HTMLButtonElement>('[aria-label="Model metrics"] button');
+    expect(Array.from(options, b => b.textContent)).toEqual(['Usage', 'Cost', 'Cache', 'Reqs', 'OK%', 'TTFT', 'Latency']);
+    const expected = ['100', '$0.30', '80.00%', '10', '90.00%', '150 ms', '301 ms'];
+    for (const [index, option] of options.entries()) {
+      await act(async () => option.click());
+      expect(active()).toBe(option.textContent);
+      const name = option.getAttribute('aria-label');
+      expect(host.textContent).toContain(`${name} · Last 30 days${expected[index]}`);
+      expect(host.querySelector('[tabindex="0"][role="group"]')?.getAttribute('aria-label')).toContain(`${name} trend`);
+    }
+    // 指标组内方向键首尾循环，不能同时切换模型。
+    await act(async () => {
+      options[6].focus();
+      options[6].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(active()).toBe('Usage');
+    expect(document.activeElement).toBe(options[0]);
+    expect(host.textContent).toContain('Token usage · Last 30 days100');
+    await act(async () => { options[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    expect(document.activeElement).toBe(options[6]);
+    await act(async () => button('Next model').click());
+    expect(active()).toBe('Latency');
+    expect(host.textContent).toContain('Avg. latency · Last 30 days605 ms');
+    await act(async () => button('Back to insights').click());
+    expect(host.querySelector('[data-metric][aria-pressed=true]')?.getAttribute('data-metric')).toBe('success');
+    expect(models()).toEqual(order);
+    await open();
+    expect(active()).toBe('OK%');
+    expect(calls()).toEqual(before);
+  });
+
+  it('marks the daily overview as stale independently of a successful weekly refresh', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    let dayFailed = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/insights/models?granularity=day')) return dayFailed ? json({}, 503) : json(insightsSample('day'));
+      if (url.includes('/insights/models?granularity=week')) return json(insightsSample('week'));
+      return respond(input, init);
+    });
+    const ref = await render();
+    await click('Weekly');
+    const values = () => Array.from(host.querySelectorAll('[data-metric] strong'), el => el.textContent);
+    const before = values();
+    expect(before).toHaveLength(5);
+    dayFailed = true;
+    await act(async () => ref.current!.refresh(true));
+    expect(values()).toEqual(before);
+    expect(host.textContent).toContain('Refresh failed · Last snapshot');
+    expect(host.querySelector('[aria-label="Insights"]')?.textContent).not.toContain('Refresh failed');
+    expect(host.querySelector('[aria-label="Time interval"] [aria-pressed=true]')?.textContent).toBe('Weekly');
+    dayFailed = false;
+    await act(async () => ref.current!.refresh(true));
+    expect(host.textContent).not.toContain('Refresh failed');
+  });
+
+  it('copies list granularity only on entry; late weekly data cannot change the list, search, focus or scroll on return', async () => {
+    const weekly = Promise.withResolvers<Response>();
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/insights/models?granularity=day')) return Promise.resolve(json(insightsSample('day')));
+      if (url.endsWith('/insights/models?granularity=week')) return weekly.promise;
+      return respond(input, init);
+    });
+    await render();
+    const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const grain = () => host.querySelector('[aria-label="Time interval"] [aria-pressed=true]')?.textContent;
+    const open = () => act(async () => button('View alpha').click());
+    const back = () => act(async () => button('Back to insights').click());
+    expect(calls().some(path => path.includes('granularity=week'))).toBe(false);
+    expect(host.querySelector('[data-series]')?.getAttribute('data-series')).toBe('today-only');
+    await act(async () => button('Search models').click());
+    const search = host.querySelector<HTMLInputElement>('input[type=search]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'alp');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelectorAll('[data-series]')).toHaveLength(1);
+    const ranks = host.querySelector('tbody')!;
+    const list = host.querySelector<HTMLElement>('[aria-label="Models"]')!;
+    ranks.scrollTop = 88; list.scrollTop = 41;
+    await open();
+    expect(grain()).toBe('Day');
+    await click('Week');
+    expect(grain()).toBe('Week');
+    await back();
+    await act(async () => weekly.resolve(json(insightsSample('week'))));
+    expect(grain()).toBe('Daily');
+    expect(host.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('alp');
+    expect(document.activeElement).toBe(button('View alpha'));
+    expect(ranks.scrollTop).toBe(88); expect(list.scrollTop).toBe(41);
+    await click('Weekly');
+    await open();
+    expect(grain()).toBe('Week');
+    await click('Day');
+    await act(async () => button('Next model').click());
+    expect(grain()).toBe('Day');
+    await back();
+    expect(grain()).toBe('Weekly');
+    await open();
+    expect(grain()).toBe('Week');
+    expect(calls().filter(path => path.includes('/insights/'))).toHaveLength(2);
   });
 
   it('distinguishes cache generation, empty boards and retryable errors', async () => {
@@ -726,7 +1015,9 @@ describe('admin ranking', () => {
     await act(async () => toggle.click());
     const catalogAlert = document.querySelector('[role="dialog"] [role="alert"][data-variant="danger"]');
     expect(catalogAlert?.textContent).toContain('Could not load ranking data.');
-    await click('Retry');
+    const retryCatalog = catalogAlert!.querySelector<HTMLButtonElement>('button')!;
+    expect(retryCatalog.textContent).toContain('Retry');
+    await act(async () => retryCatalog.click());
     expect(document.querySelector('[aria-label="Avatar 3"]')).not.toBeNull();
   });
 
@@ -923,6 +1214,8 @@ describe('admin ranking', () => {
 
     const swappedRow1 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(1)')!;
     const swappedRow2 = host.querySelector<HTMLTableRowElement>('tbody tr:nth-child(2)')!;
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBe(podium1);
+    expect(podium1.querySelector('strong[title="Bob"]')?.textContent).toBe('Bob');
     expect(swappedRow1.textContent).toContain('Bob');
     expect(swappedRow2.textContent).toContain('Alice');
     const aliceKeeperAfterSwap = swappedRow2.querySelector<HTMLElement>('[data-ranking-client="keeper"]')!;

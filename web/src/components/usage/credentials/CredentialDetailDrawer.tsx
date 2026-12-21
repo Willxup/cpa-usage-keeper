@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { IconButton } from '@/components/ui/IconButton'
 import { InlineNotice } from '@/components/ui/InlineNotice'
 import { Modal } from '@/components/ui/Modal'
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { Button } from '@/components/ui/Button'
 import { IconRefreshCw } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
@@ -90,6 +91,22 @@ function appendCredentialErrorEvents(
     merged.push(event)
   }
   return merged
+}
+
+function resolveCredentialDetailAccountName(selection: CredentialDetailSelection): string | null {
+  if (selection.kind !== 'credential') return null
+  const { identity, displayName } = selection.row
+  // 只有用户设置了别名时才补充原账号/邮箱名，避免与默认展示名、文件名或内部 auth_index 重复。
+  if (!identity.alias?.trim()) return null
+  const accountName = identity.name?.trim() ?? ''
+  if (!accountName) return null
+  const normalizedDisplayName = displayName.trim()
+  const fileName = identity.file_name?.trim() ?? ''
+  const authIndex = identity.identity.trim()
+  if (accountName === normalizedDisplayName || accountName === fileName || accountName === authIndex) {
+    return null
+  }
+  return accountName
 }
 
 export function CredentialDetailDrawer({
@@ -451,16 +468,29 @@ export function CredentialDetailDrawer({
   // 订阅信息只属于认证文件；AI Provider 即使响应里有该字段也不展示。
   const subscriptionBilling = selection.kind === 'credential' ? identity.subscription_billing ?? null : null
 
+  const accountName = resolveCredentialDetailAccountName(selection)
+  const subtitleText = selection.kind === 'credential'
+    ? identity.file_name?.trim() || '-'
+    : `${row.providerLabel} · ${row.typeLabel} · ${row.authTypeLabel}`
+
   const title = (
     <div className={styles.drawerTitle}>
       <ProviderBrandIcon providerType={(selection.kind === 'credential' ? credentialBrandOverride(identity.type)?.iconType : undefined) ?? identity.type} size={36} ariaLabel={row.typeLabel} />
       <div className={styles.drawerTitleText}>
-        <strong>{row.displayName}</strong>
-        <span data-credential-detail-subtitle>
-          {selection.kind === 'credential'
-            ? identity.file_name?.trim() || '-'
-            : `${row.providerLabel} · ${row.typeLabel} · ${row.authTypeLabel}`}
-        </span>
+        {accountName ? (
+          <div className={styles.drawerTitlePrimary}>
+            <DrawerOverflowText as="strong" text={row.displayName} className={styles.drawerTitleName} />
+            <DrawerOverflowText text={accountName} className={styles.drawerTitleAccount} data-credential-detail-account="" />
+          </div>
+        ) : (
+          <DrawerOverflowText as="strong" text={row.displayName} className={styles.drawerTitleName} />
+        )}
+        <DrawerOverflowText
+          text={subtitleText}
+          tooltipEnabled={subtitleText !== '-'}
+          className={accountName ? `${styles.drawerTitleSubtitle} ${styles.drawerTitleSubtitleMuted}` : styles.drawerTitleSubtitle}
+          data-credential-detail-subtitle=""
+        />
       </div>
       <div className={styles.drawerTitleBadges}>
         {selection.kind === 'credential' && <CredentialKimiSiteBadge identityType={identity.type} />}
@@ -475,7 +505,7 @@ export function CredentialDetailDrawer({
               ? t('usage_stats.credentials_detail_disabled')
               : t('usage_stats.credentials_detail_enabled')}
         </span>
-        {selection.kind === 'credential' && <CredentialQuotaFreshness row={selection.row} clockOffset={quotaClockOffset} />}
+        {selection.kind === 'credential' && identity.plugin_quota_supported !== false && <CredentialQuotaFreshness row={selection.row} clockOffset={quotaClockOffset} />}
       </div>
     </div>
   )
@@ -617,7 +647,7 @@ export function CredentialDetailDrawer({
               )}
             />
             <DetailMetric
-              label={t('usage_stats.total_tokens')}
+              label={t(selection.kind === 'credential' && selection.row.tokensEstimated ? 'usage_stats.credentials_plugin_estimate' : 'usage_stats.total_tokens')}
               value={formatCredentialNumber(row.totalTokens)}
               detail={<>{t('usage_stats.input_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.inputTokens)}</span></>}
             />
@@ -644,10 +674,10 @@ export function CredentialDetailDrawer({
             )}
             <CredentialRecentActivity displayName={row.displayName} health={row.credentialHealth} windowCacheReadRate={row.windowCacheReadRate} />
           </div>
-          {selection.kind === 'credential' ? (
+          {selection.kind === 'credential' && identity.plugin_quota_supported !== false ? (
             <section className={styles.overviewSection} data-credential-overview-section="quota">
               <h3>{t('usage_stats.credentials_detail_quota')}</h3>
-              <div className={styles.quotaRows}><DrawerQuotaPanel key={selectionKey} row={selection.row} quotaUsageMode="current" timeZone={timeZone} clockOffset={quotaClockOffset} /></div>
+              <div className={styles.quotaRows}><DrawerQuotaPanel key={selectionKey} row={selection.row} variant="detail" quotaUsageMode="current" timeZone={timeZone} clockOffset={quotaClockOffset} /></div>
             </section>
           ) : null}
           <DrawerModelUsage identityId={identityId} onAuthRequired={onAuthRequired} />
@@ -714,6 +744,105 @@ export function CredentialDetailDrawer({
           downloading={requestLogDownloading}
         />
       ) : null}
+    </>
+  )
+}
+
+function DrawerOverflowText({
+  as = 'span',
+  text,
+  className,
+  tooltipEnabled = true,
+  ...rest
+}: {
+  as?: 'strong' | 'span'
+  text: string
+  className?: string
+  tooltipEnabled?: boolean
+  'data-credential-detail-account'?: string
+  'data-credential-detail-subtitle'?: string
+}) {
+  const open = useContext(CredentialDetailOpenContext)
+  const enabled = open && tooltipEnabled
+  const anchor = useRef<HTMLElement>(null)
+  const pointerType = useRef<string | null>(null)
+  const [overflowing, setOverflowing] = useState(false)
+  const id = `credential-detail-text-${useId()}`
+  const { tooltip, showOnMouseEnter, hideOnMouseLeave, showOnFocus, dismiss } = usePortalTooltip({ trackAnchor: true })
+  const interactive = enabled && overflowing
+
+  const measureOverflow = useCallback(() => {
+    const node = anchor.current
+    if (!node) return
+    // 只有真实被省略号截断时才启用自定义 Tooltip，未截断文本不弹多余提示。
+    const next = enabled && node.scrollWidth > node.clientWidth
+    if (!next) dismiss()
+    setOverflowing((current) => (current === next ? current : next))
+  }, [dismiss, enabled])
+
+  useLayoutEffect(() => {
+    const node = anchor.current
+    if (!node) return
+    const frame = window.requestAnimationFrame(measureOverflow)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureOverflow)
+    observer?.observe(node)
+    window.addEventListener('resize', measureOverflow)
+    document.fonts?.addEventListener('loadingdone', measureOverflow)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      observer?.disconnect()
+      window.removeEventListener('resize', measureOverflow)
+      document.fonts?.removeEventListener('loadingdone', measureOverflow)
+    }
+  }, [measureOverflow, text])
+
+  useEffect(() => {
+    // 抽屉进入关闭动画快照或切换凭证/文本时立即收起浮层，避免旧提示残留或继续拦截 Escape。
+    dismiss()
+    pointerType.current = null
+  }, [enabled, text, dismiss])
+
+  useTooltipDismiss({ open: interactive && tooltip !== null, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
+
+  const sharedProps = {
+    ...rest,
+    className,
+    tabIndex: interactive ? 0 : undefined,
+    'aria-describedby': interactive && tooltip ? id : undefined,
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      if (interactive) pointerType.current = event.pointerType
+    },
+    onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => {
+      if (interactive && event.pointerType !== 'touch' && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        showOnMouseEnter([text], event.currentTarget)
+      }
+    },
+    onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.pointerType !== 'touch') hideOnMouseLeave(event.currentTarget)
+    },
+    onFocus: (event: ReactFocusEvent<HTMLElement>) => {
+      if (interactive && !pointerType.current && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        showOnFocus([text], event.currentTarget)
+      }
+    },
+    onBlur: () => {
+      pointerType.current = null
+      dismiss()
+    },
+    onClick: (event: ReactMouseEvent<HTMLElement>) => {
+      const currentPointerType = pointerType.current
+      pointerType.current = null
+      if (interactive && (currentPointerType === 'touch' || currentPointerType === 'pen') && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        if (tooltip) dismiss()
+        else showOnFocus([text], event.currentTarget)
+      }
+    },
+  }
+
+  return (
+    <>
+      {as === 'strong' ? <strong ref={anchor} {...sharedProps}>{text}</strong> : <span ref={anchor} {...sharedProps}>{text}</span>}
+      <PortalTooltip id={id} tooltip={interactive ? tooltip : null} />
     </>
   )
 }

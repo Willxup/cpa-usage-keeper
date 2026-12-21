@@ -27,6 +27,16 @@
   background: #fff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='cline'] {
+  --provider-brand-icon-avatar-scale: 0.6;
+  background: #323b43;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='codebuddy'] {
+  --provider-brand-icon-avatar-scale: 1;
+  background: radial-gradient(66.67% 66.67% at 87.5% 102.08%, #2ea99d 0%, #6c4dff 100%);
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='claude'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #d97757;
@@ -35,6 +45,11 @@
 .providerBrandIconAvatar[data-provider-brand-icon='codex'] {
   --provider-brand-icon-avatar-scale: 0.7;
   background: #fff;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='cohere'] {
+  --provider-brand-icon-avatar-scale: 0.6;
+  background: #39594d;
 }
 
 .providerBrandIconAvatar[data-provider-brand-icon='deepseek'] {
@@ -52,6 +67,11 @@
   background: #fff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='hunyuan'] {
+  --provider-brand-icon-avatar-scale: 0.75;
+  background: #0053e0;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='kimi'] {
   --provider-brand-icon-avatar-scale: 0.6;
   background: #000;
@@ -62,11 +82,28 @@
   background: #0866ff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='minimax'] {
+  --provider-brand-icon-avatar-scale: 0.75;
+  background: linear-gradient(to right, #e2167e, #fe603c);
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='mistral'] {
+  --provider-brand-icon-avatar-scale: 0.75;
+  background: #fa520f;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='doubao'],
+.providerBrandIconAvatar[data-provider-brand-icon='doubaowork'],
 .providerBrandIconAvatar[data-provider-brand-icon='muse'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #fff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='cdpa'],
+.providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'],
+.providerBrandIconAvatar[data-provider-brand-icon='opencode'],
+.providerBrandIconAvatar[data-provider-brand-icon='opencode-zen-free'],
+.providerBrandIconAvatar[data-provider-brand-icon='roocode'],
 .providerBrandIconAvatar[data-provider-brand-icon='openai'] {
   --provider-brand-icon-avatar-scale: 0.75;
   background: #000;
@@ -77,13 +114,39 @@
   background: #082dff;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='stepfun'] {
+  --provider-brand-icon-avatar-scale: 0.65;
+  background: #fff;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='vertex'] {
   --provider-brand-icon-avatar-scale: 0.6;
   background: #4285f4;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] {
+  --provider-brand-icon-avatar-scale: 1;
+  background: radial-gradient(66.67% 66.67% at 87.5% 102.08%, #94d378 0%, #01c886 100%);
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='qoder'] {
+  --provider-brand-icon-avatar-scale: 0.7;
+  background: #000;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='pi'],
+.providerBrandIconAvatar[data-provider-brand-icon='trae'] {
+  --provider-brand-icon-avatar-scale: 0.65;
+  background: #000;
+}
+
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] {
   --provider-brand-icon-avatar-scale: 0.75;
+  background: #000;
+}
+
+.providerBrandIconAvatar[data-provider-brand-icon='xiaomimimo'] {
+  --provider-brand-icon-avatar-scale: 0.7;
   background: #000;
 }
 
@@ -92,36 +155,65 @@
   background: #000;
 }
 
+.providerBrandIconAvatar[data-provider-brand-icon='cdpa'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='claude'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='cline'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='codebuddy'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='cohere'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='deepseek'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='devin'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='hunyuan'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='meta'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='minimax'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='mistral'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='opencode'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='opencode-zen-free'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='openai'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='pi'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='qwen'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='roocode'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='vertex'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='workbuddy'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='xai'] .providerBrandIconAsset,
+.providerBrandIconAvatar[data-provider-brand-icon='xiaomimimo'] .providerBrandIconAsset,
 .providerBrandIconAvatar[data-provider-brand-icon='zai'] .providerBrandIconAsset {
   filter: invert(1);
 }
 
 .providerBrandIconAvatar[data-provider-brand-icon='antigravity'],
 .providerBrandIconAvatar[data-provider-brand-icon='codex'],
+.providerBrandIconAvatar[data-provider-brand-icon='doubao'],
+.providerBrandIconAvatar[data-provider-brand-icon='doubaowork'],
 .providerBrandIconAvatar[data-provider-brand-icon='gemini'],
-.providerBrandIconAvatar[data-provider-brand-icon='muse'] {
+.providerBrandIconAvatar[data-provider-brand-icon='muse'],
+.providerBrandIconAvatar[data-provider-brand-icon='stepfun'] {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.05) inset;
 }
 
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='antigravity'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='codex'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='doubao'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='doubaowork'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='gemini'],
-:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='muse'] {
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='muse'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='stepfun'] {
   box-shadow: none;
 }
 
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='cdpa'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='devin'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='githubcopilot'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='kimi'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='opencode'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='opencode-zen-free'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='openai'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='pi'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='qoder'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='roocode'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='trae'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='xai'],
+:global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='xiaomimimo'],
 :global([data-theme='dark']) .providerBrandIconAvatar[data-provider-brand-icon='zai'] {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
 }

@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
 import { CountBadge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -72,6 +73,7 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
     const query = search.trim().toLowerCase()
     return pricing.models.filter((config) => config.model.toLowerCase().includes(query))
   }, [pricing.models, search])
+  useScrollBoundaryContainment(listViewport, filteredModels.length > 0)
   const updateSearch = (value: string) => {
     setSearch(value)
     if (listViewport.current) listViewport.current.scrollTop = 0

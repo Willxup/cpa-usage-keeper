@@ -12,6 +12,21 @@ const login = async (d: ReturnType<typeof createDemoTransport>) => expect((await
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('in-memory demo transport', () => {
+  it('requests all public model series once per granularity without forwarding arbitrary filters', async () => {
+    const urls: string[] = []
+    const demo = createDemoTransport(Date.now, { rankingFetch: async url => {
+      urls.push(url)
+      return Response.json({ series: [] })
+    } })
+    await login(demo)
+    const path = api + '/ranking/insights/models'
+    for (const query of ['', '?granularity=day', '?granularity=week&top=1']) {
+      expect((await demo.request(path + query)).status).toBe(200)
+    }
+    expect((await demo.request(path + '?granularity=all')).status).toBe(400)
+    expect(urls).toEqual(['day', 'week'].map(g => `https://ranking.router-for.ai/v1/insights/models?granularity=${g}&top=all`))
+  })
+
   it('proxies public ranking reads to the real ranking service with Keeper cache and error semantics', async () => {
     let now = Date.parse('2026-12-04T12:00:00Z')
     const service = fakeRankingService()

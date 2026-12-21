@@ -106,7 +106,7 @@ describe('model catalog', () => {
     ] })
     await act(async () => root.render(<ModelCatalog />))
     const filters = [...container.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')]
-    expect(filters.map((item) => item.textContent)).toEqual(['All11', 'Claude1', 'Gemini1', 'OpenAI1'])
+    expect(filters.map((item) => item.textContent)).toEqual(['All11', 'Claude1', 'Gemini1', 'MiniMax2', 'Mistral2', 'OpenAI1'])
     expect(ids()).toHaveLength(11)
     const articles = [...container.querySelectorAll('article')]
     const noOwner = articles.find((item) => item.querySelector('h3')?.textContent === 'team/no-owner-alias')!
@@ -137,8 +137,8 @@ describe('model catalog', () => {
       ['openai', ['route/gpt-model']],
       ['claude', ['route/claude-model']],
       ['privatevendor', []],
-      ['mistral', ['route/mistral-small']],
-      ['minimax', ['route/MiniMax-M2.5']],
+      ['mistral', ['route/mistral-small', 'team/vendor-alias']],
+      ['minimax', ['route/MiniMax-M2.5', 'team/no-icon-alias']],
       ['team/custom-model', ['team/custom-model']],
     ] as const) {
       await act(async () => {
@@ -202,6 +202,8 @@ describe('model catalog', () => {
     ['z.ai', 'zai', 'xxx/glm-5'],
     ['glm', 'zai', 'xxx/glm-5'],
     ['muse', 'muse', 'xxx/muse-spark'],
+    ['mistral', 'mistral', 'xxx/mistral-large-4'],
+    ['minimax', 'minimax', 'xxx/MiniMax-M4'],
   ])('restores the saved owner:%s filter after its brand icon is added', async (owner, icon, id) => {
     localStorage.setItem(MODEL_CATALOG_PREFERENCES_KEY, JSON.stringify({ version: 1, providerFilter: `owner:${owner}` }))
     mocks.fetch.mockResolvedValue({ data: [{ id, owned_by: 'openai' }] })
@@ -215,8 +217,8 @@ describe('model catalog', () => {
   })
 
   it.each([
-    'unknown', 'owner:custom', 'owner:mistral', 'owner:minimax', 'owner:   ',
-    'provider:custom', 'provider:mistral', 'provider:minimax', 'provider:constructor',
+    'unknown', 'owner:custom', 'owner:privatevendor', 'owner:   ',
+    'provider:custom', 'provider:privatevendor', 'provider:constructor',
   ])('restores the obsolete %s filter as All without a ghost option', async (savedFilter) => {
     localStorage.setItem(MODEL_CATALOG_PREFERENCES_KEY, JSON.stringify({ version: 1, providerFilter: savedFilter }))
     await act(async () => root.render(<ModelCatalog />))
