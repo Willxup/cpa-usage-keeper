@@ -226,7 +226,7 @@ export function QuotaPoolCard({ view, mode, now, range, window, burnHours, estim
     return nextReset ? t('key_quota.pool_runs_out', { time: when(poolEmpty, now), duration: formatPoolDuration(nextReset.at - poolEmpty) }) : when(poolEmpty, now);
   };
   const stats: { label: string; value: string; title?: string }[] = view.included === 0 ? [] : [
-    { label: t('key_quota.pool_forecast'), value: forecast(), title: poolEmpty != null ? relative(poolEmpty) : undefined },
+    { label: t('key_quota.pool_forecast'), value: forecast() },
     ...(showFirstEmpty ? [{ label: t('key_quota.pool_first_empty'), value: projection.firstEmpty ? `${firstEmptyLabel ? `${firstEmptyLabel} · ` : ''}${relative(projection.firstEmpty.at)}` : notBy, title: projection.firstEmpty ? when(projection.firstEmpty.at, now) : undefined }] : []),
     { label: t('key_quota.pool_next_reset'), value: projection.nextReset ? `+${percent(projection.nextReset.delta, locale)} ${when(projection.nextReset.at, now)}` : t('key_quota.unknown') },
     { label: t('key_quota.pool_burn', { hours: burnHours }), value: view.burn != null ? `${view.burn.toLocaleString(locale, { maximumFractionDigits: 1 })}%/h` : t('key_quota.unknown') },

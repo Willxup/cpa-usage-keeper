@@ -189,35 +189,30 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
   const emptyAt = new Map<string, number>();
   for (const account of state) if (account.value <= 0) emptyAt.set(account.id, now);
   if (total() <= 0) projection.poolEmpty = now;
-  // Until the first reset the pool drains as one, so its empty time is exact;
-  // the stepped simulation below would round it up, possibly past the reset.
-  const firstReset = Math.min(...state.map((account) => account.reset ?? now + account.windowMs));
-  const drainedAt = now + total() / demand * hour;
-  if (drainedAt < Math.min(firstReset, horizon)) projection.poolEmpty ??= drainedAt;
   projection.remaining.push({ x: now, y: total() });
   const grid = Math.max(minute, (horizon - now) / maxSteps);
   let at = now;
   let nextGrid = now + grid;
   for (let guard = 0; at < horizon && guard < maxSteps * 4; guard++) {
     const nextReset = state.reduce((earliest, account) => account.reset != null && account.reset > at ? Math.min(earliest, account.reset) : earliest, Infinity);
-    const until = Math.min(nextGrid, nextReset, horizon);
-    if (until >= nextGrid) nextGrid += grid;
-    const hours = (until - at) / hour;
-    const before = total();
     const active = state.filter((account) => account.value > 0);
     const weightTotal = active.reduce((sum, account) => sum + Math.max(0, account.rate), 0);
-    let consumed = 0;
-    for (const account of active) {
-      const share = demand * hours * (weightTotal > 0 ? Math.max(0, account.rate) / weightTotal : 1 / active.length);
-      if (share <= 0) continue;
+    // End the step when an account empties, so its demand shifts at that moment.
+    const draining = active.map((account) => {
+      const rate = demand * (weightTotal > 0 ? Math.max(0, account.rate) / weightTotal : 1 / active.length);
+      return { account, rate, empty: rate > 0 ? at + account.value / rate * hour : Infinity };
+    }).filter(({ rate }) => rate > 0);
+    const until = Math.min(nextGrid, nextReset, horizon, ...draining.map(({ empty }) => empty));
+    if (until >= nextGrid) nextGrid += grid;
+    const hours = (until - at) / hour;
+    for (const { account, rate, empty } of draining) {
       if (account.reset == null) account.reset = at + account.windowMs;
-      const take = Math.min(account.value, share);
-      if (take >= account.value && !emptyAt.has(account.id)) emptyAt.set(account.id, at + (until - at) * account.value / share);
-      account.value -= take;
-      consumed += take;
+      account.value = empty <= until ? 0 : Math.max(0, account.value - rate * hours);
+      if (account.value === 0) emptyAt.set(account.id, until);
     }
-    projection.drain.push({ x: at, y: hours > 0 ? consumed / hours : 0 }, { x: until, y: hours > 0 ? consumed / hours : 0 });
-    if (projection.poolEmpty == null && before > 0 && consumed >= before - 1e-9) projection.poolEmpty = at + (until - at) * before / consumed;
+    const drained = draining.length > 0 ? demand : 0;
+    projection.drain.push({ x: at, y: drained }, { x: until, y: drained });
+    if (projection.poolEmpty == null && total() <= 0) projection.poolEmpty = until;
     at = until;
     const emptied = total();
     let delta = 0;

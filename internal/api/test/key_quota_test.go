@@ -323,7 +323,7 @@ func TestKeyQuotaHistoryIsSanitizedAndOptional(t *testing.T) {
 	identity := entities.UsageIdentity{ID: 1, Type: "codex", Identity: "secret-index", AuthType: entities.UsageIdentityAuthTypeCredential}
 	windows := []quota.CodexQuotaHistoryWindow{{WindowRole: "primary", WindowSeconds: 604800}}
 	cycle := quota.CodexQuotaHistoryCycle{ID: 987654, WindowSeconds: 604800, EffectiveStartedAt: start, EffectiveEndedAt: reset, ResetAt: reset, FirstObservedAt: start, FirstRemainingPercent: new(100),
-		Usage: quota.CodexQuotaHistoryUsage{Requests: 987654}, Transitions: []quota.CodexQuotaHistoryTransition{{IntervalEndedAt: dropped, ToRemainingPercent: 97}}}
+		Usage: quota.CodexQuotaHistoryUsage{Requests: 987654}, Transitions: []quota.CodexQuotaHistoryTransition{{IntervalStartedAt: start, IntervalEndedAt: dropped, ToRemainingPercent: 97}}}
 	short, old := cycle, cycle
 	short.WindowSeconds = 18000
 	old.EffectiveEndedAt = start.Add(-20 * 24 * time.Hour)

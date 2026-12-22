@@ -205,7 +205,12 @@ func viewerQuotaHistory(ctx context.Context, provider viewerQuotaCache, identity
 		}
 		points := make([]viewerQuotaPoint, 0, len(cycle.Transitions)+1)
 		if cycle.FirstRemainingPercent != nil {
-			points = append(points, viewerQuotaPoint{At: cycle.FirstObservedAt, RemainingPercent: *cycle.FirstRemainingPercent})
+			// A corrected first reading keeps its own time in the first transition.
+			first := cycle.FirstObservedAt
+			if len(cycle.Transitions) > 0 {
+				first = cycle.Transitions[0].IntervalStartedAt
+			}
+			points = append(points, viewerQuotaPoint{At: first, RemainingPercent: *cycle.FirstRemainingPercent})
 		}
 		for _, transition := range cycle.Transitions {
 			points = append(points, viewerQuotaPoint{At: transition.IntervalEndedAt, RemainingPercent: transition.ToRemainingPercent})

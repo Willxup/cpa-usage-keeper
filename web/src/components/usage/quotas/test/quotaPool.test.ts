@@ -132,8 +132,10 @@ describe('quota pool projection', () => {
     const horizon = now + 14 * 24 * hour;
     const single = projectPool([{ id: 'a', value: 1, rate: 1, reset: now + 1.1 * hour, windowMs: week }], now, horizon, 1);
     expect(single.poolEmpty).toBe(now + hour);
-    const pair = projectPool([{ id: 'a', value: 1, rate: 1, reset: now + 2.1 * hour, windowMs: week }, { id: 'b', value: 1, rate: 0, reset: now + 3 * hour, windowMs: week }], now, horizon, 1);
-    expect(pair.poolEmpty).toBe(now + 2 * hour);
+    // Demand moves to b as soon as a empties: 100 points plus b's 1-point refill at 1.375/h.
+    const pair = projectPool([{ id: 'a', value: 1, rate: 1.375, reset: now + 73.5 * hour, windowMs: week }, { id: 'b', value: 99, rate: 0, reset: now + 0.5 * hour, windowMs: week }], now, horizon, 1);
+    expect(pair.poolEmpty).toBeCloseTo(now + 101 / 1.375 * hour, 0);
+    expect(pair.remaining.find((point) => point.x === pair.poolEmpty)?.y).toBe(0);
   });
 
   it('shifts demand to accounts with quota left when one empties', () => {
