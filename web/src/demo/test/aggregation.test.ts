@@ -61,6 +61,8 @@ describe('demo aggregation', () => {
     expect(yesterday.summary?.daily_average_requests).toBeUndefined()
 
     const week = data.overview(new URLSearchParams('range=7d'))
+    expect(week.series?.buckets[0]).toBe('2026-11-06')
+    expect(week.series?.buckets.at(-1)).toBe('2026-11-13')
     expect(week.summary?.daily_average_range_days).toBe(7)
     expect(week.summary?.daily_average_requests).toBeCloseTo(week.usage.total_requests / 7, 10)
     expect(week.summary?.daily_average_tokens).toBeCloseTo(week.usage.total_tokens / 7, 10)

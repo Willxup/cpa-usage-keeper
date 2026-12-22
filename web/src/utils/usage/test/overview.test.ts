@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getCurrentOverviewUsage, getDailyAverageCardUsage, getOverviewDisplayLoading, isDailyAverageRange } from '../overview';
+import { getCurrentOverviewUsage, getOverviewDisplayLoading } from '../overview';
 
 describe('shared usage overview helpers', () => {
   it('keeps loading visible only while the overview has no usage payload', () => {
@@ -17,26 +17,5 @@ describe('shared usage overview helpers', () => {
   it('returns null before any overview response has been loaded for the current query', () => {
     expect(getCurrentOverviewUsage({ summary: {} }, '7d::', null)).toBeNull();
     expect(getCurrentOverviewUsage(null, '7d::', '7d::')).toBeNull();
-  });
-
-  it('identifies ranges that can show daily averages', () => {
-    expect(isDailyAverageRange({ range: '7d' })).toBe(true);
-    expect(isDailyAverageRange({ range: '30d' })).toBe(true);
-    expect(isDailyAverageRange({ range: 'custom', customStart: '2026-06-01', customEnd: '2026-06-02' })).toBe(true);
-    expect(isDailyAverageRange({ range: 'custom', customStart: '2026-06-01', customEnd: '2026-06-01' })).toBe(false);
-    expect(isDailyAverageRange({ range: 'custom', customStart: '2026-02-31', customEnd: '2026-03-02' })).toBe(false);
-    expect(isDailyAverageRange({ range: '24h' })).toBe(false);
-    expect(isDailyAverageRange({ range: 'today' })).toBe(false);
-    expect(isDailyAverageRange({ range: 'yesterday' })).toBe(false);
-  });
-
-  it('keeps the previous usage for the daily average card while another daily-average range loads', () => {
-    const currentUsage = { summary: { daily_average_requests: 30 } };
-    const fallbackUsage = { summary: { daily_average_requests: 7 } };
-
-    expect(getDailyAverageCardUsage(currentUsage, fallbackUsage, true)).toBe(currentUsage);
-    expect(getDailyAverageCardUsage(null, fallbackUsage, true, true)).toBe(fallbackUsage);
-    expect(getDailyAverageCardUsage(null, fallbackUsage, true, false)).toBeNull();
-    expect(getDailyAverageCardUsage(null, fallbackUsage, false, true)).toBeNull();
   });
 });

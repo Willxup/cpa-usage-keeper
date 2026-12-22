@@ -16,28 +16,18 @@ vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/l
 vi.mock('react-chartjs-2', () => ({ Bar: () => null, Chart: () => null, Doughnut: () => null, Line: () => null, Scatter: () => null }));
 import { KeyOverviewPage } from '../KeyOverviewPage';
 
-const buildKeyOverviewSnapshot = (totalRequests = 12, totalCost = 1.25) => ({
-  timezone: 'UTC',
-  usage: {
-    total_requests: totalRequests,
-    success_count: totalRequests,
-    failure_count: 0,
-    total_tokens: totalRequests * 20,
-  },
+const buildKeyOverviewSnapshot = (requests: number, cost: number, day = '03'): UsageOverviewResponse => ({
+  timezone: 'Asia/Shanghai',
+  usage: { total_requests: requests, success_count: requests, failure_count: 0, total_tokens: requests * 20 },
   summary: {
-    total_requests: totalRequests,
-    success_count: totalRequests,
-    failure_count: 0,
-    input_tokens: totalRequests * 12,
-    output_tokens: totalRequests * 8,
-    reasoning_tokens: 0,
-    cache_read_tokens: 0,
-    cache_creation_tokens: 0,
-    total_tokens: totalRequests * 20,
-    total_cost: totalCost,
-    cost_available: true,
+    rpm: .2, tpm: 4, input_tokens: requests * 12, reasoning_tokens: 0,
+    cache_read_tokens: 0, cache_creation_tokens: 0, total_cost: cost, cost_available: true,
   },
-}) as unknown as UsageOverviewResponse;
+  series: {
+    buckets: [`2026-06-${day}T03:00:00Z`], tokens: [requests * 20], requests: [requests],
+    rpm: [.2], tpm: [4], cost: [cost], cache_read_rate: [0],
+  },
+});
 
 const buildRealtimeSnapshot = (window: '15m' | '30m' | '60m'): OverviewRealtimeBlock => ({
   window,
@@ -95,6 +85,7 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
   api.fetchKeyActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
   api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({ models: [], api_keys: [], credentials: [], ai_providers: [] });
 
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
   const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
   const rangeSwitchOverview = Promise.withResolvers<UsageOverviewResponse>();
   api.fetchKeyOverview
@@ -135,6 +126,7 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
     expect(observedSectionStates.some((entry) => entry.endsWith('ready'))).toBe(false);
 
     await act(async () => {
+      clock.mockReturnValue(Date.parse('2026-06-03T04:15:00Z'));
       initialOverview.resolve(buildKeyOverviewSnapshot(12, 1.25));
       await initialOverview.promise;
     });
@@ -143,9 +135,13 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
     observedSectionStates.length = 0;
 
+    expect(pendingSections[0].textContent).toContain('Now 12:15 · 240');
+    clock.mockReturnValue(Date.parse('2026-06-03T04:18:00Z'));
+
     // 同页切换时间范围时维持 enterReady=ready，避免整页退回 opacity: 0 重播入场。
     const trigger = container.querySelector<HTMLButtonElement>('[data-time-range-trigger]')!;
     await act(async () => trigger.click());
+    expect(pendingSections[0].textContent).toContain('Now 12:15 · 240');
     const yesterdayButton = document.body.querySelector<HTMLButtonElement>('[data-time-range-mode="yesterday"]')!;
     await act(async () => yesterdayButton.click());
 
@@ -155,13 +151,16 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
     expect(observedSectionStates).toEqual([]);
 
     await act(async () => {
-      rangeSwitchOverview.resolve(buildKeyOverviewSnapshot(24, 2.5));
+      rangeSwitchOverview.resolve(buildKeyOverviewSnapshot(24, 2.5, '02'));
       await rangeSwitchOverview.promise;
     });
 
     expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
     expect(observedSectionStates).toEqual([]);
+
+    expect(pendingSections[0].textContent).toContain('Even pace');
+    expect(pendingSections[0].textContent).not.toContain('Projected day');
 
     // 卸载重进（如从分析/榜单页返回）遇到首次 COSTS_BUSY 时，先 pending 遮罩，失败后揭开提示且不再回退 pending。
     await act(async () => root.unmount());
@@ -202,6 +201,7 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
       await act(async () => remountRoot.unmount());
     }
   } finally {
+    clock.mockRestore();
     observer.disconnect();
     container.remove();
     localStorage.clear();

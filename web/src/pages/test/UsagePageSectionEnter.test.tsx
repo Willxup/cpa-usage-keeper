@@ -47,27 +47,16 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { UsagePage } from '../UsagePage';
 
 const overviewSnapshot = {
-  timezone: 'UTC',
-  usage: {
-    total_requests: 12,
-    success_count: 12,
-    failure_count: 0,
-    total_tokens: 240,
-  },
+  timezone: 'Asia/Shanghai',
+  usage: { total_requests: 12, success_count: 12, failure_count: 0, total_tokens: 240 },
   summary: {
-    total_requests: 12,
-    success_count: 12,
-    failure_count: 0,
-    input_tokens: 160,
-    output_tokens: 80,
-    reasoning_tokens: 0,
-    cache_read_tokens: 0,
-    cache_creation_tokens: 0,
-    total_tokens: 240,
-    total_cost_usd: 0.04,
-    cost_available: true,
+    rpm: .2, tpm: 4, input_tokens: 160, reasoning_tokens: 0, cache_read_tokens: 0,
+    cache_creation_tokens: 0, total_cost: .04, cost_available: true,
   },
-} as unknown as UsageOverviewResponse;
+  series: {
+    buckets: ['2026-06-03T03:00:00Z'], tokens: [240], requests: [12], rpm: [.2], tpm: [4], cost: [.04], cache_read_rate: [0],
+  },
+} satisfies UsageOverviewResponse;
 
 describe('UsagePage section-enter coordination and tab re-entry keys', () => {
   let container: HTMLDivElement;
@@ -126,6 +115,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
   });
 
   it('holds overview sections pending behind the initial loading overlay, then animates on reveal and cached tab re-entry without replaying on refresh', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
     const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
     api.fetchUsageOverview.mockReturnValueOnce(initialOverview.promise);
 
@@ -141,6 +131,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     }
 
     await act(async () => {
+      clock.mockReturnValue(Date.parse('2026-06-03T04:00:00Z'));
       initialOverview.resolve(overviewSnapshot);
       await initialOverview.promise;
     });
@@ -153,6 +144,10 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(revealedSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
     expect(revealedSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
 
+    expect(revealedSections[0].textContent).toContain('Now 12:00 · 240');
+    expect(revealedSections[0].querySelector('[data-count-up]')).not.toBeNull();
+    clock.mockReturnValue(Date.parse('2026-06-03T04:05:00Z'));
+
     // 同视图手动刷新期间已有 usage 缓存，既不重新盖遮罩也不卸载重建宏区块。
     const manualRefresh = Promise.withResolvers<UsageOverviewResponse>();
     api.fetchUsageOverview.mockReturnValueOnce(manualRefresh.promise);
@@ -163,13 +158,17 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     const refreshingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(refreshingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
     expect(refreshingSections[0]).toBe(revealedSections[0]);
+    expect(refreshingSections[0].textContent).toContain('Now 12:00 · 240');
     expect(refreshingSections[1]).toBe(revealedSections[1]);
     expect(refreshingSections[2]).toBe(revealedSections[2]);
 
     await act(async () => {
+      clock.mockReturnValue(Date.parse('2026-06-03T04:06:00Z'));
       manualRefresh.resolve(overviewSnapshot);
       await manualRefresh.promise;
     });
+
+    expect(revealedSections[0].textContent).toContain('Now 12:06 · 240');
 
     // 切去其他 Tab 再切回 overview：宏区块随分支重挂载，且命中缓存首帧即处于 ready 错峰态。
     await navigate('settings');
