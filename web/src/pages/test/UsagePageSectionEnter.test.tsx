@@ -81,7 +81,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     api.fetchCpaApiKeyOptions.mockReset().mockResolvedValue({ options: [] });
     api.fetchUsageOverview.mockReset();
     api.fetchUsageOverviewRealtime.mockReset();
-    api.fetchUsageActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
+    api.fetchUsageActivity.mockReset().mockResolvedValue(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
     api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({
       models: [],
       api_keys: [],
@@ -146,6 +146,13 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
     expect(revealedSections[0].textContent).toContain('Now 12:00 · 240');
     expect(revealedSections[0].querySelector('[data-count-up]')).not.toBeNull();
+    const timeline = Array.from(revealedSections[1].querySelectorAll('button')).find(button => button.textContent === 'Timeline')!;
+    await act(async () => timeline.click());
+    // Activity 先于 overview 到达；切换视图只重绘已收到的快照。
+    expect(revealedSections[1].textContent).toContain('Now 11:58');
+    expect(api.fetchUsageActivity).toHaveBeenCalledOnce();
+    expect(api.fetchUsageOverview).toHaveBeenCalledOnce();
+    expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledOnce();
     clock.mockReturnValue(Date.parse('2026-06-03T04:05:00Z'));
 
     // 同视图手动刷新期间已有 usage 缓存，既不重新盖遮罩也不卸载重建宏区块。
@@ -160,6 +167,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(refreshingSections[0]).toBe(revealedSections[0]);
     expect(refreshingSections[0].textContent).toContain('Now 12:00 · 240');
     expect(refreshingSections[1]).toBe(revealedSections[1]);
+    expect(refreshingSections[1].textContent).toContain('Now 12:05');
     expect(refreshingSections[2]).toBe(revealedSections[2]);
 
     await act(async () => {

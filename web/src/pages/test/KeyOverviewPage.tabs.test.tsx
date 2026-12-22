@@ -82,7 +82,7 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
   localStorage.clear();
   api.fetchKeyOverview.mockReset();
   api.fetchKeyOverviewRealtime.mockReset();
-  api.fetchKeyActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
+  api.fetchKeyActivity.mockReset().mockResolvedValue(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
   api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({ models: [], api_keys: [], credentials: [], ai_providers: [] });
 
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
@@ -136,6 +136,12 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
     observedSectionStates.length = 0;
 
     expect(pendingSections[0].textContent).toContain('Now 12:15 · 240');
+    const timeline = Array.from(pendingSections[1].querySelectorAll('button')).find(button => button.textContent === 'Timeline')!;
+    await act(async () => timeline.click());
+    expect(pendingSections[1].textContent).toContain('Now 11:58');
+    expect(api.fetchKeyActivity).toHaveBeenCalledOnce();
+    expect(api.fetchKeyOverview).toHaveBeenCalledOnce();
+    expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledOnce();
     clock.mockReturnValue(Date.parse('2026-06-03T04:18:00Z'));
 
     // 同页切换时间范围时维持 enterReady=ready，避免整页退回 opacity: 0 重播入场。

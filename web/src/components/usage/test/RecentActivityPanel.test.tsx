@@ -1,70 +1,46 @@
-import { createElement, type ComponentProps } from 'react';
+import { type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import '@/i18n';
 import { RecentActivityPanel } from '../RecentActivityPanel';
 import { buildUsageActivityFixture } from './activityFixtures';
 
-const renderPanel = (props: Partial<ComponentProps<typeof RecentActivityPanel>> = {}) =>
-  renderToStaticMarkup(createElement(RecentActivityPanel, {
-    activity: null,
-    loading: false,
-    error: '',
-    window: 'day',
-    windowIsCurrent: true,
-    requestIdentity: 'admin::day:::',
-    onWindowChange: vi.fn(),
-    ...props,
-  }));
+const renderPanel = (props: Partial<ComponentProps<typeof RecentActivityPanel>> = {}) => renderToStaticMarkup(
+  <RecentActivityPanel activity={null} loading={false} window="day" windowIsCurrent
+    requestIdentity="admin::day" onWindowChange={vi.fn()} {...props} />,
+);
 
 describe('RecentActivityPanel', () => {
-  it('renders the section title and fixed window switcher above Request Health', () => {
-    const html = renderPanel({
-      window: 'week',
-      requestIdentity: 'admin::2d:::',
-    });
+  it('keeps the title and selectable window above loading, empty and local error states', () => {
+    const loading = renderPanel({ loading: true, window: 'week' });
+    expect(loading).toContain('Recent Activity');
+    expect(loading).toContain('aria-pressed="true">Week</button>');
+    expect(loading).toContain('aria-busy="true"');
+    expect(loading).not.toContain('No activity data.');
 
-    expect(html).toContain('Recent Activity');
+    const empty = renderPanel({ activity: { ...buildUsageActivityFixture(), total_success: 0, total_failure: 0 } });
+    expect(empty).toContain('No activity data.');
+    expect(empty).not.toContain('role="grid"');
+
+    const error = renderPanel({ error: 'ACTIVITY_LOAD_FAILED' });
+    expect(error).toContain('role="alert"');
+    expect(error).toContain('Unable to load recent activity.');
+    expect(error).not.toContain('ACTIVITY_LOAD_FAILED');
+    expect(error).not.toContain('No activity data.');
+  });
+
+  it('keeps the last summaries and one project-time header during a refresh', () => {
+    const activity = buildUsageActivityFixture('day', '2026-07-01T00:00:00Z', 'Asia/Shanghai');
+    const html = renderPanel({ activity, loading: true });
+    const range = '07/01 08:00 – 07/02 08:00';
+    expect(html.split(range)).toHaveLength(2);
+    expect(html.indexOf(range)).toBeLessThan(html.indexOf('>Day</button>'));
     expect(html).toContain('Token Activity');
-    expect(html).toContain('Request Health Timeline');
-    expect(html).toContain('aria-pressed="true">Week</button>');
-  });
-
-  it('keeps an Activity error inside the Recent Activity section', () => {
-    const html = renderPanel({
-      error: 'ACTIVITY_LOAD_FAILED',
-      requestIdentity: 'admin::8h:::',
-    });
-
-    expect(html).toContain('Unable to load recent activity.');
-    expect(html).not.toContain('ACTIVITY_LOAD_FAILED');
-    expect(html).toContain('Recent Activity');
-    expect(html).toContain('role="alert"');
-  });
-
-  it('marks only the Activity content as busy while refreshing', () => {
-    const html = renderPanel({
-      loading: true,
-      window: null,
-      windowIsCurrent: false,
-      requestIdentity: 'admin::8h:::',
-    });
-
+    expect(html).toContain('>2.30K</strong>');
+    expect(html).toContain('Request success');
+    expect(html).toContain('>87.30%</strong>');
+    expect(html).toContain('Success 110, Failed 16');
     expect(html).toContain('aria-busy="true"');
-  });
-
-  it('shows the shared backend window once and gives both cards the same summary structure', () => {
-    const html = renderPanel({
-      activity: buildUsageActivityFixture([1_234]),
-    });
-    const sharedWindow = '07/01 00:00 – 07/02 00:00';
-
-    expect(html.match(new RegExp(sharedWindow, 'g'))).toHaveLength(1);
-    expect(html.indexOf(sharedWindow)).toBeLessThan(html.indexOf('>Day</button>'));
-    expect(html.match(/data-activity-summary=/g)).toHaveLength(2);
-    expect(html).toContain('data-activity-summary="token"');
-    expect(html).toContain('data-activity-summary="health"');
-    expect(html).toContain('Total tokens');
-    expect(html).toContain('Success Rate');
+    expect(html.match(/role="gridcell"/g)).toHaveLength(52 + 364);
   });
 });

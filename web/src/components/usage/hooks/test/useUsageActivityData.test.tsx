@@ -64,6 +64,7 @@ describe('useUsageActivityData', () => {
 
   afterEach(() => {
     act(() => root.unmount());
+    vi.restoreAllMocks();
     container.remove();
     latest = null;
   });
@@ -127,6 +128,7 @@ describe('useUsageActivityData', () => {
   });
 
   it('keeps the last Activity payload visible while the same API key scope changes window', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
     const nextRequest = Promise.withResolvers<UsageActivityResponse>();
     apiMocks.fetchUsageActivity
       .mockResolvedValueOnce(activityFor('day'))
@@ -134,14 +136,18 @@ describe('useUsageActivityData', () => {
 
     await renderOptions({ viewer: 'admin', request: { range: '24h' }, apiKeyId: '42' });
     expect(latest?.activityMatchesRequest).toBe(true);
+    clock.mockReturnValue(2000);
     await renderOptions({ viewer: 'admin', request: { range: '7d' }, apiKeyId: '42' });
 
     expect(latest?.loading).toBe(true);
     expect(latest?.activity?.window).toBe('day');
+    expect(latest?.activity?.receivedAt).toBe(1000);
     expect(latest?.activityMatchesRequest).toBe(false);
 
+    clock.mockReturnValue(3000);
     await act(async () => nextRequest.resolve(activityFor('week')));
     expect(latest?.activity?.window).toBe('week');
+    expect(latest?.activity?.receivedAt).toBe(3000);
     expect(latest?.activityMatchesRequest).toBe(true);
   });
 
