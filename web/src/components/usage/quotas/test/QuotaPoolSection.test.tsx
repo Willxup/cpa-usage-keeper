@@ -98,11 +98,20 @@ describe('QuotaPoolSection', () => {
     expect(text()).toContain('key_quota.pool_of:{"capacity":"200%"}');
     expect(text()).toContain('key_quota.pool_unknown:{"count":1}');
     expect(text()).toContain('key_quota.pool_accounts:{"count":3}');
-    // Weekly defaults to a 24-hour burn: 20 points (a) + 50 points (b) over 24 hours.
-    expect(text()).toContain('2.9%/h');
+    // Weekly defaults to a three-day burn: 30 points (a) + 50 points (b) over 72 hours.
+    expect(text()).toContain('1.1%/h');
+    expect(text()).toContain('key_quota.pool_runs_out:');
     expect(text()).toContain('key_quota.pool_first_empty');
     expect(container.querySelectorAll('[data-quota-pool]')).toHaveLength(1);
     expect(container.querySelector('[data-testid="pool-chart"]')).not.toBeNull();
+  });
+
+  it('says quota lasts until the reset, with what is left', async () => {
+    mocks.fetchUsageIdentities.mockResolvedValue({ identities: [identity('a', 'claude')] });
+    mocks.fetchCodexQuotaHistory.mockResolvedValue(history([weeklyCycle([[82, now - 2 * hour]])]));
+    await render();
+    // 18 points over 72 hours leaves 82 - 0.25 * 120 = 52 at the reset.
+    expect(text()).toContain('key_quota.pool_lasts:{"left":"52%"}');
   });
 
   it('reads the role that reports the requested duration when the default guess does not', async () => {

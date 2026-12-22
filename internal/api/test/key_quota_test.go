@@ -27,6 +27,9 @@ type viewerCacheStub struct {
 	request  quota.CacheRequest
 	reads    int
 	err      error
+
+	history    map[string][]quota.PoolHistoryCycle
+	historyErr error
 }
 
 func (s *viewerCacheStub) PeekCachedQuota(_ context.Context, r quota.CacheRequest) (quota.CacheResponse, error) {
@@ -36,6 +39,10 @@ func (s *viewerCacheStub) PeekCachedQuota(_ context.Context, r quota.CacheReques
 }
 func (s *viewerCacheStub) GetAutoRefreshSettings(context.Context) (quota.AutoRefreshSettings, error) {
 	return s.settings, s.err
+}
+
+func (s *viewerCacheStub) PoolHistory(context.Context, []string) (map[string][]quota.PoolHistoryCycle, error) {
+	return s.history, s.historyErr
 }
 
 type keyViewerQuotaKeyStub struct {
@@ -308,6 +315,30 @@ func TestKeyQuotaSafeSharedCacheProjection(t *testing.T) {
 	result2 := decodeQuota(t, quotaGet(router2, viewer2))
 	if result2.Accounts[0].ID != account.ID || result2.Accounts[0].Label != account.Label {
 		t.Fatal("unstable subscription identity")
+	}
+}
+func TestKeyQuotaHistoryIsSanitizedAndOptional(t *testing.T) {
+	start := time.Now().UTC().Truncate(time.Second).Add(-24 * time.Hour)
+	reset := start.Add(7 * 24 * time.Hour)
+	identity := entities.UsageIdentity{ID: 1, Type: "codex", Identity: "secret-index", AuthType: entities.UsageIdentityAuthTypeCredential}
+	cache := &viewerCacheStub{history: map[string][]quota.PoolHistoryCycle{
+		"secret-index": {{Start: start, End: reset, ResetAt: reset, Points: []quota.PoolHistoryPoint{{At: start, RemainingPercent: 100}}}},
+		"unselected":   {{Start: start}},
+	}}
+	router, viewer, _, _ := quotaViewerRouter(t, true, []entities.UsageIdentity{identity}, cache)
+	var body struct{ Accounts []map[string]any }
+	if err := json.Unmarshal(quotaGet(router, viewer).Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	stamp := func(at time.Time) string { return at.Format(time.RFC3339Nano) }
+	want := []any{map[string]any{"start": stamp(start), "end": stamp(reset), "reset_at": stamp(reset), "points": []any{map[string]any{"at": stamp(start), "remaining_percent": 100.0}}}}
+	if len(body.Accounts) != 1 || !reflect.DeepEqual(body.Accounts[0]["history"], want) {
+		t.Fatalf("history=%v", body.Accounts)
+	}
+	cache.history, cache.historyErr = nil, errors.New("secret database error")
+	response := quotaGet(router, viewer)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "secret") || strings.Contains(response.Body.String(), "history") {
+		t.Fatalf("history failure must only drop the chart: %d %s", response.Code, response.Body.String())
 	}
 }
 func TestKeyQuotaFreshnessAndUnavailable(t *testing.T) {

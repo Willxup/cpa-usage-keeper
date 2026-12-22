@@ -29,9 +29,13 @@ type QuotaPoolReading struct {
 }
 
 type QuotaPoolCycle struct {
-	AuthIndex        string
-	WindowStartedAt  time.Time
-	EffectiveEnd     time.Time
+	AuthIndex       string
+	WindowStartedAt time.Time
+	EffectiveEnd    time.Time
+	ResetAt         time.Time
+	// StartPercent is the last reading seen just before the window's nominal
+	// start; providers report the new window seconds early.
+	StartPercent     *int
 	SubscriptionPlan *string
 	HasPlanMetadata  bool
 	MixedPlan        bool
@@ -101,16 +105,21 @@ func LoadQuotaPoolCycles(ctx context.Context, db *gorm.DB, credentials []QuotaPo
 					return nil, fmt.Errorf("list quota pool readings: %w", err)
 				}
 				readings := make([]QuotaPoolReading, 0, len(segments))
+				var startPercent *int
 				for _, segment := range segments {
 					at := segment.FirstObservedAt.Time
-					if at.Before(period.start) || !at.Before(period.end) {
+					if at.Before(period.start) {
+						startPercent = new(segment.RemainingPercent)
+						continue
+					}
+					if !at.Before(period.end) {
 						continue
 					}
 					readings = append(readings, QuotaPoolReading{RemainingPercent: segment.RemainingPercent, FirstObservedAt: at})
 				}
 				plan := quotaCyclePlan(cycle)
 				result = append(result, QuotaPoolCycle{
-					AuthIndex: credential.AuthIndex, WindowStartedAt: period.start, EffectiveEnd: period.end,
+					AuthIndex: credential.AuthIndex, WindowStartedAt: period.start, EffectiveEnd: period.end, ResetAt: cycle.ResetAt, StartPercent: startPercent,
 					SubscriptionPlan: plan.Plan, HasPlanMetadata: plan.Overridden || cycle.SubscriptionPlan != nil,
 					MixedPlan: plan.Mixed, Readings: readings,
 				})

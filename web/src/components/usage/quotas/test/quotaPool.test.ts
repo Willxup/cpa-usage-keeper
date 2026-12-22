@@ -52,6 +52,13 @@ describe('quota pool account steps', () => {
     expect(poolValueAt(poolAccountSteps([cycle(start, week, [[start + 4 * hour, 100], [start + 6 * hour, 60]])]), start + 7 * hour)).toBe(60);
   });
 
+  it('keeps a reading reported seconds before the nominal window start', () => {
+    const start = now - 10 * hour;
+    const steps = poolAccountSteps([cycle(start, week, [[start - 15_000, 100], [start + 4 * hour, 99]])]);
+    expect(poolValueAt(steps, start + hour)).toBe(100);
+    expect(poolValueAt(steps, start + 5 * hour)).toBe(99);
+  });
+
   it('assumes a refill for one window after a reset without a newer cycle, then returns to unknown', () => {
     const start = now - 7 * hour;
     const steps = poolAccountSteps([cycle(start, 5 * hour, [[start, 100], [start + hour, 20]])]);
@@ -84,6 +91,11 @@ describe('quota pool series', () => {
       { x: 0, y: null, assumed: false }, { x: 5, y: 150, assumed: false }, { x: 10, y: 130, assumed: false }, { x: 20, y: 120, assumed: false },
       { x: 25, y: 180, assumed: true }, { x: 30, y: 160, assumed: true }, { x: 40, y: 160, assumed: true },
     ]);
+  });
+
+  it('holds the last known value up to a gap', () => {
+    expect(poolRecordedSeries([[{ t: 0, v: 20 }, { t: 10, v: null }, { t: 20, v: 90 }]], 0, 30).map(({ x, y }) => [x, y]))
+      .toEqual([[0, 20], [10, 20], [10, null], [20, 90], [30, 90]]);
   });
 
   it('labels refills only where both sides are known', () => {
