@@ -14,6 +14,7 @@ type usageOverviewComparisonItem struct {
 	TokenSeries         []int64  `json:"token_series"`
 	Key                 string   `json:"key"`
 	Label               string   `json:"label"`
+	SourceType          string   `json:"source_type,omitempty"`
 	Requests            int64    `json:"requests"`
 	Failures            int64    `json:"failures"`
 	InputTokens         int64    `json:"input_tokens"`
@@ -76,7 +77,8 @@ func mapUsageOverviewComparison(items map[string]*repodto.UsageComparisonItemRec
 		}
 		result = append(result, usageOverviewComparisonItem{
 			TokenSeries: series,
-			Key:         key, Label: label, Requests: item.Requests, Failures: item.Failures,
+			Key:         key, Label: label, SourceType: item.SourceType,
+			Requests: item.Requests, Failures: item.Failures,
 			InputTokens: item.InputTokens, OutputTokens: item.OutputTokens,
 			CacheReadTokens: item.CacheReadTokens, CacheCreationTokens: item.CacheCreationTokens,
 			ReasoningTokens: item.ReasoningTokens, TotalTokens: item.TotalTokens, Cost: cost,

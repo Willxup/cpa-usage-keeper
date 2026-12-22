@@ -173,7 +173,13 @@ describe('demo aggregation', () => {
     }))
     const data = new DemoData(() => now, model => priced || model !== 'g' ? defaultPrice(model, 0) : undefined,
       [...samples, { ...samples[0], failed: true }, { ...samples[0], model: 'empty', total_tokens: 0 }])
-    const analysis = data.analysis(new URLSearchParams('range=today'))
+    const params = new URLSearchParams('range=today')
+    const comparisons = data.comparisons(params)
+    expect(comparisons.credentials).toMatchObject([{ key: 'codex-pro20', source_type: 'codex' }])
+    expect(comparisons.ai_providers).toMatchObject([{ key: 'deepseek-api', source_type: 'openai' }])
+    for (const item of [...comparisons.models, ...comparisons.api_keys!]) expect(item).not.toHaveProperty('source_type')
+
+    const analysis = data.analysis(params)
     expect(analysis.credentials_composition?.[0].percent).toBe(100)
     expect(analysis.ai_provider_composition?.[0].percent).toBe(100)
 

@@ -78,11 +78,11 @@ func applyUsageOverviewComparison(comparisons *dto.UsageOverviewComparisonsRecor
 
 func applyUsageOverviewIdentityComparison(comparisons *dto.UsageOverviewComparisonsRecord, identityLookup analysisIdentityLookup, authIndex string, row dto.UsageComparisonItemRecord) {
 	if identity, ok := identityLookup.find(entities.UsageIdentityAuthTypeCredential, strings.TrimSpace(authIndex)); ok {
-		row.Label = identity.label
+		row.Label, row.SourceType = identity.label, identity.sourceType
 		addUsageOverviewComparison(comparisons.Credentials, identity.identity, row)
 	}
 	if identity, ok := identityLookup.find(entities.UsageIdentityAuthTypeAIProvider, strings.TrimSpace(authIndex)); ok {
-		row.Label = identity.label
+		row.Label, row.SourceType = identity.label, identity.sourceType
 		addUsageOverviewComparison(comparisons.AIProviders, identity.identity, row)
 	}
 }
@@ -90,7 +90,9 @@ func applyUsageOverviewIdentityComparison(comparisons *dto.UsageOverviewComparis
 func addUsageOverviewComparison(items map[string]*dto.UsageComparisonItemRecord, key string, row dto.UsageComparisonItemRecord) {
 	item := items[key]
 	if item == nil {
-		item = &dto.UsageComparisonItemRecord{Key: key, Label: row.Label, CostAvailable: true, TokenBuckets: map[string]int64{}}
+		item = &dto.UsageComparisonItemRecord{
+			Key: key, Label: row.Label, SourceType: row.SourceType, CostAvailable: true, TokenBuckets: map[string]int64{},
+		}
 		items[key] = item
 	}
 	if item.Label == "" && row.Label != "" {

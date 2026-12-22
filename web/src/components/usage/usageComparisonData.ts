@@ -1,6 +1,6 @@
 import type { UsageComparisonItem } from '@/lib/types';
 
-export interface ComparisonRow extends Pick<UsageComparisonItem, 'key' | 'label' | 'requests' | 'failures' | 'total_tokens' | 'cost' | 'token_series'> {
+export interface ComparisonRow extends Pick<UsageComparisonItem, 'key' | 'label' | 'source_type' | 'requests' | 'failures' | 'total_tokens' | 'cost' | 'token_series'> {
   share: number | null;
   other?: boolean;
 }

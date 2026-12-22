@@ -28,7 +28,9 @@ const item = (key: string, overrides: Partial<UsageComparisonItem> = {}): UsageC
 });
 const comparisons = (models = [item('route/gpt-6')]): UsageOverviewComparisons => ({
   buckets: ['2026-09-18', '2026-09-19', '2026-09-22'], granularity: 'daily', timezone: 'Asia/Shanghai',
-  models, api_keys: [item('gpt-team')], credentials: [item('claude-user')], ai_providers: [item('gemini-custom')],
+  models, api_keys: [item('gpt-team')],
+  credentials: [item('claude-user', { source_type: 'meta' }), item('gpt-unknown', { source_type: 'custom' })],
+  ai_providers: [item('gemini-custom', { source_type: 'codex' }), item('openai-legacy')],
 });
 
 beforeEach(async () => {
@@ -47,6 +49,7 @@ const render = async (data: UsageOverviewComparisons, keyViewer = false, loading
   act(async () => root.render(<UsageComparisonCharts comparisons={data} loading={loading} keyViewer={keyViewer} />));
 const click = async (selector: string) => act(async () => container.querySelector<HTMLElement>(selector)!.click());
 const rows = () => Array.from(container.querySelectorAll('tbody tr'));
+const brands = () => rows().map(row => row.querySelector<HTMLElement>('[data-provider-brand-icon]')?.dataset.providerBrandIcon);
 const points = () => chart.data.datasets.map(series => series.data.map(point => point.y));
 const reading = () => document.querySelector<HTMLElement>('[role="tooltip"]');
 const keyDown = async (key: string) => {
@@ -55,7 +58,7 @@ const keyDown = async (key: string) => {
   return event;
 };
 
-it('uses one stacked chart, ranks the model brands and never infers brands for other dimensions', async () => {
+it('uses one stacked chart, ranks model brands and keeps unknown models and Others neutral', async () => {
   const models = ['route/gpt-6', 'claude-opus', 'custom', 'gemini-pro', 'deepseek-v4', 'gpt-older']
     .map((key, i) => item(key, { total_tokens: 100 - i }));
   await render(comparisons(models));
@@ -65,16 +68,23 @@ it('uses one stacked chart, ranks the model brands and never infers brands for o
   expect(chart.data.datasets[0]).toMatchObject({ fill: 'origin', borderWidth: 1.5, cubicInterpolationMode: 'monotone' });
   expect(chart.data.datasets[1].fill).toBe('-1');
   expect(chart.data.datasets.map(series => series.label)).toEqual([...models.slice(0, 5).map(model => model.label), 'Others']);
-  expect(rows().map(row => row.querySelector('[data-provider-brand-icon]')?.getAttribute('data-provider-brand-icon')))
-    .toEqual(['openai', 'claude', undefined, 'gemini', 'deepseek', undefined]);
+  expect(brands()).toEqual(['openai', 'claude', undefined, 'gemini', 'deepseek', undefined]);
   expect(rows()[2].querySelector('button svg')).not.toBeNull();
   expect(rows()[5].querySelector('button svg')).not.toBeNull();
-  for (const [dimension, label] of [['api_keys', 'gpt-team'], ['credentials', 'claude-user'], ['ai_providers', 'gemini-custom']]) {
+});
+
+it('uses source types and credential overrides for identity brands, keeping API keys and unknown sources neutral', async () => {
+  await render(comparisons());
+  for (const [dimension, label, expected] of [
+    ['api_keys', 'gpt-team', [undefined]],
+    ['credentials', 'claude-user', ['muse', undefined]],
+    ['ai_providers', 'gemini-custom', ['codex', undefined]],
+  ] as const) {
     await click(`[data-dimension="${dimension}"]`);
     expect(chart.data.datasets[0].label).toBe(label);
     expect(container.querySelector('[data-dimension][aria-pressed="true"]')?.getAttribute('data-dimension')).toBe(dimension);
-    expect(container.querySelector('[data-provider-brand-icon]')).toBeNull();
-    expect(rows()[0].querySelector('button svg')).not.toBeNull();
+    expect(brands()).toEqual(expected);
+    expect(rows().at(-1)!.querySelector('button svg')).not.toBeNull();
   }
 });
 

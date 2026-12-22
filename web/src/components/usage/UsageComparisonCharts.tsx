@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { Chart as ChartJS, ChartData, ChartOptions, Plugin, Point } from 'chart.js';
 import '@/lib/chartjs';
 import type { UsageComparisonItem, UsageOverviewComparisons } from '@/lib/types';
-import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
+import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon';
 import { IconButton, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
 import { IconChartLine, IconFileText, IconKey, IconModelCluster, IconMoreHorizontal, IconPercent, IconSidebarProviders, IconSidebarUsage } from '@/components/ui/icons';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
@@ -11,6 +11,7 @@ import { getUsageChartTheme } from '@/utils/usage/chartConfig';
 import { disambiguateTimeLabels, getIntlTimeZone } from '@/utils/usage/timeLabels';
 import { formatBucketLabels } from './analysis/analysisTimeLabels';
 import { Line } from './charts/UsageChart';
+import { credentialBrandOverride } from './credentials/credentialBrand';
 import { modelProvider } from './models/modelCatalogUtils';
 import { buildComparisonView, formatComparisonBucket, type ComparisonRow } from './usageComparisonData';
 import enterStyles from './OverviewActivity.module.scss';
@@ -307,7 +308,9 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
               const off = hidden.includes(row.key);
               const locked = !off && visible.length === 1;
               const rate = row.requests ? (row.requests - row.failures) / row.requests * 100 : null;
-              const brand = dimension.value === 'models' && !row.other ? modelProvider(row.key).icon : undefined;
+              const brand = row.other || dimension.value === 'api_keys' ? undefined
+                : dimension.value === 'models' ? modelProvider(row.key).icon
+                : providerBrandIconKey(credentialBrandOverride(row.source_type)?.iconType ?? row.source_type);
               const Icon = row.other ? IconMoreHorizontal : dimension.icon;
               return (
                 <tr
