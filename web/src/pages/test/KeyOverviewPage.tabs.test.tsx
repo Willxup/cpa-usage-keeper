@@ -139,6 +139,11 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
     const timeline = Array.from(pendingSections[1].querySelectorAll('button')).find(button => button.textContent === 'Timeline')!;
     await act(async () => timeline.click());
     expect(pendingSections[1].textContent).toContain('Now 11:58');
+    const distribution = pendingSections[2];
+    expect(Array.from(distribution.querySelectorAll<HTMLElement>('[data-dimension]'), el => el.dataset.dimension))
+      .toEqual(['models', 'api_keys']);
+    await act(async () => distribution.querySelector<HTMLButtonElement>('[data-dimension="api_keys"]')!.click());
+    await act(async () => distribution.querySelector<HTMLButtonElement>('[aria-label="Show 100% share"]')!.click());
     expect(api.fetchKeyActivity).toHaveBeenCalledOnce();
     expect(api.fetchKeyOverview).toHaveBeenCalledOnce();
     expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledOnce();

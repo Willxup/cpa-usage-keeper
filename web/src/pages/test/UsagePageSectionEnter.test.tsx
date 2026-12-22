@@ -118,6 +118,12 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
     const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
     api.fetchUsageOverview.mockReturnValueOnce(initialOverview.promise);
+    api.fetchUsageOverviewComparisons.mockResolvedValueOnce({
+      granularity: 'daily', buckets: ['2026-06-03'], models: [],
+      api_keys: ['one', 'two'].map(key => ({
+        key, label: key, requests: 1, failures: 0, total_tokens: 120, token_series: [120], cost: null,
+      })),
+    });
 
     await act(async () => root.render(<UsagePage />));
 
@@ -150,6 +156,12 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     await act(async () => timeline.click());
     // Activity 先于 overview 到达；切换视图只重绘已收到的快照。
     expect(revealedSections[1].textContent).toContain('Now 11:58');
+    const distribution = revealedSections[2];
+    await act(async () => distribution.querySelector<HTMLButtonElement>('[data-dimension="api_keys"]')!.click());
+    await act(async () => distribution.querySelector<HTMLButtonElement>('[aria-label="Show 100% share"]')!.click());
+    await act(async () => distribution.querySelector<HTMLButtonElement>('tbody button')!.click());
+    expect(distribution.querySelector('tbody button')?.getAttribute('aria-pressed')).toBe('false');
+    expect(distribution.querySelector('[aria-label="Show stacked usage"]')).not.toBeNull();
     expect(api.fetchUsageActivity).toHaveBeenCalledOnce();
     expect(api.fetchUsageOverview).toHaveBeenCalledOnce();
     expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledOnce();
