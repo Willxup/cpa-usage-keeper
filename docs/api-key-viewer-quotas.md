@@ -11,8 +11,9 @@ The safe endpoint adapts only the quota portion of reference commit
 Admin **Credentials** (`/credentials`) uses upstream card and list layouts,
 management controls, health panels and quota panels. Credentials and the
 API-key viewer's **Quotas** page (`/quotas`) share quota freshness and the
-quota-window timeline. Credentials also shows an admin-only **Quota pool** chart
-above the timeline. The viewer shows the small subscription list directly,
+quota-window timeline. Credentials also shows a **Quota pool** chart
+above the timeline; the viewer gets its weekly cards without controls or per-key
+data. The viewer shows the small subscription list directly,
 without search, filters, sorting or pagination.
 Routes respect `APP_BASE_PATH`.
 
@@ -82,13 +83,13 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   Mobile scrolling stays inside the chart. Admin lanes follow the current
   Credentials page/filter and exclude disabled/deleted accounts.
 - Entry, Refresh, foreground return and visible-page polling every 60 seconds
-  read cache only. Reload and timeline navigation never queue a quota task or
+  read cache and recorded history only. Reload and timeline navigation never queue a quota task or
   contact providers. The existing administrator-controlled collector/scheduler
   remains responsible for observations. Read failures clear previous data.
 
 ### Admin quota pool
 
-- The pool chart is admin-only. It reads `/usage/identities` and upstream's
+- The admin chart reads `/usage/identities` and upstream's
   `GET /quota/history/:auth_index` through upstream's `fetchCodexQuotaHistory`;
   only the **By API key** toggle adds the fork's read-only
   `GET /quota/pool/estimate`. It never queues refreshes, prunes the quota cache
@@ -101,27 +102,30 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   value now are excluded and counted as unknown. The recorded total is a gap
   wherever an included account is unknown; it is never filled with zero or full.
   Time before a cycle's first observation is unknown unless that observation was
-  100%. After a recorded reset with no newer cycle the account is assumed full
+  100%. A reading reported seconds before a window's nominal start holds from the
+  start. After a recorded reset with no newer cycle the account is assumed full
   for one window (tooltips say so), then unknown.
 - Burn rate counts recorded drops over the selected window; refills never offset
   it. The dashed **Projected** line drains the pooled burn (times the Future
   usage multiplier) across accounts in proportion to their recent burn, shifting
   demand to accounts with quota left as others empty. Known resets refill to
   100% and repeat each window; accounts without a pending reset start a window
-  when first drained. Pool empty, First empty and Next reset come from this
+  when first drained. Forecast says whether quota lasts until the next reset or
+  when it runs out. Forecast, First empty and Next reset come from this
   estimate, which is not a CPA routing prediction.
 - Weekly shows fourteen local days starting three days before today; five-hour
   shows 24 hours starting six hours ago, so most of the view is projection.
   All cards share one range, which starts earlier (at that local date or hour)
   when any shown account's current window began before it, so every window is
   visible since its reset.
-  Burn defaults to 24 hours for weekly and one hour for five-hour windows.
+  Burn defaults to three days for weekly and one hour for five-hour windows. It
+  divides by the whole period, so it reads low until an account has that history.
   Navigation stays within the 30-day history and a 45-day projection, and never
   rereads history. History is first read when the section nears the viewport;
   then Reload, foreground return and visible polling every five minutes reread
   it. Cost recalculation (`costs_busy`) and read failures clear the chart; a
   single account's failure only makes it unknown. First empty is hidden when it
-  repeats Pool empty, including single-account pools.
+  repeats Forecast, including single-account pools.
 - **By API key** separates measured from estimated use. The provider readings
   stay the measurement: the recorded line, used quota, Drain rate, headroom and
   forecasts never use estimates. Per-key use is estimated from each key's proxy
@@ -158,6 +162,11 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   breakdown keep the actual estimates. Drain rate stays
   measured only. Five-hour views note that estimates cover weekly windows.
   Estimates never reach the API-key viewer.
+- The viewer's cards use the optional `history` field of `GET /quotas`: weekly
+  Claude/Codex windows still open within the last 16 days as start, end, reset
+  and timed remaining percentages under the same opaque account ID, read from the
+  same stored history and window role as the admin chart. It carries no usage,
+  cost, key or identity data. If history cannot be read, the meters still load.
 - `GET /quota/pool/estimate?auth_index=…&days=…` (admin route, 1–100 active
   Claude/Codex credentials, at most 30 days, `no-store`) returns each
   credential's recognized plan and weekly cycles with their steps (boundaries,
@@ -171,7 +180,7 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   deleted and AI-provider identities server-side.
 
 The LedgiFi patch adds no collector, provider integration, role/password system,
-schema migration, leaderboard, viewer-visible teammate charts, compatibility routes or
+schema migration, leaderboard, viewer-visible per-teammate charts, compatibility routes or
 dependencies beyond upstream. Fable and model integrations absent from
 this proxy remain out of scope.
 Unknown windows use generic safe labels. IDs change if database rows are recreated.

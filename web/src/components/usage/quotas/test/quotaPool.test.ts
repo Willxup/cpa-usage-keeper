@@ -52,6 +52,13 @@ describe('quota pool account steps', () => {
     expect(poolValueAt(poolAccountSteps([cycle(start, week, [[start + 4 * hour, 100], [start + 6 * hour, 60]])]), start + 7 * hour)).toBe(60);
   });
 
+  it('keeps a reading reported seconds before the nominal window start', () => {
+    const start = now - 10 * hour;
+    const steps = poolAccountSteps([cycle(start, week, [[start - 15_000, 100], [start + 4 * hour, 99]])]);
+    expect(poolValueAt(steps, start + hour)).toBe(100);
+    expect(poolValueAt(steps, start + 5 * hour)).toBe(99);
+  });
+
   it('assumes a refill for one window after a reset without a newer cycle, then returns to unknown', () => {
     const start = now - 7 * hour;
     const steps = poolAccountSteps([cycle(start, 5 * hour, [[start, 100], [start + hour, 20]])]);
@@ -86,6 +93,11 @@ describe('quota pool series', () => {
     ]);
   });
 
+  it('holds the last known value up to a gap', () => {
+    expect(poolRecordedSeries([[{ t: 0, v: 20 }, { t: 10, v: null }, { t: 20, v: 90 }]], 0, 30).map(({ x, y }) => [x, y]))
+      .toEqual([[0, 20], [10, 20], [10, null], [20, 90], [30, 90]]);
+  });
+
   it('labels refills only where both sides are known', () => {
     expect(poolRefills(poolRecordedSeries([a, b], 0, 40))).toEqual([{ x: 25, delta: 60 }]);
   });
@@ -114,6 +126,16 @@ describe('quota pool projection', () => {
     expect(projection.nextReset).toEqual({ at: now + 10 * hour, delta: 100 });
     expect(projection.refills).toEqual([{ x: now + 10 * hour, delta: 100 }]);
     expect(projection.remaining.every((point) => point.y! >= 0 && point.y! <= 100)).toBe(true);
+  });
+
+  it('empties just before a reset instead of rounding past it', () => {
+    const horizon = now + 14 * 24 * hour;
+    const single = projectPool([{ id: 'a', value: 1, rate: 1, reset: now + 1.1 * hour, windowMs: week }], now, horizon, 1);
+    expect(single.poolEmpty).toBe(now + hour);
+    // Demand moves to b as soon as a empties: 100 points plus b's 1-point refill at 1.375/h.
+    const pair = projectPool([{ id: 'a', value: 1, rate: 1.375, reset: now + 73.5 * hour, windowMs: week }, { id: 'b', value: 99, rate: 0, reset: now + 0.5 * hour, windowMs: week }], now, horizon, 1);
+    expect(pair.poolEmpty).toBeCloseTo(now + 101 / 1.375 * hour, 0);
+    expect(pair.remaining.find((point) => point.x === pair.poolEmpty)?.y).toBe(0);
   });
 
   it('shifts demand to accounts with quota left when one empties', () => {

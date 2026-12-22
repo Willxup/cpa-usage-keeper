@@ -27,6 +27,9 @@ type viewerCacheStub struct {
 	request  quota.CacheRequest
 	reads    int
 	err      error
+
+	history    map[string]quota.CodexQuotaHistoryResponse // by window role
+	historyErr error
 }
 
 func (s *viewerCacheStub) PeekCachedQuota(_ context.Context, r quota.CacheRequest) (quota.CacheResponse, error) {
@@ -36,6 +39,10 @@ func (s *viewerCacheStub) PeekCachedQuota(_ context.Context, r quota.CacheReques
 }
 func (s *viewerCacheStub) GetAutoRefreshSettings(context.Context) (quota.AutoRefreshSettings, error) {
 	return s.settings, s.err
+}
+
+func (s *viewerCacheStub) GetCodexQuotaHistory(_ context.Context, r quota.CodexQuotaHistoryRequest) (quota.CodexQuotaHistoryResponse, error) {
+	return s.history[*r.WindowRole], s.historyErr
 }
 
 type keyViewerQuotaKeyStub struct {
@@ -308,6 +315,37 @@ func TestKeyQuotaSafeSharedCacheProjection(t *testing.T) {
 	result2 := decodeQuota(t, quotaGet(router2, viewer2))
 	if result2.Accounts[0].ID != account.ID || result2.Accounts[0].Label != account.Label {
 		t.Fatal("unstable subscription identity")
+	}
+}
+func TestKeyQuotaHistoryIsSanitizedAndOptional(t *testing.T) {
+	start := time.Now().UTC().Truncate(time.Second).Add(-24 * time.Hour)
+	reset, dropped := start.Add(7*24*time.Hour), start.Add(time.Hour)
+	identity := entities.UsageIdentity{ID: 1, Type: "codex", Identity: "secret-index", AuthType: entities.UsageIdentityAuthTypeCredential}
+	windows := []quota.CodexQuotaHistoryWindow{{WindowRole: "primary", WindowSeconds: 604800}}
+	cycle := quota.CodexQuotaHistoryCycle{ID: 987654, WindowSeconds: 604800, EffectiveStartedAt: start, EffectiveEndedAt: reset, ResetAt: reset, FirstObservedAt: start, FirstRemainingPercent: new(100),
+		Usage: quota.CodexQuotaHistoryUsage{Requests: 987654}, Transitions: []quota.CodexQuotaHistoryTransition{{IntervalStartedAt: start, IntervalEndedAt: dropped, ToRemainingPercent: 97}}}
+	short, old := cycle, cycle
+	short.WindowSeconds = 18000
+	old.EffectiveEndedAt = start.Add(-20 * 24 * time.Hour)
+	// Weekly quota sits under primary here, as for accounts without a five-hour window.
+	cache := &viewerCacheStub{history: map[string]quota.CodexQuotaHistoryResponse{
+		"secondary": {Windows: windows},
+		"primary":   {Windows: windows, SelectedWindow: &windows[0], Cycles: []quota.CodexQuotaHistoryCycle{cycle, short, old}},
+	}}
+	router, viewer, _, _ := quotaViewerRouter(t, true, []entities.UsageIdentity{identity}, cache)
+	var body struct{ Accounts []map[string]any }
+	if err := json.Unmarshal(quotaGet(router, viewer).Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	stamp := func(at time.Time) string { return at.Format(time.RFC3339Nano) }
+	want := []any{map[string]any{"start": stamp(start), "end": stamp(reset), "reset_at": stamp(reset), "points": []any{map[string]any{"at": stamp(start), "remaining_percent": 100.0}, map[string]any{"at": stamp(dropped), "remaining_percent": 97.0}}}}
+	if len(body.Accounts) != 1 || !reflect.DeepEqual(body.Accounts[0]["history"], want) {
+		t.Fatalf("history=%v", body.Accounts)
+	}
+	cache.history, cache.historyErr = nil, errors.New("secret database error")
+	response := quotaGet(router, viewer)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "secret") || strings.Contains(response.Body.String(), "history") {
+		t.Fatalf("history failure must only drop the chart: %d %s", response.Code, response.Body.String())
 	}
 }
 func TestKeyQuotaFreshnessAndUnavailable(t *testing.T) {

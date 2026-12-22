@@ -1339,6 +1339,7 @@ export interface ViewerQuotaAccount {
   fresh_until?: string
   subscription?: { plan: string; tier?: string }
   rows: ViewerQuotaRow[]
+  history?: { start: string; end: string; reset_at: string; points: { at: string; remaining_percent: number }[] }[]
 }
 export interface ViewerQuotaResponse {
   accounts: ViewerQuotaAccount[]

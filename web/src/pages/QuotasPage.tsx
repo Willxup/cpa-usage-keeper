@@ -9,6 +9,7 @@ import { resolveCredentialSubscriptionBadge } from '@/components/usage/credentia
 import adminStyles from '@/components/usage/credentials/CredentialSections.module.scss';
 import listStyles from '@/components/usage/credentials/list/CredentialList.module.scss';
 import quotaStyles from '@/components/usage/credentials/quota/CredentialQuota.module.scss';
+import { ViewerQuotaPool } from '@/components/usage/quotas/ViewerQuotaPool';
 import { QuotaWindowTimeline } from '@/components/usage/quotas/QuotaWindowTimeline';
 import { Button } from '@/components/ui/Button';
 import { quotaDisplayStatus } from '@/components/usage/quotas/quotaDisplay';
@@ -112,6 +113,7 @@ function QuotaAccounts({ accounts, clockOffset }: { accounts: ViewerQuotaAccount
         </article>;
       })}
     </CredentialSectionShell>
+    <ViewerQuotaPool accounts={orderedAccounts} now={now} />
     <QuotaWindowTimeline accounts={orderedAccounts} now={now} />
   </>;
 }

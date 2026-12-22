@@ -6,7 +6,7 @@ import type { CodexQuotaHistoryResponse } from '@/lib/types';
 export type PoolWindow = 'weekly' | 'short';
 export const POOL_WINDOW_SECONDS: Record<PoolWindow, number> = { weekly: 604_800, short: 18_000 };
 export const POOL_PROVIDERS = ['claude', 'codex'] as const;
-export const POOL_BURN_HOURS = [1, 3, 6, 24] as const;
+export const POOL_BURN_HOURS = [1, 3, 6, 24, 72] as const;
 export const POOL_USAGE_MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
 const minute = 60_000;
 const hour = 3_600_000;
@@ -48,7 +48,8 @@ export function poolCyclesFromHistory(response: Pick<CodexQuotaHistoryResponse, 
 
 // A step holds its value until the next step. Before a cycle's first
 // observation the value is unknown unless that observation was still 100%
-// (remaining never rises within a cycle). After a reset with no newer cycle the
+// (remaining never rises within a cycle). Providers can report a new window
+// seconds before its nominal start; that reading holds from the start. After a reset with no newer cycle the
 // account is assumed full for one window, then becomes unknown again.
 export function poolAccountSteps(cycles: PoolCycle[]): PoolStep[] {
   const steps: PoolStep[] = [];
@@ -58,7 +59,8 @@ export function poolAccountSteps(cycles: PoolCycle[]): PoolStep[] {
   };
   cycles.forEach((cycle, index) => {
     const inside = cycle.points.filter((point) => point.t >= cycle.start && point.t < cycle.end);
-    push({ t: cycle.start, v: inside[0]?.v === 100 ? 100 : null, windowStart: true });
+    const early = cycle.points.filter((point) => point.t < cycle.start).at(-1);
+    push({ t: cycle.start, v: early?.v ?? (inside[0]?.v === 100 ? 100 : null), windowStart: true });
     for (const point of inside) push({ t: point.t, v: point.v });
     const next = cycles[index + 1];
     if (!next || next.start > cycle.end) {
@@ -98,7 +100,8 @@ export function poolRecordedSeries(accounts: PoolStep[][], from: number, to: num
   for (const steps of accounts) for (const step of steps) if (step.t > from && step.t < to) times.add(step.t);
   // One forward sweep: each account cursor only advances.
   const cursors = accounts.map(() => -1);
-  const samples = [...times].sort((left, right) => left - right).map((x) => {
+  const samples: PoolSample[] = [];
+  for (const x of [...times].sort((left, right) => left - right)) {
     let y: number | null = 0;
     let assumed = false;
     accounts.forEach((steps, index) => {
@@ -108,8 +111,11 @@ export function poolRecordedSeries(accounts: PoolStep[][], from: number, to: num
       y += step.v;
       assumed ||= step.assumed === true;
     });
-    return { x, y, assumed };
-  });
+    // Hold the last known value up to a gap; the stepped line ends at its last point.
+    const previous = samples.at(-1);
+    if (y == null && previous?.y != null) samples.push({ x, y: previous.y, assumed: false });
+    samples.push({ x, y, assumed });
+  }
   const last = samples[samples.length - 1];
   samples.push({ x: to, y: last.y, assumed: last.assumed });
   return samples;
@@ -187,26 +193,30 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
   const grid = Math.max(minute, (horizon - now) / maxSteps);
   let at = now;
   let nextGrid = now + grid;
-  for (let guard = 0; at < horizon && guard < maxSteps * 4; guard++) {
+  for (let guard = 0; at < horizon && guard < maxSteps * (4 + accounts.length); guard++) {
     const nextReset = state.reduce((earliest, account) => account.reset != null && account.reset > at ? Math.min(earliest, account.reset) : earliest, Infinity);
-    const until = Math.min(nextGrid, nextReset, horizon);
-    if (until >= nextGrid) nextGrid += grid;
-    const hours = (until - at) / hour;
-    const before = total();
     const active = state.filter((account) => account.value > 0);
     const weightTotal = active.reduce((sum, account) => sum + Math.max(0, account.rate), 0);
-    let consumed = 0;
-    for (const account of active) {
-      const share = demand * hours * (weightTotal > 0 ? Math.max(0, account.rate) / weightTotal : 1 / active.length);
-      if (share <= 0) continue;
+    // End the step when an account empties, so its demand shifts at that moment.
+    const draining = active.map((account) => {
+      const rate = demand * (weightTotal > 0 ? Math.max(0, account.rate) / weightTotal : 1 / active.length);
+      return { account, rate, empty: rate > 0 ? at + account.value / rate * hour : Infinity };
+    }).filter(({ rate }) => rate > 0);
+    const until = Math.min(nextGrid, nextReset, horizon, ...draining.map(({ empty }) => empty));
+    if (until >= nextGrid) nextGrid += grid;
+    const hours = (until - at) / hour;
+    for (const { account, rate, empty } of draining) {
       if (account.reset == null) account.reset = at + account.windowMs;
-      const take = Math.min(account.value, share);
-      if (take >= account.value && !emptyAt.has(account.id)) emptyAt.set(account.id, at + (until - at) * account.value / share);
-      account.value -= take;
-      consumed += take;
+      account.value = empty <= until ? 0 : Math.max(0, account.value - rate * hours);
+      if (account.value === 0) emptyAt.set(account.id, until);
     }
-    projection.drain.push({ x: at, y: hours > 0 ? consumed / hours : 0 }, { x: until, y: hours > 0 ? consumed / hours : 0 });
-    if (projection.poolEmpty == null && before > 0 && consumed >= before - 1e-9) projection.poolEmpty = at + (until - at) * before / consumed;
+    const drained = draining.length > 0 ? demand : 0;
+    projection.drain.push({ x: at, y: drained }, { x: until, y: drained });
+    if (projection.poolEmpty == null && total() <= 0) projection.poolEmpty = until;
+    if (projection.firstEmpty == null && emptyAt.size > 0) {
+      const [id, when] = [...emptyAt.entries()].sort((left, right) => left[1] - right[1])[0];
+      projection.firstEmpty = { id, at: when };
+    }
     at = until;
     const emptied = total();
     let delta = 0;
@@ -224,10 +234,6 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
         projection.refills.push({ x: at, delta });
         projection.remaining.push({ x: at, y: total() });
       }
-    }
-    if (projection.firstEmpty == null && emptyAt.size > 0) {
-      const [id, when] = [...emptyAt.entries()].sort((left, right) => left[1] - right[1])[0];
-      projection.firstEmpty = { id, at: when };
     }
   }
   return projection;
@@ -263,8 +269,9 @@ export function poolRange(now: number, window: PoolWindow, offset: number, ancho
 
 // Offsets keep the view inside the 30-day recorded range and a bounded projection.
 export const POOL_OFFSET_LIMITS: Record<PoolWindow, { min: number; max: number }> = { weekly: { min: -2, max: 2 }, short: { min: -29, max: 13 } };
-// A daily average suits weekly windows; five-hour windows follow the last hour.
-export const POOL_DEFAULT_BURN_HOURS: Record<PoolWindow, number> = { weekly: 24, short: 1 };
+// Weekly use comes in bursts, so a three-day average forecasts it best;
+// five-hour windows follow the last hour.
+export const POOL_DEFAULT_BURN_HOURS: Record<PoolWindow, number> = { weekly: 72, short: 1 };
 
 export function poolHorizon(now: number, window: PoolWindow, rangeEnd: number) {
   return Math.min(now + 45 * 24 * hour, Math.max(rangeEnd, now + (window === 'weekly' ? 14 * 24 : 48) * hour));

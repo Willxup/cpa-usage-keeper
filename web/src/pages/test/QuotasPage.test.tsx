@@ -10,6 +10,7 @@ vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/l
 vi.mock('@/features/key-viewer/KeyViewerShell', () => ({
   KeyViewerShell: ({ children, onRefresh, refreshing }: { children: React.ReactNode; onRefresh: () => void; refreshing: boolean }) => <div><button onClick={onRefresh} disabled={refreshing}>Refresh cache</button>{children}</div>,
 }));
+vi.mock('react-chartjs-2', () => ({ Line: () => <div data-testid="pool-chart" /> }));
 vi.mock('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init: () => undefined }, useTranslation: () => ({ t: (key: string) => key === 'usage_stats.credentials_subscription_codex_pro_20x' ? 'Pro 20x' : key, i18n: { language: 'en' } }) }));
 import { QuotasPage } from '../QuotasPage';
 import styles from '../QuotasPage.module.scss';
@@ -67,6 +68,17 @@ describe('QuotasPage cache reads', () => {
     expect(container.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0');
     expect(container.querySelector('[role="progressbar"]')?.getAttribute('aria-valuetext')).toContain('key_quota.last_observed');
     expect(mocks.fetchQuotas).toHaveBeenCalledTimes(1);
+  });
+  it('charts recorded history from the safe response, without admin controls', async () => {
+    const data = fixture(); const hour = 3_600_000; const start = now - 48 * hour;
+    mocks.fetchQuotas.mockResolvedValue(data);
+    data.accounts[0].history = [{ start: new Date(start).toISOString(), end: new Date(start + 168 * hour).toISOString(), reset_at: new Date(start + 168 * hour).toISOString(),
+      points: [{ at: new Date(start).toISOString(), remaining_percent: 100 }, { at: new Date(now - hour).toISOString(), remaining_percent: 64 }] }];
+    await render();
+    const card = container.querySelector('[data-quota-pool]');
+    expect(card?.querySelector('[data-pool-current]')?.textContent).toBe('64%');
+    expect(card?.querySelector('[data-testid="pool-chart"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('key_quota.pool_by_key');
   });
   it('polls and manual refresh only re-read cache, and aborts on unmount', async () => {
     mocks.fetchQuotas.mockResolvedValue(fixture()); await render();
