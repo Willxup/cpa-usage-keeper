@@ -128,6 +128,14 @@ describe('quota pool projection', () => {
     expect(projection.remaining.every((point) => point.y! >= 0 && point.y! <= 100)).toBe(true);
   });
 
+  it('empties just before a reset instead of rounding past it', () => {
+    const horizon = now + 14 * 24 * hour;
+    const single = projectPool([{ id: 'a', value: 1, rate: 1, reset: now + 1.1 * hour, windowMs: week }], now, horizon, 1);
+    expect(single.poolEmpty).toBe(now + hour);
+    const pair = projectPool([{ id: 'a', value: 1, rate: 1, reset: now + 2.1 * hour, windowMs: week }, { id: 'b', value: 1, rate: 0, reset: now + 3 * hour, windowMs: week }], now, horizon, 1);
+    expect(pair.poolEmpty).toBe(now + 2 * hour);
+  });
+
   it('shifts demand to accounts with quota left when one empties', () => {
     const projection = projectPool([
       { id: 'busy', value: 10, rate: 10, reset: null, windowMs: week },

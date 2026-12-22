@@ -209,7 +209,7 @@ export function QuotaPoolCard({ view, mode, now, range, window, burnHours, estim
   const keyView = useMemo(() => ready && view.included > 0 ? buildPoolKeyView(view, ready, now, range) : null, [view, ready, now, range]);
   const chart = useMemo(() => buildPoolChart(view, mode, now, range, window, isDark, t, locale, keyView), [view, mode, now, range, window, isDark, t, locale, keyView]);
   const firstEmptyLabel = projection.firstEmpty ? view.labels.get(projection.firstEmpty.id) : undefined;
-  // With one account, or when both coincide, First empty repeats Pool empty.
+  // With one account, or when both coincide, First empty repeats the forecast.
   const showFirstEmpty = view.included > 1 && !(projection.firstEmpty && projection.poolEmpty != null && Math.abs(projection.firstEmpty.at - projection.poolEmpty) < 60_000);
   const notBy = t('key_quota.pool_not_by', { date: date(view.horizon) });
   const { poolEmpty, nextReset } = projection;
@@ -217,10 +217,12 @@ export function QuotaPoolCard({ view, mode, now, range, window, burnHours, estim
   const forecast = () => {
     if (poolEmpty != null && poolEmpty <= now) return t('key_quota.pool_empty_now');
     if (nextReset && (poolEmpty == null || poolEmpty >= nextReset.at)) {
+      // One account's reset may barely help a larger pool: show when it empties.
+      if (view.included > 1 && poolEmpty != null) return t('key_quota.pool_empty_marker', { time: when(poolEmpty, now) });
       const left = projection.remaining.find((point) => point.x === nextReset.at)?.y ?? 0;
       return t('key_quota.pool_lasts', { left: percent(left, locale) });
     }
-    if (poolEmpty == null) return notBy;
+    if (poolEmpty == null) return t('key_quota.unknown');
     return nextReset ? t('key_quota.pool_runs_out', { time: when(poolEmpty, now), duration: formatPoolDuration(nextReset.at - poolEmpty) }) : when(poolEmpty, now);
   };
   const stats: { label: string; value: string; title?: string }[] = view.included === 0 ? [] : [

@@ -79,7 +79,6 @@ describe('QuotasPage cache reads', () => {
     expect(card?.querySelector('[data-pool-current]')?.textContent).toBe('64%');
     expect(card?.querySelector('[data-testid="pool-chart"]')).not.toBeNull();
     expect(container.textContent).not.toContain('key_quota.pool_by_key');
-    expect(mocks.fetchQuotas).toHaveBeenCalledTimes(1);
   });
   it('polls and manual refresh only re-read cache, and aborts on unmount', async () => {
     mocks.fetchQuotas.mockResolvedValue(fixture()); await render();

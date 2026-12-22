@@ -305,27 +305,3 @@ func countEstimateTables(t *testing.T, db *gorm.DB) [5]int64 {
 	}
 	return counts
 }
-
-func TestPoolHistoryKeepsTheReadingJustBeforeTheWindowStart(t *testing.T) {
-	db := openQuotaTestDB(t)
-	identity := entities.UsageIdentity{Name: "codex@example.test", AuthType: entities.UsageIdentityAuthTypeCredential, AuthTypeName: "Credential", Identity: "codex-a", Type: "codex", Provider: "codex"}
-	if err := db.Create(&identity).Error; err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now().UTC().Truncate(time.Second).Add(-24 * time.Hour)
-	early, later := start.Add(-15*time.Second), start.Add(3*time.Hour)
-	seedPoolCycle(t, db, "codex", "codex-a", start, 604_800, nil, []poolReading{{100, early, early}, {99, later, later}})
-	seedPoolCycle(t, db, "codex", "codex-a", start, 18_000, nil, []poolReading{{50, later, later}})
-	history, err := quota.NewService(db, nil).PoolHistory(context.Background(), []string{"codex-a", "unknown"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cycles := history["codex-a"]
-	if len(history) != 1 || len(cycles) != 1 || !cycles[0].ResetAt.Equal(start.Add(7*24*time.Hour)) {
-		t.Fatalf("history=%+v", history)
-	}
-	points := cycles[0].Points
-	if len(points) != 2 || !points[0].At.Equal(start) || points[0].RemainingPercent != 100 || !points[1].At.Equal(later) || points[1].RemainingPercent != 99 {
-		t.Fatalf("points=%+v", points)
-	}
-}

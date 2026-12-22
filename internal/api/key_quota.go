@@ -23,7 +23,7 @@ import (
 type viewerQuotaCache interface {
 	PeekCachedQuota(context.Context, quota.CacheRequest) (quota.CacheResponse, error)
 	GetAutoRefreshSettings(context.Context) (quota.AutoRefreshSettings, error)
-	PoolHistory(context.Context, []string) (map[string][]quota.PoolHistoryCycle, error)
+	GetCodexQuotaHistory(context.Context, quota.CodexQuotaHistoryRequest) (quota.CodexQuotaHistoryResponse, error)
 }
 
 // Dedicated allowlisted DTOs. Never serialize identities or raw quota payloads.
@@ -149,16 +149,11 @@ func registerQuotasRoute(router gin.IRouter, identities service.UsageIdentityPro
 			return
 		}
 		cache := quota.CacheResponse{}
-		var history map[string][]quota.PoolHistoryCycle
 		if len(indexes) > 0 {
 			cache, err = provider.PeekCachedQuota(c.Request.Context(), quota.CacheRequest{AuthIndexes: indexes})
 			if err != nil {
 				unavailable()
 				return
-			}
-			// The chart is supplementary: without history the meters still load.
-			if history, err = provider.PoolHistory(c.Request.Context(), indexes); err != nil {
-				logrus.WithError(err).Warn("viewer quota history unavailable")
 			}
 		}
 		byIndex := make(map[string]quota.CachedQuotaItem, len(cache.Items))
@@ -169,23 +164,56 @@ func registerQuotasRoute(router gin.IRouter, identities service.UsageIdentityPro
 		accounts := make([]viewerQuotaAccount, 0, len(selected))
 		for _, identity := range selected {
 			account := buildViewerQuotaAccount(identity, byIndex[identity.Identity], settings, now)
-			account.History = viewerQuotaHistory(history[identity.Identity])
+			// The chart is supplementary: without history the meters still load.
+			if account.History, err = viewerQuotaHistory(c.Request.Context(), provider, identity, now); err != nil && c.Request.Context().Err() == nil {
+				logrus.WithError(err).Warn("viewer quota history unavailable")
+			}
 			accounts = append(accounts, account)
 		}
 		c.JSON(http.StatusOK, gin.H{"accounts": accounts, "server_time": now, "scheduled_refresh_enabled": settings.Enabled && settings.Schedule != nil})
 	})
 }
 
-func viewerQuotaHistory(cycles []quota.PoolHistoryCycle) []viewerQuotaCycle {
-	history := make([]viewerQuotaCycle, 0, len(cycles))
-	for _, cycle := range cycles {
-		points := make([]viewerQuotaPoint, 0, len(cycle.Points))
-		for _, point := range cycle.Points {
-			points = append(points, viewerQuotaPoint{At: point.At, RemainingPercent: point.RemainingPercent})
-		}
-		history = append(history, viewerQuotaCycle{Start: cycle.Start, End: cycle.End, ResetAt: cycle.ResetAt, Points: points})
+// viewerQuotaHistory reads the same recorded weekly window as the admin chart
+// through upstream's stored history and keeps only times and percentages.
+func viewerQuotaHistory(ctx context.Context, provider viewerQuotaCache, identity entities.UsageIdentity, now time.Time) ([]viewerQuotaCycle, error) {
+	const weekly = int64(7 * 24 * 60 * 60)
+	if name := viewerProviderName(identity); name != "Claude" && name != "Codex" {
+		return nil, nil
 	}
-	return history
+	request := quota.CodexQuotaHistoryRequest{AuthIndex: identity.Identity, WindowRole: new("secondary")}
+	response, err := provider.GetCodexQuotaHistory(ctx, request)
+	if err == nil && (response.SelectedWindow == nil || response.SelectedWindow.WindowSeconds != weekly) {
+		// Accounts without a five-hour window report weekly quota under another role.
+		for _, window := range response.Windows {
+			if window.WindowSeconds == weekly {
+				request.WindowRole = &window.WindowRole
+				response, err = provider.GetCodexQuotaHistory(ctx, request)
+				break
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The current window plus three days of burn before it.
+	since := now.Add(-10 * 24 * time.Hour)
+	history := make([]viewerQuotaCycle, 0, 2)
+	for _, cycle := range response.Cycles {
+		if cycle.WindowSeconds != weekly || cycle.EffectiveEndedAt.Before(since) {
+			continue
+		}
+		points := make([]viewerQuotaPoint, 0, len(cycle.Transitions)+1)
+		if cycle.FirstRemainingPercent != nil {
+			points = append(points, viewerQuotaPoint{At: cycle.FirstObservedAt, RemainingPercent: *cycle.FirstRemainingPercent})
+		}
+		for _, transition := range cycle.Transitions {
+			points = append(points, viewerQuotaPoint{At: transition.IntervalEndedAt, RemainingPercent: transition.ToRemainingPercent})
+		}
+		history = append(history, viewerQuotaCycle{Start: cycle.EffectiveStartedAt, End: cycle.EffectiveEndedAt, ResetAt: cycle.ResetAt, Points: points})
+	}
+	sort.Slice(history, func(i, j int) bool { return history[i].Start.Before(history[j].Start) })
+	return history, nil
 }
 
 func buildViewerQuotaAccount(identity entities.UsageIdentity, item quota.CachedQuotaItem, settings quota.AutoRefreshSettings, now time.Time) viewerQuotaAccount {

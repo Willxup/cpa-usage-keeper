@@ -102,8 +102,7 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   value now are excluded and counted as unknown. The recorded total is a gap
   wherever an included account is unknown; it is never filled with zero or full.
   Time before a cycle's first observation is unknown unless that observation was
-  100%. A reading reported seconds before a window's nominal start holds from the
-  start. After a recorded reset with no newer cycle the account is assumed full
+  100%, including a 100% reported seconds before the window's nominal start. After a recorded reset with no newer cycle the account is assumed full
   for one window (tooltips say so), then unknown.
 - Burn rate counts recorded drops over the selected window; refills never offset
   it. The dashed **Projected** line drains the pooled burn (times the Future
@@ -118,13 +117,14 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   All cards share one range, which starts earlier (at that local date or hour)
   when any shown account's current window began before it, so every window is
   visible since its reset.
-  Burn defaults to three days for weekly and one hour for five-hour windows.
+  Burn defaults to three days for weekly and one hour for five-hour windows. It
+  divides by the whole period, so it reads low until an account has that history.
   Navigation stays within the 30-day history and a 45-day projection, and never
   rereads history. History is first read when the section nears the viewport;
   then Reload, foreground return and visible polling every five minutes reread
   it. Cost recalculation (`costs_busy`) and read failures clear the chart; a
   single account's failure only makes it unknown. First empty is hidden when it
-  repeats Pool empty, including single-account pools.
+  repeats Forecast, including single-account pools.
 - **By API key** separates measured from estimated use. The provider readings
   stay the measurement: the recorded line, used quota, Drain rate, headroom and
   forecasts never use estimates. Per-key use is estimated from each key's proxy
@@ -162,8 +162,9 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   measured only. Five-hour views note that estimates cover weekly windows.
   Estimates never reach the API-key viewer.
 - The viewer's cards use the optional `history` field of `GET /quotas`: weekly
-  Claude/Codex windows from the last ten days as start, end, reset and timed
-  remaining percentages under the same opaque account ID. It carries no usage,
+  Claude/Codex windows still open within the last ten days as start, end, reset
+  and timed remaining percentages under the same opaque account ID, read from the
+  same stored history and window role as the admin chart. It carries no usage,
   cost, key or identity data. If history cannot be read, the meters still load.
 - `GET /quota/pool/estimate?auth_index=…&days=…` (admin route, 1–100 active
   Claude/Codex credentials, at most 30 days, `no-store`) returns each

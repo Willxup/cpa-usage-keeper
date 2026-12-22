@@ -201,48 +201,6 @@ func (s *Service) PoolEstimate(ctx context.Context, request PoolEstimateRequest)
 	return response, nil
 }
 
-// PoolHistoryPoint is one recorded remaining-quota reading.
-type PoolHistoryPoint struct {
-	At               time.Time
-	RemainingPercent int
-}
-
-// PoolHistoryCycle is one weekly window, clipped to upstream's effective period.
-type PoolHistoryCycle struct {
-	Start, End, ResetAt time.Time
-	Points              []PoolHistoryPoint
-}
-
-// PoolHistory returns recorded weekly readings by credential: the current
-// window plus three days of burn before it. It reads stored quota only: no
-// usage, costs or keys, and it never collects quota or writes data.
-func (s *Service) PoolHistory(ctx context.Context, authIndexes []string) (map[string][]PoolHistoryCycle, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("pool history: service database is nil")
-	}
-	credentials, err := repository.LoadQuotaPoolCredentials(ctx, s.db, authIndexes, []string{"claude", "codex"})
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now()
-	cycles, err := repository.LoadQuotaPoolCycles(ctx, s.db, credentials, quotaWindowSevenDaySeconds, now.Add(-10*24*time.Hour), now)
-	if err != nil {
-		return nil, err
-	}
-	history := make(map[string][]PoolHistoryCycle, len(credentials))
-	for _, cycle := range cycles {
-		points := make([]PoolHistoryPoint, 0, len(cycle.Readings)+1)
-		if cycle.StartPercent != nil {
-			points = append(points, PoolHistoryPoint{At: cycle.WindowStartedAt, RemainingPercent: *cycle.StartPercent})
-		}
-		for _, reading := range cycle.Readings {
-			points = append(points, PoolHistoryPoint{At: reading.FirstObservedAt, RemainingPercent: reading.RemainingPercent})
-		}
-		history[cycle.AuthIndex] = append(history[cycle.AuthIndex], PoolHistoryCycle{Start: cycle.WindowStartedAt, End: cycle.EffectiveEnd, ResetAt: cycle.ResetAt, Points: points})
-	}
-	return history, nil
-}
-
 type poolKeyAccumulator struct {
 	requests int64
 	cost     float64
