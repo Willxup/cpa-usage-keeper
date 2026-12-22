@@ -196,8 +196,9 @@ func viewerQuotaHistory(ctx context.Context, provider viewerQuotaCache, identity
 	if err != nil {
 		return nil, err
 	}
-	// The current window plus three days of burn before it.
-	since := now.Add(-10 * 24 * time.Hour)
+	// The chart starts up to eight days back and can assume a refill for one
+	// window after an earlier reset.
+	since := now.Add(-16 * 24 * time.Hour)
 	history := make([]viewerQuotaCycle, 0, 2)
 	for _, cycle := range response.Cycles {
 		if cycle.WindowSeconds != weekly || cycle.EffectiveEndedAt.Before(since) {

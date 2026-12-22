@@ -102,7 +102,8 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   value now are excluded and counted as unknown. The recorded total is a gap
   wherever an included account is unknown; it is never filled with zero or full.
   Time before a cycle's first observation is unknown unless that observation was
-  100%, including a 100% reported seconds before the window's nominal start. After a recorded reset with no newer cycle the account is assumed full
+  100%. A reading reported seconds before a window's nominal start holds from the
+  start. After a recorded reset with no newer cycle the account is assumed full
   for one window (tooltips say so), then unknown.
 - Burn rate counts recorded drops over the selected window; refills never offset
   it. The dashed **Projected** line drains the pooled burn (times the Future
@@ -162,7 +163,7 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   measured only. Five-hour views note that estimates cover weekly windows.
   Estimates never reach the API-key viewer.
 - The viewer's cards use the optional `history` field of `GET /quotas`: weekly
-  Claude/Codex windows still open within the last ten days as start, end, reset
+  Claude/Codex windows still open within the last 16 days as start, end, reset
   and timed remaining percentages under the same opaque account ID, read from the
   same stored history and window role as the admin chart. It carries no usage,
   cost, key or identity data. If history cannot be read, the meters still load.

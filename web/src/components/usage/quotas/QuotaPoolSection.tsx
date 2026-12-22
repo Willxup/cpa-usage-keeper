@@ -216,7 +216,7 @@ export function QuotaPoolCard({ view, mode, now, range, window, burnHours, estim
   // What matters is whether quota lasts until it next refills.
   const forecast = () => {
     if (poolEmpty != null && poolEmpty <= now) return t('key_quota.pool_empty_now');
-    if (nextReset && (poolEmpty == null || poolEmpty >= nextReset.at)) {
+    if (nextReset && (poolEmpty == null || poolEmpty > nextReset.at - 60_000)) {
       // One account's reset may barely help a larger pool: show when it empties.
       if (view.included > 1 && poolEmpty != null) return t('key_quota.pool_empty_marker', { time: when(poolEmpty, now) });
       const left = projection.remaining.find((point) => point.x === nextReset.at)?.y ?? 0;

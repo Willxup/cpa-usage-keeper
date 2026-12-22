@@ -49,7 +49,7 @@ export function poolCyclesFromHistory(response: Pick<CodexQuotaHistoryResponse, 
 // A step holds its value until the next step. Before a cycle's first
 // observation the value is unknown unless that observation was still 100%
 // (remaining never rises within a cycle). Providers can report a new window
-// seconds before its nominal start; a 100% reading then holds from the start. After a reset with no newer cycle the
+// seconds before its nominal start; that reading holds from the start. After a reset with no newer cycle the
 // account is assumed full for one window, then becomes unknown again.
 export function poolAccountSteps(cycles: PoolCycle[]): PoolStep[] {
   const steps: PoolStep[] = [];
@@ -59,8 +59,8 @@ export function poolAccountSteps(cycles: PoolCycle[]): PoolStep[] {
   };
   cycles.forEach((cycle, index) => {
     const inside = cycle.points.filter((point) => point.t >= cycle.start && point.t < cycle.end);
-    const first = cycle.points.filter((point) => point.t < cycle.start).at(-1) ?? inside[0];
-    push({ t: cycle.start, v: first?.v === 100 ? 100 : null, windowStart: true });
+    const early = cycle.points.filter((point) => point.t < cycle.start).at(-1);
+    push({ t: cycle.start, v: early?.v ?? (inside[0]?.v === 100 ? 100 : null), windowStart: true });
     for (const point of inside) push({ t: point.t, v: point.v });
     const next = cycles[index + 1];
     if (!next || next.start > cycle.end) {
@@ -193,7 +193,7 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
   const grid = Math.max(minute, (horizon - now) / maxSteps);
   let at = now;
   let nextGrid = now + grid;
-  for (let guard = 0; at < horizon && guard < maxSteps * 4; guard++) {
+  for (let guard = 0; at < horizon && guard < maxSteps * (4 + accounts.length); guard++) {
     const nextReset = state.reduce((earliest, account) => account.reset != null && account.reset > at ? Math.min(earliest, account.reset) : earliest, Infinity);
     const active = state.filter((account) => account.value > 0);
     const weightTotal = active.reduce((sum, account) => sum + Math.max(0, account.rate), 0);
@@ -213,6 +213,10 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
     const drained = draining.length > 0 ? demand : 0;
     projection.drain.push({ x: at, y: drained }, { x: until, y: drained });
     if (projection.poolEmpty == null && total() <= 0) projection.poolEmpty = until;
+    if (projection.firstEmpty == null && emptyAt.size > 0) {
+      const [id, when] = [...emptyAt.entries()].sort((left, right) => left[1] - right[1])[0];
+      projection.firstEmpty = { id, at: when };
+    }
     at = until;
     const emptied = total();
     let delta = 0;
@@ -230,10 +234,6 @@ export function projectPool(accounts: PoolProjectionAccount[], now: number, hori
         projection.refills.push({ x: at, delta });
         projection.remaining.push({ x: at, y: total() });
       }
-    }
-    if (projection.firstEmpty == null && emptyAt.size > 0) {
-      const [id, when] = [...emptyAt.entries()].sort((left, right) => left[1] - right[1])[0];
-      projection.firstEmpty = { id, at: when };
     }
   }
   return projection;
