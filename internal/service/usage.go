@@ -104,7 +104,7 @@ func (s *usageService) GetUsageOverview(ctx context.Context, filter servicedto.U
 			DailyAverageCost:      overview.Summary.DailyAverageCost,
 			DailyAverageRangeDays: overview.Summary.DailyAverageRangeDays,
 		},
-		Series: mapUsageOverviewSeries(overview.Series, filter),
+		Series: mapUsageOverviewSeries(overview.Series),
 	}, nil
 }
 
@@ -284,71 +284,29 @@ func (s *usageService) GetUsageOverviewRealtime(ctx context.Context, filter serv
 	return &result, nil
 }
 
-const usageOverviewSeriesMaxPoints = 90
-
-func mapUsageOverviewSeries(series repodto.UsageOverviewSeriesRecord, filter servicedto.UsageFilter) servicedto.UsageOverviewSeries {
-	if len(series.Requests) == 0 {
-		return emptyUsageOverviewServiceSeries(0)
+func mapUsageOverviewSeries(series repodto.UsageOverviewSeriesRecord) servicedto.UsageOverviewSeries {
+	labels := usageOverviewSeriesLabels(series)
+	result := servicedto.UsageOverviewSeries{
+		Buckets:       labels,
+		Requests:      make([]int64, len(labels)),
+		Tokens:        make([]int64, len(labels)),
+		RPM:           make([]float64, len(labels)),
+		TPM:           make([]float64, len(labels)),
+		Cost:          make([]float64, len(labels)),
+		CacheReadRate: make([]*float64, len(labels)),
 	}
-	labels := usageOverviewSeriesLabels(series, filter)
-	if len(labels) <= usageOverviewSeriesMaxPoints {
-		return mapUsageOverviewSeriesLabels(series, labels)
-	}
-
-	result := emptyUsageOverviewServiceSeries(usageOverviewSeriesMaxPoints)
-	for index := 0; index < usageOverviewSeriesMaxPoints; index++ {
-		start := index * len(labels) / usageOverviewSeriesMaxPoints
-		end := (index + 1) * len(labels) / usageOverviewSeriesMaxPoints
-		group := labels[start:end]
-		bucket := group[0]
-		var requests, tokens, inputTokens, cacheReadTokens int64
-		var cost float64
-		for _, label := range group {
-			requests += series.Requests[label]
-			tokens += series.Tokens[label]
-			cost += series.Cost[label]
-			inputTokens += series.CacheReadRateInputTokens[label]
-			cacheReadTokens += series.CacheReadRateReadTokens[label]
-		}
-		minutes := 0.0
-		for _, label := range group {
-			date, err := timeutil.ParseCivilDate(label)
-			if err == nil {
-				if bounds, exists := timeutil.DayBounds(date, time.Local); exists {
-					minutes += bounds.Minutes()
-					continue
-				}
-			}
-			minutes += 24 * 60
-		}
-		result.Buckets = append(result.Buckets, bucket)
-		result.Requests = append(result.Requests, requests)
-		result.Tokens = append(result.Tokens, tokens)
-		result.RPM = append(result.RPM, float64(requests)/minutes)
-		result.TPM = append(result.TPM, float64(tokens)/minutes)
-		result.Cost = append(result.Cost, cost)
-		result.CacheReadRate = append(result.CacheReadRate, usageOverviewSeriesCacheRate(inputTokens, cacheReadTokens))
+	for i, label := range labels {
+		result.Requests[i] = series.Requests[label]
+		result.Tokens[i] = series.Tokens[label]
+		result.RPM[i] = series.RPM[label]
+		result.TPM[i] = series.TPM[label]
+		result.Cost[i] = series.Cost[label]
+		result.CacheReadRate[i] = series.CacheReadRate[label]
 	}
 	return result
 }
 
-func usageOverviewSeriesLabels(series repodto.UsageOverviewSeriesRecord, filter servicedto.UsageFilter) []string {
-	if filter.Range == "custom" && filter.CustomUnit == "day" && filter.RangeCount > 30 && filter.StartTime != nil && filter.EndTime != nil {
-		start := timeutil.DateOf(timeutil.NormalizeStorageTime(*filter.StartTime))
-		end := timeutil.NormalizeStorageTime(*filter.EndTime)
-		labels := make([]string, 0, filter.RangeCount)
-		for date := start; ; date = date.AddDays(1) {
-			bounds, exists := timeutil.DayBounds(date, time.Local)
-			if !exists {
-				continue
-			}
-			if !bounds.Start.Before(end) {
-				break
-			}
-			labels = append(labels, date.String())
-		}
-		return labels
-	}
+func usageOverviewSeriesLabels(series repodto.UsageOverviewSeriesRecord) []string {
 	labels := make([]string, 0, len(series.Requests))
 	for label := range series.Requests {
 		labels = append(labels, label)
@@ -374,36 +332,6 @@ func usageOverviewSeriesLabels(series repodto.UsageOverviewSeriesRecord, filter 
 		return labels[i] < labels[j]
 	})
 	return labels
-}
-
-func mapUsageOverviewSeriesLabels(series repodto.UsageOverviewSeriesRecord, labels []string) servicedto.UsageOverviewSeries {
-	result := emptyUsageOverviewServiceSeries(len(labels))
-	for _, label := range labels {
-		result.Buckets = append(result.Buckets, label)
-		result.Requests = append(result.Requests, series.Requests[label])
-		result.Tokens = append(result.Tokens, series.Tokens[label])
-		result.RPM = append(result.RPM, series.RPM[label])
-		result.TPM = append(result.TPM, series.TPM[label])
-		result.Cost = append(result.Cost, series.Cost[label])
-		result.CacheReadRate = append(result.CacheReadRate, series.CacheReadRate[label])
-	}
-	return result
-}
-
-func emptyUsageOverviewServiceSeries(capacity int) servicedto.UsageOverviewSeries {
-	return servicedto.UsageOverviewSeries{
-		Buckets: make([]string, 0, capacity), Requests: make([]int64, 0, capacity), Tokens: make([]int64, 0, capacity),
-		RPM: make([]float64, 0, capacity), TPM: make([]float64, 0, capacity), Cost: make([]float64, 0, capacity),
-		CacheReadRate: make([]*float64, 0, capacity),
-	}
-}
-
-func usageOverviewSeriesCacheRate(inputTokens, cacheReadTokens int64) *float64 {
-	if inputTokens <= 0 {
-		return nil
-	}
-	value := float64(cacheReadTokens) / float64(inputTokens) * 100
-	return &value
 }
 
 func mapUsageOverviewRealtime(realtime repodto.UsageOverviewRealtimeRecord) servicedto.UsageOverviewRealtime {
