@@ -198,7 +198,7 @@ export function QuotaPoolSection({ clockOffset, onAuthRequired }: { clockOffset?
   </section>;
 }
 
-function QuotaPoolCard({ view, mode, now, range, window, burnHours, estimate }: { view: PoolView; mode: PoolMode; now: number; range: Range; window: PoolWindow; burnHours: number; estimate: PoolEstimateState | null }) {
+export function QuotaPoolCard({ view, mode, now, range, window, burnHours, estimate }: { view: PoolView; mode: PoolMode; now: number; range: Range; window: PoolWindow; burnHours: number; estimate: PoolEstimateState | null }) {
   const { t } = useTranslation();
   const { locale, when, date } = useFormatters();
   const isDark = useThemeStore((store) => store.resolvedTheme) === 'dark';
@@ -212,8 +212,19 @@ function QuotaPoolCard({ view, mode, now, range, window, burnHours, estimate }: 
   // With one account, or when both coincide, First empty repeats Pool empty.
   const showFirstEmpty = view.included > 1 && !(projection.firstEmpty && projection.poolEmpty != null && Math.abs(projection.firstEmpty.at - projection.poolEmpty) < 60_000);
   const notBy = t('key_quota.pool_not_by', { date: date(view.horizon) });
+  const { poolEmpty, nextReset } = projection;
+  // What matters is whether quota lasts until it next refills.
+  const forecast = () => {
+    if (poolEmpty != null && poolEmpty <= now) return t('key_quota.pool_empty_now');
+    if (nextReset && (poolEmpty == null || poolEmpty >= nextReset.at)) {
+      const left = projection.remaining.find((point) => point.x === nextReset.at)?.y ?? 0;
+      return t('key_quota.pool_lasts', { left: percent(left, locale) });
+    }
+    if (poolEmpty == null) return notBy;
+    return nextReset ? t('key_quota.pool_runs_out', { time: when(poolEmpty, now), duration: formatPoolDuration(nextReset.at - poolEmpty) }) : when(poolEmpty, now);
+  };
   const stats: { label: string; value: string; title?: string }[] = view.included === 0 ? [] : [
-    { label: t('key_quota.pool_empty_at'), value: projection.poolEmpty != null ? when(projection.poolEmpty, now) : notBy, title: projection.poolEmpty != null ? relative(projection.poolEmpty) : undefined },
+    { label: t('key_quota.pool_forecast'), value: forecast(), title: poolEmpty != null ? relative(poolEmpty) : undefined },
     ...(showFirstEmpty ? [{ label: t('key_quota.pool_first_empty'), value: projection.firstEmpty ? `${firstEmptyLabel ? `${firstEmptyLabel} · ` : ''}${relative(projection.firstEmpty.at)}` : notBy, title: projection.firstEmpty ? when(projection.firstEmpty.at, now) : undefined }] : []),
     { label: t('key_quota.pool_next_reset'), value: projection.nextReset ? `+${percent(projection.nextReset.delta, locale)} ${when(projection.nextReset.at, now)}` : t('key_quota.unknown') },
     { label: t('key_quota.pool_burn', { hours: burnHours }), value: view.burn != null ? `${view.burn.toLocaleString(locale, { maximumFractionDigits: 1 })}%/h` : t('key_quota.unknown') },

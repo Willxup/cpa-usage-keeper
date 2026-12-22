@@ -16,12 +16,14 @@ import (
 	"cpa-usage-keeper/internal/service"
 	"cpa-usage-keeper/internal/timeutil"
 	"github.com/gin-gonic/gin"
+	"github.com/sirupsen/logrus"
 )
 
 // This interface cannot collect, probe, reset, or mutate provider state.
 type viewerQuotaCache interface {
 	PeekCachedQuota(context.Context, quota.CacheRequest) (quota.CacheResponse, error)
 	GetAutoRefreshSettings(context.Context) (quota.AutoRefreshSettings, error)
+	PoolHistory(context.Context, []string) (map[string][]quota.PoolHistoryCycle, error)
 }
 
 // Dedicated allowlisted DTOs. Never serialize identities or raw quota payloads.
@@ -42,6 +44,16 @@ type viewerSubscription struct {
 	Plan string `json:"plan"`
 	Tier string `json:"tier,omitempty"`
 }
+type viewerQuotaPoint struct {
+	At               time.Time `json:"at"`
+	RemainingPercent int       `json:"remaining_percent"`
+}
+type viewerQuotaCycle struct {
+	Start   time.Time          `json:"start"`
+	End     time.Time          `json:"end"`
+	ResetAt time.Time          `json:"reset_at"`
+	Points  []viewerQuotaPoint `json:"points"`
+}
 type viewerQuotaAccount struct {
 	ID           string              `json:"id"`
 	Label        string              `json:"label"`
@@ -51,6 +63,8 @@ type viewerQuotaAccount struct {
 	FreshUntil   *time.Time          `json:"fresh_until,omitempty"`
 	Subscription *viewerSubscription `json:"subscription,omitempty"`
 	Rows         []viewerQuotaRow    `json:"rows"`
+	// History holds recorded weekly windows, for Claude and Codex only.
+	History []viewerQuotaCycle `json:"history,omitempty"`
 }
 
 func viewerOpaqueID(namespace string, value any) string {
@@ -135,11 +149,16 @@ func registerQuotasRoute(router gin.IRouter, identities service.UsageIdentityPro
 			return
 		}
 		cache := quota.CacheResponse{}
+		var history map[string][]quota.PoolHistoryCycle
 		if len(indexes) > 0 {
 			cache, err = provider.PeekCachedQuota(c.Request.Context(), quota.CacheRequest{AuthIndexes: indexes})
 			if err != nil {
 				unavailable()
 				return
+			}
+			// The chart is supplementary: without history the meters still load.
+			if history, err = provider.PoolHistory(c.Request.Context(), indexes); err != nil {
+				logrus.WithError(err).Warn("viewer quota history unavailable")
 			}
 		}
 		byIndex := make(map[string]quota.CachedQuotaItem, len(cache.Items))
@@ -149,10 +168,24 @@ func registerQuotasRoute(router gin.IRouter, identities service.UsageIdentityPro
 		now := time.Now()
 		accounts := make([]viewerQuotaAccount, 0, len(selected))
 		for _, identity := range selected {
-			accounts = append(accounts, buildViewerQuotaAccount(identity, byIndex[identity.Identity], settings, now))
+			account := buildViewerQuotaAccount(identity, byIndex[identity.Identity], settings, now)
+			account.History = viewerQuotaHistory(history[identity.Identity])
+			accounts = append(accounts, account)
 		}
 		c.JSON(http.StatusOK, gin.H{"accounts": accounts, "server_time": now, "scheduled_refresh_enabled": settings.Enabled && settings.Schedule != nil})
 	})
+}
+
+func viewerQuotaHistory(cycles []quota.PoolHistoryCycle) []viewerQuotaCycle {
+	history := make([]viewerQuotaCycle, 0, len(cycles))
+	for _, cycle := range cycles {
+		points := make([]viewerQuotaPoint, 0, len(cycle.Points))
+		for _, point := range cycle.Points {
+			points = append(points, viewerQuotaPoint{At: point.At, RemainingPercent: point.RemainingPercent})
+		}
+		history = append(history, viewerQuotaCycle{Start: cycle.Start, End: cycle.End, ResetAt: cycle.ResetAt, Points: points})
+	}
+	return history
 }
 
 func buildViewerQuotaAccount(identity entities.UsageIdentity, item quota.CachedQuotaItem, settings quota.AutoRefreshSettings, now time.Time) viewerQuotaAccount {
