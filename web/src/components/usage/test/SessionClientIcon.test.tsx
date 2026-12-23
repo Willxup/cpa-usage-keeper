@@ -32,9 +32,14 @@ describe('SessionClientIcon', () => {
   ])('shows a dedicated avatar and a single accessible name for %s', (id, name, src) => {
     const html = renderToStaticMarkup(<ClientIcon client={{ id, name }} />);
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelectorAll('[role="img"]')).toHaveLength(1);
     expect(doc.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe(name);
     expect(doc.querySelector('img[alt=""]')?.getAttribute('src')).toBe(src);
-    expect(doc.querySelector('[data-provider-brand-icon]')).toBeNull();
+    // 客户端头像自带底色：走统一组件，但不叠加背景、缩放或描边。
+    const avatar = doc.querySelector<HTMLElement>(`[data-provider-brand-icon="${id}"]`)!;
+    expect(avatar.getAttribute('data-provider-brand-icon-tone')).toBe('avatar');
+    expect(avatar.getAttribute('style')).toBe('width:20px;height:20px');
+    expect(avatar.hasAttribute('data-provider-brand-icon-outline')).toBe(false);
   });
 
   it.each([null, { id: 'zed', name: 'Zed' }, { id: 'continue', name: 'Continue' }, { id: 'constructor', name: 'Custom' }])('keeps accessible identity on generic fallback %s', (client) => {

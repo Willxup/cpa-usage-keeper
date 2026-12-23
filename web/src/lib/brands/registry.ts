@@ -1,5 +1,6 @@
 import antigravityIcon from '@/assets/icons/antigravity.svg'
 import cdpaIcon from '@/assets/icons/cdpa.svg'
+import cindyIcon from '@/assets/icons/cindy.svg'
 import claudeIcon from '@/assets/icons/claude.svg'
 import clineIcon from '@/assets/icons/cline.svg'
 import codeBuddyIcon from '@/assets/icons/codebuddy.svg'
@@ -19,11 +20,13 @@ import mistralIcon from '@/assets/icons/mistral.svg'
 import museIcon from '@/assets/icons/muse.svg'
 import openCodeIcon from '@/assets/icons/opencode.svg'
 import openaiIcon from '@/assets/icons/openai.svg'
+import orcaIcon from '@/assets/icons/orca.svg'
 import piIcon from '@/assets/icons/pi.svg'
 import qoderIcon from '@/assets/icons/qoder-color.svg'
 import qwenIcon from '@/assets/icons/qwen.svg'
 import rooCodeIcon from '@/assets/icons/roocode.svg'
 import stepfunIcon from '@/assets/icons/stepfun.svg'
+import t3CodeIcon from '@/assets/icons/t3-code.svg'
 import traeIcon from '@/assets/icons/trae-color.svg'
 import vertexIcon from '@/assets/icons/vertex.svg'
 import workbuddyIcon from '@/assets/icons/workbuddy.svg'
@@ -252,6 +255,10 @@ export const BRAND_DEFINITIONS = {
     logo: { src: rooCodeIcon, background: '#000', scale: 0.75, invert: true, outline: 'dark' },
     sessionClients: ['roo-code'],
   },
+  // 工作台客户端头像自带圆形底色，不缩放也不描边。
+  't3-code': { kind: 'client', name: 'T3 Code', logo: { src: t3CodeIcon }, sessionClients: ['t3-code'] },
+  orca: { kind: 'client', name: 'Orca', logo: { src: orcaIcon }, sessionClients: ['orca'] },
+  cindy: { kind: 'client', name: 'Cindy', logo: { src: cindyIcon }, sessionClients: ['cindy'] },
 } as const satisfies Record<string, BrandDefinition>
 
 export type BrandId = keyof typeof BRAND_DEFINITIONS
