@@ -1,5 +1,4 @@
 export { StatCards } from './StatCards';
-export { DailyAverageCard } from './DailyAverageCard';
 export { OverviewRealtimePanel } from './OverviewRealtimePanel';
 export { AnalysisPanel } from './analysis';
 export { ApiKeySettingsCard } from './ApiKeySettingsCard';
@@ -18,4 +17,3 @@ export { useUsageComparisonsData } from './hooks/useUsageComparisonsData';
 export { useRecentActivityWindow } from './hooks/useRecentActivityWindow';
 export { useUsageActivityData } from './hooks/useUsageActivityData';
 export { useOverviewRealtimeData } from './hooks/useOverviewRealtimeData';
-export { useSparklines } from './hooks/useSparklines';

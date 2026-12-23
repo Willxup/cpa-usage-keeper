@@ -7,16 +7,12 @@ import { buildUsageRangeQuery, normalizeUsageRange } from '@/utils/usage/rangeQu
 
 export type UsagePayload = Partial<UsageOverviewUsageSnapshot>;
 
-export type UsageOverviewPayload = Omit<UsageOverviewResponse, 'usage'> & {
-  usage: UsagePayload;
-};
-
 export interface UseUsageDataReturn {
-  usage: UsageOverviewPayload | null;
-  currentUsage: UsageOverviewPayload | null;
+  usage: UsageOverviewResponse | null;
+  currentUsage: UsageOverviewResponse | null;
   loading: boolean;
   error: string;
-  lastRefreshedAt: Date | null;
+  lastRefreshedAt: number | null;
   loadUsage: (onLoaded?: (response: UsageOverviewResponse) => void) => Promise<void>;
 }
 
@@ -35,10 +31,10 @@ export const normalizeUsageOverviewRange = normalizeUsageRange;
 
 export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataReturn {
   const { onAuthRequired, onRangeBoundsConflict, range = '8h', customUnit, customStart, customEnd, enabled = true, apiKeyId } = options;
-  const usageSnapshot = useUsageStatsStore((state) => state.usage);
+  const usage = useUsageStatsStore((state) => state.usage);
   const loading = useUsageStatsStore((state) => state.loading);
   const storeError = useUsageStatsStore((state) => state.error);
-  const lastRefreshedAtTs = useUsageStatsStore((state) => state.lastRefreshedAt);
+  const lastRefreshedAt = useUsageStatsStore((state) => state.lastRefreshedAt);
   const lastQueryKey = useUsageStatsStore((state) => state.lastQueryKey);
   const loadUsageStats = useUsageStatsStore((state) => state.loadUsageStats);
 
@@ -95,14 +91,13 @@ export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataRet
   }, [apiKeyId, enabled, loadUsageStats, onAuthRequired, onRangeBoundsConflict, rangeQuery]);
 
   const currentQueryKey = rangeQuery.valid ? buildUsageStatsQueryKey(rangeQuery, apiKeyId) : null;
-  const usage = usageSnapshot as UsageOverviewPayload | null;
 
   return {
     usage,
     currentUsage: getCurrentOverviewUsage(usage, currentQueryKey, lastQueryKey),
     loading,
     error: storeError || '',
-    lastRefreshedAt: lastRefreshedAtTs ? new Date(lastRefreshedAtTs) : null,
+    lastRefreshedAt,
     loadUsage,
   };
 }

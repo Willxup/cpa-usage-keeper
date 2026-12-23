@@ -341,7 +341,7 @@ export class DemoData {
           daily_average_cost: t.cost_usd / days,
           daily_average_range_days: days,
         } : {}) },
-      series: { buckets: b.keys.map(iso), requests: series.map(x => x.requests), tokens: series.map(x => x.total_tokens),
+      series: { buckets: b.daily ? b.keys.map(k => iso(k).slice(0, 10)) : b.keys.map(iso), requests: series.map(x => x.requests), tokens: series.map(x => x.total_tokens),
         rpm: series.map(x => x.requests / (b.daily ? 1440 : 60)), tpm: series.map(x => x.total_tokens / (b.daily ? 1440 : 60)),
         cost: series.map(x => x.cost_usd), cache_read_rate: series.map(x => x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null) } } satisfies UsageOverviewResponse
   }

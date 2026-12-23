@@ -7,6 +7,7 @@ const usagePageStyles = readSource(new URL('../UsagePage.module.scss', import.me
 const pageShellStyles = readSource(new URL('../../components/dashboard/PageShell.module.scss', import.meta.url))
 const requestEventsStyles = readSource(new URL('../../components/usage/RequestEvents.module.scss', import.meta.url))
 const overviewRealtimeStyles = readSource(new URL('../../components/usage/OverviewRealtime.module.scss', import.meta.url))
+const statStyles = readSource(new URL('../../components/usage/StatCards.module.scss', import.meta.url))
 const overviewActivityStyles = readSource(new URL('../../components/usage/OverviewActivity.module.scss', import.meta.url))
 const apiKeySettingsStyles = readSource(new URL('../../components/usage/ApiKeySettingsCard.module.scss', import.meta.url))
 const sessionSettingsStyles = readSource(new URL('../../components/usage/SessionSettingsCard.module.scss', import.meta.url))
@@ -111,34 +112,18 @@ describe('UsagePage responsive layout and accessibility', () => {
     expect(timeRangeControlStyles).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.sliderFill::before,[\s\S]*?\.sliderFill::after,[\s\S]*?\.liquidParticle\s*\{[\s\S]*?animation:\s*none;/)
   })
 
-  it('keeps overview stats in a primary row and a four-card desktop grid', () => {
-    expect(styleRuleBlock(overviewActivityStyles, '.primaryStatsRow')).toContain('display: flex;')
-    expect(styleRuleBlock(overviewActivityStyles, '.secondaryStatsGrid')).toContain('grid-template-columns: repeat(4, minmax(0, 1fr));')
+  it('reflows the five overview cards within the available dashboard width', () => {
+    expect(styleRuleBlock(statStyles, '.container')).toContain('container: stats / inline-size;')
+    expect(styleRuleBlock(statStyles, '.grid')).toContain("grid-template-areas: 'tokens tokens requests cost' 'tokens tokens cache throughput';")
+    expect(styleRuleBlock(statStyles, '@container stats (max-width: 980px)')).toContain("grid-template-areas: 'tokens tokens' 'requests cost' 'cache throughput';")
+    expect(styleRuleBlock(statStyles, '@container stats (max-width: 560px)')).toContain("grid-template-areas: 'tokens' 'requests' 'cost' 'cache' 'throughput';")
+    expect(styleRuleBlock(statStyles, '.card')).not.toMatch(/(?:^|\n)\s*height:/)
   })
 
-  it('allows Daily Average and its primary row to grow with content', () => {
-    const row = styleRuleBlock(overviewActivityStyles, '.primaryStatsRow')
-    expect(row).toContain('min-height: 176px;')
-    expect(row).not.toMatch(/(?:^|\n)\s*height:/)
-    expect(styleRuleBlock(overviewActivityStyles, '.dailyAverageSlot')).toContain('display: flex;')
-    expect(styleRuleBlock(overviewActivityStyles, '.primaryStatSlot')).toContain('display: flex;')
-    expect(styleRuleBlock(overviewActivityStyles, '.statCard.dailyAverageCard {')).toContain('height: 100%;')
-  })
-
-  it('places the Daily Average reduced-motion override after its animation rules', () => {
-    const slotStylesIndex = overviewActivityStyles.indexOf('.dailyAverageSlot {', overviewActivityStyles.indexOf('// Stats Layout'))
-    const reducedMotionIndex = overviewActivityStyles.indexOf('@media (prefers-reduced-motion: reduce)', slotStylesIndex)
-    const reducedMotionStyles = overviewActivityStyles.slice(reducedMotionIndex)
-
-    expect(reducedMotionIndex).toBeGreaterThan(slotStylesIndex)
-    expect(reducedMotionStyles).toMatch(/\.dailyAverageSlot\s*\{[\s\S]*?transition:\s*none;[\s\S]*?transform:\s*none;/)
-  })
-
-  it('keeps primary overview cards stacked in one column on mobile', () => {
-    expect(overviewActivityStyles).toMatch(/\.primaryStatsRow\s*\{[\s\S]*?@include mobile\s*\{[\s\S]*?flex-direction:\s*column;[\s\S]*?overflow:\s*visible;/)
-    expect(overviewActivityStyles).toMatch(/\.dailyAverageSlot\s*\{[\s\S]*?@include mobile\s*\{[\s\S]*?flex:\s*0 0 auto;[\s\S]*?width:\s*100%;[\s\S]*?max-height:\s*0;[\s\S]*?margin-right:\s*0;[\s\S]*?margin-bottom:\s*-14px;/)
-    expect(overviewActivityStyles).toMatch(/\.primaryStatsRowExpanded\s*\{[\s\S]*?@include mobile\s*\{[\s\S]*?\.dailyAverageSlot\s*\{[\s\S]*?max-height:\s*220px;[\s\S]*?margin-bottom:\s*0;/)
-    expect(overviewActivityStyles).toMatch(/\.primaryStatSlot\s*\{[\s\S]*?@include mobile\s*\{[\s\S]*?flex:\s*0 0 auto;[\s\S]*?width:\s*100%;/)
+  it('disables overview card movement, loading and chart animations for reduced motion', () => {
+    const reduced = styleRuleBlock(statStyles, '@media (prefers-reduced-motion: reduce)')
+    expect(reduced).toContain('.card:hover { transform: none; }')
+    expect(reduced).toContain('.skeleton, .trace { animation: none; }')
   })
 
   it('reflows Activity and realtime grids for narrow screens', () => {
