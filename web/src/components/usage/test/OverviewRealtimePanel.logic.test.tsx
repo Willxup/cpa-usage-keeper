@@ -279,12 +279,12 @@ describe('OverviewRealtimePanel', () => {
       />
     );
 
-    expect(html).toContain('usage_stats.overview_realtime_tokens_label');
-    expect(html).toContain('data-metric="cache"');
-    expect(html).toContain('usage_stats.overview_realtime_cost_label');
-    expect(html).toContain('overviewRealtimeRibbonMetrics');
-    expect(html).not.toContain('usage_stats.overview_realtime_requests_label');
-    expect(html).not.toContain('overviewRealtimeUsageMetaPill');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    const metrics = container.querySelector('[data-ribbon-row] [data-metric="cache"]')!.parentElement!;
+    expect(Array.from(metrics.children, el => el.firstChild!.textContent!.trim())).toEqual([
+      'usage_stats.overview_realtime_tokens_label', 'usage_stats.overview_realtime_cache_rate', 'usage_stats.overview_realtime_cost_label',
+    ]);
   });
 
   it('renders request-paired scatter points with logarithmic axes, p95 lines and hover labels', () => {

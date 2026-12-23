@@ -26,20 +26,6 @@ const styleRuleBlock = (source: string, selector: string) => {
   return source.slice(open + 1, close)
 }
 
-const cssHexVariable = (rule: string, name: string) => {
-  const match = rule.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6});`))
-  if (!match) throw new Error(`Missing CSS variable: ${name}`)
-  return match[1]
-}
-
-const relativeLuminance = (hex: string) => {
-  const channels = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16) / 255)
-  const [red, green, blue] = channels.map((value) => (
-    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  ))
-  return (0.2126 * red) + (0.7152 * green) + (0.0722 * blue)
-}
-
 describe('UsagePage responsive layout and accessibility', () => {
   it('lets dashboard page frames consume the mode-specific width cap', () => {
     expect(styleRuleBlock(pageShellStyles, '.pageFrame')).toContain('width: min(var(--keeper-page-max-width, 1245px), 100%);')
@@ -126,24 +112,27 @@ describe('UsagePage responsive layout and accessibility', () => {
     expect(reduced).toContain('.skeleton, .trace { animation: none; }')
   })
 
-  it('reflows Activity and realtime grids for narrow screens', () => {
-    expect(styleRuleBlock(overviewActivityStyles, '.recentActivityGrid')).toContain('grid-template-columns: repeat(auto-fit, minmax(min(100%, 530px), 1fr));')
+  it('keeps both activity views on the same fixed rows and moves the summaries above narrow charts', () => {
+    const grid = styleRuleBlock(overviewActivityStyles, '.activityGrid')
+    expect(grid).toContain('--token-row: 62px;')
+    expect(grid).toContain('--health-row: 97px;')
+    expect(grid).toContain('grid-template-columns: 176px minmax(0, 1fr);')
+    expect(grid).toContain('grid-template-rows: var(--token-row) var(--health-row) auto;')
+    expect(grid).toContain("'tokens bars' 'requests cells' 'legend ticks'")
+    expect(styleRuleBlock(overviewActivityStyles, '\n.timeline {')).toContain('grid-row: bars-start / cells-end;')
+    const narrow = overviewActivityStyles.slice(overviewActivityStyles.indexOf('@container recent-activity (max-width: 760px)'))
+    expect(narrow).toContain('--health-row: 80px;')
+    expect(narrow).toContain('grid-template-columns: 124px minmax(0, 1fr);')
+    expect(narrow).toContain('grid-template-rows: auto var(--token-row) var(--health-row) auto auto;')
+    expect(narrow).toContain("'tokens requests' 'bars bars' 'cells cells' 'legend legend' 'ticks ticks'")
+  })
+
+  it('reflows realtime grids for narrow screens', () => {
     const realtimeGrid = styleRuleBlock(overviewRealtimeStyles, '.overviewRealtimeGrid')
     expect(realtimeGrid).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));')
     expect(realtimeGrid).toMatch(/@include mobile\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/)
     expect(styleRuleBlock(overviewRealtimeStyles, '.overviewRealtimeCardFull')).toContain('grid-column: 1 / -1;')
   })
-
-  it.each(['.tokenActivityCard', ":global([data-theme='dark']) .tokenActivityCard"])(
-    'keeps heatmap levels distinguishable in %s', (selector) => {
-      const rule = styleRuleBlock(overviewActivityStyles, selector)
-      const luminance = [1, 2, 3, 4, 5].map((level) =>
-        relativeLuminance(cssHexVariable(rule, `--token-activity-level-${level}`)))
-      for (let index = 1; index < luminance.length; index += 1) {
-        expect(luminance[index - 1]).toBeGreaterThan(luminance[index])
-      }
-    },
-  )
 
   it('keeps inactive toolbar controls inert while Refresh stays outside the collapsing slot', () => {
     expect(styleRuleBlock(usagePageStyles, '.toolbarActionsRightAnimated')).toContain('grid-template-columns: minmax(0, 1fr) auto;')

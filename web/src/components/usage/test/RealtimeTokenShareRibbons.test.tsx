@@ -42,7 +42,7 @@ describe('RealtimeTokenShareRibbons', () => {
     expect(Array.from(metrics.children, (el) => el.textContent)).toEqual(['Tokens 987', 'Cache Rate 33.33%', 'Cost $1.00']);
     expect(rows[1].textContent).toContain('Cost —');
     expect(Array.from(rows, (row) => row.querySelector('[data-metric="cache"] strong')!.textContent)).toEqual(['33.33%', '—', '—', '—', '0.00%', '—']);
-    expect(container.querySelector('[class*="overviewRealtimeUsageMetaPill"]')).toBeNull();
+    expect(Array.from(metrics.querySelectorAll('strong'), el => el.textContent)).toEqual(['987', '33.33%', '$1.00']);
   });
 
   it('reuses the first composition color for the seventh row', async () => {

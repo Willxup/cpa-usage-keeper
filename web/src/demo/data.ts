@@ -357,7 +357,7 @@ export class DemoData {
     const { keyOnly } = this.resolveViewerKey(params, viewerKey)
     const rows = this.filterEvents(all, bounds, params, viewerKey)
     const b = this.buckets(params, rows, now, bounds)
-    const build = (rs: DemoEvent[], key: (e: DemoEvent) => string): UsageComparisonItem[] => this.groups(rs, key).map(g => {
+    const build = (rs: DemoEvent[], key: 'model' | 'keyId' | 'identityId'): UsageComparisonItem[] => this.groups(rs, e => e[key]).map(g => {
       const { id, group, cost_usd, cost_available, ...metrics } = g
       const tokenSeries = Array<number>(b.keys.length).fill(0)
       // 每个维度只遍历其记录一次，不再按每个日期反复扫描整个分组。
@@ -366,11 +366,12 @@ export class DemoData {
         if (index !== undefined) tokenSeries[index] += event.tokens.total_tokens
       }
       return { key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, cost: cost_available ? cost_usd : null,
+        ...(key === 'identityId' && { source_type: group[0].source_type }),
         token_series: tokenSeries }
     })
-    return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, e => e.model),
-      api_keys: build(rows, e => e.keyId), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), e => e.identityId),
-      ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), e => e.identityId) } satisfies UsageOverviewComparisons
+    return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, 'model'),
+      api_keys: build(rows, 'keyId'), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), 'identityId'),
+      ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), 'identityId') } satisfies UsageOverviewComparisons
   }
   analysis(params: URLSearchParams, viewerKey: DemoViewerKey = false): AnalysisResponse {
     const now = this.clock()
