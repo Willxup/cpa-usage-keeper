@@ -265,6 +265,10 @@ func TestPricingFailedOverviewMigrationKeepsShellAndResumesOnRestart(t *testing.
 	}
 }
 
+// legacyUsageDay 是种子请求所在的自然日。取运行时的前一天，
+// 让按日期读取历史的接口始终落在请求事件允许的最近 90 天内。
+var legacyUsageDay = time.Now().AddDate(0, 0, -1)
+
 // seedPublishedPricingRuntime 从一条已汇总请求恢复费用改版前已发布物理列，供普通及故障启动共用。
 func seedPublishedPricingRuntime(t *testing.T, cfg config.Config) *gorm.DB {
 	t.Helper()
@@ -276,7 +280,7 @@ func seedPublishedPricingRuntime(t *testing.T, cfg config.Config) *gorm.DB {
 		t.Fatal(err)
 	}
 	zero, available := 0.0, true
-	event := entities.UsageEvent{EventKey: "old-usage", APIGroupKey: "old-key", Model: "old-model", Timestamp: time.Date(2026, 9, 23, 10, 15, 0, 0, time.Local), InputTokens: 100, TotalTokens: 100, CostUSD: &zero, CostAvailable: &available}
+	event := entities.UsageEvent{EventKey: "old-usage", APIGroupKey: "old-key", Model: "old-model", Timestamp: time.Date(legacyUsageDay.Year(), legacyUsageDay.Month(), legacyUsageDay.Day(), 10, 15, 0, 0, time.Local), InputTokens: 100, TotalTokens: 100, CostUSD: &zero, CostAvailable: &available}
 	if _, _, err := repository.InsertUsageEvents(seed, []entities.UsageEvent{event}); err != nil {
 		t.Fatal(err)
 	}

@@ -36,7 +36,7 @@ func TestOverviewComparisonAPIUsesAliasesAndViewerScope(t *testing.T) {
 	sharedLabel := "Shared Display"
 	identities := []entities.UsageIdentity{
 		{Name: "Auth Source", Alias: &sharedLabel, AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auth-one", Type: "codex"},
-		{Name: "Provider Source", Alias: &sharedLabel, AuthType: entities.UsageIdentityAuthTypeAIProvider, Identity: "provider-one", Type: "codex"},
+		{Name: "Provider Source", Alias: &sharedLabel, AuthType: entities.UsageIdentityAuthTypeAIProvider, Identity: "provider-one", Type: "claude"},
 	}
 	if err := db.Create(&identities).Error; err != nil {
 		t.Fatal(err)
@@ -72,6 +72,7 @@ func TestOverviewComparisonAPIUsesAliasesAndViewerScope(t *testing.T) {
 	}
 	type comparisonItem struct {
 		Key, Label  string
+		SourceType  json.RawMessage `json:"source_type"`
 		Requests    int64
 		Cost        *float64
 		TokenSeries []int64 `json:"token_series"`
@@ -104,6 +105,16 @@ func TestOverviewComparisonAPIUsesAliasesAndViewerScope(t *testing.T) {
 	}
 	if len(payload.Credentials) != 1 || payload.Credentials[0].TokenSeries[0] != 1_000_000 || len(payload.AIProviders) != 1 || payload.AIProviders[0].TokenSeries[0] != 1_000_000 {
 		t.Fatal("credential timeline did not preserve identity grouping")
+	}
+	if string(payload.Credentials[0].SourceType) != `"codex"` || string(payload.AIProviders[0].SourceType) != `"claude"` {
+		t.Fatalf("incorrect source types: credential=%s provider=%s", payload.Credentials[0].SourceType, payload.AIProviders[0].SourceType)
+	}
+	for _, items := range [][]comparisonItem{payload.Models, payload.APIKeys} {
+		for _, item := range items {
+			if item.SourceType != nil {
+				t.Fatalf("model or API Key %q must omit source_type, got %s", item.Key, item.SourceType)
+			}
+		}
 	}
 	seen := map[string]bool{}
 	foundAlias := false
@@ -195,7 +206,7 @@ func TestOverviewComparisonAPIUsesAliasesAndViewerScope(t *testing.T) {
 	if len(viewerModels) != 1 || viewerModels["my-model"].Cost == nil || !overviewAPICostClose(*viewerModels["my-model"].Cost, 6.25) || len(payload.Credentials) != 0 || len(payload.AIProviders) != 0 {
 		t.Fatalf("viewer scope or stored fee changed: %+v", payload)
 	}
-	for _, restricted := range []string{"credentials", "ai_providers", "Auth Source", "Provider Source", "auth-one", "provider-one"} {
+	for _, restricted := range []string{"credentials", "ai_providers", "source_type", "Auth Source", "Provider Source", "auth-one", "provider-one"} {
 		if strings.Contains(response.Body.String(), restricted) {
 			t.Fatalf("viewer received restricted dimension %s", restricted)
 		}

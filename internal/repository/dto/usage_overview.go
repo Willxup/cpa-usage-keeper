@@ -148,6 +148,7 @@ type UsageComparisonItemRecord struct {
 	TokenBuckets        map[string]int64
 	Key                 string
 	Label               string
+	SourceType          string
 	Requests            int64
 	Failures            int64
 	InputTokens         int64

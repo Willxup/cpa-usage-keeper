@@ -1,26 +1,45 @@
-import { disambiguateTimeLabels } from '@/utils/usage/timeLabels';
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Chart as ChartJS, ChartData, ChartOptions, Plugin, Point } from 'chart.js';
 import '@/lib/chartjs';
-import { Line } from './charts/UsageChart';
-import type { Chart as ChartJS, ChartData, ChartOptions, TooltipModel } from 'chart.js';
 import type { UsageComparisonItem, UsageOverviewComparisons } from '@/lib/types';
-import { Card, LoadingSpinner, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip } from '@/components/ui';
+import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon';
+import { IconButton, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
+import { IconChartLine, IconFileText, IconKey, IconModelCluster, IconMoreHorizontal, IconPercent, IconSidebarProviders, IconSidebarUsage } from '@/components/ui/icons';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
-import { buildUsageChartTooltipStyle, getUsageChartTheme } from '@/utils/usage/chartConfig';
+import { getUsageChartTheme } from '@/utils/usage/chartConfig';
+import { disambiguateTimeLabels, getIntlTimeZone } from '@/utils/usage/timeLabels';
+import { formatBucketLabels } from './analysis/analysisTimeLabels';
+import { Line } from './charts/UsageChart';
+import { credentialBrandOverride } from './credentials/credentialBrand';
+import { modelProvider } from './models/modelCatalogUtils';
 import { buildComparisonView, formatComparisonBucket, type ComparisonRow } from './usageComparisonData';
+import enterStyles from './OverviewActivity.module.scss';
 import styles from './UsageComparisonCharts.module.scss';
-import usageStyles from './OverviewActivity.module.scss';
 
 const EMPTY: UsageComparisonItem[] = [];
 const EMPTY_BUCKETS: string[] = [];
-const COLORS = ['#cfe3fc', '#387ff5', '#234f91', '#8950ee', '#b69af5', '#94a3b8'];
-type UsageDimension = 'models' | 'api_keys' | 'credentials' | 'ai_providers';
-const DIMENSIONS: readonly UsageDimension[] = ['models', 'api_keys', 'credentials', 'ai_providers'];
-const KEY_VIEWER_DIMENSIONS: readonly UsageDimension[] = DIMENSIONS.slice(0, 2);
-const colorFor = (row: ComparisonRow, index: number) => COLORS[row.other ? 5 : index];
+const LIGHT_SERIES = ['#3b82f6', '#14b8a6', '#8b5cf6', '#38bdf8', '#c4b5fd', '#a3adbb'];
+const DARK_SERIES = ['#60a5fa', '#2dd4bf', '#a78bfa', '#7dd3fc', '#c4b5fd', '#8b95a5'];
+const DIMENSIONS = [
+  { value: 'models', title: 'usage_stats.analysis_composition_model_tab', icon: IconModelCluster },
+  { value: 'api_keys', title: 'usage_stats.analysis_composition_api_key_tab', icon: IconKey },
+  { value: 'credentials', title: 'usage_stats.analysis_composition_credentials_tab', icon: IconFileText },
+  { value: 'ai_providers', title: 'usage_stats.analysis_composition_ai_provider_tab', icon: IconSidebarProviders },
+] as const;
+type UsageDimension = typeof DIMENSIONS[number];
+const KEY_VIEWER_DIMENSIONS = DIMENSIONS.slice(0, 2);
 const formatShare = (value: number | null) => value === null ? '—' : `${value.toFixed(1)}%`;
-const formatCost = (value: number | null) => value === null ? '—' : formatUsd(value);
+
+// Chart.js 排版后再定位同一绘图区内的峰值和读数，容器变宽、刻度变长时也随坐标轴对齐。
+const plotLayout: Plugin<'line'>[] = [{
+  id: 'comparisonPlotLayout',
+  afterLayout({ canvas, chartArea: { left, top, right, bottom }, scales, width, height }) {
+    const style = canvas.parentElement!.style;
+    style.setProperty('--plot-max', String(scales.y.max));
+    style.setProperty('--plot-inset', `${top}px ${width - right}px ${height - bottom}px ${left}px`);
+  },
+}];
 
 interface ChartProps {
   comparisons?: UsageOverviewComparisons;
@@ -31,198 +50,302 @@ interface ChartProps {
   enterReady?: boolean;
 }
 
-// 主页面与 Key Viewer 共用单卡片，维度边界仍由服务端权限和这里的可选项共同限制。
 export function UsageComparisonCharts({ comparisons, loading, keyViewer = false, isDark = false, isMobile = false, enterReady = true }: ChartProps) {
   const { t } = useTranslation();
   const headingId = useId();
-  const [selected, setSelected] = useState<UsageDimension>('models');
-  const dimension = keyViewer && (selected === 'credentials' || selected === 'ai_providers') ? 'models' : selected;
+  const modeId = useId();
+  const [selected, setSelected] = useState<UsageDimension['value']>('models');
+  const [percent, setPercent] = useState(false);
   const dimensions = keyViewer ? KEY_VIEWER_DIMENSIONS : DIMENSIONS;
-  const items = comparisons?.[dimension] ?? EMPTY;
-  const total = items.reduce((sum, item) => sum + item.total_tokens, 0);
-  const dimensionOptions = useMemo(
-    () => dimensions.map((key) => ({
-      value: key,
-      label: t(`usage_stats.overview_realtime_dimension_${key}`),
-      dataAttributes: { 'data-dimension': key },
-    })),
-    [dimensions, t],
-  );
-  return <section
-    className={`${usageStyles.recentActivitySection} ${enterReady ? usageStyles.overviewEnterStep2 : usageStyles.overviewEnterPending}`}
-    data-section-enter={enterReady ? 'ready' : 'pending'}
-    aria-labelledby={headingId}
-  >
-    <SectionToolbar
-      title={t('usage_stats.comparison_title')}
-      headingId={headingId}
-      className={usageStyles.recentActivityToolbar}
-      headingClassName={usageStyles.recentActivityHeading}
-      titleClassName={usageStyles.recentActivityTitle}
-      actionsClassName={usageStyles.recentActivityToolbarActions}
-      actions={(
-        <PillSwitcher
-          ariaLabel={t('usage_stats.comparison_title')}
-          className={styles.dimensions}
-          value={dimension}
-          options={dimensionOptions}
-          onChange={setSelected}
-        />
+  const dimension = dimensions.find(option => option.value === selected) ?? DIMENSIONS[0];
+  const items = comparisons?.[dimension.value] ?? EMPTY;
+  const { rows, total } = useMemo(() => buildComparisonView(items, t('usage_stats.comparison_others')), [items, t]);
+  const pending = loading && !comparisons;
+  const modeLabel = t(percent ? 'usage_stats.comparison_show_stacked' : 'usage_stats.comparison_show_percent');
+  const { tooltip, showOnMouseEnter, showOnFocus, hideOnMouseLeave, hideOnBlur, dismiss } = usePortalTooltip();
+  useTooltipDismiss({ open: !!tooltip, dismiss });
+
+  return (
+    <section
+      className={`keeper-card-surface ${styles.panel} ${enterReady ? enterStyles.overviewEnterStep2 : enterStyles.overviewEnterPending}`}
+      data-section-enter={enterReady ? 'ready' : 'pending'}
+      aria-labelledby={headingId}
+      aria-busy={loading}
+    >
+      <SectionToolbar
+        title={t('usage_stats.comparison_title')}
+        headingId={headingId}
+        className={styles.header}
+        titleClassName={styles.title}
+        actionsClassName={styles.actions}
+        metaClassName={styles.total}
+        meta={<><strong>{comparisons ? formatCompactNumber(total) : '—'}</strong> {t('usage_stats.comparison_tokens')}</>}
+        actions={(
+          <div className={styles.controls}>
+            <PillSwitcher
+              ariaLabelledBy={headingId}
+              value={dimension.value}
+              className={styles.dimensions}
+              optionClassName={styles.option}
+              options={dimensions.map(({ value, title }) => ({
+                value, label: t(title), dataAttributes: { 'data-dimension': value },
+              }))}
+              onChange={setSelected}
+            />
+            <IconButton
+              ariaLabel={modeLabel} aria-describedby={tooltip ? modeId : undefined} className={styles.mode} variant="secondary"
+              onMouseEnter={event => showOnMouseEnter(null, event.currentTarget)}
+              onMouseLeave={event => hideOnMouseLeave(event.currentTarget)}
+              onFocus={event => showOnFocus(null, event.currentTarget)}
+              onBlur={event => hideOnBlur(event.currentTarget)}
+              onClick={() => { dismiss(); setPercent(!percent); }}
+            >
+              {percent ? <IconSidebarUsage size={16} /> : <IconPercent size={16} />}
+            </IconButton>
+            <PortalTooltip id={modeId} tooltip={tooltip}>{modeLabel}</PortalTooltip>
+          </div>
+        )}
+      />
+      {pending ? (
+        <div className={styles.skeleton} role="status" aria-label={t('common.loading')} />
+      ) : !comparisons ? (
+        // 请求失败时原因由页面顶部说明，这里不能写成没有用量。
+        <div className={styles.empty}>—</div>
+      ) : !rows.length ? (
+        <div className={styles.empty}><IconChartLine size={28} />{t('usage_stats.comparison_empty')}</div>
+      ) : (
+        <ComparisonArea key={dimension.value} dimension={dimension} rows={rows} comparisons={comparisons}
+          percent={percent} isDark={isDark} isMobile={isMobile} />
       )}
-    />
-    <Card title={t('usage_stats.comparison_token_trend')} className={styles.card} extra={
-      <span className={styles.total} data-comparison-total><strong>{items.length || !loading ? formatCompactNumber(total) : '—'}</strong><span>{t('usage_stats.comparison_tokens')}</span></span>
-    }>
-      <ComparisonArea key={dimension} dimension={dimension} comparisons={comparisons} loading={loading} isDark={isDark} isMobile={isMobile} />
-    </Card>
-  </section>;
+    </section>
+  );
 }
 
-function ComparisonArea({ dimension, comparisons, loading, isDark, isMobile }: ChartProps & {dimension: UsageDimension}) {
+function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobile }: {
+  dimension: UsageDimension; rows: ComparisonRow[]; comparisons: UsageOverviewComparisons;
+  percent: boolean; isDark: boolean; isMobile: boolean;
+}) {
   const { t, i18n } = useTranslation();
-  const items = comparisons?.[dimension] ?? EMPTY;
-  const buckets = comparisons?.buckets ?? EMPTY_BUCKETS;
-  const view = useMemo(() => buildComparisonView(items, t('usage_stats.comparison_others')), [items, t]);
-  const granularity = comparisons?.granularity ?? 'hourly';
-  const labels = useMemo(() => disambiguateTimeLabels(buckets, comparisons?.timezone, bucket => formatComparisonBucket(bucket, granularity, comparisons?.timezone, i18n.language)), [buckets, granularity, comparisons?.timezone, i18n.language]);
-  const fullLabels = useMemo(() => disambiguateTimeLabels(buckets, comparisons?.timezone, bucket => formatComparisonBucket(bucket, granularity, comparisons?.timezone, i18n.language, true)), [buckets, granularity, comparisons?.timezone, i18n.language]);
-  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const chartRef = useRef<ChartJS<'line'>>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
-  const keyboardIndex = useRef(0);
-  const detailsTooltip = usePortalTooltip();
-  const { dismiss } = detailsTooltip;
-  const theme = useMemo(() => getUsageChartTheme(Boolean(isDark)), [isDark]);
-  const peak = useMemo(() => buckets.reduce((max, _, index) => Math.max(max,
-    view.rows.reduce((sum, row) => sum + (hidden.has(row.key) ? 0 : row.token_series?.[index] ?? 0), 0)), 0), [buckets, view.rows, hidden]);
+  const { buckets = EMPTY_BUCKETS, granularity = 'hourly', timezone } = comparisons;
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [hot, setHot] = useState<string | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
+  const chartRef = useRef<ChartJS<'line', Point[]>>(null);
+  const chartBox = useRef<HTMLDivElement>(null);
+  const readingId = useId();
+  const dimensionLabel = t(dimension.title);
+  const visible = rows.filter(row => !hidden.includes(row.key));
+  // 合并后的「其他」可能超过第一名，占比条按全部行的最大值缩放。
+  const maxTokens = Math.max(...rows.map(row => row.total_tokens));
+  // 刷新后前五名可能只剩原先隐藏的系列。仍按身份保留选择，直到没有可见项。
+  if (!visible.length) setHidden([]);
+  const active = reading === null ? -1 : buckets.indexOf(reading);
+  if (reading !== null && active < 0) setReading(null);
+  useTooltipDismiss({
+    open: active >= 0,
+    dismiss: () => { setReading(null); return true; },
+    outsidePointer: { anchorRef: chartBox, capture: true },
+  });
 
-  useEffect(() => {
-    // 明细只在数据变化时清理，切换曲线仍保留当前明细提示。
-    dismiss();
-  }, [items, buckets, dismiss]);
-
-  useEffect(() => {
-    if (tooltipRef.current) tooltipRef.current.hidden = true;
-    const chart = chartRef.current;
-    if (chart) {
-      chart.setActiveElements([]);
-      chart.tooltip?.setActiveElements([], {x: 0, y: 0});
-      chart.update('none');
+  const { times, labels, fullLabels } = useMemo(() => {
+    const format = (full: boolean) => disambiguateTimeLabels(buckets, timezone,
+      bucket => formatComparisonBucket(bucket, granularity, timezone, i18n.language, full));
+    const labels = format(false);
+    if (granularity === 'hourly') {
+      // 按响应时区判定跨日。Local 沿用桶里写明的日期，与小时钟面一致。
+      const dates = getIntlTimeZone(timezone) ? formatBucketLabels(buckets, 'daily', timezone)
+        : buckets.map(bucket => bucket.slice(5, 10).replace('-', '/'));
+      if (dates[0] !== dates.at(-1)) dates.forEach((date, i) => { labels[i] = `${date} ${labels[i]}`; });
     }
-  }, [items, buckets, hidden]);
+    return { times: buckets.map(Date.parse), labels, fullLabels: format(true) };
+  }, [buckets, granularity, timezone, i18n.language]);
 
-  const data = useMemo<ChartData<'line', number[], string>>(() => ({
-    labels,
-    datasets: view.rows.map((row, index) => ({
-      key: row.key,
-      label: row.label,
-      data: buckets.map((_, bucketIndex) => row.token_series?.[bucketIndex] ?? 0),
-      backgroundColor: colorFor(row, index), borderColor: colorFor(row, index), borderWidth: 0,
-      fill: index === 0 ? 'origin' : '-1', cubicInterpolationMode: 'monotone',
-      pointRadius: buckets.length === 1 ? 4 : 0, pointHoverRadius: 4,
-      pointHoverBackgroundColor: colorFor(row, index), pointHoverBorderColor: theme.tooltipBg, pointHoverBorderWidth: 2,
-      hidden: hidden.has(row.key),
-    })),
-  }), [labels, buckets, view.rows, hidden, theme.tooltipBg]);
+  const colors = isDark ? DARK_SERIES : LIGHT_SERIES;
+  const fillOpacity = isDark ? 24 : 16;
+  const highlighted = visible.some(row => row.key === hot) ? hot : null;
+  const { data, sums, peak } = useMemo(() => {
+    // 隐藏系列只改变图中的分母与峰值，区间总量和明细表始终包含所有项目。
+    const sums = times.map((_, i) => rows.reduce((sum, row) => sum + (hidden.includes(row.key) ? 0 : row.token_series?.[i] ?? 0), 0));
+    const peak = sums.reduce((best, value, i) => value > sums[best] ? i : best, 0);
+    const data = {
+      datasets: rows.map((row, index) => {
+        const dim = highlighted !== null && row.key !== highlighted;
+        const color = colors[index];
+        const borderColor = dim ? `color-mix(in srgb, ${color} 25%, transparent)` : color;
+        return {
+          key: row.key, label: row.label, hidden: hidden.includes(row.key),
+          data: times.map((x, i) => {
+            const tokens = row.token_series?.[i] ?? 0;
+            return { x, y: percent ? (sums[i] ? tokens / sums[i] * 100 : 0) : tokens };
+          }),
+          backgroundColor: `color-mix(in srgb, ${color} ${dim ? 5 : fillOpacity}%, transparent)`,
+          borderColor, borderWidth: 1.5,
+          pointBackgroundColor: borderColor, pointRadius: times.length === 1 ? 4 : 0, clip: 4,
+          fill: index === 0 ? 'origin' : '-1', cubicInterpolationMode: 'monotone',
+        };
+      }),
+    } satisfies ChartData<'line', Point[]>;
+    return { data, sums, peak };
+  }, [times, rows, hidden, percent, colors, fillOpacity, highlighted]);
 
-  const options = useMemo<ChartOptions<'line'>>(() => ({
-    responsive: true, maintainAspectRatio: false,
-    interaction: {mode: 'index', intersect: false},
-    layout: {padding: {top: 12, right: 4}},
-    plugins: {
-      legend: {display: false},
-      // 用 HTML 实现参考图的分列、圆角和阴影；只写 textContent，标签不作为 HTML 解析。
-      tooltip: {enabled: false, external: ({chart, tooltip}: {chart: ChartJS; tooltip: TooltipModel<'line'>}) => {
-        const element = tooltipRef.current;
-        if (!element) return;
-        if (!tooltip.opacity || !tooltip.dataPoints?.length) { element.hidden = true; return; }
-        element.replaceChildren();
-        const title = document.createElement('div');
-        title.className = styles.tooltipTitle;
-        title.textContent = fullLabels[tooltip.dataPoints[0].dataIndex];
-        element.append(title);
-        for (const point of tooltip.dataPoints) {
-          const row = document.createElement('div');
-          row.className = styles.tooltipRow;
-          const swatch = document.createElement('i');
-          swatch.style.background = colorFor(view.rows[point.datasetIndex], point.datasetIndex);
-          const name = document.createElement('span');
-          name.textContent = point.dataset.label ?? '';
-          const value = document.createElement('strong');
-          value.textContent = formatCompactNumber(Number(point.raw));
-          row.append(swatch, name, value);
-          element.append(row);
-        }
-        element.hidden = false;
-        const left = tooltip.caretX + 16 + element.offsetWidth > chart.width ? tooltip.caretX - element.offsetWidth - 16 : tooltip.caretX + 16;
-        element.style.left = `${Math.max(0, Math.min(left, chart.width - element.offsetWidth))}px`;
-        element.style.top = `${Math.max(0, Math.min(tooltip.caretY - 20, chart.height - element.offsetHeight))}px`;
-      }},
-    },
-    scales: {
-      x: {offset: buckets.length === 1, border: {display: false}, grid: {display: false},
-        ticks: {color: theme.textSecondary, maxRotation: 0, maxTicksLimit: isMobile ? 3 : 7, padding: 10, font: {size: 12}}},
-      y: {stacked: true, beginAtZero: true, max: Math.max(1, peak) * 1.08, border: {display: false, dash: [4, 4]},
-        grid: {color: theme.grid, drawTicks: false},
-        ticks: {color: theme.textSecondary, includeBounds: false, maxTicksLimit: 5, padding: 10, font: {size: 12}, callback: value => formatCompactNumber(Number(value))}},
-    },
-  }), [buckets.length, fullLabels, isMobile, theme, view.rows, peak]);
+  const peakValue = sums[peak];
+  const options = useMemo<ChartOptions<'line'>>(() => {
+    const theme = getUsageChartTheme(isDark);
+    return {
+      responsive: true, maintainAspectRatio: false, events: [],
+      layout: { padding: { top: 14, right: 6 } },
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      scales: {
+        x: {
+          type: 'linear', bounds: 'data', grid: { display: false, drawTicks: false }, border: { display: false },
+          // 只在真实桶上放置刻度，稀疏时间段按经过的时间留出间距。
+          afterBuildTicks(scale) {
+            const count = Math.max(3, Math.min(isMobile ? 6 : 8, Math.floor(scale.width / 100)));
+            const last = times[times.length - 1];
+            const gap = (last - times[0]) / (count - 1);
+            const ticks = [{ value: times[0] }];
+            for (const time of times.slice(1, -1)) {
+              if (time - ticks[ticks.length - 1].value >= gap && last - time >= gap / 2) ticks.push({ value: time });
+            }
+            if (times.length > 1) ticks.push({ value: last });
+            scale.ticks = ticks;
+          },
+          ticks: {
+            autoSkip: false, align: times.length === 1 ? 'center' : 'inner', maxRotation: 0,
+            color: theme.textSecondary, font: { size: 11 }, padding: 6,
+            callback: value => labels[times.indexOf(Number(value))],
+          },
+        },
+        y: {
+          stacked: true, min: 0, max: percent ? 100 : undefined, suggestedMax: percent ? 100 : peakValue * 1.12,
+          border: { display: false, dash: [4, 4] },
+          grid: { color: theme.grid, drawTicks: false },
+          ticks: {
+            precision: 0, maxTicksLimit: 5, color: theme.textSecondary, font: { size: 11 }, padding: 10,
+            stepSize: percent ? 25 : undefined,
+            callback: value => percent ? `${value}%` : formatCompactNumber(Number(value)).replace(/\.00([KMB])$/, '$1'),
+          },
+        },
+      },
+    };
+  }, [times, labels, peakValue, percent, isDark, isMobile]);
 
-  const metricLines = (row: ComparisonRow) => [
-    row.label,
-    `${t('usage_stats.comparison_tokens')}: ${formatCompactNumber(row.total_tokens)} · ${formatShare(row.share)}`,
-    `${t('usage_stats.comparison_requests')}: ${row.requests.toLocaleString()} · ${t('usage_stats.comparison_failures')}: ${row.failures.toLocaleString()}`,
-    `${t('usage_stats.comparison_input')}: ${formatCompactNumber(row.input_tokens)} · ${t('usage_stats.comparison_output')}: ${formatCompactNumber(row.output_tokens)}`,
-    `${t('usage_stats.comparison_cache_read')}: ${formatCompactNumber(row.cache_read_tokens)} · ${t('usage_stats.comparison_cache_write')}: ${formatCompactNumber(row.cache_creation_tokens)}`,
-    `${t('usage_stats.comparison_reasoning')}: ${formatCompactNumber(row.reasoning_tokens)}`,
-    `${t('usage_stats.comparison_cache')}: ${formatShare(row.input_tokens > 0 ? row.cache_read_tokens / row.input_tokens * 100 : null)}`,
-    `${t('usage_stats.comparison_cost')}: ${formatCost(row.cost)}`,
-  ];
-  const selectBucket = (index: number) => {
-    const chart = chartRef.current;
-    if (!chart || !buckets.length) return;
-    keyboardIndex.current = Math.max(0, Math.min(index, buckets.length - 1));
-    const active = view.rows.flatMap((row, datasetIndex) => hidden.has(row.key) ? [] : [{datasetIndex, index: keyboardIndex.current}]);
-    chart.setActiveElements(active);
-    chart.tooltip?.setActiveElements(active, {x: chart.scales.x.getPixelForValue(keyboardIndex.current), y: chart.chartArea.top});
-    chart.update('none');
+  const last = times.length - 1;
+  const position = (index: number) => last === 0 ? '50%' : `${(times[index] - times[0]) / (times[last] - times[0]) * 100}%`;
+  const inspect = (event: MouseEvent<HTMLCanvasElement>) => {
+    const time = chartRef.current!.scales.x.getValueForPixel(event.nativeEvent.offsetX)!;
+    const index = times.reduce((best, value, i) => Math.abs(value - time) < Math.abs(times[best] - time) ? i : best, 0);
+    setReading(buckets[index]);
   };
-  const onChartKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
-    if (event.key === 'Escape') {
-      if (tooltipRef.current) tooltipRef.current.hidden = true;
-      return;
+  const move = (event: KeyboardEvent<HTMLCanvasElement>) => {
+    const current = active < 0 ? last : active;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = Math.max(0, current - 1); break;
+      case 'ArrowRight': next = Math.min(last, current + 1); break;
+      case 'Home': next = 0; break;
+      case 'End': next = last; break;
+      default: return;
     }
-    const next = event.key === 'ArrowRight' ? keyboardIndex.current + 1 : event.key === 'ArrowLeft' ? keyboardIndex.current - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? buckets.length - 1 : null;
-    if (next === null) return;
     event.preventDefault();
-    selectBucket(next);
+    setReading(buckets[next]);
   };
-  const empty = loading && items.length === 0 ? <><LoadingSpinner size={18} />{t('common.loading')}</> : t('usage_stats.comparison_empty');
-  return <div data-comparison={dimension} aria-busy={loading}>
-    <div className={styles.chart}>
-      {view.total > 0 && buckets.length > 0 ? <Line ref={chartRef} data={data} options={options} datasetIdKey="key" role="img"
-        aria-label={`${t('usage_stats.comparison_token_trend')} · ${t(`usage_stats.overview_realtime_dimension_${dimension}`)} · ${t('usage_stats.comparison_chart_keyboard')}`}
-        tabIndex={0} onFocus={() => selectBucket(buckets.length - 1)} onKeyDown={onChartKeyDown}
-        onBlur={() => { if (tooltipRef.current) tooltipRef.current.hidden = true; }} /> : <div className={styles.empty}>{empty}</div>}
-      <div ref={tooltipRef} className={styles.tooltip} role="tooltip" hidden style={{ backgroundColor: theme.tooltipBg, color: theme.tooltipBody, borderColor: theme.tooltipBorder, padding: buildUsageChartTooltipStyle(theme).padding }} />
-    </div>
-    {view.rows.length > 0 && <div className={styles.detailsContainer}><div className={styles.details} style={{'--detail-count': view.rows.length} as CSSProperties}>
-      {view.rows.map((row, index) => <button type="button" key={row.key} data-comparison-entry={row.key} data-series-key={row.key} aria-pressed={!hidden.has(row.key)} aria-label={metricLines(row).join(', ')}
-        style={{'--series-color': colorFor(row, index)} as CSSProperties}
-        onMouseEnter={event => detailsTooltip.showOnMouseEnter(metricLines(row), event.currentTarget)}
-        onMouseLeave={event => detailsTooltip.hideOnMouseLeave(event.currentTarget)}
-        onFocus={event => detailsTooltip.showOnFocus(metricLines(row), event.currentTarget)}
-        onBlur={event => detailsTooltip.hideOnBlur(event.currentTarget)}
-        onClick={event => {
-          // 触屏点击未必产生 focus，需要显式打开明细。
-          detailsTooltip.showOnFocus(metricLines(row), event.currentTarget);
-          setHidden(current => { const next = new Set(current); if (next.has(row.key)) next.delete(row.key); else next.add(row.key); return next; });
-        }}
-        onKeyDown={event => { if (event.key === 'Escape') dismiss(); }}>
-        <span className={styles.detailName}><i /><span>{row.label}</span></span>
-        <span className={styles.detailValue}>{formatCompactNumber(row.total_tokens)}<small>{formatShare(row.share)}</small></span>
-      </button>)}
-    </div></div>}
-    <PortalTooltip tooltip={detailsTooltip.tooltip} />
-  </div>;
+
+  return (
+    <>
+      {!maxTokens ? (
+        // 请求全部失败时没有 Token 可画，仍保留明细表里的请求数和成功率。
+        <div className={styles.empty}><IconChartLine size={28} />{t('usage_stats.comparison_empty')}</div>
+      ) : times.length > 0 && (
+        <div ref={chartBox} className={styles.chart}>
+          <Line
+            ref={chartRef} data={data} options={options} plugins={plotLayout} datasetIdKey="key"
+            role="img" tabIndex={0}
+            aria-label={`${t('usage_stats.comparison_title')} · ${dimensionLabel} · ${t('usage_stats.comparison_chart_keyboard')}`}
+            aria-describedby={active >= 0 ? readingId : undefined}
+            onFocus={() => setReading(current => current ?? buckets[last])} onKeyDown={move}
+            onBlur={() => setReading(null)} onPointerLeave={() => setReading(null)}
+            onPointerMove={inspect} onClick={inspect}
+          />
+          <div className={styles.plot}>
+            {!percent && peakValue > 0 && (
+              <div className={styles.peak} style={{ '--x': position(peak), bottom: `calc(100% * ${peakValue} / var(--plot-max))` } as CSSProperties}>
+                <span>{t('usage_stats.comparison_peak', { time: labels[peak], value: formatCompactNumber(peakValue) })}</span>
+              </div>
+            )}
+            {active >= 0 && (
+              <div className={styles.guide} style={{ '--x': position(active) } as CSSProperties}>
+                <div id={readingId} role="tooltip" className={styles.reading} data-left={times[active] > (times[0] + times[last]) / 2 || undefined}>
+                  <strong>{fullLabels[active]}</strong>
+                  {data.datasets.map((series, index) => !series.hidden && (
+                    <div key={series.key} className={styles.readingRow}>
+                      <i className={styles.dot} style={{ backgroundColor: colors[index] }} />
+                      <span>{series.label}</span>
+                      <strong>{percent ? formatShare(series.data[active].y) : formatCompactNumber(series.data[active].y)}</strong>
+                    </div>
+                  ))}
+                  <div className={styles.sum}>{t('usage_stats.total_tokens')}<strong>{formatCompactNumber(sums[active])}</strong></div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th>{dimensionLabel}</th>
+              <th>{t('usage_stats.comparison_tokens')}</th>
+              <th>{t('usage_stats.comparison_share')}</th>
+              <th className={styles.requests}>{t('usage_stats.comparison_requests')}</th>
+              <th className={styles.success}>{t('usage_stats.success_rate')}</th>
+              <th>{t('usage_stats.comparison_cost')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => {
+              const off = hidden.includes(row.key);
+              const locked = !off && visible.length === 1;
+              const rate = row.requests ? (row.requests - row.failures) / row.requests * 100 : null;
+              const brand = row.other || dimension.value === 'api_keys' ? undefined
+                : dimension.value === 'models' ? modelProvider(row.key).icon
+                : providerBrandIconKey(credentialBrandOverride(row.source_type)?.iconType ?? row.source_type);
+              const Icon = row.other ? IconMoreHorizontal : dimension.icon;
+              return (
+                <tr
+                  key={row.key} className={off ? styles.off : undefined}
+                  style={{ '--series': colors[index] } as CSSProperties}
+                  onMouseEnter={() => setHot(row.key)} onMouseLeave={() => setHot(null)}
+                  onFocus={() => setHot(row.key)} onBlur={() => setHot(null)}
+                  onClick={() => {
+                    if (!locked) setHidden(off ? hidden.filter(key => key !== row.key) : [...hidden, row.key]);
+                  }}
+                >
+                  <td>
+                    <button type="button" className={styles.name} aria-pressed={!off} aria-disabled={locked} title={row.label}>
+                      <i className={styles.dot} />
+                      {brand ? <ProviderBrandIcon providerType={brand} size={22} />
+                        : <span className={styles.avatar}><Icon size={14} /></span>}
+                      <span className={styles.label}>{row.label}</span>
+                    </button>
+                  </td>
+                  <td>
+                    <span className={styles.tokens}>
+                      <strong>{formatCompactNumber(row.total_tokens)}</strong>
+                      <span className={styles.track}><i style={{ width: `${maxTokens && row.total_tokens / maxTokens * 100}%` }} /></span>
+                    </span>
+                  </td>
+                  <td>{formatShare(row.share)}</td>
+                  <td className={styles.requests}>{row.requests.toLocaleString(i18n.language)}</td>
+                  <td className={styles.success} data-low={rate !== null && rate < 97 || undefined}>{formatShare(rate)}</td>
+                  <td>{row.cost === null ? '—' : formatUsd(row.cost)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
 }

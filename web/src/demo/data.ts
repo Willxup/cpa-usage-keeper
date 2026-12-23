@@ -341,7 +341,7 @@ export class DemoData {
           daily_average_cost: t.cost_usd / days,
           daily_average_range_days: days,
         } : {}) },
-      series: { buckets: b.keys.map(iso), requests: series.map(x => x.requests), tokens: series.map(x => x.total_tokens),
+      series: { buckets: b.daily ? b.keys.map(k => iso(k).slice(0, 10)) : b.keys.map(iso), requests: series.map(x => x.requests), tokens: series.map(x => x.total_tokens),
         rpm: series.map(x => x.requests / (b.daily ? 1440 : 60)), tpm: series.map(x => x.total_tokens / (b.daily ? 1440 : 60)),
         cost: series.map(x => x.cost_usd), cache_read_rate: series.map(x => x.input_tokens ? x.cache_read_tokens / x.input_tokens * 100 : null) } } satisfies UsageOverviewResponse
   }
@@ -357,7 +357,7 @@ export class DemoData {
     const { keyOnly } = this.resolveViewerKey(params, viewerKey)
     const rows = this.filterEvents(all, bounds, params, viewerKey)
     const b = this.buckets(params, rows, now, bounds)
-    const build = (rs: DemoEvent[], key: (e: DemoEvent) => string): UsageComparisonItem[] => this.groups(rs, key).map(g => {
+    const build = (rs: DemoEvent[], key: 'model' | 'keyId' | 'identityId'): UsageComparisonItem[] => this.groups(rs, e => e[key]).map(g => {
       const { id, group, cost_usd, cost_available, ...metrics } = g
       const tokenSeries = Array<number>(b.keys.length).fill(0)
       // 每个维度只遍历其记录一次，不再按每个日期反复扫描整个分组。
@@ -366,11 +366,12 @@ export class DemoData {
         if (index !== undefined) tokenSeries[index] += event.tokens.total_tokens
       }
       return { key: id, label: this.keyLabels.get(id) || this.identityLabels.get(id) || id, ...metrics, cost: cost_available ? cost_usd : null,
+        ...(key === 'identityId' && { source_type: group[0].source_type }),
         token_series: tokenSeries }
     })
-    return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, e => e.model),
-      api_keys: build(rows, e => e.keyId), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), e => e.identityId),
-      ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), e => e.identityId) } satisfies UsageOverviewComparisons
+    return { timezone: DEMO_TIMEZONE, granularity: b.daily ? 'daily' : 'hourly', buckets: b.keys.map(iso), models: build(rows, 'model'),
+      api_keys: build(rows, 'keyId'), credentials: keyOnly ? [] : build(rows.filter(e => e.authType === 1), 'identityId'),
+      ai_providers: keyOnly ? [] : build(rows.filter(e => e.authType === 2), 'identityId') } satisfies UsageOverviewComparisons
   }
   analysis(params: URLSearchParams, viewerKey: DemoViewerKey = false): AnalysisResponse {
     const now = this.clock()

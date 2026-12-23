@@ -4,8 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
-import type { OverviewRealtimeBlock } from '@/lib/types';
-import type { UsageOverviewPayload } from '@/components/usage/hooks/useUsageData';
+import type { OverviewRealtimeBlock, UsageOverviewResponse } from '@/lib/types';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,7 +21,7 @@ vi.mock('@/features/key-viewer/KeyViewerShell', () => ({
 }));
 vi.mock('@/components/usage/UsageComparisonCharts', () => ({ UsageComparisonCharts: () => <div data-testid="comparisons" /> }));
 vi.mock('@/components/usage', () => ({
-  StatCards: ({ usage, loading }: { usage: UsageOverviewPayload | null; loading: boolean }) =>
+  StatCards: ({ usage, loading }: { usage: UsageOverviewResponse | null; loading: boolean }) =>
     <div data-testid="overview-cost">{loading ? 'loading' : usage?.summary?.total_cost ?? 0}</div>,
   OverviewRealtimePanel: ({ realtime, loading, error, chartRefreshSignal }: { realtime?: OverviewRealtimeBlock; loading: boolean; error: string; chartRefreshSignal?: { source: object; revision: number } }) => <>
     <div data-testid="realtime-cost">{loading && !realtime ? 'loading' : realtime?.current_usage.models[0]?.cost ?? 'missing'}</div>
@@ -35,7 +34,6 @@ vi.mock('@/components/usage', () => ({
   useRecentActivityWindow: () => ({ request: { window: 'today' }, manualWindow: null, setWindow: () => {} }),
   useUsageActivityData: () => ({ activity: null, activityMatchesRequest: false, loading: false, error: '', requestIdentity: 'today', loadActivity: hookMocks.loadActivity }),
   useUsageComparisonsData: () => ({ comparisons: null, loading: false, error: '', loadComparisons: hookMocks.loadComparisons }),
-  useSparklines: () => ({ requestsSparkline: null, tokensSparkline: null, rpmSparkline: null, tpmSparkline: null, cacheReadRateSparkline: null, costSparkline: null }),
 }));
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

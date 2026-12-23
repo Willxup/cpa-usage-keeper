@@ -92,6 +92,8 @@ describe('RequestEventsDetailsCard client metadata columns', () => {
       await act(async () => { icon.closest('[data-virtualized]')!.dispatchEvent(new Event('scroll')); });
       expect(tooltip()).toBeNull();
       expect(document.activeElement).toBe(icon);
+      // 虚拟列表在滚动停止 150ms 后还会更新一次，卸载时不取消。等它触发，避免落到环境销毁之后。
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 160)); });
       await act(async () => icon.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
       expect(tooltip()?.textContent).toBe('Codex Desktop');
       await mounted.setColumns(['user_agent']);
