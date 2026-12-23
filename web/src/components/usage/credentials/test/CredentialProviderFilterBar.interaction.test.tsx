@@ -49,7 +49,7 @@ describe('CredentialProviderFilterBar selection preservation', () => {
     const onChange = vi.fn()
     await render(counts, 'openai', onChange)
     expect(onChange).not.toHaveBeenCalled()
-    expect(container.querySelector('[aria-pressed="true"]')?.textContent).toBe(`usage_stats.credentials_filter_openai${count}`)
+    expect(container.querySelector('[aria-pressed="true"]')?.textContent).toBe(`OpenAI${count}`)
     const all = container.querySelector<HTMLButtonElement>('button')!
     await act(async () => all.click())
     expect(onChange.mock.calls).toEqual([['all']])

@@ -8,6 +8,7 @@ import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components
 import { Button } from '@/components/ui/Button'
 import { IconRefreshCw } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
+import { brandLabel, resolveCredentialBrand, resolveSourceBrand } from '@/lib/brands'
 import { RequestEventLogModal } from '@/components/usage/RequestEventLogModal'
 import { ApiError, fetchErrorEvents, fetchUsageEvents, isCostsBusy } from '@/lib/api'
 import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse, UsageIdentity } from '@/lib/types'
@@ -25,7 +26,6 @@ import { CredentialKimiSiteBadge } from './CredentialKimiSiteBadge'
 import { CredentialRequestEventsList } from './CredentialRequestEventsList'
 import { CodexQuotaHistoryPanel } from './CodexQuotaHistoryPanel'
 import { formatCredentialTimestamp, type CredentialDetailSelection } from './credentialViewModels'
-import { credentialBrandOverride } from './credentialBrand'
 import styles from './CredentialDetailDrawer.module.scss'
 import credentialStyles from './CredentialSections.module.scss'
 
@@ -470,9 +470,11 @@ export function CredentialDetailDrawer({
     ? identity.file_name?.trim() || '-'
     : `${row.providerLabel} · ${row.typeLabel} · ${row.authTypeLabel}`
 
+  // 认证文件按凭证语境识别（meta 是 Muse），AI 供应商按原始来源类型识别；图标的无障碍名称用品牌名。
+  const brand = selection.kind === 'credential' ? resolveCredentialBrand(identity.type) : resolveSourceBrand(identity.type)
   const title = (
     <div className={styles.drawerTitle}>
-      <ProviderBrandIcon providerType={(selection.kind === 'credential' ? credentialBrandOverride(identity.type)?.iconType : undefined) ?? identity.type} size={36} ariaLabel={row.typeLabel} />
+      <ProviderBrandIcon brand={brand} size={36} ariaLabel={brand ? brandLabel(brand, t) : undefined} />
       <div className={styles.drawerTitleText}>
         {accountName ? (
           <div className={styles.drawerTitlePrimary}>

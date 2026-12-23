@@ -4,8 +4,8 @@ import { FilterPillBar } from '@/components/ui/FilterPillBar'
 import { IconFilterAll } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import type { UsageIdentityTypeCount } from '@/lib/types'
+import { brandLabel } from '@/lib/brands'
 import { buildCredentialProviderFilterOptions, type CredentialProviderFilterKey, type CredentialProviderFilterScope } from './credentialProviderFilters'
-import { credentialBrandOverride } from './credentialBrand'
 import styles from './CredentialSections.module.scss'
 
 interface CredentialProviderFilterBarProps {
@@ -21,18 +21,13 @@ export function CredentialProviderFilterBar({ scope, typeCounts, value, onChange
 
   const filterOptions = useMemo(
     () =>
-      visibleOptions.map((option) => {
-        const brand = scope === 'credentials' ? credentialBrandOverride(option.knownKey ?? option.key) : undefined
-        return {
-          key: option.key,
-          label: t(brand?.filterLabelKey ?? option.labelKey),
-          count: option.count,
-          icon: option.key === 'all'
-            ? <IconFilterAll size={30} />
-            : <ProviderBrandIcon providerType={brand?.iconType ?? option.knownKey ?? option.key} size="100%" />,
-        }
-      }),
-    [scope, t, visibleOptions],
+      visibleOptions.map((option) => ({
+        key: option.key,
+        label: option.brand ? brandLabel(option.brand, t) : t('usage_stats.credentials_filter_all'),
+        count: option.count,
+        icon: option.brand ? <ProviderBrandIcon brand={option.brand} size="100%" /> : <IconFilterAll size={30} />,
+      })),
+    [t, visibleOptions],
   )
 
   return (

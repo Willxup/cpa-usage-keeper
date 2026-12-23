@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconRefreshCw } from '@/components/ui/icons'
-import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon'
+import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
+import { resolveCredentialBrand } from '@/lib/brands'
 import styles from '../CredentialSections.module.scss'
 import { credentialSIWCState, formatCredentialTimestamp } from '../credentialViewModels'
-import { credentialBrandOverride } from '../credentialBrand'
 import { CredentialSIWCStatus } from '../CredentialSIWCStatus'
 import { CredentialSubscriptionTimer } from '../CredentialSubscriptionTimer'
 import cardStyles from './CredentialCards.module.scss'
@@ -30,20 +30,20 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
         const { isClaude, resetCredits, canResetQuota } = credentialResetCapabilities(row)
         const rowKey = row.identity.id || row.identity.identity
         const siwcState = credentialSIWCState(row.identity)
-        const brandType = credentialBrandOverride(row.identity.type)?.iconType ?? row.identity.type
+        const brand = resolveCredentialBrand(row.identity.type)
         const openDetails = onOpenDetails ? () => onOpenDetails(row) : undefined
         const subscriptionBilling = row.identity.subscription_billing
         return (
           <CredentialCardShell
             key={rowKey}
             identityId={rowKey}
-            icon={<ProviderBrandIcon providerType={brandType} size={30} />}
+            icon={<ProviderBrandIcon brand={brand} size={30} />}
             status={(
               // 认证文件沿用品牌类型的现有支持范围，不套用 AI Provider 的能力白名单。
-              providerBrandIconKey(brandType) && (
+              brand && (
                 <CredentialStatusToggle
                   variant="switch"
-                  providerType={brandType}
+                  brand={brand}
                   displayName={row.displayName}
                   disabled={row.identity.disabled}
                   pending={statusPendingIdentityIds?.has(row.identity.id || row.identity.identity) ?? false}

@@ -7,7 +7,7 @@ import { FilterPillBar } from '@/components/ui/FilterPillBar'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { IconCopy, IconFilterAll, IconSearch } from '@/components/ui/icons'
 import { copyTextToClipboard } from '@/utils/clipboard'
-import { loadModelProviderFilter, modelProviderFromFilter, persistModelProviderFilter, type ModelProvider } from './modelCatalogUtils'
+import { loadModelProviderFilter, modelProviderFromFilter, modelProviderLabel, persistModelProviderFilter, type ModelProvider } from './modelCatalogUtils'
 import type { ModelCatalogData } from './useModelCatalogData'
 import styles from './ModelCatalog.module.scss'
 
@@ -30,22 +30,23 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
   }, [copyNotice])
 
   const providers = useMemo(() => {
-    const groups = new Map<string, ModelProvider & { count: number }>()
+    const groups = new Map<string, ModelProvider & { label: string; count: number }>()
     for (const model of models) {
-      if (!model.provider.icon) continue
+      if (!model.provider.brand) continue
       const existing = groups.get(model.provider.key)
-      groups.set(model.provider.key, { ...model.provider, count: (existing?.count ?? 0) + 1 })
+      groups.set(model.provider.key, { ...model.provider, label: modelProviderLabel(model.provider, t), count: (existing?.count ?? 0) + 1 })
     }
     // 有图标的筛选暂时没有结果也保留选择；无图标的模型只计入 All。
     const selected = modelProviderFromFilter(provider)
-    if (selected && !groups.has(selected.key)) groups.set(selected.key, { ...selected, count: 0 })
+    if (selected && !groups.has(selected.key)) groups.set(selected.key, { ...selected, label: modelProviderLabel(selected, t), count: 0 })
     return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label))
-  }, [models, provider])
+  }, [models, provider, t])
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
+    // 品牌标识也参与搜索，按原 owner 写法（如 doubaowork）仍能找到改用品牌名展示的模型。
     return models.filter((model) => (provider === 'all' || model.provider.key === provider) &&
-      (!query || `${model.id} ${model.provider.icon ? model.provider.label : ''}`.toLowerCase().includes(query)))
-  }, [models, provider, search])
+      (!query || `${model.id} ${model.provider.brand ? `${modelProviderLabel(model.provider, t)} ${model.provider.brand.id}` : ''}`.toLowerCase().includes(query)))
+  }, [models, provider, search, t])
   const resetScroll = () => { if (listViewport.current) listViewport.current.scrollTop = 0 }
   const selectProvider = (value: string) => { setProvider(value); persistModelProviderFilter(value); resetScroll() }
   const copy = async (id: string) => {
@@ -61,8 +62,8 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
         count: loaded ? item.count : '—',
         icon: item.key === 'all'
           ? <IconFilterAll size={30} />
-          : 'icon' in item && item.icon
-            ? <ProviderBrandIcon providerType={item.icon} size="100%" />
+          : 'brand' in item && item.brand
+            ? <ProviderBrandIcon brand={item.brand} size="100%" />
             : undefined,
       })),
     [loaded, models.length, providers, t],
@@ -93,9 +94,9 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
       </div> : filtered.length ? <div className={styles.grid}>
         {filtered.map((model) => <article key={model.id} className={styles.model}>
           <div className={styles.modelTop}>
-            {model.provider.icon ? <ProviderBrandIcon providerType={model.provider.icon} size={28} />
-              : <span className={styles.unknownIcon} aria-hidden="true">{model.provider.label.slice(0, 1).toUpperCase() || '?'}</span>}
-            <span className={styles.owner}>{model.provider.label}</span>
+            {model.provider.brand ? <ProviderBrandIcon brand={model.provider.brand} size={28} />
+              : <span className={styles.unknownIcon} aria-hidden="true">{model.provider.owner?.slice(0, 1).toUpperCase() || '?'}</span>}
+            <span className={styles.owner}>{modelProviderLabel(model.provider, t)}</span>
             <button type="button" className={styles.copy} aria-label={t('usage_stats.models_copy', { model: model.id })}
               title={t('usage_stats.models_copy', { model: model.id })} onClick={() => void copy(model.id)}><IconCopy size={16} /></button>
           </div>

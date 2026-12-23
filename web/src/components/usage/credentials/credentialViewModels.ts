@@ -1,7 +1,6 @@
 import type { ClaudeResetGrantStatus, UsageCredentialHealth, UsageIdentity, UsageQuotaCheckResponse, UsageQuotaRow, UsageSubscriptionBillingInput } from '@/lib/types'
 import { calculateCacheReadRate, formatCompactTokenValue } from '@/utils/usage'
 import { resolveCredentialSubscriptionBadge, type SubscriptionBadgeModel } from './credentialSubscription'
-import { credentialBrandOverride } from './credentialBrand'
 
 export const CREDENTIALS_PAGE_SIZE = 10
 export const CREDENTIAL_PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const
@@ -193,15 +192,13 @@ export function buildCredentialRows(
     const state = enabled ? quotaStates.get(identity.identity) : undefined
     const displayQuotas = quota.filter((item) => item.scope !== 'balance').map(toDisplayQuota).filter(isDisplayableQuota)
     const subscriptionBadge = resolveCredentialSubscriptionBadge(quotaResponse?.subscription ?? identity.subscription)
-    const brand = credentialBrandOverride(identity.type)
-    const providerLabel = credentialProviderLabel(identity)
 
     return {
       identity,
       displayName: credentialDisplayName(identity),
       maskedIdentity: identity.identity,
-      providerLabel: brand && providerLabel.toLowerCase() === identity.type.trim().toLowerCase() ? brand.name : providerLabel,
-      typeLabel: brand?.name ?? credentialTypeLabel(identity),
+      providerLabel: credentialProviderLabel(identity),
+      typeLabel: credentialTypeLabel(identity),
       authTypeLabel: credentialAuthTypeLabel(identity),
       priorityLabel: credentialPriorityLabel(identity.priority),
       subscriptionBadge,

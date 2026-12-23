@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import { MenuScrollArea } from '@/components/ui/MenuScrollArea';
-import { modelProvider } from '@/components/usage/models/modelCatalogUtils';
+import { resolveModelBrand, resolveSourceBrand } from '@/lib/brands';
 import { useAnchorPosition } from '@/hooks/useAnchorPosition';
 import type { UsageSessionModel, UsageSessionSource } from '@/lib/types';
 import { formatCompactTokenValue } from '@/utils/usage';
@@ -72,16 +72,15 @@ export function SessionComposition(props: Props) {
     if ('source' in item) {
       return (
         <>
-          <ProviderBrandIcon providerType={item.source_type} size={22} className={styles.brandIcon} />
+          <ProviderBrandIcon brand={resolveSourceBrand(item.source_type)} size={22} className={styles.brandIcon} />
           <span className={`${inPopover ? styles.popoverName : styles.name} ${styles.sourcePrimary}`}>{item.source || '-'}</span>
         </>
       );
     }
     const display = getUsageModelDisplay(item.model, '', item.model_alias);
-    const icon = modelProvider(item.model).icon;
     return (
       <>
-        {icon ? <ProviderBrandIcon providerType={icon} size={20} className={styles.brandIcon} /> : null}
+        <ProviderBrandIcon brand={resolveModelBrand(item.model)} size={20} className={styles.brandIcon} />
         <span className={styles.modelName}>
           <span className={`${inPopover ? styles.popoverName : styles.name} ${styles.modelPrimary}`}>{display.model}</span>
           {display.modelAlias && <small className={styles.modelAlias}>{display.modelAlias}</small>}

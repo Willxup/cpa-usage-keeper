@@ -1,11 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconRefreshCw } from '@/components/ui/icons'
-import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon'
+import { resolveCredentialBrand } from '@/lib/brands'
 import styles from '../CredentialSections.module.scss'
 import listStyles from './CredentialList.module.scss'
 import { credentialSIWCState, formatCredentialTimestamp } from '../credentialViewModels'
-import { credentialBrandOverride } from '../credentialBrand'
 import { CredentialSIWCStatus } from '../CredentialSIWCStatus'
 import { CredentialSubscriptionTimer } from '../CredentialSubscriptionTimer'
 import type { CredentialViewProps } from '../credentialViewProps'
@@ -41,7 +40,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
         const { isClaude, resetCredits, canResetQuota } = credentialResetCapabilities(row)
         const rowKey = row.identity.id || row.identity.identity
         const siwcState = credentialSIWCState(row.identity)
-        const brandType = credentialBrandOverride(row.identity.type)?.iconType ?? row.identity.type
+        const brand = resolveCredentialBrand(row.identity.type)
         const subscriptionBilling = row.identity.subscription_billing
         return (
           <CredentialRowShell
@@ -49,17 +48,15 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
             icon={(
               // 凭证 type 直接来自 CPA，可能是不认识的类型；没有品牌图标的类型不给开关，
               // 否则左侧图标槽位会变成一个看不见却可点、可 Tab 的按钮。
-              providerBrandIconKey(brandType) ? (
+              brand && (
                 <CredentialStatusToggle
-                  providerType={brandType}
+                  brand={brand}
                   displayName={row.displayName}
                   disabled={row.identity.disabled}
                   pending={statusPendingIdentityIds?.has(row.identity.id || row.identity.identity) ?? false}
                   readOnly={row.identity.is_deleted}
                   onToggle={(disabled) => onToggleStatus?.(row.identity.id || row.identity.identity, row.identity.identity, disabled)}
                 />
-              ) : (
-                <ProviderBrandIcon providerType={brandType} size={30} ariaLabel={row.typeLabel} />
               )
             )}
             title={onEdit ? (

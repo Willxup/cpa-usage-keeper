@@ -5,7 +5,7 @@ import { IconChevronLeft, IconChevronRight, IconSearch, IconX } from '@/componen
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PillSwitcher } from '@/components/ui/PillSwitcher';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
-import { modelProvider } from '../models/modelCatalogUtils';
+import { resolveRankingModelBrand } from '@/lib/brands';
 import { additive, dateRange, formatInsight, sortedModels, valueOf, type Granularity, type Insights, type Metric, type Series, type Totals } from './insights';
 import { InsightTrend, seriesColor, Sparkline } from './InsightTrend';
 import { startModelFlight } from './modelFlight';
@@ -106,10 +106,8 @@ function movePage(section: HTMLElement, restoreY?: number) {
 }
 
 function ModelName({ name }: { name: string }) {
-  // Ranking 目录将 gpt-chat-latest 归一为 chat-latest，不把通用的 chat 别名推广到本地模型目录。
-  const { icon } = modelProvider(name, name === 'chat-latest' ? 'openai' : undefined);
   return <span className={styles.modelName} title={name}>
-    {icon && <ProviderBrandIcon providerType={icon} size={16} />}<b>{name}</b>
+    <ProviderBrandIcon brand={resolveRankingModelBrand(name)} size={16} /><b>{name}</b>
   </span>;
 }
 

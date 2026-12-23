@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
+import { resolveSourceBrand } from '@/lib/brands'
 import styles from '../CredentialSections.module.scss'
 import { formatCredentialTimestamp } from '../credentialViewModels'
 import type { AiProviderViewProps } from '../credentialViewProps'
@@ -19,11 +20,11 @@ export function AiProviderCardsView({ rows, onEdit, onOpenDetails, statusPending
         return <CredentialCardShell
           key={row.identity.id || row.identity.identity}
           identityId={row.identity.id || row.identity.identity}
-          icon={<ProviderBrandIcon providerType={row.identity.type} size={30} />}
+          icon={<ProviderBrandIcon brand={resolveSourceBrand(row.identity.type)} size={30} />}
           status={isCredentialStatusToggleSupported(row.identity.type) ? (
             <CredentialStatusToggle
               variant="switch"
-              providerType={row.identity.type}
+              brand={resolveSourceBrand(row.identity.type)}
               displayName={row.displayName}
               disabled={row.identity.disabled}
               pending={statusPendingIdentityIds?.has(row.identity.id || row.identity.identity) ?? false}
@@ -32,7 +33,7 @@ export function AiProviderCardsView({ rows, onEdit, onOpenDetails, statusPending
             />
           ) : (
             // OpenAI 兼容类型的静态说明与展示性品牌图标分开，不提供可执行开关。
-            <CredentialStatusUnsupportedIcon variant="info" displayName={row.displayName} providerType={row.identity.type} />
+            <CredentialStatusUnsupportedIcon variant="info" displayName={row.displayName} brand={resolveSourceBrand(row.identity.type)} />
           )}
           title={(
             <CredentialAliasEditor

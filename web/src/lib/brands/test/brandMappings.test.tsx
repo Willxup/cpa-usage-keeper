@@ -6,17 +6,15 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import i18n from '@/i18n'
-import type { UsageIdentity } from '@/lib/types'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { usePortalTooltip } from '@/components/ui/PortalTooltip'
 import { SessionClientIcon } from '@/components/usage/SessionClientIcon'
 import { CredentialProviderFilterBar } from '@/components/usage/credentials/CredentialProviderFilterBar'
-import { credentialBrandOverride } from '@/components/usage/credentials/credentialBrand'
 import { normalizeCredentialProviderFilterKey, type CredentialProviderFilterScope } from '@/components/usage/credentials/credentialProviderFilters'
-import { buildAiProviderCredentialRows, buildCredentialRows } from '@/components/usage/credentials/credentialViewModels'
 import { ModelCatalog } from '@/components/usage/models/ModelCatalog'
-import { loadModelProviderFilter, MODEL_CATALOG_PREFERENCES_KEY, modelProvider, normalizeCatalog } from '@/components/usage/models/modelCatalogUtils'
+import { loadModelProviderFilter, MODEL_CATALOG_PREFERENCES_KEY, normalizeCatalog } from '@/components/usage/models/modelCatalogUtils'
 import { RankingClientBadges, resolveRankingClients } from '@/components/usage/ranking/RankingClientBadges'
+import { brandLabel, resolveCredentialBrand, resolveModelBrand, resolveRankingModelBrand, resolveSourceBrand, type Brand } from '@/lib/brands'
 
 const LANGUAGES = ['en', 'zh', 'zh-TW'] as const
 
@@ -35,20 +33,18 @@ function logoOf(element: ReactElement): string {
   return assetName(src?.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#x27;', "'"))
 }
 
-function identity(type: string, authType: 1 | 2): UsageIdentity {
-  return { id: type, identity: `${type}-identity`, name: type, type, provider: type, auth_type: authType } as UsageIdentity
-}
+const brandName = (brand: Brand | undefined) => brand ? brandLabel(brand, i18n.t) : '-'
 
 // 请求事件来源、会话来源、AI 供应商与订阅额度账号直接按原始 type 取 Logo。
-const sourceLogo = (type: string) => logoOf(<ProviderBrandIcon providerType={type} size={20} />)
+const sourceLogo = (type: string) => logoOf(<ProviderBrandIcon brand={resolveSourceBrand(type)} size={20} />)
 // 认证文件按凭证语境取 Logo，名称是详情抽屉图标的无障碍名称。
-const credentialLogo = (type: string) => logoOf(<ProviderBrandIcon providerType={credentialBrandOverride(type)?.iconType ?? type} size={20} />)
-const credentialName = (type: string) => credentialLogo(type) === '-' ? '-' : buildCredentialRows([identity(type, 1)])[0].typeLabel
-const aiProviderName = (type: string) => sourceLogo(type) === '-' ? '-' : buildAiProviderCredentialRows([identity(type, 2)])[0].typeLabel
+const credentialLogo = (type: string) => logoOf(<ProviderBrandIcon brand={resolveCredentialBrand(type)} size={20} />)
+const credentialName = (type: string) => brandName(resolveCredentialBrand(type))
+const aiProviderName = (type: string) => brandName(resolveSourceBrand(type))
 // 请求事件与会话构成只按模型 ID 识别，不带 owner。
-const modelLogo = (model: string) => logoOf(<ProviderBrandIcon providerType={modelProvider(model).icon} size={20} />)
+const modelLogo = (model: string) => logoOf(<ProviderBrandIcon brand={resolveModelBrand(model)} size={20} />)
 // Ranking 目录把 gpt-chat-latest 归一为 chat-latest，只在这里归到 OpenAI。
-const rankingModelLogo = (model: string) => logoOf(<ProviderBrandIcon providerType={modelProvider(model, model === 'chat-latest' ? 'openai' : undefined).icon} size={20} />)
+const rankingModelLogo = (model: string) => logoOf(<ProviderBrandIcon brand={resolveRankingModelBrand(model)} size={20} />)
 
 function ClientIcon({ id }: { id: string }) {
   return <SessionClientIcon client={{ id, name: `${id} name` }} fallbackLabel="Unknown client" tooltipActions={usePortalTooltip()} />
@@ -145,10 +141,10 @@ describe('brand mapping baseline', () => {
     expect(table(SOURCE_TYPES.map((type) => [type, sourceLogo(type)]))).toMatchInlineSnapshot(`
       "
       "antigravity" → antigravity.svg
-      "cdpa" → cdpa.svg
+      "cdpa" → -
       "claude" → claude.svg
-      "cline" → cline.svg
-      "codebuddy" → codebuddy.svg
+      "cline" → -
+      "codebuddy" → -
       "codex" → codex.svg
       "cohere" → cohere.svg
       "deepseek" → deepseek.svg
@@ -171,10 +167,10 @@ describe('brand mapping baseline', () => {
       "opencode" → opencode.svg
       "opencode-zen-free" → opencode.svg
       "openai" → openai.svg
-      "pi" → pi.svg
+      "pi" → -
       "qoder" → qoder-color.svg
       "qwen" → qwen.svg
-      "roocode" → roocode.svg
+      "roocode" → -
       "stepfun" → stepfun.svg
       "trae" → trae-color.svg
       "vertex" → vertex.svg
@@ -213,22 +209,22 @@ describe('brand mapping baseline', () => {
     }
     expect(table(rows)).toMatchInlineSnapshot(`
       "
-      "antigravity" → antigravity.svg | antigravity | antigravity | antigravity
-      "claude" → claude.svg | claude | claude | claude
-      "codex" → codex.svg | codex | codex | codex
-      "devin" → devin.svg | devin | devin | devin
-      "doubaowork" → doubao-color.svg | Doubao Work | Doubao Work | Doubao Work
-      "gemini" → gemini.svg | gemini | gemini | gemini
-      "gemini-cli" → gemini.svg | gemini-cli | gemini-cli | gemini-cli
-      "kimi" → kimi.svg | kimi | kimi | kimi
-      "kimi.com" → kimi.svg | kimi.com | kimi.com | kimi.com
+      "antigravity" → antigravity.svg | Antigravity | Antigravity | Antigravity
+      "claude" → claude.svg | Claude | Claude | Claude
+      "codex" → codex.svg | Codex | Codex | Codex
+      "devin" → devin.svg | Devin | Devin | Devin
+      "doubaowork" → doubao-color.svg | Doubao Work | 豆包工作 | 豆包工作
+      "gemini" → gemini.svg | Gemini | Gemini | Gemini
+      "gemini-cli" → gemini.svg | Gemini | Gemini | Gemini
+      "kimi" → kimi.svg | Kimi | Kimi | Kimi
+      "kimi.com" → kimi.svg | Kimi | Kimi | Kimi
       "meta" → muse.svg | Muse | Muse | Muse
       "opencode-zen-free" → opencode.svg | OpenCode Zen Free | OpenCode Zen Free | OpenCode Zen Free
       "qoder" → qoder-color.svg | Qoder | Qoder | Qoder
       "trae" → trae-color.svg | Trae | Trae | Trae
-      "vertex" → vertex.svg | vertex | vertex | vertex
+      "vertex" → vertex.svg | Vertex AI | Vertex AI | Vertex AI
       "workbuddy" → workbuddy.svg | WorkBuddy | WorkBuddy | WorkBuddy
-      "xai" → grok.svg | xai | xai | xai
+      "xai" → grok.svg | xAI | xAI | xAI
       "zcode" → zai.svg | ZCode | ZCode | ZCode
       "iflow" → - | - | - | -
       "
@@ -243,16 +239,16 @@ describe('brand mapping baseline', () => {
     }
     expect(table(rows)).toMatchInlineSnapshot(`
       "
-      "claude" → claude.svg | claude | claude | claude
-      "codex" → codex.svg | codex | codex | codex
-      "gemini" → gemini.svg | gemini | gemini | gemini
-      "gemini-cli" → gemini.svg | gemini-cli | gemini-cli | gemini-cli
-      "gemini-interactions" → gemini.svg | gemini-interactions | gemini-interactions | gemini-interactions
-      "meta" → meta.svg | meta | meta | meta
-      "openai" → openai.svg | openai | openai | openai
-      "vertex" → vertex.svg | vertex | vertex | vertex
-      "xai" → grok.svg | xai | xai | xai
-      "deepseek" → deepseek.svg | deepseek | deepseek | deepseek
+      "claude" → claude.svg | Claude | Claude | Claude
+      "codex" → codex.svg | Codex | Codex | Codex
+      "gemini" → gemini.svg | Gemini | Gemini | Gemini
+      "gemini-cli" → gemini.svg | Gemini | Gemini | Gemini
+      "gemini-interactions" → gemini.svg | Gemini | Gemini | Gemini
+      "meta" → meta.svg | Meta | Meta | Meta
+      "openai" → openai.svg | OpenAI | OpenAI | OpenAI
+      "vertex" → vertex.svg | Vertex AI | Vertex AI | Vertex AI
+      "xai" → grok.svg | xAI | xAI | xAI
+      "deepseek" → deepseek.svg | DeepSeek | DeepSeek | DeepSeek
       "iflow" → - | - | - | -
       "
     `)
@@ -393,21 +389,21 @@ describe('brand mapping baseline', () => {
       "
       "by-anthropic" → provider:claude | Claude | claude.svg | Claude | claude.svg | Claude | claude.svg
       "by-antigravity" → provider:antigravity | Antigravity | antigravity.svg | Antigravity | antigravity.svg | Antigravity | antigravity.svg
-      "by-cdpa" → provider:cdpa | cdpa | cdpa.svg | cdpa | cdpa.svg | cdpa | cdpa.svg
+      "by-cdpa" → owner:cdpa | cdpa | - | cdpa | - | cdpa | -
       "by-claude" → provider:claude | Claude | claude.svg | Claude | claude.svg | Claude | claude.svg
-      "by-cline" → provider:cline | cline | cline.svg | cline | cline.svg | cline | cline.svg
-      "by-codebuddy" → provider:codebuddy | codebuddy | codebuddy.svg | codebuddy | codebuddy.svg | codebuddy | codebuddy.svg
+      "by-cline" → owner:cline | cline | - | cline | - | cline | -
+      "by-codebuddy" → owner:codebuddy | codebuddy | - | codebuddy | - | codebuddy | -
       "by-codex" → provider:codex | Codex | codex.svg | Codex | codex.svg | Codex | codex.svg
       "by-cohere" → provider:cohere | Cohere | cohere.svg | Cohere | cohere.svg | Cohere | cohere.svg
       "by-constructor" → owner:constructor | constructor | - | constructor | - | constructor | -
       "by-deepseek" → provider:deepseek | DeepSeek | deepseek.svg | DeepSeek | deepseek.svg | DeepSeek | deepseek.svg
       "by-devin" → provider:devin | Devin | devin.svg | Devin | devin.svg | Devin | devin.svg
       "by-doubao" → provider:doubao | Doubao | doubao-color.svg | Doubao | doubao-color.svg | Doubao | doubao-color.svg
-      "by-doubaowork" → provider:doubaowork | doubaowork | doubao-color.svg | doubaowork | doubao-color.svg | doubaowork | doubao-color.svg
+      "by-doubaowork" → provider:doubaowork | Doubao Work | doubao-color.svg | 豆包工作 | doubao-color.svg | 豆包工作 | doubao-color.svg
       "by-gemini" → provider:gemini | Gemini | gemini.svg | Gemini | gemini.svg | Gemini | gemini.svg
       "by-gemini-cli" → provider:gemini | Gemini | gemini.svg | Gemini | gemini.svg | Gemini | gemini.svg
       "by-gemini-interactions" → provider:gemini | Gemini | gemini.svg | Gemini | gemini.svg | Gemini | gemini.svg
-      "by-githubcopilot" → provider:githubcopilot | githubcopilot | githubcopilot.svg | githubcopilot | githubcopilot.svg | githubcopilot | githubcopilot.svg
+      "by-githubcopilot" → provider:githubcopilot | GitHub Copilot | githubcopilot.svg | GitHub Copilot | githubcopilot.svg | GitHub Copilot | githubcopilot.svg
       "by-glm" → provider:zai | Z.ai | zai.svg | Z.ai | zai.svg | Z.ai | zai.svg
       "by-google" → provider:gemini | Gemini | gemini.svg | Gemini | gemini.svg | Gemini | gemini.svg
       "by-google-ai" → provider:gemini | Gemini | gemini.svg | Gemini | gemini.svg | Gemini | gemini.svg
@@ -422,18 +418,18 @@ describe('brand mapping baseline', () => {
       "by-muse" → provider:muse | Muse | muse.svg | Muse | muse.svg | Muse | muse.svg
       "by-nobody" → unknown |  | - |  | - |  | -
       "by-openai" → provider:openai | OpenAI | openai.svg | OpenAI | openai.svg | OpenAI | openai.svg
-      "by-opencode" → provider:opencode | opencode | opencode.svg | opencode | opencode.svg | opencode | opencode.svg
-      "by-opencode-zen-free" → provider:opencode-zen-free | opencode-zen-free | opencode.svg | opencode-zen-free | opencode.svg | opencode-zen-free | opencode.svg
-      "by-pi" → provider:pi | pi | pi.svg | pi | pi.svg | pi | pi.svg
-      "by-qoder" → provider:qoder | qoder | qoder-color.svg | qoder | qoder-color.svg | qoder | qoder-color.svg
-      "by-QODER" → provider:qoder | QODER | qoder-color.svg | QODER | qoder-color.svg | QODER | qoder-color.svg
+      "by-opencode" → provider:opencode | OpenCode | opencode.svg | OpenCode | opencode.svg | OpenCode | opencode.svg
+      "by-opencode-zen-free" → provider:opencode-zen-free | OpenCode Zen Free | opencode.svg | OpenCode Zen Free | opencode.svg | OpenCode Zen Free | opencode.svg
+      "by-pi" → owner:pi | pi | - | pi | - | pi | -
+      "by-qoder" → provider:qoder | Qoder | qoder-color.svg | Qoder | qoder-color.svg | Qoder | qoder-color.svg
+      "by-QODER" → provider:qoder | Qoder | qoder-color.svg | Qoder | qoder-color.svg | Qoder | qoder-color.svg
       "by-qwen" → provider:qwen | Qwen | qwen.svg | Qwen | qwen.svg | Qwen | qwen.svg
-      "by-roocode" → provider:roocode | roocode | roocode.svg | roocode | roocode.svg | roocode | roocode.svg
+      "by-roocode" → owner:roocode | roocode | - | roocode | - | roocode | -
       "by-stepfun" → provider:stepfun | StepFun | stepfun.svg | StepFun | stepfun.svg | StepFun | stepfun.svg
       "by-t3-code" → owner:t3-code | t3-code | - | t3-code | - | t3-code | -
-      "by-trae" → provider:trae | trae | trae-color.svg | trae | trae-color.svg | trae | trae-color.svg
-      "by-vertex" → provider:vertex | Vertex | vertex.svg | Vertex | vertex.svg | Vertex | vertex.svg
-      "by-workbuddy" → provider:workbuddy | workbuddy | workbuddy.svg | workbuddy | workbuddy.svg | workbuddy | workbuddy.svg
+      "by-trae" → provider:trae | Trae | trae-color.svg | Trae | trae-color.svg | Trae | trae-color.svg
+      "by-vertex" → provider:vertex | Vertex AI | vertex.svg | Vertex AI | vertex.svg | Vertex AI | vertex.svg
+      "by-workbuddy" → provider:workbuddy | WorkBuddy | workbuddy.svg | WorkBuddy | workbuddy.svg | WorkBuddy | workbuddy.svg
       "by-x-ai" → provider:xai | xAI | grok.svg | xAI | grok.svg | xAI | grok.svg
       "by-x.ai" → provider:xai | xAI | grok.svg | xAI | grok.svg | xAI | grok.svg
       "by-xai" → provider:xai | xAI | grok.svg | xAI | grok.svg | xAI | grok.svg
@@ -486,18 +482,15 @@ describe('brand mapping baseline', () => {
       "
       "pill en" → All | 89 | -
       "pill en" → Antigravity | 1 | antigravity.svg
-      "pill en" → cdpa | 1 | cdpa.svg
       "pill en" → Claude | 5 | claude.svg
-      "pill en" → cline | 1 | cline.svg
-      "pill en" → codebuddy | 1 | codebuddy.svg
       "pill en" → Codex | 1 | codex.svg
       "pill en" → Cohere | 2 | cohere.svg
       "pill en" → DeepSeek | 2 | deepseek.svg
       "pill en" → Devin | 1 | devin.svg
       "pill en" → Doubao | 2 | doubao-color.svg
-      "pill en" → doubaowork | 1 | doubao-color.svg
+      "pill en" → Doubao Work | 1 | doubao-color.svg
       "pill en" → Gemini | 6 | gemini.svg
-      "pill en" → githubcopilot | 1 | githubcopilot.svg
+      "pill en" → GitHub Copilot | 1 | githubcopilot.svg
       "pill en" → Hunyuan | 3 | hunyuan.svg
       "pill en" → Kimi | 4 | kimi.svg
       "pill en" → Meta | 4 | meta.svg
@@ -505,33 +498,27 @@ describe('brand mapping baseline', () => {
       "pill en" → Mistral | 4 | mistral.svg
       "pill en" → Muse | 2 | muse.svg
       "pill en" → OpenAI | 8 | openai.svg
-      "pill en" → opencode | 1 | opencode.svg
-      "pill en" → opencode-zen-free | 1 | opencode.svg
-      "pill en" → pi | 1 | pi.svg
-      "pill en" → QODER | 2 | qoder-color.svg
+      "pill en" → OpenCode | 1 | opencode.svg
+      "pill en" → OpenCode Zen Free | 1 | opencode.svg
+      "pill en" → Qoder | 2 | qoder-color.svg
       "pill en" → Qwen | 2 | qwen.svg
-      "pill en" → roocode | 1 | roocode.svg
       "pill en" → StepFun | 2 | stepfun.svg
-      "pill en" → trae | 1 | trae-color.svg
-      "pill en" → Vertex | 1 | vertex.svg
-      "pill en" → workbuddy | 1 | workbuddy.svg
+      "pill en" → Trae | 1 | trae-color.svg
+      "pill en" → Vertex AI | 1 | vertex.svg
+      "pill en" → WorkBuddy | 1 | workbuddy.svg
       "pill en" → xAI | 4 | grok.svg
       "pill en" → Xiaomi MiMo | 3 | xiaomimimo.svg
       "pill en" → Z.ai | 7 | zai.svg
       "pill zh" → 全部 | 89 | -
       "pill zh" → Antigravity | 1 | antigravity.svg
-      "pill zh" → cdpa | 1 | cdpa.svg
       "pill zh" → Claude | 5 | claude.svg
-      "pill zh" → cline | 1 | cline.svg
-      "pill zh" → codebuddy | 1 | codebuddy.svg
       "pill zh" → Codex | 1 | codex.svg
       "pill zh" → Cohere | 2 | cohere.svg
       "pill zh" → DeepSeek | 2 | deepseek.svg
       "pill zh" → Devin | 1 | devin.svg
       "pill zh" → Doubao | 2 | doubao-color.svg
-      "pill zh" → doubaowork | 1 | doubao-color.svg
       "pill zh" → Gemini | 6 | gemini.svg
-      "pill zh" → githubcopilot | 1 | githubcopilot.svg
+      "pill zh" → GitHub Copilot | 1 | githubcopilot.svg
       "pill zh" → Hunyuan | 3 | hunyuan.svg
       "pill zh" → Kimi | 4 | kimi.svg
       "pill zh" → Meta | 4 | meta.svg
@@ -539,33 +526,28 @@ describe('brand mapping baseline', () => {
       "pill zh" → Mistral | 4 | mistral.svg
       "pill zh" → Muse | 2 | muse.svg
       "pill zh" → OpenAI | 8 | openai.svg
-      "pill zh" → opencode | 1 | opencode.svg
-      "pill zh" → opencode-zen-free | 1 | opencode.svg
-      "pill zh" → pi | 1 | pi.svg
-      "pill zh" → QODER | 2 | qoder-color.svg
+      "pill zh" → OpenCode | 1 | opencode.svg
+      "pill zh" → OpenCode Zen Free | 1 | opencode.svg
+      "pill zh" → Qoder | 2 | qoder-color.svg
       "pill zh" → Qwen | 2 | qwen.svg
-      "pill zh" → roocode | 1 | roocode.svg
       "pill zh" → StepFun | 2 | stepfun.svg
-      "pill zh" → trae | 1 | trae-color.svg
-      "pill zh" → Vertex | 1 | vertex.svg
-      "pill zh" → workbuddy | 1 | workbuddy.svg
+      "pill zh" → Trae | 1 | trae-color.svg
+      "pill zh" → Vertex AI | 1 | vertex.svg
+      "pill zh" → WorkBuddy | 1 | workbuddy.svg
       "pill zh" → xAI | 4 | grok.svg
       "pill zh" → Xiaomi MiMo | 3 | xiaomimimo.svg
       "pill zh" → Z.ai | 7 | zai.svg
+      "pill zh" → 豆包工作 | 1 | doubao-color.svg
       "pill zh-TW" → 全部 | 89 | -
       "pill zh-TW" → Antigravity | 1 | antigravity.svg
-      "pill zh-TW" → cdpa | 1 | cdpa.svg
       "pill zh-TW" → Claude | 5 | claude.svg
-      "pill zh-TW" → cline | 1 | cline.svg
-      "pill zh-TW" → codebuddy | 1 | codebuddy.svg
       "pill zh-TW" → Codex | 1 | codex.svg
       "pill zh-TW" → Cohere | 2 | cohere.svg
       "pill zh-TW" → DeepSeek | 2 | deepseek.svg
       "pill zh-TW" → Devin | 1 | devin.svg
       "pill zh-TW" → Doubao | 2 | doubao-color.svg
-      "pill zh-TW" → doubaowork | 1 | doubao-color.svg
       "pill zh-TW" → Gemini | 6 | gemini.svg
-      "pill zh-TW" → githubcopilot | 1 | githubcopilot.svg
+      "pill zh-TW" → GitHub Copilot | 1 | githubcopilot.svg
       "pill zh-TW" → Hunyuan | 3 | hunyuan.svg
       "pill zh-TW" → Kimi | 4 | kimi.svg
       "pill zh-TW" → Meta | 4 | meta.svg
@@ -573,19 +555,18 @@ describe('brand mapping baseline', () => {
       "pill zh-TW" → Mistral | 4 | mistral.svg
       "pill zh-TW" → Muse | 2 | muse.svg
       "pill zh-TW" → OpenAI | 8 | openai.svg
-      "pill zh-TW" → opencode | 1 | opencode.svg
-      "pill zh-TW" → opencode-zen-free | 1 | opencode.svg
-      "pill zh-TW" → pi | 1 | pi.svg
-      "pill zh-TW" → QODER | 2 | qoder-color.svg
+      "pill zh-TW" → OpenCode | 1 | opencode.svg
+      "pill zh-TW" → OpenCode Zen Free | 1 | opencode.svg
+      "pill zh-TW" → Qoder | 2 | qoder-color.svg
       "pill zh-TW" → Qwen | 2 | qwen.svg
-      "pill zh-TW" → roocode | 1 | roocode.svg
       "pill zh-TW" → StepFun | 2 | stepfun.svg
-      "pill zh-TW" → trae | 1 | trae-color.svg
-      "pill zh-TW" → Vertex | 1 | vertex.svg
-      "pill zh-TW" → workbuddy | 1 | workbuddy.svg
+      "pill zh-TW" → Trae | 1 | trae-color.svg
+      "pill zh-TW" → Vertex AI | 1 | vertex.svg
+      "pill zh-TW" → WorkBuddy | 1 | workbuddy.svg
       "pill zh-TW" → xAI | 4 | grok.svg
       "pill zh-TW" → Xiaomi MiMo | 3 | xiaomimimo.svg
       "pill zh-TW" → Z.ai | 7 | zai.svg
+      "pill zh-TW" → 豆包工作 | 1 | doubao-color.svg
       "
     `)
   })
@@ -608,8 +589,8 @@ describe('brand mapping baseline', () => {
       "provider:opencode-zen-free" → provider:opencode-zen-free
       "provider:vertex" → provider:vertex
       "provider:qoder" → provider:qoder
-      "owner:cline" → provider:cline
-      "provider:cdpa" → provider:cdpa
+      "owner:cline" → all
+      "provider:cdpa" → all
       "owner:custom" → all
       "all" → all
       "

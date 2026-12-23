@@ -308,7 +308,8 @@ describe('CredentialDetailDrawer', () => {
 
     const [metaProvider] = buildAiProviderCredentialRows([{ ...metaIdentity, auth_type: 2 }])
     await renderDrawer({ selection: { kind: 'ai-provider', row: metaProvider } })
-    expect(document.body.querySelector('[data-provider-brand-icon="meta"]')?.getAttribute('aria-label')).toBe('meta')
+    // 图标的无障碍名称用品牌名，副标题仍是原始字段。
+    expect(document.body.querySelector('[data-provider-brand-icon="meta"]')?.getAttribute('aria-label')).toBe('Meta')
     expect(document.body.querySelector('[data-provider-brand-icon="muse"]')).toBeNull()
     expect(document.body.querySelector('[data-credential-detail-subtitle]')?.textContent).toContain('Meta · meta')
     expect(document.body.textContent).toContain('My Meta account')

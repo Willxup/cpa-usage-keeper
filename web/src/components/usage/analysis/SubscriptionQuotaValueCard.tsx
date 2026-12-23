@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from 'react-i18next'
 import { ChartSurface, PortalTooltip, QuestionMarkHelp, usePortalTooltip, type PortalTooltipContent } from '@/components/ui'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
+import { resolveSourceBrand } from '@/lib/brands'
 import type {
   SubscriptionQuotaAnalysisResponse,
   SubscriptionQuotaCycleItem,
@@ -765,7 +766,7 @@ export function SubscriptionQuotaValueCard({
                         <th scope="row" className={styles.accountStickyCell}>
                           <div className={styles.accountCellInner}>
                             <span className={styles.providerIconFrame} aria-hidden="true">
-                              <ProviderBrandIcon providerType={account.provider} size={18} />
+                              <ProviderBrandIcon brand={resolveSourceBrand(account.provider)} size={18} />
                             </span>
                             <span className={styles.accountName} title={account.display_name}>
                               {account.display_name}
