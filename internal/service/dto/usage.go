@@ -75,6 +75,9 @@ type UsageEventRecord struct {
 	Endpoint             string
 	AuthType             string
 	RequestID            string
+	ExecutionID          string
+	SessionID            string
+	ParentSessionID      *string
 	Provider             string
 	Source               string
 	AuthIndex            string
@@ -92,6 +95,9 @@ type UsageEventRecord struct {
 	CostUSD              float64
 	CostAvailable        bool
 	PricingStyle         string
+
+	CacheCreationShortTokens *int64
+	CacheCreationLongTokens  *int64
 }
 
 // UsageOverviewSummary 是 overview summary 的服务层结果。
@@ -145,12 +151,14 @@ type RealtimeLatencyScatterPoint struct {
 
 // RealtimeUsageTopItem 是 Overview 当前使用 Top5+Other 列表项。
 type RealtimeUsageTopItem struct {
-	Key      string
-	Label    string
-	Tokens   int64
-	Requests int64
-	CostUSD  *float64
-	Share    float64
+	Key             string
+	Label           string
+	Tokens          int64
+	InputTokens     int64
+	CacheReadTokens int64
+	Requests        int64
+	CostUSD         *float64
+	Share           float64
 }
 
 // RealtimeCurrentUsage 是 Overview 当前使用按维度聚合的 Top5+Other 列表。

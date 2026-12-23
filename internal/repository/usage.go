@@ -19,6 +19,9 @@ import (
 // usageEventProjectionColumns 限制 usage_events 查询列，避免 Overview 和列表页把 RawJSON 等大字段读入内存。
 const usageEventProjectionColumns = "id, api_group_key, provider, auth_type, request_id, client_ip, x_forwarded_for, user_agent, model, model_alias, response_model, reasoning_effort, service_tier, effective_service_tier, response_service_tier, executor_type, endpoint, timestamp, source, auth_index, failed, status_code, stream, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
 
+// usageEventExportProjectionColumns 仅在导出流补齐追踪字段和缓存写入分桶，列表与实时查询保持窄列投影。
+const usageEventExportProjectionColumns = usageEventProjectionColumns + ", execution_id, session_id, parent_session_id, cache_creation_short_tokens, cache_creation_long_tokens"
+
 // usageOverviewBoundaryEventProjectionColumns 只包含非 Custom Overview 边界卡片计算需要的字段。
 const usageOverviewBoundaryEventProjectionColumns = "id, api_group_key, model, model_alias, timestamp, failed, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available"
 
@@ -32,6 +35,9 @@ type usageEventProjection struct {
 	Provider             string
 	AuthType             string
 	RequestID            string
+	ExecutionID          *string `gorm:"column:execution_id"`
+	SessionID            string  `gorm:"column:session_id"`
+	ParentSessionID      *string `gorm:"column:parent_session_id"`
 	ClientIP             *string
 	XForwardedFor        *string
 	UserAgent            *string
@@ -62,6 +68,9 @@ type usageEventProjection struct {
 	// 保留 SQL NULL，读取时拒绝未完成费用，不能把它当作零价。
 	CostUSD       *float64
 	CostAvailable *bool
+
+	CacheCreationShortTokens *int64
+	CacheCreationLongTokens  *int64
 }
 
 // ListUsageEventsWithFilter 保留请求时间、身份、结果及 cursor 筛选，按页返回已存费用和可用性。
@@ -143,7 +152,7 @@ func StreamUsageEventsWithFilter(db *gorm.DB, filter dto.UsageQueryFilter, emit 
 		return fmt.Errorf("database is nil")
 	}
 	query := applyUsageEventListQuery(db.Model(&entities.UsageEvent{}), filter)
-	query = query.Select(usageEventProjectionColumns).Order("timestamp DESC, id DESC")
+	query = query.Select(usageEventExportProjectionColumns).Order("timestamp DESC, id DESC")
 	return streamUsageEventRecordsForQuery(db, query, emit, pricingSnapshot)
 }
 
@@ -270,20 +279,31 @@ func usageEventProjectionToRecord(event usageEventProjection) dto.UsageEventReco
 		Endpoint:             strings.TrimSpace(event.Endpoint),
 		AuthType:             strings.TrimSpace(event.AuthType),
 		RequestID:            strings.TrimSpace(event.RequestID),
-		Provider:             strings.TrimSpace(event.Provider),
-		Source:               strings.TrimSpace(event.Source),
-		AuthIndex:            strings.TrimSpace(event.AuthIndex),
-		Failed:               event.Failed,
-		StatusCode:           event.StatusCode,
-		Stream:               event.Stream,
-		LatencyMS:            event.LatencyMS,
-		TTFTMS:               event.TTFTMS,
-		InputTokens:          event.InputTokens,
-		OutputTokens:         event.OutputTokens,
-		ReasoningTokens:      event.ReasoningTokens,
-		CacheReadTokens:      event.CacheReadTokens,
-		CacheCreationTokens:  event.CacheCreationTokens,
-		TotalTokens:          event.TotalTokens,
+		ExecutionID: func() string {
+			if event.ExecutionID == nil {
+				return ""
+			}
+			return strings.TrimSpace(*event.ExecutionID)
+		}(),
+		SessionID:           strings.TrimSpace(event.SessionID),
+		ParentSessionID:     trimOptionalString(event.ParentSessionID),
+		Provider:            strings.TrimSpace(event.Provider),
+		Source:              strings.TrimSpace(event.Source),
+		AuthIndex:           strings.TrimSpace(event.AuthIndex),
+		Failed:              event.Failed,
+		StatusCode:          event.StatusCode,
+		Stream:              event.Stream,
+		LatencyMS:           event.LatencyMS,
+		TTFTMS:              event.TTFTMS,
+		InputTokens:         event.InputTokens,
+		OutputTokens:        event.OutputTokens,
+		ReasoningTokens:     event.ReasoningTokens,
+		CacheReadTokens:     event.CacheReadTokens,
+		CacheCreationTokens: event.CacheCreationTokens,
+		TotalTokens:         event.TotalTokens,
+
+		CacheCreationShortTokens: event.CacheCreationShortTokens,
+		CacheCreationLongTokens:  event.CacheCreationLongTokens,
 	}
 }
 
@@ -1352,12 +1372,14 @@ type usageOverviewRealtimeLatencyPair struct {
 }
 
 type usageOverviewRealtimeTopAccumulator struct {
-	key           string
-	label         string
-	tokens        int64
-	requests      int64
-	costUSD       float64
-	costAvailable bool
+	key             string
+	label           string
+	tokens          int64
+	inputTokens     int64
+	cacheReadTokens int64
+	requests        int64
+	costUSD         float64
+	costAvailable   bool
 }
 
 type usageOverviewRealtimeEvent struct {
@@ -1655,17 +1677,19 @@ func applyUsageOverviewRealtimeRequestToTotals(totals map[string]*usageOverviewR
 func applyUsageOverviewRealtimeTokenUsage(realtimeEvent usageOverviewRealtimeEvent, cost float64, costAvailable bool, modelUsage, apiKeyUsage, credentialUsage, aiProviderUsage map[string]*usageOverviewRealtimeTopAccumulator, identityLookup analysisIdentityLookup) {
 	event := realtimeEvent.event
 	// token share 的模型维度只统计成功且有 token 的请求。
-	applyUsageOverviewRealtimeTokenUsageToTotals(modelUsage, normalizeUsageOverviewDimension(event.Model), normalizeUsageOverviewDimension(event.Model), event.TotalTokens, cost, costAvailable)
+	applyUsageOverviewRealtimeTokenUsageToTotals(modelUsage, normalizeUsageOverviewDimension(event.Model), normalizeUsageOverviewDimension(event.Model), &event, cost, costAvailable)
 	// token share 的 API Key 维度同样按 api_group_key 聚合。
-	applyUsageOverviewRealtimeTokenUsageToTotals(apiKeyUsage, normalizeUsageOverviewDimension(event.APIGroupKey), normalizeUsageOverviewDimension(event.APIGroupKey), event.TotalTokens, cost, costAvailable)
+	applyUsageOverviewRealtimeTokenUsageToTotals(apiKeyUsage, normalizeUsageOverviewDimension(event.APIGroupKey), normalizeUsageOverviewDimension(event.APIGroupKey), &event, cost, costAvailable)
 	// 身份维度 token 聚合保持和请求数相同的身份解析策略。
 	applyUsageOverviewRealtimeIdentityTokenUsage(realtimeEvent, credentialUsage, aiProviderUsage, identityLookup, cost, costAvailable)
 }
 
-func applyUsageOverviewRealtimeTokenUsageToTotals(totals map[string]*usageOverviewRealtimeTopAccumulator, key, label string, tokens int64, cost float64, costAvailable bool) {
-	// 同一个 key 的 token/cost 累加到同一当前用量 accumulator。
+func applyUsageOverviewRealtimeTokenUsageToTotals(totals map[string]*usageOverviewRealtimeTopAccumulator, key, label string, event *entities.UsageEvent, cost float64, costAvailable bool) {
+	// 缓存率使用该维度的原始 token 总数计算，与费用共用成功请求集合。
 	item := usageOverviewRealtimeTopItem(totals, key, label)
-	item.tokens += tokens
+	item.tokens += event.TotalTokens
+	item.inputTokens += event.InputTokens
+	item.cacheReadTokens += event.CacheReadTokens
 	item.costUSD += cost
 	if !costAvailable {
 		item.costAvailable = false
@@ -1699,10 +1723,10 @@ func applyUsageOverviewRealtimeIdentityTokenUsage(realtimeEvent usageOverviewRea
 	// token 累计使用和 request 累计相同的身份解析结果，避免两类统计对不上。
 	credential, aiProvider := usageOverviewRealtimeIdentityTargets(realtimeEvent, identityLookup)
 	if credential != nil {
-		applyUsageOverviewRealtimeTokenUsageToTotals(credentialUsage, credential.identity, credential.label, event.TotalTokens, cost, costAvailable)
+		applyUsageOverviewRealtimeTokenUsageToTotals(credentialUsage, credential.identity, credential.label, &event, cost, costAvailable)
 	}
 	if aiProvider != nil {
-		applyUsageOverviewRealtimeTokenUsageToTotals(aiProviderUsage, aiProvider.identity, aiProvider.label, event.TotalTokens, cost, costAvailable)
+		applyUsageOverviewRealtimeTokenUsageToTotals(aiProviderUsage, aiProvider.identity, aiProvider.label, &event, cost, costAvailable)
 	}
 }
 
@@ -1927,6 +1951,8 @@ func finalizeUsageOverviewRealtimeTopItems(totals map[string]*usageOverviewRealt
 		other := &usageOverviewRealtimeTopAccumulator{key: dto.RealtimeUsageOtherKey, label: "Other", costAvailable: true}
 		for _, item := range items[5:] {
 			other.tokens += item.tokens
+			other.inputTokens += item.inputTokens
+			other.cacheReadTokens += item.cacheReadTokens
 			other.requests += item.requests
 			other.costUSD += item.costUSD
 			if !item.costAvailable {
@@ -1942,12 +1968,14 @@ func finalizeUsageOverviewRealtimeTopItems(totals map[string]*usageOverviewRealt
 			share = (float64(item.tokens) / float64(totalTokens)) * 100
 		}
 		result = append(result, dto.RealtimeUsageTopItemRecord{
-			Key:      item.key,
-			Label:    item.label,
-			Tokens:   item.tokens,
-			Requests: item.requests,
-			CostUSD:  usageOverviewRealtimeCostPtr(item.costUSD, item.costAvailable),
-			Share:    share,
+			Key:             item.key,
+			Label:           item.label,
+			Tokens:          item.tokens,
+			InputTokens:     item.inputTokens,
+			CacheReadTokens: item.cacheReadTokens,
+			Requests:        item.requests,
+			CostUSD:         usageOverviewRealtimeCostPtr(item.costUSD, item.costAvailable),
+			Share:           share,
 		})
 	}
 	return result

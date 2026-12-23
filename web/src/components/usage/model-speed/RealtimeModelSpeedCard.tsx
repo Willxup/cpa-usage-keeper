@@ -12,8 +12,7 @@ import { ModelSpeedLegend } from './ModelSpeedLegend';
 import { ModelSpeedTooltip } from './ModelSpeedTooltip';
 import { useModelSpeedSelection } from './modelSpeedSelection';
 import { MODEL_SPEED_ANIMATION_MS, useModelSpeedAnimation, type ModelSpeedRefreshSignal } from './modelSpeedAnimation';
-import panelStyles from '../analysis/AnalysisPanel.module.scss';
-import usageStyles from '@/pages/UsagePage.module.scss';
+import usageStyles from '../OverviewRealtime.module.scss';
 import styles from './ModelSpeedChart.module.scss';
 
 type SpeedPoint = { x: number | null; y: number };
@@ -178,9 +177,9 @@ export function RealtimeModelSpeedCard({ speed: response, loading, isDark, isMob
       <span><i className={`${styles.phaseDot} ${styles.phaseFilled}`} aria-hidden="true" />{secondLabel}</span>
     </div>
     <div className={`${styles.body} ${styles.realtimeBody}`}>
-      {initialLoading ? <div className={`${panelStyles.emptyState} ${styles.empty}`}>{t('common.loading')}</div>
-        : !speed.available ? <div className={`${panelStyles.emptyState} ${styles.empty}`}>{t('usage_stats.model_speed_unavailable')}</div>
-        : selected.length === 0 ? <div className={`${panelStyles.emptyState} ${styles.empty}`}>{t(candidates.length === 0 ? 'usage_stats.no_data' : 'usage_stats.model_speed_empty_selection')}</div>
+      {initialLoading ? <div className={styles.emptyState}>{t('common.loading')}</div>
+        : !speed.available ? <div className={styles.emptyState}>{t('usage_stats.model_speed_unavailable')}</div>
+        : selected.length === 0 ? <div className={styles.emptyState}>{t(candidates.length === 0 ? 'usage_stats.no_data' : 'usage_stats.model_speed_empty_selection')}</div>
         : <div className={styles.chart} onPointerDown={(event) => { touchInput.current = event.pointerType === 'touch'; }}
           onPointerMove={(event) => { if (event.pointerType === 'mouse') touchInput.current = false; }}>
           <Scatter data={chartData} datasetIdKey="id" options={chartOptions} plugins={[plugin]} />

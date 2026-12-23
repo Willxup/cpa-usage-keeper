@@ -31,6 +31,11 @@ Keep usage history for [CLIProxyAPI (CPA)](https://github.com/router-for-me/CLIP
   <strong><a href="#keeper-only">Deploy Keeper</a>&emsp;|&emsp;<a href="#cpa--keeper">Deploy CPA + Keeper</a>&emsp;|&emsp;<a href="#configuration">Configuration</a></strong>
 </p>
 
+## Online demo
+
+- URL: https://willxup.github.io/cpa-usage-keeper/
+- Administrator password: `keeper-demo`
+
 ## Screenshots
 
 <table>
@@ -153,12 +158,12 @@ web/                     React + TypeScript frontend
 
 #### Prerequisites
 
-- Go 1.26.10+
-- Node.js 24.22.1+
+- Go 1.26.11+
+- Node.js 24.23.0+
 - npm
 - A running [CLIProxyAPI (CPA)](https://github.com/router-for-me/CLIProxyAPI) instance
 
-If you use nvm, run `nvm install` and `nvm use` in the repository root to select the version in `.nvmrc`.
+If you use nvm, run `nvm install` and `nvm use` in the repository root to select the latest Node.js 24.x release.
 
 #### Run Locally
 
@@ -442,6 +447,7 @@ For Docker/Compose, keep `APP_HOST` empty; publish `127.0.0.1:8080:8080` for hos
 | `LOGIN_PASSWORD` | When auth is enabled | - | Login password |
 | `CPA_REQUEST_LOG_ACCESS_ENABLED` | No | `false` | Allow administrators to view and download CPA request logs through Keeper; corresponding logs must exist in CPA and may contain request or response data |
 | `AUTH_SESSION_TTL` | No | `168h` | Login session lifetime |
+| `HIDE_API_KEY_PLAINTEXT` | No | `false` | Set to `true` to return only masked keys in API Key Settings and hide the reveal and copy buttons |
 
 ### Timezone And Request Behavior
 
@@ -449,6 +455,7 @@ For Docker/Compose, keep `APP_HOST` empty; publish `127.0.0.1:8080:8080` for hos
 | --- | --- | --- | --- |
 | `TZ` | No | `Asia/Shanghai` | Timezone used for statistics and display; Today, daily totals, page timestamps, log timestamps, and daily cleanup are calculated in this timezone |
 | `REQUEST_TIMEOUT` | No | `30s` | Timeout for CPA HTTP requests and Redis queue operations |
+| `RANKING_ENABLED` | No | `true` | Set to `false` to hide the ranking pages and disable background ranking sync |
 | `TLS_SKIP_VERIFY` | No | `false` | Skip TLS certificate verification for CPA HTTPS and Redis queue TLS; enable only with self-signed certificates |
 
 ### Storage, Logs, And Backups
@@ -479,7 +486,7 @@ Keeper backs up the database before migration. If it fails, follow the [failed m
 
 ### Security Notes
 
-- Browser APIs redact key-like fields, but the SQLite database and its unencrypted backups contain original data.
+- The API Key Settings response includes plaintext native keys by default. Set `HIDE_API_KEY_PLAINTEXT=true` and restart Keeper to omit plaintext keys from that response. This does not change SQLite storage or backups; unencrypted backups may still contain original values.
 - Authentication is enabled by default. If it is explicitly disabled, restrict Keeper access at the deployment boundary; terminate public HTTPS at a reverse proxy.
 
 ## Nginx Reverse Proxy

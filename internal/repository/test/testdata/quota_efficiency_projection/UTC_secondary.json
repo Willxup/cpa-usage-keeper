@@ -27,6 +27,12 @@
   "Cycles": [
     {
       "ID": 6,
+      "SubscriptionPlan": {
+        "plan": null,
+        "automatic": null,
+        "overridden": false,
+        "mixed": false
+      },
       "Status": "current",
       "WindowSeconds": 36000,
       "WindowStartedAt": "2026-08-21T03:00:00.000000019Z",
@@ -38,6 +44,7 @@
       "FirstRemainingPercent": 100,
       "LastRemainingPercent": 99,
       "ObservationCount": 6,
+      "UsageReady": true,
       "Usage": {
         "Requests": 4,
         "SuccessfulRequests": 2,
@@ -59,6 +66,7 @@
           "IsDirect": true,
           "IntervalStartedAt": "2026-08-21T10:00:00.234567891Z",
           "IntervalEndedAt": "2026-08-21T11:00:00.345678912Z",
+          "UsageReady": true,
           "Usage": {
             "Requests": 2,
             "SuccessfulRequests": 1,
@@ -80,6 +88,12 @@
     },
     {
       "ID": 4,
+      "SubscriptionPlan": {
+        "plan": null,
+        "automatic": null,
+        "overridden": false,
+        "mixed": false
+      },
       "Status": "completed",
       "WindowSeconds": 36000,
       "WindowStartedAt": "2026-08-20T16:00:00.000000017Z",
@@ -91,6 +105,7 @@
       "FirstRemainingPercent": 100,
       "LastRemainingPercent": 99,
       "ObservationCount": 6,
+      "UsageReady": true,
       "Usage": {
         "Requests": 3,
         "SuccessfulRequests": 2,
@@ -112,6 +127,7 @@
           "IsDirect": true,
           "IntervalStartedAt": "2026-08-20T16:01:00.123456789Z",
           "IntervalEndedAt": "2026-08-20T18:00:00.123456789Z",
+          "UsageReady": true,
           "Usage": {
             "Requests": 1,
             "SuccessfulRequests": 0,

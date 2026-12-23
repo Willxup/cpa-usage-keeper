@@ -1,4 +1,7 @@
+@use '../../../styles/mixins' as *;
+
 .settings {
+  @include section-enter(1);
   container: pricing-list / inline-size;
   display: flex;
   flex-direction: column;
@@ -23,8 +26,7 @@
 .listLabel,
 .modelActions,
 .sectionHeading,
-.editorFooter,
-.deleteFooter {
+.editorFooter {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -60,25 +62,12 @@
   font-size: 11px;
 }
 
-.searchEmpty {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+.recalculationBanner {
+  margin-top: 16px;
 }
 
-.recalculationBanner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 16px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-primary));
-  font-size: 12px;
+.modelList[data-scroll-boundary-contained='true'] {
+  overscroll-behavior-y: contain;
 }
 
 .modelList {
@@ -155,35 +144,32 @@
   flex-wrap: nowrap;
 }
 
-.empty,
-.notice,
-.listError {
-  margin: 12px 0 0;
-  padding: 12px;
-  border-radius: 14px;
-  font-size: 12px;
+.emptyState {
+  margin-top: 12px;
 }
 
-.empty {
-  color: var(--text-secondary);
+.listNotice {
+  margin-top: 12px;
 }
 
 .notice {
+  margin: 12px 0 0;
   padding: 0;
   color: var(--success-color);
+  font-size: 12px;
 }
 
-.listError {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--bg-error-light);
-  color: var(--danger-color);
+.editorModalBody {
+  min-height: 0;
+  padding-bottom: 20px;
 }
 
-.editorModal :global(.modal-body) {
-  padding: 0;
+.editorModalFooter {
+  flex: 0 0 auto;
+}
+
+.editorModalFooter .editorFooterButton {
+  width: auto;
 }
 
 .editorBody {
@@ -219,10 +205,6 @@
 .branchBody {
   gap: 10px;
   margin-top: 10px;
-}
-
-.branchBody > :global(.btn) {
-  justify-self: start;
 }
 
 .branchCard {
@@ -444,16 +426,28 @@
   font-weight: 600;
 }
 
+.fieldLabel {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .modelField {
   width: min(340px, 100%);
 }
 
 .styleField {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   white-space: nowrap;
+}
+
+.styleSelect {
+  flex: 0 0 120px;
+  width: 120px;
 }
 
 .sectionHeading h3 {
@@ -470,46 +464,37 @@
   font-size: 12px;
 }
 
-.field input,
-.field select,
-.modelField select,
-.styleField select {
-  box-sizing: border-box;
-  width: 100%;
-  height: 38px;
-  min-height: 38px;
+.priceFieldHeading {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
   min-width: 0;
-  padding: 7px 12px;
+}
+
+.priceFieldHeading > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.priceDurationBadge {
+  flex: 0 0 auto;
+}
+
+.defaultPricesSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.defaultPricesCard {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 16px;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
-  outline: none;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 13px;
-}
-
-.styleField select {
-  flex: 0 0 120px;
-  width: 120px;
-}
-
-.field input:focus-visible,
-.field select:focus-visible,
-.modelField select:focus-visible,
-.styleField select:focus-visible {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 18%, transparent);
-}
-
-.invalid input,
-.invalid select,
-.field input[aria-invalid='true'],
-.field select[aria-invalid='true'],
-.modelField select[aria-invalid='true'],
-.styleField select[aria-invalid='true'] {
-  border-color: var(--danger-color);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger-color) 13%, transparent);
+  border-radius: 14px;
+  background: var(--bg-secondary);
 }
 
 .priceGrid {
@@ -518,15 +503,36 @@
   gap: 12px;
 }
 
-.multiplierRow {
-  display: flex;
-  align-items: end;
-  gap: 12px;
+.tieredPriceGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.multiplierRow .field {
-  width: calc((100% - 36px) / 4);
-  flex: 0 0 calc((100% - 36px) / 4);
+// 分层网格包含 20px 时长徽标，统一字段标题行最小高度以保持同行控件上缘对齐。
+.tieredPriceGrid .fieldLabel,
+.tieredBranchPriceGrid .fieldLabel {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.tieredPriceGrid .fieldLabel > span,
+.tieredBranchPriceGrid .fieldLabel > span {
+  min-width: 0;
+}
+
+.multiplierRow {
+  display: grid;
+  grid-template-columns: calc((100% - 36px) / 4) minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px dashed color-mix(in srgb, var(--border-color) 80%, transparent);
+}
+
+.tieredMultiplierRow {
+  grid-template-columns: calc((100% - 24px) / 3) minmax(0, 1fr);
 }
 
 .multiplierRow > span,
@@ -539,7 +545,9 @@
 }
 
 .multiplierRow > span {
-  padding-bottom: 9px;
+  display: flex;
+  align-items: center;
+  min-height: var(--keeper-control-height-md);
 }
 
 .conditionSection {
@@ -554,6 +562,11 @@
   cursor: pointer;
   color: var(--text-primary);
   font-size: 13px;
+}
+
+.conditionSummary:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
 }
 
 .conditionSummary strong {
@@ -574,10 +587,6 @@
   margin-top: 10px;
 }
 
-.conditionBody > :global(.btn) {
-  justify-self: start;
-}
-
 .conditionRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(120px, .55fr) auto;
@@ -596,35 +605,11 @@
   background: var(--bg-primary);
 }
 
-.requestError {
-  margin: 0;
-  padding: 12px;
-  border-radius: 14px;
-  background: var(--bg-error-light);
-  color: var(--danger-color);
-  font-size: 12px;
-}
-
 .editorFooter {
   justify-content: flex-end;
   width: 100%;
   margin: 0;
   padding: 0;
-}
-
-.deleteFooter {
-  justify-content: flex-end;
-}
-
-.screenReaderOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 }
 
 @keyframes priceInvalidOdd {
@@ -639,13 +624,11 @@
   70% { transform: translateX(3px); }
 }
 
-.invalid[data-shake='odd'] input,
-.invalid[data-shake='odd'] select {
+.shakeOdd {
   animation: priceInvalidOdd 200ms ease;
 }
 
-.invalid[data-shake='even'] input,
-.invalid[data-shake='even'] select {
+.shakeEven {
   animation: priceInvalidEven 200ms ease;
 }
 
@@ -660,20 +643,21 @@
     }
   }
 
-  .priceGrid {
+  .priceGrid,
+  .tieredPriceGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .multiplierRow .field {
-    width: calc((100% - 12px) / 2);
-    flex-basis: calc((100% - 12px) / 2);
+  .multiplierRow,
+  .tieredMultiplierRow {
+    grid-template-columns: calc((100% - 12px) / 2) minmax(0, 1fr);
   }
 
   .conditionRow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .conditionRow :global(.btn) {
+  .conditionRow > .iconDelete {
     justify-self: end;
   }
 
@@ -695,6 +679,10 @@
 }
 
 @container pricing-editor (min-width: 880px) {
+  .tieredBranchPriceGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .settingsLayout {
     grid-template-columns: minmax(0, 1fr) 290px;
     gap: 24px;
@@ -718,12 +706,13 @@
   }
 
   .branchRates { grid-column: 1 / -1; grid-row: 2; }
-  .branchActions { grid-column: 2; grid-row: 1; gap: 3px; }
-  .branchActions :global(.btn) { padding: 4px 7px; min-height: 30px; }
+  .branchActions { grid-column: 2; grid-row: 1; gap: 3px; flex-wrap: nowrap; }
+  .branchActions .branchActionButton { padding: 4px 7px; min-height: 30px; }
+}
 
-  .branchActions {
-    flex-wrap: nowrap;
-  }
+@container pricing-editor (max-width: 299px) {
+  .tieredPriceGrid, .tieredBranchPriceGrid { grid-template-columns: minmax(0, 1fr); }
+  .multiplierRow.tieredMultiplierRow .field { width: 100%; }
 }
 
 @container pricing-editor (max-width: 399px) {
@@ -732,11 +721,11 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .conditionRow > label:nth-child(-n + 2) {
+  .conditionRow > .field:nth-child(-n + 2) {
     grid-column: 1 / -1;
   }
 
-  .conditionRow :global(.btn) {
+  .conditionRow > .iconDelete {
     justify-self: end;
   }
 
@@ -785,77 +774,99 @@
 
 
   .multiplierRow {
-    align-items: flex-start;
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
 
+  .multiplierRow > span { min-height: 0; }
+
   .multiplierRow .field {
     width: calc((100% - 12px) / 2);
-    flex-basis: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .invalid[data-shake] input,
-  .invalid[data-shake] select {
+  .shakeOdd,
+  .shakeEven {
     animation: none;
   }
 }
 
 // 标题、图标和底部操作与确认原型一致，提示不改变草稿保存行为。
-.editorTitle { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.editorTitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .dirtyBadge { padding: 2px 8px; border-radius: 999px; background: var(--bg-primary); color: var(--text-secondary); font-size: 12px; font-weight: 400; }
-.iconDelete:global(.btn.btn-ghost.btn-action) { color: var(--danger-color); padding: 7px; background: transparent; border-color: transparent; box-shadow: none; }
+.iconDelete { flex-shrink: 0; }
 .conditionSummary { list-style: none; }
 .conditionSummary::-webkit-details-marker { display: none; }
 .conditionSummary > svg { margin-left: auto; transition: transform 150ms ease; }
 details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 .historyNotice { display: flex; align-items: start; gap: 8px; padding: 12px 0; background: none; }
 .historyNotice > svg { flex-shrink: 0; }
-.deleteFooter { justify-content: space-between; }
 @container pricing-list (max-width: 399px) {
   .modelPrices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (pointer: coarse) {
-  .settings :global(.btn.btn-action), .editorModal :global(.btn.btn-action) { min-height: 44px; }
-  .iconDelete { min-width: 44px; }
-  .field input, .field select, .modelField select, .styleField select { min-height: 44px; font-size: 16px; }
+  .actionButton { min-height: var(--keeper-touch-target-min); }
+  .iconDelete {
+    width: var(--keeper-touch-target-min);
+    height: var(--keeper-touch-target-min);
+    min-width: var(--keeper-touch-target-min);
+    min-height: var(--keeper-touch-target-min);
+  }
 }
 
-.modelActions :global(.btn) { flex-shrink: 0; white-space: nowrap; }
+.modelActionButton { flex-shrink: 0; white-space: nowrap; }
 .conditionFooter { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-direction: row; }
 @container pricing-editor (max-width: 599px) {
   .conditionFooter { flex-wrap: wrap; }
-  .conditionFooter > :global(.btn) { margin-left: auto; }
+  .conditionFooterButton { margin-left: auto; }
 }
 
 // 条件说明与新增按钮共用一行；窄屏允许换行但操作始终靠右。
 .conditionFooter .hint { flex: 1; min-width: 140px; }
-.conditionFooter > :global(.btn) { flex-shrink: 0; }
+.conditionFooterButton { flex-shrink: 0; }
 .conditionRow > .iconDelete { align-self: end; margin-bottom: 3px; }
 .footerActions { display: flex; justify-content: flex-end; gap: 12px; margin-left: auto; }
 .editorFooter > .historyNotice { flex: 1; min-width: 180px; padding: 0; }
 .field > div, .modelField > div { min-width: 0; }
-.styleField > div { width: 120px; }
-.invalid button[aria-haspopup='listbox'] { border-color: var(--danger-color); }
-.invalid[data-shake='odd'] button[aria-haspopup='listbox'] { animation: priceInvalidOdd 200ms ease; }
-.invalid[data-shake='even'] button[aria-haspopup='listbox'] { animation: priceInvalidEven 200ms ease; }
-@media (prefers-reduced-motion: reduce) {
- .invalid[data-shake] button[aria-haspopup='listbox'] { animation: none; }
-}
-@media (pointer: coarse) {
- .editorModal button[aria-haspopup='listbox'] { min-height: 44px; }
-}
 
 .clockFields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
 
-// 下拉触发器沿用请求日志的胶囊轮廓，桌面与输入框统一为 38px；触屏保留 44px。
-.editorModal button[aria-haspopup='listbox'] { height: 38px; border-radius: 999px; box-shadow: none; }
-.modelHeading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
-.modelHeading h3 { margin: 0; font-size: 13px; }
-.modelHeading .modelField { flex: 1 1 180px; max-width: 340px; }
-.modelHeading .styleField { flex-shrink: 0; }
+.editorTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.editorTopBarAdd {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.inlineControls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.editorTopBar .modelField {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 1 1 176px;
+  max-width: 340px;
+}
+.modelSelect { flex: 1; min-width: 0; }
+@container pricing-editor (max-width: 599px) {
+  .editorTopBarAdd .modelField { flex-basis: 100%; max-width: none; }
+}
+
 .modelMeta { padding-right: 12px; }
 .modelMeta span { overflow-wrap: anywhere; }
 @media (pointer: coarse) { .conditionRow > .iconDelete { margin-bottom: 0; } }
@@ -864,11 +875,6 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 .branchName > svg { flex-shrink: 0; color: var(--text-secondary); }
 .branchName > span { min-width: 0; overflow-wrap: anywhere; }
 
-.modelHeading:has(> h3) { align-items: center; }
-.editorModal :global(.modal-body) { min-height: 0; padding-bottom: 20px; }
-.editorModal :global(.modal-footer) { flex: 0 0 auto; }
-.editorModal :global(.modal-footer) .editorFooter :global(.btn) { width: auto; }
-.editorTitle { display: flex; min-width: 0; }
 .modelTitleName { display: block; overflow: hidden; overflow-wrap: anywhere; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1.35; text-align: left; cursor: pointer; }
 .modelTitleName:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 

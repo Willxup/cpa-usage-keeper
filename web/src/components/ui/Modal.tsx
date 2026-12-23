@@ -13,13 +13,20 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { IconX } from './icons';
 
-interface ModalProps {
+export type ModalBodyPadding = 'default' | 'flush' | 'compact';
+
+export interface ModalProps {
   open: boolean;
   title?: ReactNode;
   onClose: () => void;
   footer?: ReactNode;
   width?: number | string;
   className?: string;
+  headerClassName?: string;
+  bodyClassName?: string;
+  footerClassName?: string;
+  bodyPadding?: ModalBodyPadding;
+  hideCloseButton?: boolean;
   closeDisabled?: boolean;
   variant?: 'dialog' | 'drawer';
 }
@@ -29,6 +36,11 @@ interface ModalRenderSnapshot {
   footer?: ReactNode;
   width: number | string;
   className?: string;
+  headerClassName?: string;
+  bodyClassName?: string;
+  footerClassName?: string;
+  bodyPadding: ModalBodyPadding;
+  hideCloseButton: boolean;
   variant: 'dialog' | 'drawer';
   children: ReactNode;
 }
@@ -106,6 +118,11 @@ export function Modal({
   footer,
   width = 520,
   className,
+  headerClassName,
+  bodyClassName,
+  footerClassName,
+  bodyPadding = 'default',
+  hideCloseButton = false,
   closeDisabled = false,
   variant = 'dialog',
   children,
@@ -119,9 +136,34 @@ export function Modal({
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  // 将槽位类名、内边距和关闭钮显隐纳入快照，确保退出动画期间结构与样式不跳变。
   const currentSnapshot: ModalRenderSnapshot = useMemo(
-    () => ({ title, footer, width, className, variant, children }),
-    [children, className, footer, title, variant, width]
+    () => ({
+      title,
+      footer,
+      width,
+      className,
+      headerClassName,
+      bodyClassName,
+      footerClassName,
+      bodyPadding,
+      hideCloseButton,
+      variant,
+      children,
+    }),
+    [
+      bodyClassName,
+      bodyPadding,
+      children,
+      className,
+      footer,
+      footerClassName,
+      headerClassName,
+      hideCloseButton,
+      title,
+      variant,
+      width,
+    ],
   );
   const [renderSnapshot, setRenderSnapshot] = useState<ModalRenderSnapshot>(currentSnapshot);
 
@@ -173,7 +215,7 @@ export function Modal({
       }
       queueMicrotask(() => {
         if (cancelled) return;
-        setRenderSnapshot({ title, footer, width, className, variant, children });
+        setRenderSnapshot(currentSnapshot);
         setIsVisible(true);
         setIsClosing(false);
       });
@@ -187,7 +229,7 @@ export function Modal({
     return () => {
       cancelled = true;
     };
-  }, [children, className, currentSnapshot, footer, isVisible, open, startClose, title, variant, width]);
+  }, [currentSnapshot, isVisible, open, startClose]);
 
   const handleClose = useCallback(() => {
     startClose(true, currentSnapshot);
@@ -221,8 +263,11 @@ export function Modal({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const focusTimer = window.setTimeout(() => {
-      // 表单校验或用户已把焦点放进弹窗时，延迟的初始聚焦不能再覆盖它。
-      if (modalRef.current?.contains(document.activeElement)) return;
+      // 表单校验、用户已把焦点放进弹窗或其打开的下拉弹层搜索框时，延迟的初始聚焦不能再覆盖它。
+      if (
+        modalRef.current?.contains(document.activeElement)
+        || (document.activeElement instanceof Element && document.activeElement.closest('[data-select-dropdown="true"]') !== null)
+      ) return;
       const firstFocusable = getFocusableElements()[0];
       (firstFocusable ?? closeButtonRef.current ?? modalRef.current)?.focus();
     }, 0);
@@ -263,6 +308,13 @@ export function Modal({
       const firstElement = focusableElements[0];
       const lastElement = focusableElements[focusableElements.length - 1];
       const activeElement = document.activeElement as HTMLElement | null;
+
+      // 提交中的按钮变为禁用会让焦点掉到页面空白处；此时 Tab 拉回弹窗，避免进入背后的页面。
+      if (!activeElement || activeElement === document.body) {
+        event.preventDefault();
+        (event.shiftKey ? lastElement : firstElement).focus();
+        return;
+      }
 
       if (event.shiftKey) {
         if (activeElement === firstElement || activeElement === modalRef.current) {
@@ -316,6 +368,17 @@ export function Modal({
   const renderedVariant = activeSnapshot.variant;
   const overlayClass = `modal-overlay ${renderedVariant === 'drawer' ? 'modal-overlay-drawer ' : ''}${isClosing ? 'modal-overlay-closing' : 'modal-overlay-entering'}`;
   const modalClass = `modal ${renderedVariant === 'drawer' ? 'modal-drawer ' : ''}${isClosing ? 'modal-closing' : 'modal-entering'}${renderedClassName ? ` ${renderedClassName}` : ''}`;
+  const headerClass = ['modal-header', activeSnapshot.headerClassName].filter(Boolean).join(' ');
+  const bodyPaddingClass =
+    activeSnapshot.bodyPadding === 'flush'
+      ? 'modal-body-flush'
+      : activeSnapshot.bodyPadding === 'compact'
+        ? 'modal-body-compact'
+        : '';
+  const bodyClass = ['modal-body', bodyPaddingClass, activeSnapshot.bodyClassName]
+    .filter(Boolean)
+    .join(' ');
+  const footerClass = ['modal-footer', activeSnapshot.footerClassName].filter(Boolean).join(' ');
 
   const modalContent = (
     <div ref={overlayRef} className={overlayClass} onMouseDown={handleOverlayMouseDown}>
@@ -328,23 +391,25 @@ export function Modal({
         aria-labelledby={renderedTitle ? titleId : undefined}
         tabIndex={-1}
       >
-        <button
-          ref={closeButtonRef}
-          type="button"
-          className="modal-close-floating"
-          onClick={closeDisabled ? undefined : handleClose}
-          aria-label={t('common.close')}
-          disabled={closeDisabled}
-        >
-          <IconX size={20} />
-        </button>
-        <div className="modal-header">
+        {!activeSnapshot.hideCloseButton ? (
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className="modal-close-floating"
+            onClick={closeDisabled ? undefined : handleClose}
+            aria-label={t('common.close')}
+            disabled={closeDisabled}
+          >
+            <IconX size={20} />
+          </button>
+        ) : null}
+        <div className={headerClass}>
           <div className="modal-title" id={renderedTitle ? titleId : undefined}>
             {renderedTitle}
           </div>
         </div>
-        <div className="modal-body">{activeSnapshot.children}</div>
-        {renderedFooter && <div className="modal-footer">{renderedFooter}</div>}
+        <div className={bodyClass}>{activeSnapshot.children}</div>
+        {renderedFooter && <div className={footerClass}>{renderedFooter}</div>}
       </div>
     </div>
   );

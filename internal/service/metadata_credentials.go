@@ -14,7 +14,7 @@ import (
 )
 
 // syncCredentials 将 CPA credentials 映射为 OAuth 类 usage identities，并按 auth_type 整体替换。
-func syncCredentials(ctx context.Context, db *gorm.DB, result *response.CredentialsResult, fetchErr error, now time.Time) error {
+func syncCredentials(ctx context.Context, db *gorm.DB, result *response.CredentialsResult, fetchErr error, now time.Time, onSynced func([]entities.UsageIdentity)) error {
 	// fetch failure 没有完整新列表，必须保留所有本地 Credential identities。
 	if fetchErr != nil {
 		// 保持原有来源错误包装。
@@ -42,7 +42,10 @@ func syncCredentials(ctx context.Context, db *gorm.DB, result *response.Credenti
 		// repository failure 使用原 service 上下文包装。
 		return fmt.Errorf("sync credential usage identities: %w", err)
 	}
-	// 本轮 Credentials 写入完成。
+	// 只有完整快照写入成功后才可淘汰失去能力的旧任务。
+	if onSynced != nil {
+		onSynced(identities)
+	}
 	return nil
 }
 
@@ -61,6 +64,10 @@ var credentialUsageIdentityExtensions = map[string]credentialUsageIdentityExtens
 func credentialUsageIdentity(file credentials.Credential) entities.UsageIdentity {
 	// identity 从所有 Credentials 共用字段开始构造。
 	identity := baseCredentialUsageIdentity(file)
+	// 仅保留 CPA 本次声明可用的限额插件；明确禁用优先于同时出现的 ID。
+	if file.SupportsQuota == nil || *file.SupportsQuota {
+		identity.QuotaPluginID = stringValue(strings.TrimSpace(file.QuotaPluginID))
+	}
 	// type 只用于选择专属字段解析，原始 Type 字段仍保存在 identity。
 	if extend, ok := credentialUsageIdentityExtensions[strings.ToLower(strings.TrimSpace(file.Type))]; ok {
 		// 专属扩展只修改自己负责的 nullable 字段。

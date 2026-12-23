@@ -29,10 +29,11 @@ func SourceByID(id string) (Source, error) {
 
 // Cost 保留来源字段的缺失状态；服务层沿用预览中缺失缓存价按 0 处理的约定。
 type Cost struct {
-	Input      *float64 `json:"input"`
-	Output     *float64 `json:"output"`
-	CacheRead  *float64 `json:"cache_read"`
-	CacheWrite *float64 `json:"cache_write"`
+	Input        *float64 `json:"input"`
+	Output       *float64 `json:"output"`
+	CacheRead    *float64 `json:"cache_read"`
+	CacheWrite     *float64 `json:"cache_write"`
+	CacheWriteLong *float64 `json:"cache_write_long"`
 }
 
 type Model struct {

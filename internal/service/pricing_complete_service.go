@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/pricing"
 	"cpa-usage-keeper/internal/repository"
 	repodto "cpa-usage-keeper/internal/repository/dto"
@@ -45,25 +46,41 @@ func (s *pricingService) SavePricingModel(ctx context.Context, input pricing.Mod
 			})
 		}
 	}
-	validated, err := pricing.CompilePricingSnapshot([]pricing.ModelPricingConfig{input}, time.Local)
-	if err != nil {
-		return servicedto.SavePricingModelResponse{}, fmt.Errorf("%w: %w", ErrInvalidPricingInput, err)
-	}
-	config, ok := validated.PricingModelConfig(input.Model)
-	if !ok {
-		return servicedto.SavePricingModelResponse{}, fmt.Errorf("%w: normalized model is missing", ErrInvalidPricingInput)
-	}
-	branchesJSON, err := json.Marshal(config.Branches)
-	if err != nil {
-		return servicedto.SavePricingModelResponse{}, fmt.Errorf("encode pricing branches: %w", err)
-	}
-	branchesValue := string(branchesJSON)
-	multiplier := config.ModelMultiplier
+	var config pricing.ModelPricingConfig
 	_, revision, err := s.mutatePricingRevision(ctx, func(tx *gorm.DB) error {
-		_, err := repository.UpsertModelPriceSetting(tx, repodto.ModelPriceSettingInput{
+		// 旧客户端省略的新字段须从事务内当前配置保留，避免并发保存时覆盖新值。
+		current, err := repository.LoadPricingSnapshot(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if previous, ok := current.PricingModelConfig(input.Model); ok {
+			input = preserveOmittedTieredCacheFields(input, previous)
+		} else if !input.CacheWriteDefaultTierPresent && input.CacheWriteDefaultTier == nil && input.PricingStyle == entities.ModelPricingStyleClaude {
+			// 旧合同新建 Claude 模型省略默认档位时默认开启为 short；显式 null 则保持关闭分层。
+			tier := entities.CacheWriteTierShort
+			input.CacheWriteDefaultTier = &tier
+		}
+		validated, err := pricing.CompilePricingSnapshot([]pricing.ModelPricingConfig{input}, time.Local)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidPricingInput, err)
+		}
+		var ok bool
+		config, ok = validated.PricingModelConfig(input.Model)
+		if !ok {
+			return fmt.Errorf("%w: normalized model is missing", ErrInvalidPricingInput)
+		}
+		branchesJSON, err := json.Marshal(config.Branches)
+		if err != nil {
+			return fmt.Errorf("encode pricing branches: %w", err)
+		}
+		branchesValue := string(branchesJSON)
+		multiplier := config.ModelMultiplier
+		_, err = repository.UpsertModelPriceSetting(tx, repodto.ModelPriceSettingInput{
 			Model: config.Model, PricingStyle: config.PricingStyle,
 			PromptPricePer1M: config.BasePrices.Input, CompletionPricePer1M: config.BasePrices.Output,
 			CacheReadPricePer1M: config.BasePrices.CacheRead, CacheWritePricePer1M: config.BasePrices.CacheWrite,
+			CacheWriteLongPricePer1M: config.BasePrices.CacheWriteLong, SetCacheWriteLongPrice: true,
+			CacheWriteDefaultTier: config.CacheWriteDefaultTier, SetCacheWriteDefaultTier: true,
 			PriceMultiplier: &multiplier, BranchesJSON: &branchesValue,
 		})
 		if err != nil {
@@ -83,6 +100,27 @@ func (s *pricingService) SavePricingModel(ctx context.Context, input pricing.Mod
 		return servicedto.SavePricingModelResponse{}, err
 	}
 	return servicedto.SavePricingModelResponse{Model: config.Model, ConfigRevision: revision}, nil
+}
+
+// preserveOmittedTieredCacheFields 按稳定分支 ID 合并旧合同，不把省略误当作清空或关闭分层。
+func preserveOmittedTieredCacheFields(input, previous pricing.ModelPricingConfig) pricing.ModelPricingConfig {
+	if !input.BasePrices.CacheWriteLongPresent && input.BasePrices.CacheWriteLong == nil {
+		input.BasePrices.CacheWriteLong = previous.BasePrices.CacheWriteLong
+	}
+	if !input.CacheWriteDefaultTierPresent && input.CacheWriteDefaultTier == nil {
+		input.CacheWriteDefaultTier = previous.CacheWriteDefaultTier
+	}
+	oldBranches := make(map[string]pricing.PriceBranch, len(previous.Branches))
+	for _, branch := range previous.Branches {
+		oldBranches[branch.ID] = branch
+	}
+	for index := range input.Branches {
+		branch := &input.Branches[index]
+		if old, ok := oldBranches[strings.TrimSpace(branch.ID)]; ok && !branch.Prices.CacheWriteLongPresent && branch.Prices.CacheWriteLong == nil {
+			branch.Prices.CacheWriteLong = old.Prices.CacheWriteLong
+		}
+	}
+	return input
 }
 
 // DeletePricingModel 同事务删除当前模型配置及级联规则并推进修订；已存事件费用不变。

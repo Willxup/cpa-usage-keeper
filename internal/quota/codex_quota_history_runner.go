@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,8 @@ type codexQuotaHistoryInput struct {
 	Snapshot *UsageHeaderSnapshot
 	// Observations 是主动查询成功后构造的最多两条主额度事实；该切片所有权随入队转交 runner。
 	Observations []repositorydto.CodexMainQuotaObservation
+	// PreviousPlan 是主动查询开始时本地已知的套餐，供本批更早到达的 Header 使用。
+	PreviousPlan string
 	// IdentityVerified 表示主动查询入口已确认对应 provider 的活跃 Credential；Header 来源固定为 false 并批量回查。
 	IdentityVerified bool
 	// Source 决定 Header/可信队列分流、同账号角色 Header 替代、校准权限与失败日志，不写入数据库。
@@ -38,10 +41,15 @@ type codexQuotaHistoryInput struct {
 type codexQuotaHistoryCandidate struct {
 	// Observation 保存单个 Primary/Secondary 状态，不包含 token、cost 或 Header。
 	Observation repositorydto.CodexMainQuotaObservation
+	// 单窗口主动刷新换档时，另一个排队中的窗口也可能受影响。
+	SingleWindow bool
+	PreviousPlan string
 	// IdentityVerified 区分主动查询已验证来源和仍需批量验证的 Header 来源。
 	IdentityVerified bool
 	// Source 只参与运行期队列分流、百分比纠错与重置时刻可信度判断，不写入通用历史表。
 	Source RefreshSource
+	// SupersededHeaders 暂存本批被该可信候选覆盖的待处理 Header；若可信候选被未启动周期门禁拒绝则回放，避免丢失真实下降。
+	SupersededHeaders []codexQuotaHistoryCandidate
 }
 
 // codexQuotaHistoryStateKey 以 provider、账号和额度键隔离当前周期比较缓存。
@@ -123,18 +131,20 @@ func (s *Service) takeQueuedCodexQuotaHistoryInputs(includeHeader bool, includeT
 	return inputs
 }
 
-// splitPreferredCodexQuotaHistoryCandidates 只丢弃被同账号、同角色可信事实替代的 Header 候选。
+// splitPreferredCodexQuotaHistoryCandidates 仅丢弃被同周期可信事实替代的 Header 候选；
+// 若同周期队列内存在真实 Header，说明服务端窗口已启动，主动候选清零 ZeroUsage 以继承建周期。
 func splitPreferredCodexQuotaHistoryCandidates(candidates []codexQuotaHistoryCandidate) ([]codexQuotaHistoryCandidate, []codexQuotaHistoryCandidate) {
 	trusted := make([]codexQuotaHistoryCandidate, 0, len(candidates))
-	trustedKeys := make(map[codexQuotaHistoryStateKey]struct{})
+	trustedByKey := make(map[codexQuotaHistoryStateKey][]int)
 	for _, candidate := range candidates {
 		if !codexQuotaHistorySourceIsAuthoritative(candidate.Source) {
 			continue
 		}
+		trustedIndex := len(trusted)
 		trusted = append(trusted, candidate)
 		key := codexQuotaHistoryCandidateStateKey(candidate)
 		if key.AuthIndex != "" && key.QuotaKey != "" {
-			trustedKeys[key] = struct{}{}
+			trustedByKey[key] = append(trustedByKey[key], trustedIndex)
 		}
 	}
 	if len(trusted) == 0 {
@@ -146,13 +156,60 @@ func splitPreferredCodexQuotaHistoryCandidates(candidates []codexQuotaHistoryCan
 		if codexQuotaHistorySourceIsAuthoritative(candidate.Source) {
 			continue
 		}
-		// 可信查询只覆盖它实际返回的账号角色；其它账号或同账号另一角色仍保留本轮 Header。
-		if _, superseded := trustedKeys[codexQuotaHistoryCandidateStateKey(candidate)]; superseded {
+		// 可信查询仅覆盖与之同周期且观察时刻不晚于自身的待处理候选，避免误删上一周期尾端 Header 或附属请求等待期间新到达的真实 Header。
+		key := codexQuotaHistoryCandidateStateKey(candidate)
+		matchedTrustedIndex := -1
+		for _, trustedIndex := range trustedByKey[key] {
+			if !codexQuotaHistoryObservationsSameCycle(trusted[trustedIndex].Observation, candidate.Observation) {
+				continue
+			}
+			if trusted[trustedIndex].Observation.LastObservedAt.Before(candidate.Observation.LastObservedAt) {
+				continue
+			}
+			matchedTrustedIndex = trustedIndex
+			if candidate.Source == RefreshSourceUsageHeader {
+				trusted[trustedIndex].Observation.HeaderStarted = true
+			}
+		}
+		if matchedTrustedIndex >= 0 {
+			trusted[matchedTrustedIndex].SupersededHeaders = append(trusted[matchedTrustedIndex].SupersededHeaders, candidate)
 			continue
 		}
 		remainingHeaders = append(remainingHeaders, candidate)
 	}
+	// 可信查询只替代百分比。按观察顺序保留该周期最早的套餐和期间发生的任何变化。
+	for i := range trusted {
+		current := &trusted[i].Observation
+		for _, header := range slices.Backward(trusted[i].SupersededHeaders) {
+			if header.Source == RefreshSourceUsageHeader && header.Observation.SubscriptionPlan != "" {
+				earlier := header.Observation
+				mergeQuotaObservationPlan(&earlier, *current)
+				current.SubscriptionPlan = earlier.SubscriptionPlan
+				current.SubscriptionPlanMixed = earlier.SubscriptionPlanMixed
+			}
+		}
+	}
 	return trusted, remainingHeaders
+}
+
+// 合并已规范化的同周期套餐。缺字段不是变更，已观察到的冲突不能被随后换回原套餐抹去。
+func mergeQuotaObservationPlan(dst *repositorydto.CodexMainQuotaObservation, src repositorydto.CodexMainQuotaObservation) {
+	if dst.SubscriptionPlan == "" {
+		dst.SubscriptionPlan = src.SubscriptionPlan
+	}
+	dst.SubscriptionPlanMixed = dst.SubscriptionPlanMixed || src.SubscriptionPlanMixed ||
+		(src.SubscriptionPlan != "" && dst.SubscriptionPlan != src.SubscriptionPlan)
+}
+
+// codexQuotaHistoryObservationsSameCycle 用窗口秒数和固定两分钟容差判断两条观测是否属于同一周期。
+func codexQuotaHistoryObservationsSameCycle(left repositorydto.CodexMainQuotaObservation, right repositorydto.CodexMainQuotaObservation) bool {
+	if left.WindowSeconds <= 0 || left.WindowSeconds != right.WindowSeconds {
+		return false
+	}
+	if left.ResetAt.IsZero() || right.ResetAt.IsZero() {
+		return false
+	}
+	return codexQuotaHistoryTimeDistance(left.ResetAt, right.ResetAt) <= codexQuotaHistoryResetTolerance
 }
 
 // codexQuotaHistoryCandidateStateKey 统一规范 runner 分流与状态缓存使用的账号角色键。
@@ -162,9 +219,10 @@ func codexQuotaHistoryCandidateStateKey(candidate codexQuotaHistoryCandidate) co
 		provider = "codex"
 	}
 	role := strings.ToLower(strings.TrimSpace(candidate.Observation.WindowRole))
-	quotaKey, ok := repositorydto.QuotaWindowKey(provider, role)
-	if !ok || (candidate.Observation.QuotaKey != "" && candidate.Observation.QuotaKey != quotaKey) {
-		quotaKey = ""
+	spec, ok := repositorydto.QuotaWindowSpecByRole(provider, role)
+	quotaKey := ""
+	if ok && (candidate.Observation.QuotaKey == "" || candidate.Observation.QuotaKey == spec.QuotaKey) {
+		quotaKey = spec.QuotaKey
 	}
 	return codexQuotaHistoryStateKey{
 		Provider:   provider,
@@ -180,17 +238,17 @@ func codexQuotaHistoryCandidates(inputs []codexQuotaHistoryInput) []codexQuotaHi
 	candidates := make([]codexQuotaHistoryCandidate, 0, len(inputs)*2)
 	for index := range inputs {
 		input := inputs[index]
+		windows := input.Observations
 		if input.Snapshot != nil {
-			// Header 快照只能走未验证分支；复制 DTO 值后不再保存 snapshot 指针。
-			for _, observation := range input.Snapshot.MainQuotaObservations {
-				candidates = append(candidates, codexQuotaHistoryCandidate{Observation: observation, Source: input.Source})
-			}
+			// Header 快照只能走未验证分支，复制 DTO 值后不再保存 snapshot 指针。
+			windows = input.Snapshot.MainQuotaObservations
 		}
-		// 主动查询切片所有权已经转交 runner，按输入顺序复制值并保留验证标记。
-		for _, observation := range input.Observations {
+		for _, observation := range windows {
 			candidates = append(candidates, codexQuotaHistoryCandidate{
 				Observation:      observation,
-				IdentityVerified: input.IdentityVerified,
+				SingleWindow:     len(windows) == 1,
+				PreviousPlan:     input.PreviousPlan,
+				IdentityVerified: input.Snapshot == nil && input.IdentityVerified,
 				Source:           input.Source,
 			})
 		}
@@ -277,12 +335,13 @@ func (s *Service) tryAppendCodexQuotaHistorySnapshot(snapshot *UsageHeaderSnapsh
 }
 
 // tryAppendCodexQuotaHistoryObservations 投递主动查询已经验证身份的主额度 observation 切片。
-func (s *Service) tryAppendCodexQuotaHistoryObservations(observations []repositorydto.CodexMainQuotaObservation, source RefreshSource) bool {
+func (s *Service) tryAppendCodexQuotaHistoryObservations(observations []repositorydto.CodexMainQuotaObservation, source RefreshSource, previousPlan string) bool {
 	if len(observations) == 0 {
 		return true
 	}
 	return s.tryAppendCodexQuotaHistoryInput(codexQuotaHistoryInput{
 		Observations:     observations,
+		PreviousPlan:     previousPlan,
 		IdentityVerified: true,
 		Source:           source,
 	})

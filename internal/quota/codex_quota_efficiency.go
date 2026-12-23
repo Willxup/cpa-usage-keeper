@@ -7,14 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
 	repositorydto "cpa-usage-keeper/internal/repository/dto"
 
 	"gorm.io/gorm"
 )
-
-const codexQuotaHistoryRange = 30 * 24 * time.Hour
 
 // CodexQuotaHistoryRequest 选择一个 Codex Credential 及可选的上游主额度角色。
 type CodexQuotaHistoryRequest struct {
@@ -26,13 +23,18 @@ type CodexQuotaHistoryRequest struct {
 	Now time.Time `json:"-"`
 }
 
+type QuotaCyclePlan = repositorydto.QuotaCyclePlan
+
 // CodexQuotaHistoryResponse 是额度历史标签一次请求即可复用的完整响应。
 type CodexQuotaHistoryResponse struct {
+	// 用当前凭证的供应商解释套餐键，不从套餐名称猜测来源。
+	Provider                string   `json:"provider"`
+	SubscriptionPlanOptions []string `json:"subscription_plan_options,omitempty"`
 	// GeneratedAt 固定当前周期统计截点。
 	GeneratedAt time.Time `json:"generated_at"`
-	// RangeStart 明确已结束周期只回溯最近三十天。
+	// RangeStart 与订阅分析共用项目时区的 90 天历史下界。
 	RangeStart time.Time `json:"range_start"`
-	// Windows 列出近 30 天内各自有记录的角色，每个角色最多一项且标题取其最新周期。
+	// Windows 列出历史范围内各自有记录的角色，每个角色最多一项且标题取其最新周期。
 	Windows []CodexQuotaHistoryWindow `json:"windows"`
 	// SelectedWindow 是本响应实际展示的单个窗口；无历史时为 nil。
 	SelectedWindow *CodexQuotaHistoryWindow `json:"selected_window"`
@@ -42,8 +44,12 @@ type CodexQuotaHistoryResponse struct {
 
 // CodexQuotaHistoryWindow 以角色稳定表达窗口，并携带该角色最新的周期标题。
 type CodexQuotaHistoryWindow struct {
-	// WindowRole 是 primary 或 secondary。
+	// WindowRole 是共享 API 的窗口角色键（如 primary/secondary/gemini_5h/weekly）。
 	WindowRole string `json:"window_role"`
+	// GroupKey 是分池渠道的模型池键；单池渠道省略。
+	GroupKey string `json:"group_key,omitempty"`
+	// GroupLabel 是分池渠道的详情页短池名；单池渠道省略。
+	GroupLabel string `json:"group_label,omitempty"`
 	// WindowKind 是 five_hour/weekly/monthly 友好分类；未知窗口省略。
 	WindowKind *string `json:"window_kind,omitempty"`
 	// WindowSeconds 是该角色最近观察到的窗口长度，只用于前端周期标题。
@@ -57,7 +63,8 @@ type CodexQuotaHistoryWindow struct {
 // CodexQuotaHistoryCycle 汇总一个真实周期及相邻百分比状态形成的效率样本。
 type CodexQuotaHistoryCycle struct {
 	// ID 是父周期稳定 ID，前端可用于 React 分组 key。
-	ID int64 `json:"id"`
+	ID               int64          `json:"id"`
+	SubscriptionPlan QuotaCyclePlan `json:"subscription_plan"`
 	// Status 由后端按同一个 GeneratedAt 判定，前端只负责展示。
 	Status string `json:"status"`
 	// WindowSeconds 是这条历史周期自身的真实长度，不跟随角色最新周期变化。
@@ -79,6 +86,10 @@ type CodexQuotaHistoryCycle struct {
 	LastRemainingPercent  *int `json:"last_remaining_percent"`
 	// ObservationCount 是周期内所有百分比段的累计采样次数。
 	ObservationCount int64 `json:"observation_count"`
+	// UsageReady 表示该周期已完成至少一次后台持久化结算；false 时前端应显示占位符而非 0。
+	UsageReady bool `json:"usage_ready"`
+	// CostStale 表示显式价格重算中断导致费用未对齐；true 时隐藏金额，false 且 cost_available=false 时显示已算金额加缺价星号。
+	CostStale bool `json:"cost_stale,omitempty"`
 	// Usage 包含稳定段在内的整个周期 UsageEvent 已存费用与 Token 总量。
 	Usage CodexQuotaHistoryUsage `json:"usage"`
 	// Transitions 只列真实相邻剩余百分比变化，不补造跨档中间点。
@@ -99,6 +110,8 @@ type CodexQuotaHistoryTransition struct {
 	IntervalStartedAt time.Time `json:"interval_started_at"`
 	// IntervalEndedAt 是后一百分比首次出现时间，属于统计区间且只归前一次下降。
 	IntervalEndedAt time.Time `json:"interval_ended_at"`
+	// UsageReady 表示该下降区间已完成持久化结算；false 时不参与图表与估算。
+	UsageReady bool `json:"usage_ready"`
 	// Usage 是该观察间隔内的请求、Token 与已存费用。
 	Usage CodexQuotaHistoryUsage `json:"usage"`
 	// TokensPerPoint 是区间总 Token 除以真实下降百分点。
@@ -135,7 +148,7 @@ type CodexQuotaHistoryUsage struct {
 	CostAvailable bool `json:"cost_available"`
 }
 
-// GetCodexQuotaHistory 校验 Credential 身份后，按原周期边界归属已存事件费用。
+// GetCodexQuotaHistory 校验凭证后，读取已保存的周期和百分比段汇总。
 func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHistoryRequest) (CodexQuotaHistoryResponse, error) {
 	response := CodexQuotaHistoryResponse{}
 	if s == nil || s.db == nil {
@@ -150,8 +163,8 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 	}
 	if request.WindowRole != nil {
 		role := strings.ToLower(strings.TrimSpace(*request.WindowRole))
-		if role != string(entities.CodexQuotaWindowRolePrimary) && role != string(entities.CodexQuotaWindowRoleSecondary) {
-			return response, fmt.Errorf("%w: window_role must be primary or secondary", ErrValidation)
+		if role == "" {
+			return response, fmt.Errorf("%w: window_role must not be empty", ErrValidation)
 		}
 		request.WindowRole = &role
 	}
@@ -164,8 +177,14 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		return response, fmt.Errorf("get codex quota history identity: %w", err)
 	}
 	provider := normalizeIdentityType(identity.Type)
-	if provider != "codex" && provider != "claude" {
-		return response, fmt.Errorf("%w: %s", ErrUnsupportedType, normalizeIdentityType(identity.Type))
+	spec, ok := repositorydto.LookupQuotaHistoryProvider(provider)
+	if !ok {
+		return response, fmt.Errorf("%w: %s", ErrUnsupportedType, provider)
+	}
+	if request.WindowRole != nil {
+		if _, ok := repositorydto.QuotaWindowSpecByRole(provider, *request.WindowRole); !ok {
+			return response, fmt.Errorf("%w: invalid window_role %q for %s", ErrValidation, *request.WindowRole, provider)
+		}
 	}
 
 	// now 在方法入口固定一次，当前周期截点和响应时间保持一致。
@@ -177,13 +196,32 @@ func (s *Service) GetCodexQuotaHistory(ctx context.Context, request CodexQuotaHi
 		Provider:   provider,
 		AuthIndex:  request.AuthIndex,
 		Now:        now,
-		RangeStart: now.Add(-codexQuotaHistoryRange),
+		RangeStart: repository.QuotaHistoryRangeStart(now),
 		WindowRole: request.WindowRole,
 	})
 	if err != nil {
 		return response, fmt.Errorf("get codex quota history: %w", err)
 	}
-	return codexQuotaHistoryResponseFromRepository(history), nil
+	response = codexQuotaHistoryResponseFromRepository(history)
+	response.Provider = spec.Provider
+	response.SubscriptionPlanOptions = spec.SubscriptionPlanOptions
+	return response, nil
+}
+
+// SetQuotaCyclePlan 仅纠正本地历史，不启动采样或刷新上游额度。
+func (s *Service) SetQuotaCyclePlan(ctx context.Context, authIndex string, cycleID int64, plan *string) (QuotaCyclePlan, error) {
+	if s == nil || s.db == nil {
+		return QuotaCyclePlan{}, fmt.Errorf("set quota cycle plan: service database is nil")
+	}
+	result, err := repository.SetQuotaCyclePlan(ctx, s.db, authIndex, cycleID, plan)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return QuotaCyclePlan{}, ErrNotFound
+	case errors.Is(err, repository.ErrInvalidQuotaCyclePlan):
+		return QuotaCyclePlan{}, ErrValidation
+	default:
+		return result, err
+	}
 }
 
 func codexQuotaHistoryResponseFromRepository(history repositorydto.CodexQuotaEfficiencyHistory) CodexQuotaHistoryResponse {
@@ -209,6 +247,8 @@ func codexQuotaHistoryResponseFromRepository(history repositorydto.CodexQuotaEff
 func codexQuotaHistoryWindowFromRepository(window repositorydto.CodexQuotaEfficiencyWindow) CodexQuotaHistoryWindow {
 	return CodexQuotaHistoryWindow{
 		WindowRole:      window.WindowRole,
+		GroupKey:        window.GroupKey,
+		GroupLabel:      window.GroupLabel,
 		WindowKind:      cloneCodexQuotaHistoryString(window.WindowKind),
 		WindowSeconds:   window.WindowSeconds,
 		HasCurrentCycle: window.HasCurrentCycle,
@@ -227,6 +267,7 @@ func cloneCodexQuotaHistoryString(value *string) *string {
 func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficiencyCycle) CodexQuotaHistoryCycle {
 	response := CodexQuotaHistoryCycle{
 		ID:                    cycle.ID,
+		SubscriptionPlan:      cycle.SubscriptionPlan,
 		Status:                cycle.Status,
 		WindowSeconds:         cycle.WindowSeconds,
 		WindowStartedAt:       cycle.WindowStartedAt,
@@ -238,6 +279,8 @@ func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficien
 		FirstRemainingPercent: cloneCodexQuotaHistoryInt(cycle.FirstRemainingPercent),
 		LastRemainingPercent:  cloneCodexQuotaHistoryInt(cycle.LastRemainingPercent),
 		ObservationCount:      cycle.ObservationCount,
+		UsageReady:            cycle.UsageReady,
+		CostStale:             cycle.CostStale,
 		Usage:                 codexQuotaHistoryUsageFromRepository(cycle.Usage),
 		Transitions:           make([]CodexQuotaHistoryTransition, 0, len(cycle.Transitions)),
 	}
@@ -249,6 +292,7 @@ func codexQuotaHistoryCycleFromRepository(cycle repositorydto.CodexQuotaEfficien
 			IsDirect:              transition.IsDirect,
 			IntervalStartedAt:     transition.IntervalStartedAt,
 			IntervalEndedAt:       transition.IntervalEndedAt,
+			UsageReady:            transition.UsageReady,
 			Usage:                 codexQuotaHistoryUsageFromRepository(transition.Usage),
 			TokensPerPoint:        transition.TokensPerPoint,
 			CostPerPoint:          transition.CostPerPoint,

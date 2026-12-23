@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './PortalTooltip.module.scss'
 
@@ -34,8 +34,11 @@ const resolveTooltipPlacement = ({
   }
 }
 
+export type PortalTooltipContent = string[] | ReactNode
+
 export type PortalTooltipState = {
   lines: string[]
+  content?: ReactNode
   x: number
   y: number
   placement: 'above' | 'below'
@@ -45,10 +48,21 @@ export type PortalTooltipState = {
 
 type PortalTooltipTarget = {
   lines: string[]
+  content?: ReactNode
   anchor: HTMLElement
 }
 
-export function usePortalTooltip({ trackAnchor = false }: { trackAnchor?: boolean } = {}) {
+const normalizeTooltipContent = (input: PortalTooltipContent): { lines: string[]; content?: ReactNode } => {
+  if (Array.isArray(input) && input.every((item) => typeof item === 'string')) {
+    return { lines: input }
+  }
+  return { lines: [], content: input }
+}
+
+export function usePortalTooltip({
+  trackAnchor = false,
+  maxWidth = TOOLTIP_MAX_WIDTH,
+}: { trackAnchor?: boolean; maxWidth?: number } = {}) {
   const [tooltip, setTooltip] = useState<PortalTooltipState | null>(null)
   const hoverTargetRef = useRef<PortalTooltipTarget | null>(null)
   const focusTargetRef = useRef<PortalTooltipTarget | null>(null)
@@ -64,7 +78,7 @@ export function usePortalTooltip({ trackAnchor = false }: { trackAnchor?: boolea
     const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight
     const rect = target.anchor.getBoundingClientRect()
     const tooltipWidth = Math.min(
-      TOOLTIP_MAX_WIDTH,
+      maxWidth,
       Math.max(viewportWidth - TOOLTIP_VIEWPORT_PADDING * 2, 0),
     )
     const halfTooltipWidth = tooltipWidth / 2
@@ -79,8 +93,16 @@ export function usePortalTooltip({ trackAnchor = false }: { trackAnchor?: boolea
       tooltipHeight: TOOLTIP_ESTIMATED_HEIGHT,
     })
 
-    setTooltip({ lines: target.lines, x, y, placement, anchorTop: rect.top, anchorBottom: rect.bottom })
-  }, [])
+    setTooltip({
+      lines: target.lines,
+      content: target.content,
+      x,
+      y,
+      placement,
+      anchorTop: rect.top,
+      anchorBottom: rect.bottom,
+    })
+  }, [maxWidth])
 
   const syncTooltip = useCallback(() => {
     if (hoverTargetRef.current && !hoverTargetRef.current.anchor.isConnected) {
@@ -92,8 +114,8 @@ export function usePortalTooltip({ trackAnchor = false }: { trackAnchor?: boolea
     positionTooltip(hoverTargetRef.current ?? focusTargetRef.current)
   }, [positionTooltip])
 
-  const showOnMouseEnter = useCallback((lines: string[], anchor: HTMLElement) => {
-    hoverTargetRef.current = { lines, anchor }
+  const showOnMouseEnter = useCallback((content: PortalTooltipContent, anchor: HTMLElement) => {
+    hoverTargetRef.current = { ...normalizeTooltipContent(content), anchor }
     syncTooltip()
   }, [syncTooltip])
 
@@ -104,8 +126,8 @@ export function usePortalTooltip({ trackAnchor = false }: { trackAnchor?: boolea
     syncTooltip()
   }, [syncTooltip])
 
-  const showOnFocus = useCallback((lines: string[], anchor: HTMLElement) => {
-    focusTargetRef.current = { lines, anchor }
+  const showOnFocus = useCallback((content: PortalTooltipContent, anchor: HTMLElement) => {
+    focusTargetRef.current = { ...normalizeTooltipContent(content), anchor }
     syncTooltip()
   }, [syncTooltip])
 
@@ -173,7 +195,51 @@ export function usePortalTooltip({ trackAnchor = false }: { trackAnchor?: boolea
   }
 }
 
-export function PortalTooltip({ tooltip, id, children }: { tooltip: PortalTooltipState | null; id?: string; children?: ReactNode }) {
+export type TooltipDismissOptions = {
+  /** 提示已打开且当前允许交互；为 false 时不注册任何监听。 */
+  open: boolean
+  /** 关闭提示；仅在确实关掉了打开的提示时返回 true。 */
+  dismiss: () => boolean
+  /** 提供时，在锚点外按下指针也关闭提示；capture 决定是否在捕获阶段处理。 */
+  outsidePointer?: { anchorRef: RefObject<HTMLElement | null>; capture: boolean }
+}
+
+/**
+ * 抽屉等父层会在冒泡阶段响应 Escape；提示打开时先在 document 捕获阶段关闭提示。
+ * 只有 dismiss() 确实关掉提示才阻止默认行为和传播，没有可关闭的提示时 Escape 照常交给父层。
+ */
+export function useTooltipDismiss({ open, dismiss, outsidePointer }: TooltipDismissOptions) {
+  const anchorRef = outsidePointer?.anchorRef
+  const pointerCapture = outsidePointer?.capture
+
+  useEffect(() => {
+    if (!open) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && dismiss()) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!anchorRef?.current?.contains(event.target as Node)) dismiss()
+    }
+    document.addEventListener('keydown', closeOnEscape, true)
+    if (anchorRef) document.addEventListener('pointerdown', closeOnOutsidePointer, pointerCapture)
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape, true)
+      if (anchorRef) document.removeEventListener('pointerdown', closeOnOutsidePointer, pointerCapture)
+    }
+  }, [open, dismiss, anchorRef, pointerCapture])
+}
+
+export interface PortalTooltipProps {
+  tooltip: PortalTooltipState | null
+  id?: string
+  className?: string
+  children?: ReactNode
+}
+
+export function PortalTooltip({ tooltip, id, className, children }: PortalTooltipProps) {
   const tooltipRef = useRef<HTMLDivElement | null>(null)
   const [measuredPosition, setMeasuredPosition] = useState<{
     tooltip: PortalTooltipState
@@ -214,12 +280,18 @@ export function PortalTooltip({ tooltip, id, children }: { tooltip: PortalToolti
   if (!tooltip || typeof document === 'undefined') return null
 
   const position = measuredPosition?.tooltip === tooltip ? measuredPosition : tooltip
+  const classes = [styles.tooltip, className ?? ''].filter(Boolean).join(' ')
+  const renderedContent = children !== undefined
+    ? children
+    : tooltip.content !== undefined
+      ? tooltip.content
+      : tooltip.lines.map((line, index) => <span key={`${index}-${line}`}>{line}</span>)
 
   return createPortal(
     <div
       id={id}
       ref={tooltipRef}
-      className={styles.tooltip}
+      className={classes}
       role="tooltip"
       style={{
         left: position.x,
@@ -229,7 +301,7 @@ export function PortalTooltip({ tooltip, id, children }: { tooltip: PortalToolti
           : 'translateX(-50%)',
       }}
     >
-      {children ?? tooltip.lines.map((line, index) => <span key={`${index}-${line}`}>{line}</span>)}
+      {renderedContent}
     </div>,
     document.body,
   )

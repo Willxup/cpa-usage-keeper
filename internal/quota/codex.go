@@ -42,6 +42,7 @@ func (p codexProvider) Check(ctx context.Context, input ProviderInput) (Provider
 	if err != nil {
 		return ProviderOutput{}, err
 	}
+	observedAt := time.Now()
 	// usage 未明确给出 reset credit 数量时，按 CPAMC 的 best-effort 语义补查详情接口；明确 0 不触发额外请求。
 	if usage.RateLimitResetCredits == nil || usage.RateLimitResetCredits.AvailableCount == nil {
 		credits, creditsErr := p.ListResetCredits(ctx, input)
@@ -58,7 +59,7 @@ func (p codexProvider) Check(ctx context.Context, input ProviderInput) (Provider
 			}
 		}
 	}
-	return ProviderOutput{Provider: "codex", Result: CodexResult{Usage: usage}}, nil
+	return ProviderOutput{Provider: "codex", Result: CodexResult{Usage: usage}, ObservedAt: observedAt}, nil
 }
 
 // FetchSubscriptionActiveUntil 是主动刷新附带的可选查询；失败不影响已取得的额度。
@@ -86,27 +87,31 @@ func optionalAccountID(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
-func (p codexProvider) Reset(ctx context.Context, input ProviderInput) (ProviderResetOutput, error) {
+func (p codexProvider) Reset(ctx context.Context, input ProviderInput, creditID *string) (ProviderResetOutput, error) {
 	headers := p.requestHeaders(input.Identity)
 	// reset 与普通限额刷新共用同一份 auth header，但调用官方 consume 端点消费一次 reset credit。
 	redeemRequestID, err := newRedeemRequestID()
 	if err != nil {
 		return ProviderResetOutput{}, err
 	}
+	data := map[string]string{"redeem_request_id": redeemRequestID}
+	if creditID != nil {
+		data["credit_id"] = *creditID
+	}
 	request := apicall.Request{
 		AuthIndex: input.Identity.Identity,
 		Method:    "POST",
 		URL:       CodexRateLimitResetCreditsConsumeURL,
 		Header:    headers,
-		Data:      map[string]string{"redeem_request_id": redeemRequestID},
+		Data:      data,
 	}
 	response, err := p.caller.CallManagementAPI(ctx, request)
 	if err != nil {
 		return ProviderResetOutput{}, err
 	}
 	output, err := parseCodexResetCreditResponse(response)
-	if err != nil {
-		return ProviderResetOutput{}, err
+	if err != nil || output.Code != "reset" {
+		return output, err
 	}
 	// 官方重置已消费次数；随后清除 CPA 的路由冷却，失败只标记部分成功，避免重复消费。
 	if err := p.caller.ResetQuota(ctx, input.Identity.Identity); err != nil {

@@ -11,6 +11,7 @@ const usage: CodexQuotaHistoryCycle['usage'] = {
 
 const cycleAt = (value: string, changes: Partial<CodexQuotaHistoryCycle> = {}): CodexQuotaHistoryCycle => ({
   id: 1, status: 'completed', window_seconds: 18000,
+  subscription_plan: { plan: null, automatic: null, mixed: false, overridden: false },
   window_started_at: value, reset_at: value,
   effective_started_at: value, effective_ended_at: value,
   first_observed_at: value, last_observed_at: value,

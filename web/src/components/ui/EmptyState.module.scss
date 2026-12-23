@@ -1,0 +1,100 @@
+@use '../../styles/variables' as *;
+
+.root {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $spacing-md;
+}
+
+.card {
+  border: 1px dashed var(--border-color);
+  border-radius: $radius-lg;
+  padding: $spacing-lg;
+  background: var(--bg-secondary);
+}
+
+.plain {
+  border: 0;
+  border-radius: 0;
+  padding: 20px 12px;
+  background: transparent;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.plain.withAction {
+  justify-content: space-between;
+}
+
+.compact.card {
+  padding: 14px 16px;
+}
+
+.compact.plain {
+  padding: 10px 4px;
+}
+
+.content {
+  display: flex;
+  align-items: center;
+  gap: $spacing-md;
+  min-width: 0;
+}
+
+.plain .content {
+  gap: 10px;
+}
+
+.textGroup {
+  min-width: 0;
+}
+
+.icon {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: var(--keeper-radius-pill);
+  border: 2px solid var(--border-color);
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+
+  svg {
+    display: block;
+  }
+}
+
+.compact .icon {
+  width: 34px;
+  height: 34px;
+}
+
+.title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.plain .title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.plain.hasDescription .title {
+  color: var(--text-primary);
+}
+
+.desc {
+  color: var(--text-secondary);
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}

@@ -67,6 +67,36 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('pulls Tab back into the dialog after a disabled button drops focus to the page', async () => {
+    await render(
+      <>
+        <a href="#page">Page link</a>
+        <Modal open title="Import" onClose={vi.fn()}>
+          <button data-first-action>Choose file</button>
+          <button data-last-action>Submit</button>
+        </Modal>
+      </>,
+    )
+    await act(async () => { vi.runOnlyPendingTimers() })
+    const submit = document.body.querySelector<HTMLButtonElement>('[data-last-action]')!
+    // 提交中的按钮被禁用后浏览器会把焦点交还给 body。
+    submit.focus()
+    submit.blur()
+    expect(document.activeElement).toBe(document.body)
+
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(document.body.querySelector('.modal-close-floating'))
+
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    expect(document.activeElement).toBe(document.body)
+    const shiftTab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    await act(async () => { document.dispatchEvent(shiftTab) })
+    expect(shiftTab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(submit)
+  })
+
   it('preserves nested field focus and restores its parent trigger on close', async () => {
     const content = (nestedOpen: boolean) => (
       <Modal open title="Parent" onClose={vi.fn()}>
@@ -180,5 +210,66 @@ describe('Modal', () => {
     expect(componentsStyles).toMatch(/\.modal-overlay-closing[\s\S]*?\.modal[\s\S]*?pointer-events:\s*none;/)
     expect(componentsStyles).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.modal-overlay-entering,[\s\S]*?\.modal-overlay-closing,[\s\S]*?\.modal-entering,[\s\S]*?\.modal-closing[\s\S]*?animation:\s*none;/)
     expect(componentsStyles).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.modal-overlay-closing,[\s\S]*?\.modal-closing[\s\S]*?opacity:\s*0;/)
+  })
+
+  it('applies slot class hooks, bodyPadding, and hideCloseButton and preserves them during closing', async () => {
+    const onClose = vi.fn()
+    await render(
+      <Modal
+        open
+        title="Custom slots"
+        bodyPadding="flush"
+        headerClassName="custom-header"
+        bodyClassName="custom-body"
+        footerClassName="custom-footer"
+        hideCloseButton
+        footer={<button type="button">Done</button>}
+        onClose={onClose}
+      >
+        Slot content
+      </Modal>,
+    )
+
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog.querySelector('.modal-close-floating')).toBeNull()
+    expect(dialog.querySelector('.modal-header')!.classList.contains('custom-header')).toBe(true)
+    expect(dialog.querySelector('.modal-body')!.classList.contains('modal-body-flush')).toBe(true)
+    expect(dialog.querySelector('.modal-body')!.classList.contains('custom-body')).toBe(true)
+    expect(dialog.querySelector('.modal-footer')!.classList.contains('custom-footer')).toBe(true)
+
+    // Snapshot preserves slot classes and hidden close button while closing exit animation runs.
+    await render(
+      <Modal
+        open={false}
+        title="Next"
+        bodyPadding="compact"
+        headerClassName="changed-header"
+        bodyClassName="changed-body"
+        footerClassName="changed-footer"
+        hideCloseButton={false}
+        footer={<button type="button">Changed</button>}
+        onClose={onClose}
+      >
+        Changed content
+      </Modal>,
+    )
+
+    expect(dialog.querySelector('.modal-close-floating')).toBeNull()
+    expect(dialog.querySelector('.modal-header')!.classList.contains('custom-header')).toBe(true)
+    expect(dialog.querySelector('.modal-body')!.classList.contains('modal-body-flush')).toBe(true)
+    expect(dialog.querySelector('.modal-body')!.classList.contains('custom-body')).toBe(true)
+    expect(dialog.querySelector('.modal-footer')!.classList.contains('custom-footer')).toBe(true)
+
+    await act(async () => { vi.runAllTimers() })
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('defines compact and flush modal body padding helpers including mobile flush protection', () => {
+    expect(componentsStyles).toMatch(/\.modal-body-flush\s*\{\s*padding:\s*0;\s*\}/)
+    expect(componentsStyles).toMatch(/\.modal-body-compact\s*\{\s*padding:\s*\$spacing-md;\s*\}/)
+    expect(componentsStyles).not.toMatch(/\.modal-body\.modal-body-flush\b/)
+    expect(componentsStyles).toMatch(
+      /@media\s*\(max-width:\s*\$breakpoint-mobile\)[\s\S]*\.modal-body\s*\{[\s\S]*\.modal-body-flush\s*\{\s*padding:\s*0;\s*\}/,
+    )
   })
 })

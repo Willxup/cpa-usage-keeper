@@ -80,6 +80,18 @@ describe('PricingRecalculationModal', () => {
     await renderModal()
     const date = document.querySelector<HTMLButtonElement>('[data-recalculation-date]')!
     const hour = document.querySelector<HTMLButtonElement>('[data-recalculation-hour]')!
+    expect(date.closest('label')).toBeNull()
+    expect(hour.closest('label')).toBeNull()
+    const dateLabelIds = (date.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean)
+    const hourLabelIds = (hour.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean)
+    expect(dateLabelIds.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      'usage_stats.pricing_recalculation_start_date',
+      'common.loading',
+    ])
+    expect(hourLabelIds.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      'usage_stats.pricing_recalculation_start_hour',
+      'common.loading',
+    ])
     expect(date.disabled).toBe(true)
     expect(hour.disabled).toBe(true)
     expect(date.textContent).toBe('common.loading')
@@ -92,6 +104,14 @@ describe('PricingRecalculationModal', () => {
     expect(hour.disabled).toBe(false)
     expect(date.textContent).toBe('2026-09-22')
     expect(hour.textContent).toBe('11:30')
+    const dateLabel = document.getElementById(dateLabelIds[0])!
+    await act(async () => date.click())
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+    await act(async () => {
+      dateLabel.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      dateLabel.click()
+    })
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
   })
 
   it('uses one saved model snapshot and server hours, preserving the half-hour offset in the start request', async () => {
@@ -151,7 +171,7 @@ describe('PricingRecalculationModal', () => {
     expect(dialog.textContent).not.toContain('UTC+05:30')
     expect(dialog.textContent).not.toContain('2026-09-22T09:30:00+05:30')
     expect(dialog.querySelector('[data-recalculation-close]')).toBeNull()
-    expect(dialog.querySelector<HTMLButtonElement>('.modal-close-floating')?.disabled).toBe(true)
+    expect(dialog.querySelector('.modal-close-floating')).toBeNull()
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       document.querySelector('.modal-overlay')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
@@ -161,6 +181,7 @@ describe('PricingRecalculationModal', () => {
     expect(dialog.querySelector('[data-state="active"]')?.textContent).toContain('events')
     await renderModal({ task: { ...runningTask, status: 'completed', stage: 'finalizing' } })
     expect(dialog.querySelectorAll('[data-state="done"]')).toHaveLength(4)
+    expect(dialog.querySelector<HTMLButtonElement>('.modal-close-floating')?.disabled).toBe(false)
     await act(async () => dialog.querySelector<HTMLButtonElement>('[data-recalculation-close]')!.click())
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onStart).not.toHaveBeenCalled()

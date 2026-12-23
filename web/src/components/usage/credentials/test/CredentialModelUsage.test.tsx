@@ -16,7 +16,7 @@ const model = (overrides: Partial<UsageIdentityModel> = {}): UsageIdentityModel 
   cost_usd: 0.4, unavailable_cost_count: 1, cost_available: false, ...overrides,
 })
 const response = (overrides: Partial<UsageIdentityModelsResponse> = {}): UsageIdentityModelsResponse => ({
-  identity_id: '1', range: '7d', timezone: 'UTC', range_start: '2026-08-01T00:00:00Z', range_end: '2026-08-08T00:00:00Z',
+  identity_id: '1', range: 'today', timezone: 'UTC', range_start: '2026-08-01T00:00:00Z', range_end: '2026-08-08T00:00:00Z',
   models: [model(), model({ model: 'another', request_count: 1, input_tokens: 1000, output_tokens: 0, reasoning_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 1000, cost_usd: 0, unavailable_cost_count: 0, cost_available: true })],
   summary: { request_count: 3, input_tokens: 2000, output_tokens: 2000, reasoning_tokens: 500, cache_read_tokens: 200, cache_creation_tokens: 300, total_tokens: 4000, cost_usd: 0.4, unavailable_cost_count: 1, cost_available: false }, ...overrides,
 })
@@ -93,16 +93,20 @@ describe('CredentialModelUsage', () => {
   it('renders model names, exclusive token parts, share, totals and incomplete calculated costs', async () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(json(response()))
     await render()
-    expect((container.querySelector('[data-model-range="7d"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true')
+    expect((container.querySelector('[data-model-range="today"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true')
     const rows = [...container.querySelectorAll('tbody tr')]
     expect(rows.map(row => row.querySelector('th')?.textContent)).toEqual(['upstream', 'another'])
     expect(rows[0].textContent).toContain('75.0%')
-    expect(rows[0].textContent).toContain('$0.4000')
+    expect(rows[0].textContent).toContain('$0.4000*')
     expect(rows[1].textContent).toContain('$0.0000')
-    expect(rows[1].querySelector('abbr')).toBeNull()
-    expect(rows[0].querySelector('abbr')?.getAttribute('title')).toContain('zero does not mean free')
+    expect(rows[1].querySelector('[data-model-cost-incomplete]')).toBeNull()
+    const incompleteCost = rows[0].querySelector<HTMLElement>('[data-model-cost-incomplete="true"]')!
+    expect(incompleteCost.getAttribute('title')).toBeNull()
+    await act(async () => pointer(incompleteCost, 'pointerover', 'mouse'))
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('Some requests lack pricing')
+    await act(async () => pointer(incompleteCost, 'pointerout', 'mouse'))
     expect(container.querySelector('tfoot')?.textContent).toContain('4.00K')
-    expect(container.querySelector('tfoot abbr')).not.toBeNull()
+    expect(container.querySelector('tfoot [data-model-cost-incomplete="true"]')).not.toBeNull()
     const parts = [...rows[0].querySelectorAll('[data-token-part]')]
     expect(parts.map(part => [part.getAttribute('data-token-part'), part.getAttribute('data-token-value')])).toEqual([
       ['input', '500'], ['cacheRead', '200'], ['cacheCreation', '300'], ['output', '1500'], ['reasoning', '500'],
@@ -162,10 +166,10 @@ describe('CredentialModelUsage', () => {
     await act(async () => i18n.changeLanguage('zh'))
     expect(document.body.querySelector('[role="tooltip"] strong')?.textContent).toBe('时段合计')
     expectTokenTooltipColors(document.body.querySelector('[role="tooltip"]')!)
-    await selectRange('today')
+    await selectRange('7d')
     expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
     expect(target().tabIndex).toBe(-1)
-    await act(async () => pending.resolve(json(response({ range: 'today' }))))
+    await act(async () => pending.resolve(json(response({ range: '7d' }))))
     await act(async () => { target().blur(); target().focus() })
     expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('时段合计')
     await act(async () => root.render(<CredentialModelUsage identityId="1" enabled={false} />))
@@ -195,20 +199,20 @@ describe('CredentialModelUsage', () => {
       cache_creation_tokens: 0, output_tokens: output, reasoning_tokens: 0, total_tokens: input + output,
     })
     const data = response({
-      models: [cacheModel('eighty', 100, 80), cacheModel('fifty', 900, 450), cacheModel('zero', 100, 0), cacheModel('no-input', 0, 0, 50)],
-      summary: { ...response().summary, request_count: 8, input_tokens: 1100, cache_read_tokens: 530, cache_creation_tokens: 0, output_tokens: 50, reasoning_tokens: 0, total_tokens: 1150, cost_usd: 1.6, unavailable_cost_count: 4 },
+      models: [cacheModel('ninety', 100, 90), cacheModel('eighty', 900, 720), cacheModel('zero', 100, 0), cacheModel('no-input', 0, 0, 50)],
+      summary: { ...response().summary, request_count: 8, input_tokens: 1100, cache_read_tokens: 810, cache_creation_tokens: 0, output_tokens: 50, reasoning_tokens: 0, total_tokens: 1150, cost_usd: 1.6, unavailable_cost_count: 4 },
     })
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(json(data))
     await render()
 
     const rateFor = (name: string) => [...container.querySelectorAll('tbody tr')].find(row => row.querySelector('th')?.textContent === name)?.querySelector('[data-model-cache-rate]')
-    expect([rateFor('eighty')?.textContent, rateFor('fifty')?.textContent, rateFor('zero')?.textContent, rateFor('no-input')?.textContent]).toEqual(['80.00%', '50.00%', '0.00%', '—'])
-    expect(rateFor('eighty')?.className).toBe(credentialStyles.credentialMetricValueSuccess)
-    expect(rateFor('fifty')?.className).toBe(credentialStyles.credentialMetricValueWarning)
+    expect([rateFor('ninety')?.textContent, rateFor('eighty')?.textContent, rateFor('zero')?.textContent, rateFor('no-input')?.textContent]).toEqual(['90.00%', '80.00%', '0.00%', '—'])
+    expect(rateFor('ninety')?.className).toBe(credentialStyles.credentialMetricValueSuccess)
+    expect(rateFor('eighty')?.className).toBe(credentialStyles.credentialMetricValueWarning)
     expect(rateFor('zero')?.className).toBe(credentialStyles.credentialMetricValueDanger)
     expect(rateFor('no-input')?.className).toBe(credentialStyles.credentialMetricValueNeutral)
     const total = container.querySelector('tfoot [data-model-cache-rate]')
-    expect(total?.textContent).toBe('48.18%')
+    expect(total?.textContent).toBe('73.64%')
     expect(total?.className).toBe(credentialStyles.credentialMetricValueDanger)
   })
 
@@ -221,15 +225,15 @@ describe('CredentialModelUsage', () => {
     const onAuthRequired = vi.fn()
     await render('1', onAuthRequired)
     expect(container.textContent).toContain('Loading...')
-    expect(new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost').searchParams.get('range')).toBe('7d')
-    await selectRange('today')
+    expect(new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost').searchParams.get('range')).toBe('today')
+    await selectRange('7d')
     expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true)
     expect(container.textContent).toContain('Loading...')
     await render('2', onAuthRequired)
     expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true)
     const newURL = new URL(String(fetchMock.mock.calls[2][0]), 'http://localhost')
     expect(newURL.pathname).toBe('/api/v1/usage/identities/2/models')
-    expect(newURL.searchParams.get('range')).toBe('7d')
+    expect(newURL.searchParams.get('range')).toBe('today')
     expect(container.querySelector('tbody')).toBeNull()
     await act(async () => { current.resolve(json(response({ identity_id: '2', models: [model({ model: 'current' })] }))) })
     expect(container.textContent).toContain('current')
@@ -264,16 +268,16 @@ describe('CredentialModelUsage', () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(json(data)).mockReturnValueOnce(pending.promise)
     await render()
     const row = container.querySelector('tbody tr')!
-    expect(row.textContent).toContain('$0.0000')
-    expect(row.querySelector('abbr')?.getAttribute('title')).toContain('zero does not mean free')
-    await selectRange('today')
+    expect(row.textContent).toContain('$0.0000*')
+    expect(row.querySelector('[data-model-cost-incomplete="true"]')?.getAttribute('aria-label')).toContain('Some requests lack pricing')
+    await selectRange('7d')
     expect(container.textContent).toContain('upstream')
-    expect(container.querySelector('[data-model-range="7d"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(container.querySelector('[data-model-range="today"]')?.getAttribute('aria-pressed')).toBe('false')
-    expect(container.querySelector('[data-model-range="today"]')?.getAttribute('aria-busy')).toBe('true')
-    await act(async () => { pending.resolve(json(response({ range: 'today', models: [] }))) })
-    expect(container.textContent).toContain('No aggregated usage yet.')
     expect(container.querySelector('[data-model-range="today"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-model-range="7d"]')?.getAttribute('aria-pressed')).toBe('false')
+    expect(container.querySelector('[data-model-range="7d"]')?.getAttribute('aria-busy')).toBe('true')
+    await act(async () => { pending.resolve(json(response({ range: '7d', models: [] }))) })
+    expect(container.textContent).toContain('No aggregated usage yet.')
+    expect(container.querySelector('[data-model-range="7d"]')?.getAttribute('aria-pressed')).toBe('true')
   })
 
   it('notifies authentication failure and aborts an in-flight request on unmount', async () => {
@@ -282,7 +286,7 @@ describe('CredentialModelUsage', () => {
     const onAuthRequired = vi.fn()
     await render('1', onAuthRequired)
     expect(onAuthRequired).toHaveBeenCalledTimes(1)
-    await selectRange('today')
+    await selectRange('7d')
     await act(async () => root.unmount())
     expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true)
     await act(async () => pending.resolve(json({ error: 'expired' }, 401)))
@@ -411,17 +415,17 @@ describe('CredentialModelUsage', () => {
     const pending = Promise.withResolvers<Response>()
     const data = response({ models: [model({ model: 'long-upstream' })] })
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(json(data)).mockReturnValueOnce(pending.promise)
-      .mockResolvedValueOnce(json({ ...data, range: 'today' })).mockResolvedValueOnce(json({ ...data, identity_id: '2' }))
+      .mockResolvedValueOnce(json({ ...data, range: '7d' })).mockResolvedValueOnce(json({ ...data, identity_id: '2' }))
     await render()
     const name = () => container.querySelector<HTMLElement>('[data-model-name="model"]')!
     setNameWidths(name(), 300, 100)
     await act(async () => window.dispatchEvent(new Event('resize')))
     await act(async () => name().focus())
     expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('long-upstream')
-    await selectRange('today')
+    await selectRange('7d')
     expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
     expect(name().getAttribute('tabindex')).toBeNull()
-    await act(async () => pending.resolve(json({ ...data, range: 'today' })))
+    await act(async () => pending.resolve(json({ ...data, range: '7d' })))
     await act(async () => { window.dispatchEvent(new Event('resize')); name().blur(); name().focus() })
     expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('long-upstream')
     await act(async () => root.render(<CredentialModelUsage identityId="1" enabled={false} />))

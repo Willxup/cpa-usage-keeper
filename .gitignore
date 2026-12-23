@@ -24,7 +24,11 @@ backups/
 # frontend dependencies and build output
 web/node_modules/
 web/dist/
+web/dist-demo/
 web/dist-ssr/
+
+# Python bytecode
+__pycache__/
 
 # logs
 logs/

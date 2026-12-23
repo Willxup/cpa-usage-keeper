@@ -15,6 +15,8 @@ type liteLLMModel struct {
 	CacheRead        *float64 `json:"cache_read_input_token_cost"`
 	CacheHit         *float64 `json:"input_cost_per_token_cache_hit"`
 	CacheWrite       *float64 `json:"cache_creation_input_token_cost"`
+	CacheWrite1h     *float64 `json:"cache_creation_input_token_cost_above_1hr"`
+	CacheWrite12h    *float64 `json:"cache_creation_input_token_cost_above_12hr"`
 }
 
 func decodeLiteLLM(decoder *json.Decoder) ([]Entry, error) {
@@ -47,10 +49,29 @@ func decodeLiteLLM(decoder *json.Decoder) ([]Entry, error) {
 		}
 		entries = append(entries, Entry{ProviderID: provider, ProviderName: provider, Model: Model{
 			ID: id, Name: id,
-			Cost: Cost{Input: perMillion(model.Input), Output: perMillion(model.Output), CacheRead: perMillion(cacheRead), CacheWrite: perMillion(model.CacheWrite)},
+			Cost: Cost{
+				Input:          perMillion(model.Input),
+				Output:         perMillion(model.Output),
+				CacheRead:      perMillion(cacheRead),
+				CacheWrite:     perMillion(model.CacheWrite),
+				CacheWriteLong: liteLLMCacheWriteLong(model.CacheWrite1h, model.CacheWrite12h),
+			},
 		}})
 	}
 	return entries, nil
+}
+
+func liteLLMCacheWriteLong(above1hr, above12hr *float64) *float64 {
+	if above1hr == nil {
+		return perMillion(above12hr)
+	}
+	if above12hr == nil {
+		return perMillion(above1hr)
+	}
+	if *above1hr != *above12hr {
+		return nil
+	}
+	return perMillion(above1hr)
 }
 
 func perMillion(price *float64) *float64 {
@@ -69,12 +90,18 @@ func liteLLMProviderID(provider string) string {
 		return "openai"
 	case "gemini":
 		return "google"
-	case "vertex_ai", "vertex_ai-language-models":
+	case "vertex_ai", "vertex_ai-language-models", "vertex_ai-openai_models":
 		return "google-vertex"
 	case "vertex_ai-anthropic_models":
 		return "google-vertex-anthropic"
+	case "vertex_ai-mistral_models":
+		return "google-vertex-mistral"
 	case "bedrock", "bedrock_converse":
 		return "amazon-bedrock"
+	case "bedrock_mantle":
+		return "amazon-bedrock-mantle"
+	case "azure_ai":
+		return "azure-ai"
 	case "x_ai":
 		return "xai"
 	case "moonshot":
@@ -85,6 +112,14 @@ func liteLLMProviderID(provider string) string {
 		return "alibaba"
 	case "cohere_chat":
 		return "cohere"
+	case "bigmodel":
+		return "zhipuai"
+	case "xiaomi_mimo":
+		return "xiaomi"
+	case "meta_llama":
+		return "meta"
+	case "vercel_ai_gateway":
+		return "vercel"
 	default:
 		return provider
 	}

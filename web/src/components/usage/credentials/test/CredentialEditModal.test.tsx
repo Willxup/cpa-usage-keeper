@@ -216,3 +216,122 @@ describe('credential unified editor', () => {
   })
 
 })
+
+describe('credential subscription editor', () => {
+  let container: HTMLDivElement
+  let root: Root
+  const billing = {
+    auto_renew: false, interval: 'month', interval_count: 1,
+    current_period_start: '2026-11-23T18:20:00+08:00', current_period_end: '2026-12-23T18:20:00+08:00',
+    remind_at: '2026-12-16T18:20:00+08:00', urgent_at: '2026-12-20T18:20:00+08:00',
+    last_renewed_at: null, last_renewed_by: null,
+  } as const
+  const billedSelection = (overrides: Record<string, unknown> = {}): CredentialDetailSelection => ({
+    kind: 'credential',
+    row: { displayName: 'Office', identity: { id: '7', identity: 'idx/one', type: 'codex', alias: 'Office', priority: 5, disabled: false, subscription_billing: billing, ...overrides } },
+  } as CredentialDetailSelection)
+
+  beforeEach(() => {
+    // 只固定 Date，弹框和月历的其余定时器照常运行。
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-05T10:20:00Z'))
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+  })
+  afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers() })
+
+  const render = async (value: CredentialDetailSelection, onSaveField: (change: CredentialEditChange) => Promise<void>) => {
+    await act(async () => root.render(<CredentialEditModal selection={value} timeZone="Asia/Shanghai" onClose={vi.fn()} onSaved={vi.fn()} onSaveField={onSaveField} />))
+  }
+  const editor = () => document.querySelector<HTMLFieldSetElement>('[data-credential-subscription-editor]')
+  const fieldTrigger = () => document.querySelector<HTMLButtonElement>('[data-date-time-field-trigger]')!
+  const bump = () => document.querySelector<HTMLButtonElement>('[data-credential-subscription-bump]')!
+  const pill = (text: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((el) => el.textContent === text)!
+
+  it('is only offered for credentials', async () => {
+    await act(async () => root.render(<CredentialEditModal selection={selection('openai')} onClose={vi.fn()} onSaved={vi.fn()} onSaveField={async () => undefined} />))
+    expect(editor()).toBeNull()
+  })
+
+  it('creates a subscription from the picked date with the default midnight time', async () => {
+    const save = vi.fn(async () => undefined)
+    await render(selection(), save)
+    expect(fieldTrigger().textContent).toContain('usage_stats.credentials_subscription_billing_period_end_placeholder')
+    expect(button('save').disabled).toBe(true)
+
+    await act(async () => fieldTrigger().click())
+    // 月历从项目时区的当前月份开始。
+    expect(document.querySelector('[data-calendar-month]')?.getAttribute('data-calendar-month')).toBe('2026-12')
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-calendar-cell="2026-12-31"]')!.click())
+    await act(async () => button('save').click())
+    expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: { auto_renew: false, interval: 'month', interval_count: 1, current_period_end: '2026-12-31 00:00:00' }, expectedPeriodEnd: null }]])
+  })
+
+  it('bumps the draft by one cycle, restarting from now when it already expired', async () => {
+    const save = vi.fn(async () => undefined)
+    await render(billedSelection(), save)
+    expect(fieldTrigger().textContent).toContain('2026-12-23 18:20:00')
+    await act(async () => bump().click())
+    expect(fieldTrigger().textContent).toContain('2027-01-23 18:20:00')
+    // 草稿顺延不会立即保存。
+    expect(save).not.toHaveBeenCalled()
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render(billedSelection({ subscription_billing: { ...billing, current_period_end: '2026-12-02T18:20:00+08:00' } }), save)
+    await act(async () => bump().click())
+    // 项目时区当前时刻是 12-05 18:20，过期后从现在起算一个月。
+    expect(fieldTrigger().textContent).toContain('2027-01-05 18:20:00')
+  })
+
+  it('decides whether the draft expired at click time', async () => {
+    // 打开时还剩 30 秒；一分钟后才点 +1 月，此时已过期，应从点击时刻起算。
+    await render(billedSelection({ subscription_billing: { ...billing, current_period_end: '2026-12-05T18:20:30+08:00' } }), vi.fn(async () => undefined))
+    vi.setSystemTime(new Date('2026-12-05T10:21:00Z'))
+    await act(async () => bump().click())
+    expect(fieldTrigger().textContent).toContain('2027-01-05 18:21:00')
+  })
+
+  it('rejects invalid custom days, then saves a custom cycle and auto-renew', async () => {
+    const save = vi.fn(async () => undefined)
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined)
+    await render(billedSelection(), save)
+    await act(async () => pill('usage_stats.credentials_subscription_billing_cycle_custom').click())
+    const days = document.querySelector<HTMLInputElement>('input[aria-label="usage_stats.credentials_subscription_billing_custom_days_label"]')!
+    // 刚切到自定义、还没填写时不标红；提交被拦下后再标出。
+    expect(days.getAttribute('aria-invalid')).not.toBe('true')
+    await act(async () => button('save').click())
+    expect(save).not.toHaveBeenCalled()
+    expect(days.getAttribute('aria-invalid')).toBe('true')
+    const alert = document.querySelector('[role="alert"]')!
+    expect(alert.textContent).toContain('credentials_subscription_billing_invalid_cycle')
+    // 提示在表单底部，出现时滚进可视区。
+    expect(scrollIntoView.mock.contexts.some((element) => (element as Element).contains(alert))).toBe(true)
+    scrollIntoView.mockRestore()
+
+    // 改动草稿后天数报错随之清除。
+    await change(days, '0')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => button('save').click())
+    expect(save).not.toHaveBeenCalled()
+    expect(days.getAttribute('aria-invalid')).toBe('true')
+
+    await change(days, '28')
+    await act(async () => pill('usage_stats.credentials_subscription_billing_mode_auto').click())
+    await act(async () => button('save').click())
+    expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: { auto_renew: true, interval: 'day', interval_count: 28, current_period_end: '2026-12-23 18:20:00' }, expectedPeriodEnd: billing.current_period_end }]])
+  })
+
+  it('clears the subscription and explains conflicts from another tab', async () => {
+    const save = vi.fn(async () => { throw new ApiError('subscription billing changed', 409, 'subscription_billing_conflict') })
+    await render(billedSelection(), save)
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-credential-subscription-clear]')!.click())
+    await act(async () => button('save').click())
+    expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: null }]])
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('credentials_subscription_billing_conflict')
+  })
+
+  it('keeps deleted credentials read-only', async () => {
+    await render(billedSelection({ is_deleted: true }), vi.fn(async () => undefined))
+    expect(editor()!.disabled).toBe(true)
+  })
+})

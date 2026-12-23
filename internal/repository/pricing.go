@@ -21,21 +21,33 @@ var modelPriceSettingColumns = []string{
 	"completion_price_per1_m",
 	"cache_read_price_per1_m",
 	"cache_creation_price_per1_m",
+	"cache_creation_long_price_per1_m",
+	"cache_write_default_tier",
 	"price_multiplier",
 	"branches_json",
 	"created_at",
 	"updated_at",
 }
 
+// ListUsedModels 返回至少存在一条成功请求事件的本地模型列表。
+// 先通过 model 覆盖索引收集去重候选，再用 EXISTS 短路校验成功记录，避免全表按 failed 回表扫描。
 func ListUsedModels(db *gorm.DB) ([]string, error) {
 	if db == nil {
 		return nil, fmt.Errorf("database is nil")
 	}
 
+	// 调用方可能传入已链式初始化的句柄（clone == 0），子查询与外层查询必须各自克隆独立 Statement。
+	subqueryDB := db.Session(&gorm.Session{NewDB: true})
+	distinctModels := subqueryDB.Model(&entities.UsageEvent{}).Distinct("model")
+	succeededExists := subqueryDB.Model(&entities.UsageEvent{}).
+		Select("1").
+		Where("usage_events.model = candidates.model AND usage_events.failed = ?", false)
+
 	var modelsList []sql.NullString
-	if err := db.Model(&entities.UsageEvent{}).
-		Distinct().
-		Pluck("model", &modelsList).Error; err != nil {
+	if err := db.Session(&gorm.Session{}).
+		Table("(?) AS candidates", distinctModels).
+		Where("EXISTS (?)", succeededExists).
+		Pluck("candidates.model", &modelsList).Error; err != nil {
 		return nil, fmt.Errorf("list used models: %w", err)
 	}
 
@@ -85,10 +97,12 @@ func UpsertModelPriceSetting(db *gorm.DB, input dto.ModelPriceSettingInput) (*en
 		return nil, err
 	}
 
+	isNew := false
 	setting := &entities.ModelPriceSetting{}
 	// upsert 的存在性查询属于写命令，使用官方 Write clause 避免被自动分流到 reader。
 	if err := db.Clauses(dbresolver.Write).Select(modelPriceSettingColumns).Where("model = ?", modelName).First(setting).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
+			isNew = true
 			setting = &entities.ModelPriceSetting{Model: modelName}
 		} else {
 			return nil, fmt.Errorf("load pricing setting: %w", err)
@@ -101,6 +115,25 @@ func UpsertModelPriceSetting(db *gorm.DB, input dto.ModelPriceSettingInput) (*en
 	setting.CompletionPricePer1M = input.CompletionPricePer1M
 	setting.CacheReadPricePer1M = input.CacheReadPricePer1M
 	setting.CacheWritePricePer1M = input.CacheWritePricePer1M
+	if input.SetCacheWriteLongPrice || input.CacheWriteLongPricePer1M != nil {
+		setting.CacheWriteLongPricePer1M = input.CacheWriteLongPricePer1M
+	}
+	// 显式设置默认档时，无论 Claude 还是 OpenAI 均允许保存 nil（关闭分层）、short 或 long；
+	// 仅新建且未显式指定时按风格兜底（Claude 为 short，OpenAI 保持 nil）。
+	if input.SetCacheWriteDefaultTier || input.CacheWriteDefaultTier != nil {
+		if input.CacheWriteDefaultTier == nil {
+			setting.CacheWriteDefaultTier = nil
+		} else {
+			tier := strings.TrimSpace(*input.CacheWriteDefaultTier)
+			if tier != entities.CacheWriteTierShort && tier != entities.CacheWriteTierLong {
+				return nil, fmt.Errorf("cache_write_default_tier must be short or long")
+			}
+			setting.CacheWriteDefaultTier = &tier
+		}
+	} else if isNew && pricingStyle == entities.ModelPricingStyleClaude {
+		tier := entities.CacheWriteTierShort
+		setting.CacheWriteDefaultTier = &tier
+	}
 	multiplier, err := modelPriceMultiplierInputValue(input.PriceMultiplier)
 	if err != nil {
 		return nil, err

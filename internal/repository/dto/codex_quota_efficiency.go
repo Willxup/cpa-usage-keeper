@@ -6,11 +6,11 @@ import "time"
 type CodexQuotaEfficiencyQuery struct {
 	// Provider 来自当前 Credential 的真实 type；旧内部调用缺失时仍按 Codex 处理。
 	Provider string
-	// AuthIndex 是 Credential 与 usage_events 之间唯一允许的账号关联键。
+	// AuthIndex 是凭证与周期的账号关联键。
 	AuthIndex string
 	// Now 固定本次响应的“当前时间”，避免多条查询跨秒后对当前周期产生不同判断。
 	Now time.Time
-	// RangeStart 是已结束周期的最早 reset_at，同时限制本次 UsageEvent 回溯范围。
+	// RangeStart 是历史下界，实际结束时间等于下界时保留完整周期。
 	RangeStart time.Time
 	// WindowRole 可选地选择 Primary 或 Secondary；nil 表示由 repository 按当前周期决定。
 	WindowRole *string
@@ -20,9 +20,9 @@ type CodexQuotaEfficiencyQuery struct {
 type CodexQuotaEfficiencyHistory struct {
 	// GeneratedAt 固定本次当前周期的查询截点和响应时间。
 	GeneratedAt time.Time
-	// RangeStart 是响应实际采用的历史下界，供调用层明确“最近 30 天”口径。
+	// RangeStart 是响应实际采用的历史下界。
 	RangeStart time.Time
-	// Windows 列出近 30 天范围内各自有记录的角色，每个角色最多一项并使用其最新真实周期。
+	// Windows 列出历史范围内各自有记录的角色，每个角色最多一项并使用其最新真实周期。
 	Windows []CodexQuotaEfficiencyWindow
 	// SelectedWindow 是当前响应实际展开的单个窗口；没有历史时为 nil。
 	SelectedWindow *CodexQuotaEfficiencyWindow
@@ -32,8 +32,12 @@ type CodexQuotaEfficiencyHistory struct {
 
 // CodexQuotaEfficiencyWindow 用上游角色稳定表达一个窗口，周期长度取该角色的最新观察值。
 type CodexQuotaEfficiencyWindow struct {
-	// WindowRole 是共享 API 的 primary/secondary，内部存储键按 provider 映射。
+	// WindowRole 是共享 API 的窗口角色键，内部存储键按 provider 注册表映射。
 	WindowRole string
+	// GroupKey 是分池渠道的模型池键；单池渠道为空。
+	GroupKey string `json:",omitempty"`
+	// GroupLabel 是分池渠道的详情页短池名；单池渠道为空。
+	GroupLabel string `json:",omitempty"`
 	// WindowKind 是当前已知秒数的友好分类；未知正窗口保持 nil。
 	WindowKind *string
 	// WindowSeconds 是该角色最近观察到的真实窗口秒数，只用于展示当前周期类型。
@@ -44,10 +48,20 @@ type CodexQuotaEfficiencyWindow struct {
 	LastObservedAt time.Time
 }
 
+// QuotaCyclePlan 同时返回生效套餐和恢复自动识别后的结果。未标记时值为 nil。
+type QuotaCyclePlan struct {
+	Plan       *string `json:"plan"`
+	Automatic  *string `json:"automatic"`
+	Overridden bool    `json:"overridden"`
+	// Mixed 标记自动识别到多个套餐，人工指定不会抹掉该事实。
+	Mixed bool `json:"mixed"`
+}
+
 // CodexQuotaEfficiencyCycle 保存一个周期边界、观察边界、总用量及其真实百分比变化区间。
 type CodexQuotaEfficiencyCycle struct {
 	// ID 是历史父行 ID，只用于稳定标识周期，不是 UsageEvent 外键。
-	ID int64
+	ID               int64
+	SubscriptionPlan QuotaCyclePlan
 	// Status 只允许 current/completed，前端不得自行用浏览器时间重算。
 	Status string
 	// WindowSeconds 是这个历史周期自身的上游真实秒数，不跟随角色最新周期变化。
@@ -69,6 +83,10 @@ type CodexQuotaEfficiencyCycle struct {
 	LastRemainingPercent  *int
 	// ObservationCount 是本周期所有整数百分比状态段的真实观察次数总和。
 	ObservationCount int64
+	// UsageReady 表示该周期已完成至少一次后台持久化结算；false 时前端应展示空值占位而非 0。
+	UsageReady bool
+	// CostStale 表示显式价格重算中断导致该周期费用处于半新半旧状态；前端应隐藏过期金额而非标星展示。
+	CostStale bool `json:",omitempty"`
 	// Usage 聚合整个周期边界内的 OAuth UsageEvent，包括百分比稳定期间的事件。
 	Usage CodexQuotaEfficiencyUsage
 	// Transitions 只包含真实相邻剩余百分比状态形成的效率样本。
@@ -89,7 +107,9 @@ type CodexQuotaEfficiencyTransition struct {
 	IntervalStartedAt time.Time
 	// IntervalEndedAt 取后一状态段 first_observed_at，属于区间。
 	IntervalEndedAt time.Time
-	// Usage 是这个观察间隔内动态回溯出的 OAuth 用量。
+	// UsageReady 表示该下降区间已完成持久化结算；false 时不参与图表与中位数计算。
+	UsageReady bool
+	// Usage 是这个观察间隔内持久化聚合出的 OAuth 用量。
 	Usage CodexQuotaEfficiencyUsage
 	// TokensPerPoint 是区间 TotalTokens 除以真实下降百分点后的平均值。
 	TokensPerPoint float64

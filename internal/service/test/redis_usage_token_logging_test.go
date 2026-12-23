@@ -159,7 +159,7 @@ func TestSuccessfulMissingIdentityFallbackKeepsOneWarningPerEvent(t *testing.T) 
 
 func TestProcessRedisUsageInboxLogsTokenSummaryAndOnlyExceptionalEvents(t *testing.T) {
 	db := openUsageServiceTestDatabase(t)
-	_, err := repository.InsertRedisUsageInboxMessages(db, []repodto.RedisInboxInsert{
+	inboxRows := []repodto.RedisInboxInsert{
 		{
 			Source:     "usage",
 			RawMessage: `{"timestamp":"2026-07-14T08:00:00Z","provider":"OpenAI","auth_type":"api_key","auth_index":"secret-corrected","model":"gpt-5.6","execution_id":"fixture-execution","request_id":"log-corrected","executor_type":"CodexExecutor","tokens":{"input_tokens":100,"output_tokens":20,"reasoning_tokens":5,"total_tokens":125}}`,
@@ -185,7 +185,29 @@ func TestProcessRedisUsageInboxLogsTokenSummaryAndOnlyExceptionalEvents(t *testi
 			RawMessage: `{"timestamp":"2026-07-14T08:00:04Z","provider":"Unknown","auth_type":"api_key","auth_index":"secret-cpa-unknown","model":"legacy-model","execution_id":"fixture-execution","request_id":"log-cpa-unknown","executor_type":"unknown","tokens":{"input_tokens":13,"output_tokens":5,"total_tokens":18}}`,
 			PoppedAt:   time.Date(2026, 7, 14, 8, 0, 4, 0, time.UTC),
 		},
-	})
+		{
+			Source:     "usage",
+			RawMessage: `{"timestamp":"2026-07-14T08:00:05Z","provider":"OpenAI","auth_type":"api_key","auth_index":"secret-corrected","model":"gpt-5.6","execution_id":"fixture-execution","request_id":"log-ambiguous","executor_type":"CodexExecutor","tokens":{"input_tokens":10,"output_tokens":20,"cache_read_tokens":20,"total_tokens":30}}`,
+			PoppedAt:   time.Date(2026, 7, 14, 8, 0, 5, 0, time.UTC),
+		},
+		{
+			// 输入和输出各为 2^62，单项都能入库，加总会超出 int64。
+			Source:     "usage",
+			RawMessage: `{"timestamp":"2026-07-14T08:00:06Z","provider":"OpenAI","auth_type":"api_key","auth_index":"secret-corrected","model":"gpt-5.6","execution_id":"fixture-execution","request_id":"log-overflow","executor_type":"CodexExecutor","tokens":{"input_tokens":4611686018427387904,"output_tokens":4611686018427387904,"total_tokens":42}}`,
+			PoppedAt:   time.Date(2026, 7, 14, 8, 0, 6, 0, time.UTC),
+		},
+		{
+			Source:     "usage",
+			RawMessage: breakdownInboxMessage("log-breakdown-normalized", "FutureExecutor", 100, "2", completeClaudeBreakdown),
+			PoppedAt:   time.Date(2026, 10, 23, 8, 0, 0, 0, time.UTC),
+		},
+		{
+			Source:     "usage",
+			RawMessage: breakdownInboxMessage("log-breakdown-valid", "executorAdapter", 450, "2", completeClaudeBreakdown),
+			PoppedAt:   time.Date(2026, 10, 23, 8, 0, 1, 0, time.UTC),
+		},
+	}
+	_, err := repository.InsertRedisUsageInboxMessages(db, inboxRows)
 	if err != nil {
 		t.Fatalf("seed inbox rows: %v", err)
 	}
@@ -196,8 +218,8 @@ func TestProcessRedisUsageInboxLogsTokenSummaryAndOnlyExceptionalEvents(t *testi
 	if err != nil {
 		t.Fatalf("ProcessRedisUsageInbox returned error: %v", err)
 	}
-	if result == nil || result.Status != "completed" || result.InsertedEvents != 5 {
-		t.Fatalf("expected five completed events, got %+v", result)
+	if result == nil || result.Status != "completed" || result.InsertedEvents != len(inboxRows) {
+		t.Fatalf("expected %d completed events, got %+v", len(inboxRows), result)
 	}
 
 	entries := decodeTokenProcessorLogEntries(t, logs.String())
@@ -206,21 +228,35 @@ func TestProcessRedisUsageInboxLogsTokenSummaryAndOnlyExceptionalEvents(t *testi
 		t.Fatalf("expected batch token summary log, got %s", logs.String())
 	}
 	summary := summaries[0]
-	if summary.UnknownExecutorCount != 1 || summary.TokenReadyCount != 5 {
+	if summary.UnknownExecutorCount != 3 || summary.TokenReadyCount != len(inboxRows) {
 		t.Fatalf("unexpected summary routing counts: %+v", summary)
 	}
 	outcomes := summary.OutcomeCounts
-	if outcomes["corrected"] != 1 || outcomes["normalized"] != 1 || outcomes["compatibility"] != 1 || outcomes["valid"] != 2 {
+	if outcomes["corrected"] != 1 || outcomes["normalized"] != 2 || outcomes["compatibility"] != 1 || outcomes["valid"] != 3 ||
+		outcomes["ambiguous"] != 1 || outcomes["overflow"] != 1 {
 		t.Fatalf("unexpected token outcome counts: %+v", summary.OutcomeCounts)
 	}
 	actions := summary.ActionCounts
-	if actions["correct_nonzero_total"] != 1 || actions["apply_issue272_reasoning_fold"] != 1 {
+	if actions["correct_nonzero_total"] != 1 || actions["apply_issue272_reasoning_fold"] != 1 || actions["normalize_token_breakdown"] != 1 {
 		t.Fatalf("unexpected token action counts: %+v", summary.ActionCounts)
 	}
 
-	attentionEvents := tokenProcessorAttentionEventKeys(entries)
-	if len(attentionEvents) != 2 || !attentionEvents["log-corrected"] || !attentionEvents["log-unknown"] {
-		t.Fatalf("expected event logs only for corrected and unknown, got %+v", attentionEvents)
+	warnings := findAllTokenProcessorLogEntries(entries, "redis usage token event requires attention")
+	wantWarningOutcomes := map[string]string{
+		"log-corrected": "corrected",
+		"log-unknown":   "valid",
+		"log-ambiguous": "ambiguous",
+		"log-overflow":  "overflow",
+	}
+	for _, warning := range warnings {
+		wantOutcome, ok := wantWarningOutcomes[warning.EventKey]
+		if !ok || warning.Level != "warning" || warning.Outcome != wantOutcome {
+			t.Fatalf("unexpected token attention log: %+v", warning)
+		}
+		delete(wantWarningOutcomes, warning.EventKey)
+	}
+	if len(wantWarningOutcomes) > 0 {
+		t.Fatalf("missing token warnings for %v", wantWarningOutcomes)
 	}
 	if strings.Contains(logs.String(), "secret-corrected") || strings.Contains(logs.String(), "secret-normalized") || strings.Contains(logs.String(), "secret-compatibility") || strings.Contains(logs.String(), "secret-unknown") || strings.Contains(logs.String(), "secret-cpa-unknown") || strings.Contains(logs.String(), "sk-raw-payload-only-marker") {
 		t.Fatalf("token logs must not expose auth indexes or credentials: %s", logs.String())
@@ -288,7 +324,9 @@ func captureTokenProcessorLogsAtLevel(t *testing.T, level logrus.Level) *bytes.B
 
 type tokenProcessorLogEntry struct {
 	Message              string         `json:"msg"`
+	Level                string         `json:"level"`
 	EventKey             string         `json:"event_key"`
+	Outcome              string         `json:"token_outcome"`
 	AttemptCount         int            `json:"attempt_count"`
 	UnknownExecutorCount int            `json:"unknown_executor_count"`
 	TokenReadyCount      int            `json:"token_ready_count"`
@@ -319,12 +357,4 @@ func findAllTokenProcessorLogEntries(entries []tokenProcessorLogEntry, message s
 		}
 	}
 	return matches
-}
-
-func tokenProcessorAttentionEventKeys(entries []tokenProcessorLogEntry) map[string]bool {
-	keys := map[string]bool{}
-	for _, entry := range findAllTokenProcessorLogEntries(entries, "redis usage token event requires attention") {
-		keys[entry.EventKey] = true
-	}
-	return keys
 }

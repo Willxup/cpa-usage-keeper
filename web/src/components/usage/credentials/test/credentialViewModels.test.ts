@@ -72,6 +72,21 @@ describe('credentialViewModels', () => {
     expect(cleared.row.priorityLabel).toBe('P0')
   })
 
+  it('carries subscription billing and period token totals into the open detail', () => {
+    const billing = {
+      auto_renew: false, interval: 'month', interval_count: 1,
+      current_period_start: '2026-11-23T18:20:00+08:00', current_period_end: '2026-12-23T18:20:00+08:00',
+      remind_at: '2026-12-16T18:20:00+08:00', urgent_at: '2026-12-20T18:20:00+08:00',
+      last_renewed_at: null, last_renewed_by: null,
+    } as const
+    const selection = { kind: 'credential' as const, row: buildCredentialRows([identity({ subscription_billing: null })])[0] }
+    const renewed = updateCredentialDetailStats(selection, identity({ subscription_billing: billing, period_stats: { total_requests: 3, success_count: 3, failure_count: 0, input_tokens: 900, cache_read_tokens: 300, total_tokens: 1500 } }))
+    expect(renewed.row.identity.subscription_billing).toEqual(billing)
+    expect(renewed.row).toMatchObject({ inputTokens: 900, cacheReadTokens: 300 })
+    // 清除订阅后详情也同步清空，而不是保留旧值。
+    expect(updateCredentialDetailStats(renewed, identity({ subscription_billing: null })).row.identity.subscription_billing).toBeNull()
+  })
+
   it('uses Muse only for Meta credential brand fields, preserving user names and raw identities', () => {
     const meta = identity({ type: 'meta', provider: 'Meta', displayName: 'My Meta account', alias: 'My Meta account' })
     const [credential] = buildCredentialRows([meta])
@@ -246,6 +261,18 @@ describe('credentialViewModels', () => {
       '2026-07-31 16:00:00 UTC',
       undefined,
     ])
+  })
+
+  it('drops stale plugin quota, keeps the saved plan and excludes unsupported requests', () => {
+    const zcode = identity({ type: 'zcode', plugin_quota_supported: false, subscription: { provider: 'zcode', plan: 'GLM Coding Lite', tierName: 'Coding Plan' } })
+    const cache = new Map([['auth-1', quotaResponse('auth-1', [{ key: 'five_hour', remainingFraction: 0.5 }], null, { provider: 'zcode', plan: 'Coding Pro', tierName: 'Coding Plan' })]])
+    const [row] = buildCredentialRows([zcode], cache)
+    expect(selectQuotaEligibleAuthIndexes([zcode])).toEqual([])
+    expect(row.displayQuotas).toEqual([])
+    expect(row.subscriptionBadge?.fallbackLabel).toBe('Lite')
+    const [enabled] = buildCredentialRows([{ ...zcode, plugin_quota_supported: true }], cache)
+    expect(enabled.subscriptionBadge?.fallbackLabel).toBe('Pro')
+    expect(enabled.displayQuotas[0].barPercent).toBe(50)
   })
 
   it('selects only active current-page credentials for quota requests', () => {

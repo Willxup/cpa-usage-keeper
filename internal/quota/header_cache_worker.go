@@ -226,19 +226,11 @@ func mergePendingUsageHeaderCacheSnapshot(existing *UsageHeaderSnapshot, candida
 
 	// 整体身份、ObservedAt 和 history observation 仍取最新 Header；cache 组件在下方独立选择。
 	baseSnapshot := existing
-	baseUsage := existingUsage
-	otherUsage := candidateUsage
 	if usageHeaderSnapshotIsNewer(candidate, existing) {
 		baseSnapshot = candidate
-		baseUsage = candidateUsage
-		otherUsage = existingUsage
 	}
 	mergedSnapshot := *baseSnapshot
-	mergedUsage := *baseUsage
-	if strings.TrimSpace(mergedUsage.PlanType) == "" {
-		// 新 Header 未返回套餐时，保留本分钟已观察到的套餐。
-		mergedUsage.PlanType = otherUsage.PlanType
-	}
+	var mergedUsage CodexUsagePayload
 
 	existingMainObservedAt := pendingUsageHeaderMainObservedAt(existing, existingUsage)
 	candidateMainObservedAt := pendingUsageHeaderMainObservedAt(candidate, candidateUsage)
@@ -252,7 +244,6 @@ func mergePendingUsageHeaderCacheSnapshot(existing *UsageHeaderSnapshot, candida
 		mergedUsage.RateLimit = existingUsage.RateLimit
 		mergedSnapshot.pendingMainObservedAt = existingMainObservedAt
 	default:
-		mergedUsage.RateLimit = nil
 		mergedSnapshot.pendingMainObservedAt = time.Time{}
 	}
 
@@ -486,28 +477,6 @@ func usageHeaderObservedAtBefore(candidate time.Time, existing time.Time) bool {
 		return false
 	}
 	return candidate.Before(existing)
-}
-
-// mergePendingUsageHeaderSnapshots 保留值批次测试入口；生产路径始终使用共享指针版本。
-func mergePendingUsageHeaderSnapshots(pending map[string]UsageHeaderSnapshot, snapshots []UsageHeaderSnapshot) {
-	// 测试兼容层把本地值地址交给生产合并逻辑，不进行 Header 或嵌套对象深拷贝。
-	pointerPending := make(map[string]*UsageHeaderSnapshot, len(pending))
-	for key, snapshot := range pending {
-		cloned := snapshot
-		pointerPending[key] = &cloned
-	}
-	pointers := make([]*UsageHeaderSnapshot, 0, len(snapshots))
-	for index := range snapshots {
-		pointers = append(pointers, &snapshots[index])
-	}
-	mergePendingUsageHeaderSnapshotPointers(pointerPending, pointers)
-	// 将测试可观察结果写回值 map；生产 Service 不调用该兼容层。
-	clear(pending)
-	for key, snapshot := range pointerPending {
-		if snapshot != nil {
-			pending[key] = *snapshot
-		}
-	}
 }
 
 func usageHeaderSnapshotIsNewer(candidate *UsageHeaderSnapshot, existing *UsageHeaderSnapshot) bool {
@@ -773,11 +742,14 @@ func (s *Service) applyUsageHeaderSnapshotWithIdentity(ctx context.Context, snap
 	}
 	// 直接读取 Build 阶段生成的只读 cache 投影，分钟 worker 不再解析或持有 Header。
 	output := snapshot.CacheOutput
-	// 将 provider 输出标准化成前端缓存使用的 CheckResponse。
+	// 两个渠道都复用已查出的本地凭证，套餐与周期历史使用相同的规范键。
 	response := CheckResponse{
-		ID:           authIndex,
-		Quota:        NormalizeQuotaRows(output),
-		Subscription: NormalizeSubscription(output),
+		ID:    authIndex,
+		Quota: NormalizeQuotaRows(output),
+	}
+	provider := normalizeIdentityType(identity.Type)
+	if plan := repository.UsageIdentitySubscriptionPlan(identity, provider); plan != "" {
+		response.Subscription = &SubscriptionInfo{Provider: provider, Plan: plan}
 	}
 	// 没有可展示 quota row 时不写空 cache，避免覆盖已有有效结果。
 	if len(response.Quota) == 0 {
@@ -950,7 +922,7 @@ func mergeUsageHeaderQuotaResponse(existing CheckResponse, header CheckResponse)
 	if merged.ClaudeResetGrants == nil {
 		merged.ClaudeResetGrants = existing.ClaudeResetGrants
 	}
-	// Header 未携带套餐只代表这次快照没有该字段，保留此前完整刷新或 Header 已确认的订阅。
+	// 本地凭证还没有套餐时，沿用同渠道已有的缓存值。
 	if merged.Subscription == nil {
 		merged.Subscription = existing.Subscription
 	}

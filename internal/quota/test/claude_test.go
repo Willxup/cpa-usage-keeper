@@ -38,7 +38,10 @@ func TestClaudeProviderCallsUsageAndProfile(t *testing.T) {
 		if request.AuthIndex != "claude-auth" || request.Method != "GET" || request.URL != "https://api.anthropic.com/api/oauth/"+path {
 			t.Fatalf("unexpected %s request: %+v", path, request)
 		}
-		if request.Header["Authorization"] != "Bearer $TOKEN$" || request.Header["Content-Type"] != "application/json" || request.Header["anthropic-beta"] != "oauth-2025-04-20" {
+		if request.Header["Authorization"] != "Bearer $TOKEN$" ||
+			request.Header["Content-Type"] != "application/json" ||
+			request.Header["anthropic-beta"] != "oauth-2025-04-20" ||
+			request.Header["User-Agent"] == "" {
 			t.Fatalf("unexpected %s headers: %+v", path, request.Header)
 		}
 	}
@@ -73,7 +76,7 @@ func TestClaudeActiveHistoryRequiresExplicitUtilization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	observations := quota.BuildMainQuotaObservations("claude-auth", output, now)
+	observations := quota.BuildQuotaHistoryObservations("claude", "claude-auth", output, now, nil)
 	if len(observations) != 1 || observations[0].Provider != "claude" || observations[0].QuotaKey != "seven_day" || observations[0].RemainingPercent != 100 {
 		t.Fatalf("missing utilization must not become trusted 100%% history; got %+v", observations)
 	}

@@ -33,6 +33,7 @@ type StatusProvider interface {
 type QuotaProvider interface {
 	GetCodexQuotaHistory(context.Context, quota.CodexQuotaHistoryRequest) (quota.CodexQuotaHistoryResponse, error)
 	DeleteCodexQuotaHistoryCycle(context.Context, string, int64) error
+	SetQuotaCyclePlan(context.Context, string, int64, *string) (quota.QuotaCyclePlan, error)
 	GetCachedQuota(context.Context, quota.CacheRequest) (quota.CacheResponse, error)
 	Refresh(context.Context, quota.RefreshRequest) (quota.RefreshResponse, error)
 	GetRefreshTaskByAuthIndex(context.Context, string) (quota.RefreshTaskResponse, error)
@@ -45,18 +46,22 @@ type QuotaProvider interface {
 }
 
 type StatusRouteConfig struct {
+	RankingEnabled             bool
 	CPAPublicURL               string
 	CPARequestLogAccessEnabled bool
 }
 
 type OptionalProviders struct {
+	Ranking                RankingProvider
 	CostReadGate           *service.CostReadGate
 	UsageEventsLive        *service.UsageEventsNotifier
 	UsageEventsLiveContext context.Context
+	UsageEventImport       *service.UsageEventImportService
 	UsageIdentity          service.UsageIdentityProvider
 	ErrorEvents            service.ErrorEventProvider
 	Quota                  QuotaProvider
 	CPAAPIKeys             service.CPAAPIKeyProvider
+	HideAPIKeyPlaintext    bool
 	Credentials            service.CredentialsManagementProvider
 	CredentialStatus       service.CredentialStatusProvider
 	CredentialPriority     service.CredentialPriorityProvider
@@ -109,28 +114,34 @@ func NewRouter(
 	var costReadGate *service.CostReadGate
 	var usageEventsLive *service.UsageEventsNotifier
 	var usageEventsLiveContext context.Context
+	var usageEventImport *service.UsageEventImportService
 	var errorEventProvider service.ErrorEventProvider
 	var quotaProvider QuotaProvider
 	var cpaAPIKeyProvider service.CPAAPIKeyProvider
+	var hideAPIKeyPlaintext bool
 	var credentialsProvider service.CredentialsManagementProvider
 	var credentialStatusProvider service.CredentialStatusProvider
 	var credentialPriorityProvider service.CredentialPriorityProvider
 	var requestLogProvider service.RequestLogProvider
 	var modelsProvider service.ModelsFetcher
+	var rankingProvider RankingProvider
 	var statusConfig StatusRouteConfig
 	if len(optionalProviders) > 0 {
 		usageIdentityProvider = optionalProviders[0].UsageIdentity
 		costReadGate = optionalProviders[0].CostReadGate
 		usageEventsLive = optionalProviders[0].UsageEventsLive
 		usageEventsLiveContext = optionalProviders[0].UsageEventsLiveContext
+		usageEventImport = optionalProviders[0].UsageEventImport
 		errorEventProvider = optionalProviders[0].ErrorEvents
 		quotaProvider = optionalProviders[0].Quota
 		cpaAPIKeyProvider = optionalProviders[0].CPAAPIKeys
+		hideAPIKeyPlaintext = optionalProviders[0].HideAPIKeyPlaintext
 		credentialsProvider = optionalProviders[0].Credentials
 		credentialStatusProvider = optionalProviders[0].CredentialStatus
 		credentialPriorityProvider = optionalProviders[0].CredentialPriority
 		requestLogProvider = optionalProviders[0].RequestLogs
 		modelsProvider = optionalProviders[0].Models
+		rankingProvider = optionalProviders[0].Ranking
 		statusConfig = optionalProviders[0].Status
 	}
 	authHandler.setCPAAPIKeyProvider(cpaAPIKeyProvider)
@@ -142,6 +153,10 @@ func NewRouter(
 	versionProtected.Use(authHandler.roleMiddleware(auth.RoleAdmin, auth.RoleAPIKeyViewer))
 	registerVersionRoutes(versionProtected)
 
+	if statusConfig.RankingEnabled && rankingProvider != nil {
+		registerRankingRoutes(apiV1.Group("/ranking"), authHandler, rankingProvider)
+	}
+
 	adminProtected := apiV1.Group("")
 	adminProtected.Use(authHandler.adminMiddleware())
 	adminProtected.Use(costReadMiddleware(costReadGate, basePath))
@@ -149,8 +164,11 @@ func NewRouter(
 	registerUpdateRoutes(adminProtected, nil)
 	registerUsageOverviewRoute(adminProtected, usageProvider, cpaAPIKeyProvider)
 	registerUsageActivityRoute(adminProtected, usageProvider)
-	registerUsageAnalysisRoute(adminProtected, usageProvider, cpaAPIKeyProvider)
-	registerUsageEventsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, requestLogProvider, requestLogDownloadTokens, statusConfig.CPARequestLogAccessEnabled)
+	subscriptionQuotaProvider, _ := quotaProvider.(SubscriptionQuotaAnalysisProvider)
+	registerUsageAnalysisRoute(adminProtected, usageProvider, cpaAPIKeyProvider, subscriptionQuotaProvider)
+	registerUsageEventsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, requestLogProvider, requestLogDownloadTokens, statusConfig.CPARequestLogAccessEnabled, usageEventsLive != nil)
+	registerUsageSessionsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider)
+	registerUsageEventImportRoute(adminProtected, usageEventImport)
 	registerUsageEventsLiveRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, usageEventsLive, costReadGate, authHandler, usageEventsLiveContext)
 	registerUsageIdentityRoutes(adminProtected, usageIdentityProvider)
 	registerErrorEventRoutes(adminProtected, errorEventProvider)
@@ -158,7 +176,7 @@ func NewRouter(
 	registerCredentialStatusRoutes(adminProtected, credentialStatusProvider)
 	registerCredentialPriorityRoutes(adminProtected, credentialPriorityProvider)
 	registerAuthSessionManagementRoutes(adminProtected, authHandler)
-	registerCPAAPIKeyRoutes(adminProtected, cpaAPIKeyProvider, usageProvider)
+	registerCPAAPIKeyRoutes(adminProtected, cpaAPIKeyProvider, usageProvider, hideAPIKeyPlaintext)
 	registerPricingRoutes(adminProtected, pricingProvider)
 	registerModelsRoutes(adminProtected, modelsProvider)
 	registerQuotaRoutes(adminProtected, quotaProvider)
@@ -278,6 +296,7 @@ func stripBasePath(basePath, requestPath string) (string, bool) {
 }
 
 type statusResponse struct {
+	RankingEnabled             bool   `json:"ranking_enabled"`
 	Running                    bool   `json:"running"`
 	SyncRunning                bool   `json:"sync_running"`
 	Timezone                   string `json:"timezone"`
@@ -320,6 +339,7 @@ func registerStatusRoutes(router gin.IRoutes, statusProvider StatusProvider, con
 
 func buildStatusResponse(status poller.Status, config StatusRouteConfig) statusResponse {
 	response := statusResponse{
+		RankingEnabled:             config.RankingEnabled,
 		Running:                    status.Running,
 		SyncRunning:                status.SyncRunning,
 		Timezone:                   time.Local.String(),

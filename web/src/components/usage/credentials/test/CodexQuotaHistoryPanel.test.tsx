@@ -9,6 +9,7 @@ import type { CodexQuotaHistoryResponse } from '@/lib/types'
 import { useThemeStore } from '@/stores'
 import { CodexQuotaHistoryPanel } from '../CodexQuotaHistoryPanel'
 
+const setQuotaCyclePlan = vi.fn()
 const fetchCodexQuotaHistory = vi.fn()
 const deleteCodexQuotaHistoryCycle = vi.fn()
 const translationState = vi.hoisted(() => ({ language: 'en-US' }))
@@ -24,6 +25,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
     ...actual,
+    setQuotaCyclePlan: (...args: unknown[]) => setQuotaCyclePlan(...args),
     fetchCodexQuotaHistory: (...args: unknown[]) => fetchCodexQuotaHistory(...args),
     deleteCodexQuotaHistoryCycle: (...args: unknown[]) => deleteCodexQuotaHistoryCycle(...args),
   }
@@ -74,6 +76,8 @@ const completedTransition = (costAvailable = true) => ({
 })
 
 const response: CodexQuotaHistoryResponse = {
+  provider: 'codex',
+  subscription_plan_options: ['free', 'go', 'plus', 'team', 'pro-10x', 'pro-20x', 'pro-50x'],
   generated_at: '2026-08-21T12:00:00Z',
   range_start: '2026-07-22T12:00:00Z',
   windows: [
@@ -83,6 +87,7 @@ const response: CodexQuotaHistoryResponse = {
   selected_window: { window_role: 'primary', window_kind: 'weekly', window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
   cycles: [{
     id: 2,
+    subscription_plan: { plan: 'plus', automatic: 'plus', mixed: false, overridden: false },
     status: 'current',
     window_seconds: 604800,
     window_started_at: '2026-08-17T00:00:00Z',
@@ -123,6 +128,7 @@ const response: CodexQuotaHistoryResponse = {
     ],
   }, {
     id: 1,
+    subscription_plan: { plan: null, automatic: null, mixed: false, overridden: false },
     status: 'completed',
     window_seconds: 604800,
     window_started_at: '2026-08-10T00:00:00Z',
@@ -152,6 +158,10 @@ describe('CodexQuotaHistoryPanel', () => {
     latestChartData = null
     latestChartOptions = null
     latestChartPlugins = []
+    setQuotaCyclePlan.mockReset().mockImplementation(async (_auth, id, plan) => {
+      const automatic = response.cycles.find(cycle => cycle.id === id)!.subscription_plan.automatic
+      return { plan: plan ?? automatic, automatic, mixed: false, overridden: plan !== null }
+    })
     fetchCodexQuotaHistory.mockReset()
     deleteCodexQuotaHistoryCycle.mockReset()
     deleteCodexQuotaHistoryCycle.mockResolvedValue(undefined)
@@ -172,7 +182,7 @@ describe('CodexQuotaHistoryPanel', () => {
   }
 
   const cycleCard = (id: number) => container.querySelector<HTMLElement>(`[data-codex-quota-cycle-id="${id}"]`)!
-  const detailButton = (id: number) => cycleCard(id).querySelector<HTMLButtonElement>('button[aria-expanded]')!
+  const detailButton = (id: number) => cycleCard(id).querySelector<HTMLButtonElement>('button[aria-expanded]:not([aria-haspopup])')!
   const metricText = (summary: Element | null | undefined, metric: string) =>
     summary?.querySelector(`[data-codex-quota-summary-metric="${metric}"]`)?.textContent
   const click = async (element: HTMLElement) => { await act(async () => element.click()) }
@@ -180,6 +190,176 @@ describe('CodexQuotaHistoryPanel', () => {
 
   const windowButton = (role: 'primary' | 'secondary') =>
     container.querySelectorAll<HTMLButtonElement>('[aria-label="usage_stats.credentials_quota_history_window_selector"] button')[role === 'primary' ? 0 : 1]!
+
+  const planButton = (id: number) => cycleCard(id).querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"]')
+  const choices = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+  const restore = () => menu()?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+  const undo = (id: number) => [...cycleCard(id).querySelectorAll('button')].find(button => button.textContent?.includes('history_plan_undo'))
+  const key = async (key: string, options: KeyboardEventInit = {}) => act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }))
+  })
+
+  it('edits an unmarked cycle without changing chart selection, details or the appearance of its badge', async () => {
+    await renderPanel()
+    await click(detailButton(1))
+    await click(planButton(1))
+    expect(choices()).toHaveLength(7)
+    expect(menu()?.querySelector('[aria-checked="true"]')).toBeNull()
+    expect(restore()).toBeNull()
+    await click(choices()[2])
+    expect(setQuotaCyclePlan).toHaveBeenCalledWith('codex-auth', 1, 'plus', expect.any(AbortSignal))
+    expect(menu()).toBeNull()
+    expect(document.activeElement).toBe(planButton(1))
+    expect(planButton(1).innerHTML).toEqual(planButton(2).innerHTML)
+    expect(planButton(1).className).toEqual(planButton(2).className)
+    expect(detailButton(1).getAttribute('aria-expanded')).toBe('true')
+    expect(cycleCard(2).getAttribute('data-selected')).toBe('true')
+    expect(deleteCodexQuotaHistoryCycle).not.toHaveBeenCalled()
+    expect(fetchCodexQuotaHistory).toHaveBeenCalledTimes(1)
+    await click(planButton(1))
+    expect(choices()[2].getAttribute('aria-checked')).toBe('true')
+    expect(restore()?.textContent).toContain('history_plan_unmarked')
+    await click(choices()[2])
+    expect(setQuotaCyclePlan).toHaveBeenCalledTimes(1)
+    await click(planButton(2))
+    expect(restore()).toBeNull()
+    await click(choices()[4])
+    expect(undo(1)).toBeUndefined()
+    expect(undo(2)).toBeTruthy()
+  })
+
+  it.each([2, 1])('allows immediate selection and restoration on mixed cycle %i', async id => {
+    const history = cloneResponse()
+    history.cycles.find(cycle => cycle.id === id)!.subscription_plan = { plan: null, automatic: 'plus', mixed: true, overridden: false }
+    fetchCodexQuotaHistory.mockResolvedValue(history)
+    setQuotaCyclePlan.mockImplementation(async (_auth, _id, plan) => ({ plan, automatic: 'plus', mixed: true, overridden: plan !== null }))
+    await renderPanel()
+    expect(planButton(id).textContent).toContain('history_plan_mixed')
+    await click(planButton(id))
+    expect(menu()?.querySelector('[aria-checked="true"]')).toBeNull()
+    expect(restore()).toBeNull()
+    await click(choices()[2])
+    expect(menu()).toBeNull()
+    expect(setQuotaCyclePlan).toHaveBeenLastCalledWith('codex-auth', id, 'plus', expect.any(AbortSignal))
+    expect(planButton(id).textContent).toContain('subscription_codex_plus')
+    expect(planButton(id).textContent).not.toContain('history_plan_mixed')
+    await click(planButton(id))
+    expect(restore()?.textContent).toContain('history_plan_mixed')
+    await click(restore()!)
+    expect(setQuotaCyclePlan).toHaveBeenLastCalledWith('codex-auth', id, null, expect.any(AbortSignal))
+    expect(planButton(id).textContent).toContain('history_plan_mixed')
+    await click(undo(id)!)
+    expect(planButton(id).textContent).toContain('subscription_codex_plus')
+  })
+
+  it('distinguishes one-step undo from restoring the original automatic plan', async () => {
+    await renderPanel()
+    await click(planButton(2))
+    await click(choices()[4])
+    await click(planButton(2))
+    expect(restore()?.textContent).toContain('subscription_codex_plus')
+    await click(choices()[0])
+    expect(planButton(2).textContent).toContain('subscription_codex_free')
+    await click(undo(2)!)
+    expect(setQuotaCyclePlan).toHaveBeenLastCalledWith('codex-auth', 2, 'pro-10x', expect.any(AbortSignal))
+    expect(undo(2)).toBeUndefined()
+    await click(planButton(2))
+    await click(restore()!)
+    expect(setQuotaCyclePlan).toHaveBeenLastCalledWith('codex-auth', 2, null, expect.any(AbortSignal))
+    expect(planButton(2).textContent).toContain('subscription_codex_plus')
+    await click(planButton(2))
+    expect(restore()).toBeNull()
+    await key('Escape')
+    await key('z', { ctrlKey: true })
+    expect(planButton(2).textContent).toContain('subscription_codex_pro_10x')
+  })
+
+  it('moves by menu rows and keeps Escape inside the drawer', async () => {
+    await renderPanel()
+    planButton(2).focus()
+    await key('ArrowDown')
+    expect(document.activeElement).toBe(choices()[2])
+    await key('ArrowDown')
+    expect(document.activeElement).toBe(choices()[6])
+    await key('ArrowLeft')
+    await key('ArrowUp')
+    expect(document.activeElement).toBe(choices()[1])
+    const drawerKey = vi.fn()
+    document.addEventListener('keydown', drawerKey)
+    try {
+      await key('Escape')
+      expect(drawerKey).not.toHaveBeenCalled()
+    } finally {
+      document.removeEventListener('keydown', drawerKey)
+    }
+    expect(document.activeElement).toBe(planButton(2))
+    expect(menu()).toBeNull()
+    await click(planButton(2))
+    await act(async () => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+    expect(menu()).toBeNull()
+    expect(setQuotaCyclePlan).not.toHaveBeenCalled()
+  })
+
+  it('retains the old value after failure and allows retry without exposing server details', async () => {
+    await renderPanel()
+    setQuotaCyclePlan.mockRejectedValueOnce(new Error('internal details'))
+    await click(planButton(2))
+    await click(choices()[0])
+    expect(planButton(2).textContent).toContain('subscription_codex_plus')
+    expect(cycleCard(2).querySelector('[role="alert"]')?.textContent).toBe('usage_stats.credentials_quota_history_plan_failed')
+    expect(undo(2)).toBeUndefined()
+    await click(planButton(2))
+    await click(choices()[0])
+    expect(planButton(2).textContent).toContain('subscription_codex_free')
+    expect(cycleCard(2).querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('uses updated automatic evidence after a same-window reload without collapsing details', async () => {
+    await renderPanel()
+    await click(detailButton(2))
+    await click(planButton(2))
+    await click(choices()[0])
+    expect(undo(2)).toBeTruthy()
+    const newer = cloneResponse()
+    newer.cycles[0].subscription_plan = { plan: 'team', automatic: 'team', mixed: false, overridden: false }
+    fetchCodexQuotaHistory.mockResolvedValueOnce(newer)
+    await click(windowButton('primary'))
+    expect(undo(2)).toBeUndefined()
+    expect(planButton(2).textContent).toContain('subscription_codex_team')
+    expect(detailButton(2).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it.each(['account', 'window'])('isolates pending edits when switching %s', async switchBy => {
+    let finish!: (value: unknown) => void
+    setQuotaCyclePlan.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await renderPanel()
+    await click(planButton(2))
+    await click(choices()[0])
+    expect(planButton(2).getAttribute('aria-disabled')).toBe('true')
+    await click(planButton(2))
+    expect(menu()).toBeNull()
+    await click(planButton(1))
+    expect(menu()).toBeTruthy()
+    if (switchBy === 'account') await renderPanel('other')
+    else {
+      fetchCodexQuotaHistory.mockResolvedValueOnce({ ...response, selected_window: response.windows[1] })
+      await click(windowButton('secondary'))
+    }
+    expect(menu()).toBeNull()
+    expect(setQuotaCyclePlan.mock.calls[0][3].aborted).toBe(true)
+    await act(async () => finish({ plan: 'free', automatic: 'plus', mixed: false, overridden: true }))
+    expect(undo(2)).toBeUndefined()
+    expect(planButton(2).textContent).toContain('subscription_codex_plus')
+  })
+
+  it('only enables editing for providers with a server options list', async () => {
+    fetchCodexQuotaHistory.mockResolvedValueOnce({ ...response, provider: 'zcode', subscription_plan_options: undefined })
+    await renderPanel()
+    expect(planButton(2)).toBeNull()
+    await click(detailButton(2))
+    expect(detailButton(2).getAttribute('aria-expanded')).toBe('true')
+  })
 
   it('animates the selected cycle and successful refresh without replaying pending or failed requests', async () => {
     const initial = cloneResponse()
@@ -260,7 +440,13 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(chart.querySelector('[data-codex-quota-accessible-summary]')?.textContent).toContain('93% → 92%')
     expect(chart.querySelector('[data-codex-quota-accessible-summary]')?.textContent).not.toContain('90% → 89%')
     expect(latestChartData?.labels).toEqual(['93% → 92%'])
-    expect(latestChartData?.datasets[1].data).toEqual([null])
+    expect(latestChartData?.datasets[1].data).toEqual([1])
+    const missingDirectLabel = latestChartOptions?.plugins?.tooltip?.callbacks?.label as (context: { dataIndex: number; datasetIndex: number }) => string
+    expect(missingDirectLabel({ dataIndex: 0, datasetIndex: 1 })).toBe(
+      'usage_stats.credentials_quota_history_cost_per_point: $1.00*',
+    )
+    const missingDirectAfterBody = latestChartOptions?.plugins?.tooltip?.callbacks?.afterBody as (items: Array<{ dataIndex: number }>) => string[]
+    expect(missingDirectAfterBody([{ dataIndex: 0 }])).toContain('usage_stats.credentials_quota_history_cost_incomplete')
     expect(container.querySelectorAll('[data-testid="quota-efficiency-chart"]')).toHaveLength(1)
     expect(cycleCard(1).querySelector('[data-codex-quota-cycle-select]')?.getAttribute('aria-pressed')).toBe('true')
     expect(fetchCodexQuotaHistory).toHaveBeenCalledTimes(1)
@@ -335,7 +521,7 @@ describe('CodexQuotaHistoryPanel', () => {
     await click(windowButton('primary'))
     const deleteButtons = () => [...container.querySelectorAll<HTMLButtonElement>('[data-codex-quota-cycle-id] button[aria-label="usage_stats.credentials_quota_history_delete_title"]')]
     expect(deleteButtons().every((button) => button.disabled)).toBe(true)
-    expect(card().querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(card().querySelector('button[aria-expanded]:not([aria-haspopup])')?.getAttribute('aria-expanded')).toBe('true')
     await act(async () => fail(new ApiError('busy', 503, 'costs_busy')))
     expect(card().textContent).toBe(before)
     expect(deleteButtons().every((button) => !button.disabled)).toBe(true)
@@ -356,24 +542,51 @@ describe('CodexQuotaHistoryPanel', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('[role="status"] button')!.click())
     expect(fetchCodexQuotaHistory).toHaveBeenLastCalledWith('codex-auth', { windowRole: 'primary' }, expect.any(AbortSignal))
     expect(container.querySelector('[data-codex-quota-chart-cycle-id="1"]')).not.toBeNull()
-    expect(card().querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(card().querySelector('button[aria-expanded]:not([aria-haspopup])')?.getAttribute('aria-expanded')).toBe('true')
     const used = card().querySelector('[data-codex-quota-summary="used"]')!
     expect(used.querySelector('[data-codex-quota-summary-metric="requests"]')?.textContent).toBe('24')
     expect(used.querySelector('[data-codex-quota-summary-metric="tokens"]')?.textContent).toBe('6.40K')
-    expect(used.querySelector('[data-codex-quota-summary-metric="cost"]')?.textContent).toBe('usage_stats.credentials_quota_history_cost_missing')
+    expect(used.querySelector('[data-codex-quota-summary-metric="cost"]')?.textContent).toBe('$6.40*')
+    const incompleteTarget = used.querySelector<HTMLElement>('[data-codex-quota-cost-incomplete="true"]')!
+    expect(incompleteTarget.getAttribute('title')).toBeNull()
+    expect(incompleteTarget.tabIndex).toBe(0)
+    expect(incompleteTarget.getAttribute('aria-label')).toContain('usage_stats.credentials_quota_history_cost_incomplete')
+    // 即使焦点位于面板外部（如抽屉顶部标签栏），悬停打开浮层后按 Escape 也必须在 document 捕获阶段拦截关闭浮层而不误关抽屉。
+    await act(async () => {
+      incompleteTarget.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('usage_stats.credentials_quota_history_cost_incomplete')
+    let escapeWhileOpen!: KeyboardEvent
+    await act(async () => {
+      escapeWhileOpen = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      document.body.dispatchEvent(escapeWhileOpen)
+    })
+    expect(escapeWhileOpen.defaultPrevented).toBe(true)
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+    // 浮层已关闭后再次按 Escape 不拦截，正常放行给外层抽屉。
+    const escapeWhenClosed = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    document.body.dispatchEvent(escapeWhenClosed)
+    expect(escapeWhenClosed.defaultPrevented).toBe(false)
+    // 键盘 focus / blur 同样可唤出与关闭浮层。
+    await act(async () => {
+      incompleteTarget.focus()
+    })
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('usage_stats.credentials_quota_history_cost_incomplete')
+    await act(async () => {
+      incompleteTarget.blur()
+    })
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
     expect(card().querySelector('[data-codex-quota-transition]')?.textContent).toContain('Aug 10, 04:00')
     expect(card().querySelector('[data-codex-quota-transition]')?.textContent).toContain('$7.25/1%')
     expect(latestChartData?.datasets[0].data).toEqual([2400])
     expect(latestChartData?.datasets[1].data).toEqual([7.25])
-    const label = latestChartOptions?.plugins?.tooltip?.callbacks?.label as (context: { dataIndex: number; datasetIndex: number }) => string[]
-    expect(label({ dataIndex: 0, datasetIndex: 0 })).toEqual([
-      'usage_stats.credentials_quota_history_tokens_per_point: 2.40K',
-      'usage_stats.credentials_quota_history_cost_per_point: $7.25',
-    ])
+    const label = latestChartOptions?.plugins?.tooltip?.callbacks?.label as (context: { dataIndex: number; datasetIndex: number }) => string
+    expect(label({ dataIndex: 0, datasetIndex: 0 })).toBe('usage_stats.credentials_quota_history_tokens_per_point: 2.40K')
+    expect(label({ dataIndex: 0, datasetIndex: 1 })).toBe('usage_stats.credentials_quota_history_cost_per_point: $7.25')
     await openDelete(1)
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('usage_stats.credentials_quota_history_percent_summary:{"percent":92,"count":9}')
     await click(modalButton('common.cancel'))
-    expect(card().querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(card().querySelector('button[aria-expanded]:not([aria-haspopup])')?.getAttribute('aria-expanded')).toBe('true')
     expect(fetchCodexQuotaHistory).toHaveBeenCalledTimes(3)
   })
 
@@ -389,13 +602,13 @@ describe('CodexQuotaHistoryPanel', () => {
     await act(async () => useThemeStore.setState({ theme: 'dark', resolvedTheme: 'dark' }))
     expect(latestChartData?.datasets[2].borderColor).not.toEqual(lightLine)
     expect(card().textContent).toBe(english)
-    expect(card().querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(card().querySelector('button[aria-expanded]:not([aria-haspopup])')?.getAttribute('aria-expanded')).toBe('true')
     translationState.language = 'zh-CN'
     await renderPanel()
     const first = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' }).format(new Date(initial.cycles[1].first_observed_at))
     expect(card().querySelector('[data-codex-quota-transition]')?.textContent).toContain(first)
     expect(card().textContent).not.toBe(english)
-    expect(card().querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(card().querySelector('button[aria-expanded]:not([aria-haspopup])')?.getAttribute('aria-expanded')).toBe('true')
     translationState.language = 'en-US'
     await renderPanel()
     expect(card().textContent).toBe(english)
@@ -633,10 +846,20 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(document.body.textContent).not.toContain('usage_stats.credentials_quota_history_role_secondary')
     expect(latestChartData?.labels).toEqual(['90% → 89%', '89% → 88%', '88% → 87%', '87% → 86%'])
     expect(latestChartData?.datasets).toEqual([
-      expect.objectContaining({ type: 'bar', yAxisID: 'tokens', data: [1000, 1000, 1000, 1000] }),
+      expect.objectContaining({
+        type: 'bar',
+        yAxisID: 'tokens',
+        data: [1000, 1000, 1000, 1000],
+        borderWidth: 0,
+        borderRadius: 3,
+        borderSkipped: false,
+        maxBarThickness: 36,
+      }),
       expect.objectContaining({ type: 'line', yAxisID: 'cost', data: [1, 1, 1, 1] }),
-      expect.objectContaining({ type: 'line', yAxisID: 'remaining', data: [89, 88, 87, 86] }),
+      expect.objectContaining({ type: 'line', yAxisID: 'remaining', data: [89, 88, 87, 86], fill: 'origin' }),
     ])
+    expect(document.body.querySelector('[data-codex-quota-chart-surface="true"]')).not.toBeNull()
+    expect(latestChartOptions?.plugins?.tooltip?.displayColors).toBe(true)
     // 直接观测和跨点均摊仍需在图上区分，但不绑定具体色值。
     const barBackground = latestChartData!.datasets[0].backgroundColor as
       (context: { dataIndex: number; chart: object }) => string
@@ -686,18 +909,25 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(document.body.querySelector('[data-codex-quota-efficiency-chart]')?.getAttribute('aria-hidden')).toBe('true')
 
     const tooltipCallbacks = latestChartOptions?.plugins?.tooltip?.callbacks
-    const label = tooltipCallbacks?.label as (context: { dataIndex: number; datasetIndex: number }) => string[]
+    const labelColor = tooltipCallbacks?.labelColor as (context: { dataIndex: number; datasetIndex: number }) => { borderColor: string; backgroundColor: string }
+    const label = tooltipCallbacks?.label as (context: { dataIndex: number; datasetIndex: number }) => string
     const afterBody = tooltipCallbacks?.afterBody as (items: Array<{ dataIndex: number }>) => string[]
-    expect(label({ dataIndex: 0, datasetIndex: 0 })).toEqual([
-      'usage_stats.credentials_quota_history_tokens_per_point: 1.00K',
-      'usage_stats.credentials_quota_history_cost_per_point: $1.00',
-    ])
+    const directBarColor = labelColor({ dataIndex: 0, datasetIndex: 0 })
+    const crossBarColor = labelColor({ dataIndex: 1, datasetIndex: 0 })
+    const costLineSwatch = labelColor({ dataIndex: 0, datasetIndex: 1 })
+    const remainingLineSwatch = labelColor({ dataIndex: 0, datasetIndex: 2 })
+    expect(directBarColor.backgroundColor).toBe(directBarColor.borderColor)
+    expect(crossBarColor.backgroundColor).toBe(crossBarColor.borderColor)
+    expect(directBarColor.backgroundColor).not.toBe(crossBarColor.backgroundColor)
+    expect(costLineSwatch.backgroundColor).toBe(latestChartData?.datasets[1].borderColor)
+    expect(remainingLineSwatch.backgroundColor).toBe(latestChartData?.datasets[2].borderColor)
+    expect(label({ dataIndex: 0, datasetIndex: 0 })).toBe('usage_stats.credentials_quota_history_tokens_per_point: 1.00K')
+    expect(label({ dataIndex: 0, datasetIndex: 1 })).toBe('usage_stats.credentials_quota_history_cost_per_point: $1.00')
+    expect(label({ dataIndex: 0, datasetIndex: 2 })).toBe('usage_stats.credentials_quota_history_remaining_percentage: 89%')
     expect(afterBody([{ dataIndex: 0 }])).toEqual([
-      'usage_stats.credentials_quota_history_remaining_percentage: 89%',
       'usage_stats.credentials_quota_history_interval: Aug 20, 10:00 → Aug 20, 10:10',
     ])
     expect(afterBody([{ dataIndex: 1 }])).toEqual([
-      'usage_stats.credentials_quota_history_remaining_percentage: 88%',
       'usage_stats.credentials_quota_history_change: 89% → 86%',
       'usage_stats.credentials_quota_history_interval: Aug 20, 11:00 → Aug 20, 11:30',
       'usage_stats.total_tokens: 3.00K Token',
@@ -751,14 +981,14 @@ describe('CodexQuotaHistoryPanel', () => {
       fullCost: '$100.00', unusedCost: '$98.00',
     },
     {
-      name: 'keeps completed settled estimates visible while marking unavailable Cost',
+      name: 'keeps completed settled estimates visible while marking incomplete Cost with asterisk',
       cycleCostAvailable: false, transitionCostAvailable: false,
-      fullCost: 'usage_stats.credentials_quota_history_cost_missing', unusedCost: 'usage_stats.credentials_quota_history_cost_missing',
+      fullCost: '$100.00*', unusedCost: '$98.00*',
     },
     {
-      name: 'excludes unavailable unsettled Cost only from the full-quota estimate',
+      name: 'marks only unused Cost incomplete when unsettled Cost has unpriced models',
       cycleCostAvailable: false, transitionCostAvailable: true,
-      fullCost: '$100.00', unusedCost: 'usage_stats.credentials_quota_history_cost_missing',
+      fullCost: '$100.00', unusedCost: '$98.00*',
     },
   ].map(testCase => [testCase.name, testCase] as const))('%s', async (_name, { cycleCostAvailable, transitionCostAvailable, fullCost, unusedCost }) => {
     const next = cloneResponse()
@@ -838,7 +1068,7 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(document.body.querySelector('[aria-label="usage_stats.credentials_quota_history_window_selector"]')).toBeNull()
   })
 
-  it('keeps an ended cycle total Cost unavailable without inventing estimates when no transition exists', async () => {
+  it('marks an ended cycle calculated Cost incomplete without inventing estimates when no transition exists', async () => {
     const missingCycleCostResponse = cloneResponse()
     missingCycleCostResponse.cycles[1].usage.cost_available = false
     fetchCodexQuotaHistory.mockResolvedValue(missingCycleCostResponse)
@@ -846,7 +1076,7 @@ describe('CodexQuotaHistoryPanel', () => {
 
     const completedSummary = cycleCard(1).querySelector('[data-codex-quota-cycle-summary]')
     expect(completedSummary?.querySelector('[data-codex-quota-summary="used"] [data-codex-quota-summary-metric="cost"]')?.textContent)
-      .toBe('usage_stats.credentials_quota_history_cost_missing')
+      .toBe('$2.00*')
     expect(completedSummary?.querySelector('[data-codex-quota-summary="full-estimate"]')?.textContent).toContain('—')
     expect(completedSummary?.querySelector('[data-codex-quota-summary="estimated-unused"]')?.textContent).toContain('—')
   })
@@ -913,7 +1143,7 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(pointRadius({ dataIndex: 0 })).toBeGreaterThan(0)
   })
 
-  it('shows the pricing hint and hides the partial Cost median', async () => {
+  it('shows calculated Costs with incomplete pricing markers while keeping the chart line continuous', async () => {
     const partialCostResponse = cloneResponse()
     const missingCostTransition = partialCostResponse.cycles[0].transitions[1]
     missingCostTransition.usage.cost_available = false
@@ -924,16 +1154,43 @@ describe('CodexQuotaHistoryPanel', () => {
     const warning = document.body.querySelector('[data-codex-quota-cost-warning]')
     expect(warning?.closest('header')).toBe(container.querySelector('[data-codex-quota-chart-cycle-id="2"] header'))
     expect(warning?.textContent).toBe('usage_stats.credentials_quota_history_cost_unavailable')
-    expect(document.body.querySelector('[data-codex-quota-summary="median"]')?.textContent).toContain(
+    expect(metricText(document.body.querySelector('[data-codex-quota-summary="median"]'), 'cost')).toBe('$1.00*')
+    expect(metricText(document.body.querySelector('[data-codex-quota-summary="used"]'), 'cost')).toBe('$5.00*')
+    expect(metricText(document.body.querySelector('[data-codex-quota-summary="full-estimate"]'), 'cost')).toBe('$100.00*')
+    expect(latestChartData?.datasets[1]?.data).toEqual([1, 1, 1, 1])
+    const label = latestChartOptions?.plugins?.tooltip?.callbacks?.label as (context: { dataIndex: number; datasetIndex: number }) => string
+    expect(label({ dataIndex: 0, datasetIndex: 1 })).toBe('usage_stats.credentials_quota_history_cost_per_point: $1.00')
+    expect(label({ dataIndex: 1, datasetIndex: 1 })).toBe('usage_stats.credentials_quota_history_cost_per_point: $1.00*')
+    const afterBody = latestChartOptions?.plugins?.tooltip?.callbacks?.afterBody as (items: Array<{ dataIndex: number }>) => string[]
+    expect(afterBody([{ dataIndex: 0 }])).toEqual([
+      'usage_stats.credentials_quota_history_interval: Aug 20, 10:00 → Aug 20, 10:10',
+    ])
+    expect(afterBody([{ dataIndex: 1 }])).toEqual([
+      'usage_stats.credentials_quota_history_change: 89% → 86%',
+      'usage_stats.credentials_quota_history_interval: Aug 20, 11:00 → Aug 20, 11:30',
+      'usage_stats.total_tokens: 3.00K Token',
+      'usage_stats.total_cost: $3.00*',
+      'usage_stats.credentials_quota_history_cost_incomplete',
+    ])
+  })
+
+  it('hides stale Cost values when explicit price recalculation was interrupted (cost_stale=true)', async () => {
+    const staleResponse = cloneResponse()
+    staleResponse.cycles[0].cost_stale = true
+    staleResponse.cycles[0].usage.cost_available = false
+    staleResponse.cycles[0].transitions.forEach((tr) => {
+      tr.usage.cost_available = false
+      tr.cost_per_point_available = false
+    })
+    fetchCodexQuotaHistory.mockResolvedValue(staleResponse)
+    await renderPanel()
+    expect(metricText(document.body.querySelector('[data-codex-quota-summary="median"]'), 'cost')).toBe(
       'usage_stats.credentials_quota_history_cost_missing',
     )
-    expect(document.body.querySelector('[data-codex-quota-summary="full-estimate"]')?.textContent).toContain(
+    expect(metricText(document.body.querySelector('[data-codex-quota-summary="used"]'), 'cost')).toBe(
       'usage_stats.credentials_quota_history_cost_missing',
     )
-    expect(latestChartData?.datasets[1]?.data).toEqual([1, null, null, null])
-    const pointRadius = latestChartData!.datasets[1].pointRadius as (context: { dataIndex: number }) => number
-    expect(pointRadius({ dataIndex: 0 })).toBeGreaterThan(0)
-    expect([1, 2, 3].map((dataIndex) => pointRadius({ dataIndex }))).toEqual([0, 0, 0])
+    expect(latestChartData?.datasets[1]?.data).toEqual([null, null, null, null])
   })
 
   it('uses a 24-hour clock while preserving the project-timezone wall clock from API timestamps', async () => {
@@ -953,7 +1210,8 @@ describe('CodexQuotaHistoryPanel', () => {
     fetchCodexQuotaHistory.mockResolvedValueOnce(missing)
     await renderPanel()
     expect(container.querySelector('[data-codex-quota-observed-range]')?.textContent).toContain('"start":"—"')
-    expect(cycleCard(2).querySelector('[data-codex-quota-cycle-select]')?.textContent).toContain('"value":"—"')
+    const metaId = cycleCard(2).querySelector('[data-codex-quota-cycle-select]')?.getAttribute('aria-describedby')?.split(' ')[0]
+    expect(document.getElementById(metaId!)?.textContent).toContain('"value":"—"')
   })
 
   const fallbackResponse = (): CodexQuotaHistoryResponse => {
@@ -1033,5 +1291,104 @@ describe('CodexQuotaHistoryPanel', () => {
     await click(windowButton('primary'))
     expect(container.querySelector('[data-codex-quota-cycle-range]')?.textContent).toContain('UTC-07:00')
     expect(fetchCodexQuotaHistory).toHaveBeenCalledTimes(3)
+  })
+
+  it('renders Antigravity four-window capsules with group labels, switches pools, and falls back after deleting last cycle', async () => {
+    const antigravityWindows = [
+      { window_role: 'gemini_5h', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'five_hour' as const, window_seconds: 18000, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+      { window_role: 'gemini_weekly', group_key: 'antigravity-gemini-models', group_label: 'Gemini', window_kind: 'weekly' as const, window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+      { window_role: 'claude_gpt_5h', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'five_hour' as const, window_seconds: 18000, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+      { window_role: 'claude_gpt_weekly', group_key: 'antigravity-claude-and-gpt-models', group_label: 'Claude & GPT', window_kind: 'weekly' as const, window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+    ]
+    const initialAg: CodexQuotaHistoryResponse = {
+      ...cloneResponse(),
+      windows: antigravityWindows,
+      selected_window: antigravityWindows[0],
+      cycles: [{ ...cloneResponse().cycles[0], id: 10, window_seconds: 18000 }],
+    }
+    const switchedAg: CodexQuotaHistoryResponse = {
+      ...cloneResponse(),
+      windows: antigravityWindows,
+      selected_window: antigravityWindows[3],
+      cycles: [{ ...cloneResponse().cycles[0], id: 20, window_seconds: 604800 }],
+    }
+    const deletedEmptyRole: CodexQuotaHistoryResponse = {
+      ...cloneResponse(),
+      windows: antigravityWindows.slice(0, 3),
+      selected_window: null,
+      cycles: [],
+    }
+    const fallbackAg: CodexQuotaHistoryResponse = {
+      ...cloneResponse(),
+      windows: antigravityWindows.slice(0, 3),
+      selected_window: antigravityWindows[0],
+      cycles: [{ ...cloneResponse().cycles[0], id: 10, window_seconds: 18000 }],
+    }
+    fetchCodexQuotaHistory
+      .mockResolvedValueOnce(initialAg)
+      .mockResolvedValueOnce(switchedAg)
+      .mockResolvedValueOnce(deletedEmptyRole)
+      .mockResolvedValueOnce(fallbackAg)
+
+    await renderPanel('ag-auth')
+    const switcherButtons = () => Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[aria-label="usage_stats.credentials_quota_history_window_selector"] button'),
+    )
+    expect(switcherButtons().map((button) => button.textContent)).toEqual([
+      'Gemini · usage_stats.credentials_quota_history_window_five_hour',
+      'Gemini · usage_stats.credentials_quota_history_window_weekly',
+      'Claude & GPT · usage_stats.credentials_quota_history_window_five_hour',
+      'Claude & GPT · usage_stats.credentials_quota_history_window_weekly',
+    ])
+    expect(container.querySelector('h3')?.textContent).toContain('Gemini · usage_stats.credentials_quota_history_window_five_hour')
+    expect(cycleCard(10).textContent).toContain('Gemini · usage_stats.credentials_quota_history_window_five_hour')
+
+    await click(switcherButtons()[3])
+    expect(fetchCodexQuotaHistory).toHaveBeenNthCalledWith(2, 'ag-auth', { windowRole: 'claude_gpt_weekly' }, expect.any(AbortSignal))
+    expect(container.querySelector('h3')?.textContent).toContain('Claude & GPT · usage_stats.credentials_quota_history_window_weekly')
+    expect(cycleCard(20).textContent).toContain('Claude & GPT · usage_stats.credentials_quota_history_window_weekly')
+
+    // 删除该池最后一个周期后，选中窗口消失并自动回退到剩余默认窗口。
+    await click(cycleCard(20).querySelector<HTMLButtonElement>('button[aria-label="usage_stats.credentials_quota_history_delete_title"]')!)
+    await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((button) => button.textContent === 'common.delete')!)
+    expect(deleteCodexQuotaHistoryCycle).toHaveBeenCalledWith('ag-auth', 20, expect.any(AbortSignal))
+    expect(fetchCodexQuotaHistory).toHaveBeenNthCalledWith(3, 'ag-auth', { windowRole: 'claude_gpt_weekly' }, expect.any(AbortSignal))
+    expect(fetchCodexQuotaHistory).toHaveBeenNthCalledWith(4, 'ag-auth', {}, expect.any(AbortSignal))
+    expect(switcherButtons()).toHaveLength(3)
+    expect(container.querySelector('h3')?.textContent).toContain('Gemini · usage_stats.credentials_quota_history_window_five_hour')
+  })
+
+  it('hides the window switcher for single-window xAI and preserves custom role fallback on duplicate labels', async () => {
+    const xaiResponse: CodexQuotaHistoryResponse = {
+      ...cloneResponse(),
+      windows: [{ window_role: 'weekly', window_kind: 'weekly', window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' }],
+      selected_window: { window_role: 'weekly', window_kind: 'weekly', window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+      cycles: [{ ...cloneResponse().cycles[0], id: 30, window_seconds: 604800 }],
+    }
+    fetchCodexQuotaHistory.mockResolvedValueOnce(xaiResponse)
+    await renderPanel('xai-auth')
+    expect(container.querySelector('[aria-label="usage_stats.credentials_quota_history_window_selector"]')).toBeNull()
+    expect(container.querySelector('h3')?.textContent).toContain('usage_stats.credentials_quota_history_efficiency_title · usage_stats.credentials_quota_history_window_weekly')
+    expect(cycleCard(30).textContent).toContain('usage_stats.credentials_quota_history_window_weekly · usage_stats.credentials_quota_history_first_observed')
+
+    // 重复标签兜底时，非 primary 角色展示自身 window_role 而不是被误标为 Secondary。
+    const duplicateCustom: CodexQuotaHistoryResponse = {
+      ...cloneResponse(),
+      windows: [
+        { window_role: 'pool_a_weekly', window_kind: 'weekly', window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+        { window_role: 'pool_b_weekly', window_kind: 'weekly', window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+      ],
+      selected_window: { window_role: 'pool_a_weekly', window_kind: 'weekly', window_seconds: 604800, has_current_cycle: true, last_observed_at: '2026-08-21T11:50:00Z' },
+      cycles: [{ ...cloneResponse().cycles[0], id: 31, window_seconds: 604800 }],
+    }
+    fetchCodexQuotaHistory.mockResolvedValueOnce(duplicateCustom)
+    await renderPanel('custom-auth')
+    const labels = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[aria-label="usage_stats.credentials_quota_history_window_selector"] button'),
+    ).map((button) => button.textContent)
+    expect(labels).toEqual([
+      'usage_stats.credentials_quota_history_window_weekly · pool_a_weekly',
+      'usage_stats.credentials_quota_history_window_weekly · pool_b_weekly',
+    ])
   })
 })

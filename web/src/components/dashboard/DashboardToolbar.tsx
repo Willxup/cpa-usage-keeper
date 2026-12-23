@@ -8,6 +8,8 @@ import { GlassSurface } from './GlassSurface';
 import { BackToTop } from './BackToTop';
 import styles from './DashboardToolbar.module.scss';
 
+export const DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS = styles.filterTrigger;
+
 const COLLAPSED_STORAGE_KEY = 'keeper-dashboard-toolbar-collapsed';
 type ToolbarSize = { width: number; height: number };
 // Key Viewer 切页会重挂载 Shell，只在同一次提交内交接尺寸与导航焦点。

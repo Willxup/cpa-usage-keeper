@@ -14,7 +14,7 @@ type UsageEventsLiveProvider interface {
 	LiveSnapshot(context.Context, servicedto.UsageFilter) (*servicedto.UsageEventsPage, int64, error)
 	LiveCount(context.Context, servicedto.UsageFilter) (int64, error)
 	LiveHighID(context.Context) (int64, error)
-	LiveIDBatch(context.Context, servicedto.UsageFilter, int64, int) ([]servicedto.UsageEventRecord, int64, int, error)
+	LiveIDBatch(context.Context, servicedto.UsageFilter, int64, int64, int) ([]servicedto.UsageEventRecord, int64, int, error)
 	LiveTimeBatch(context.Context, servicedto.UsageFilter, int64, time.Time, time.Time, *time.Time, int64, int) ([]servicedto.UsageEventRecord, *time.Time, int64, int, error)
 }
 
@@ -61,12 +61,12 @@ func (s *usageService) LiveHighID(ctx context.Context) (int64, error) {
 	return repository.UsageEventsLiveHighID(s.db.WithContext(ctx))
 }
 
-func (s *usageService) LiveIDBatch(ctx context.Context, filter servicedto.UsageFilter, after int64, limit int) ([]servicedto.UsageEventRecord, int64, int, error) {
+func (s *usageService) LiveIDBatch(ctx context.Context, filter servicedto.UsageFilter, after int64, upperHigh int64, limit int) ([]servicedto.UsageEventRecord, int64, int, error) {
 	query, err := s.liveFilter(ctx, filter)
 	if err != nil {
 		return nil, after, 0, err
 	}
-	rows, high, scanned, err := repository.UsageEventsLiveIDBatch(s.db.WithContext(ctx), query, after, limit, s.pricing.Snapshot())
+	rows, high, scanned, err := repository.UsageEventsLiveIDBatch(s.db.WithContext(ctx), query, after, upperHigh, limit, s.pricing.Snapshot())
 	return liveRecords(rows), high, scanned, err
 }
 

@@ -115,4 +115,25 @@ describe('QuestionMarkHelp', () => {
     await act(async () => button.click())
     expect(tooltip.getAttribute('aria-hidden')).toBe('true')
   })
+
+  it('applies inline maxWidth when positioning.maxWidth exceeds the default 280px stylesheet cap', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true })
+    await act(async () => {
+      root.render(
+        <QuestionMarkHelp
+          label="Methodology"
+          description="Detailed formula."
+          positioning={{ align: 'start', maxWidth: 360, viewportPadding: 16 }}
+        >
+          <span>Detailed formula.</span>
+        </QuestionMarkHelp>,
+      )
+    })
+
+    const button = container.querySelector<HTMLButtonElement>('[data-question-mark-help]')!
+    const tooltip = document.getElementById(button.getAttribute('aria-controls')!)!
+    await act(async () => button.focus())
+    expect(tooltip.style.width).toBe('360px')
+    expect(tooltip.style.maxWidth).toBe('360px')
+  })
 })

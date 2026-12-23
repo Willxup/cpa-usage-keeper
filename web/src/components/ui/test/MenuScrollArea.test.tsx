@@ -69,6 +69,12 @@ describe('MenuScrollArea', () => {
     return event;
   };
 
+  it('adds a keyboard stop only when read-only content opts in', async () => {
+    expect(viewport.hasAttribute('tabindex')).toBe(false);
+    await act(async () => root.render(<MenuScrollArea focusable><p>Read-only</p></MenuScrollArea>));
+    expect(container.querySelector<HTMLElement>('[data-menu-scroll-viewport]')!.tabIndex).toBe(0);
+  });
+
   it('leaves in-range scrolling and pinch-to-zoom with the browser', () => {
     viewport.scrollTop = 100;
     expect(wheel(40).defaultPrevented).toBe(false);

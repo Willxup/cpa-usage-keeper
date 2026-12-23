@@ -57,6 +57,7 @@ describe('RequestEventsDetailsCard model stack', () => {
     expect(modelHeaderIndex).toBeLessThan(effortHeaderIndex);
     expect(headers).not.toContain('Model Alias');
     expect(cells[modelHeaderIndex]).toBe('claude-sonnetsonnet-business');
+    expect(html).toContain('data-provider-brand-icon="claude"');
   });
 
   it.each(['', 'claude-sonnet'])('hides a missing or duplicate alias %j', (modelAlias) => {

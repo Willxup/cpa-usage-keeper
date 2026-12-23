@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const styles = readFileSync(new URL('../KeyViewerShell.module.scss', import.meta.url), 'utf8');
+const styles = readFileSync(new URL('../../../components/dashboard/PageShell.module.scss', import.meta.url), 'utf8');
 const toolbarStyles = readFileSync(new URL('../../../components/dashboard/DashboardToolbar.module.scss', import.meta.url), 'utf8');
 
 describe('KeyViewerShell loading layer', () => {

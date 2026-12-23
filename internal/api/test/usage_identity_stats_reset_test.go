@@ -21,11 +21,16 @@ func TestUsageIdentityStatsResetPreservesLifetimeAndCountsLaterAggregation(t *te
 			db := openAPITestDatabase(t)
 			ctx := context.Background()
 			now := time.Date(2026, 9, 10, 10, 0, 0, 0, time.UTC)
+			currentNow := now
 			identity := entities.UsageIdentity{ID: 1, AuthType: authType, Identity: "reset-fixture", Name: "Fixture", Type: "codex", TotalRequests: 10, SuccessCount: 8, FailureCount: 2, TotalTokens: 1000, InputTokens: 600, CacheReadTokens: 300, LastAggregatedUsageEventID: 5, LastUsedAt: &now}
 			if err := db.Create(&identity).Error; err != nil {
 				t.Fatal(err)
 			}
-			router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: service.NewUsageIdentityService(db)})
+			router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{
+				UsageIdentity: service.NewUsageIdentityServiceWithOptions(db, nil, service.UsageIdentityServiceOptions{
+					Now: func() time.Time { return currentNow },
+				}),
+			})
 			reset := func() map[string]any {
 				t.Helper()
 				response := httptest.NewRecorder()
@@ -61,9 +66,12 @@ func TestUsageIdentityStatsResetPreservesLifetimeAndCountsLaterAggregation(t *te
 			if authType == entities.UsageIdentityAuthTypeAIProvider {
 				eventAuthType = "apikey"
 			}
-			// 即使请求时间早于重置，尚未聚合的事件仍进入新一轮。
-			event := entities.UsageEvent{ID: 6, EventKey: "reset-event", AuthType: eventAuthType, AuthIndex: identity.Identity, Timestamp: now.Add(-time.Hour), TotalTokens: 120, InputTokens: 80, CacheReadTokens: 20}
-			if err := db.Create(&event).Error; err != nil {
+			// 早于重置点的待聚合事件在聚合时同步补齐 reset 基线，仅计入终身累计；重置点之后的事件计入新一轮周期统计。
+			events := []entities.UsageEvent{
+				{ID: 6, EventKey: "pre-reset-event", AuthType: eventAuthType, AuthIndex: identity.Identity, Timestamp: now.Add(-time.Hour), TotalTokens: 50, InputTokens: 30, CacheReadTokens: 10},
+				{ID: 7, EventKey: "post-reset-event", AuthType: eventAuthType, AuthIndex: identity.Identity, Timestamp: now.Add(time.Minute), TotalTokens: 120, InputTokens: 80, CacheReadTokens: 20},
+			}
+			if err := db.Create(&events).Error; err != nil {
 				t.Fatal(err)
 			}
 			if err := repository.AggregateUsageIdentityStats(ctx, db, now.Add(time.Hour)); err != nil {
@@ -84,11 +92,12 @@ func TestUsageIdentityStatsResetPreservesLifetimeAndCountsLaterAggregation(t *te
 				t.Fatalf("page: %s", response.Body.String())
 			}
 			current := page.Identities[0]
-			if current.TotalRequests != 11 || current.Period["total_requests"] != 1 || current.Period["success_count"] != 1 || current.Period["total_tokens"] != 120 || current.Period["input_tokens"] != 80 || current.Period["cache_read_tokens"] != 20 {
+			if current.TotalRequests != 12 || current.Period["total_requests"] != 1 || current.Period["success_count"] != 1 || current.Period["total_tokens"] != 120 || current.Period["input_tokens"] != 80 || current.Period["cache_read_tokens"] != 20 {
 				t.Fatalf("bad period/lifetime: %+v", current)
 			}
+			currentNow = now.Add(2 * time.Hour)
 			body = reset()
-			if body["total_requests"] != float64(11) || body["period_stats"].(map[string]any)["total_requests"] != float64(0) {
+			if body["total_requests"] != float64(12) || body["period_stats"].(map[string]any)["total_requests"] != float64(0) {
 				t.Fatalf("second reset: %+v", body)
 			}
 			if err := repository.ReplaceUsageIdentitiesForAuthType(ctx, db, []entities.UsageIdentity{{Identity: identity.Identity, Name: "Renamed", Type: "codex"}}, authType, now.Add(2*time.Hour)); err != nil {
@@ -99,7 +108,7 @@ func TestUsageIdentityStatsResetPreservesLifetimeAndCountsLaterAggregation(t *te
 			if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
 				t.Fatal(err)
 			}
-			if page.Identities[0].Period["total_requests"] != 0 || page.Identities[0].TotalRequests != 11 {
+			if page.Identities[0].Period["total_requests"] != 0 || page.Identities[0].TotalRequests != 12 {
 				t.Fatalf("metadata sync lost baseline: %+v", page)
 			}
 		})

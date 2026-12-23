@@ -1,0 +1,187 @@
+@use '../../styles/mixins' as *;
+
+// 通用月历：从顶部自定义时间范围抽出，compact 尺寸与原浮层逐像素一致。
+.calendar {
+  --calendar-range-bg: color-mix(in srgb, var(--primary-color) 18%, transparent);
+  --calendar-selected-bg: var(--primary-active);
+  --calendar-selected-text: var(--primary-contrast, #fff);
+  padding: 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-primary);
+}
+
+:global([data-theme='dark']) .calendar {
+  --calendar-range-bg: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
+  --calendar-selected-text: var(--bg-primary);
+}
+
+.calendarHeader {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.calendarHeader button {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  cursor: pointer;
+}
+
+.calendarHeader button:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--primary-color);
+}
+
+.calendarHeader strong {
+  color: var(--text-primary);
+  font-size: 10px;
+  text-align: center;
+}
+
+.calendarHeader button:disabled {
+  cursor: default;
+  opacity: 0.28;
+}
+
+.calendarNextMonthButton svg {
+  transform: rotate(180deg);
+}
+
+.calendarWeekdays,
+.calendarGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendarWeekdays span {
+  display: grid;
+  place-items: center;
+  height: 21px;
+  color: var(--text-secondary);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.calendarDay {
+  min-width: 0;
+  height: 29px;
+}
+
+.calendarDay {
+  position: relative;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text-primary);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.calendarDay:hover:not(:disabled) {
+  background: var(--hover-bg);
+}
+
+.calendarDayOutsideMonth {
+  color: var(--text-secondary);
+}
+
+.calendarDayOutsideMonth > span {
+  opacity: 0.58;
+}
+
+.calendarDay:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+  opacity: 0.26;
+}
+
+.calendarDayInRange {
+  border-radius: 0;
+  background: var(--calendar-range-bg);
+}
+
+.calendarRangeRowStart {
+  border-radius: 9px 0 0 9px;
+}
+
+.calendarRangeRowEnd {
+  border-radius: 0 9px 9px 0;
+}
+
+.calendarRangeRowStart.calendarRangeRowEnd {
+  border-radius: 9px;
+}
+
+.calendarDaySelected {
+  z-index: 1;
+  color: var(--calendar-selected-text);
+  background: var(--calendar-range-bg);
+}
+
+.calendarDaySelected::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  border-radius: 9px;
+  background: var(--calendar-selected-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 14%, transparent);
+  pointer-events: none;
+}
+
+.calendarDayOutsideMonth.calendarDaySelected > span {
+  opacity: 1;
+}
+
+.calendarDay > span {
+  position: relative;
+  z-index: 1;
+}
+
+// 表单里的月历：比顶部浮层的紧凑尺寸略大，保证可读，同时控制整体高度不把弹框撑得太长。
+.calendarRegular {
+  padding: 10px;
+
+  .calendarHeader {
+    margin-bottom: 4px;
+  }
+
+  .calendarHeader strong {
+    font-size: 12px;
+  }
+
+  .calendarWeekdays span {
+    height: 22px;
+    font-size: 10px;
+  }
+
+  .calendarDay {
+    height: 28px;
+  }
+
+  .calendarDay {
+    font-size: 11px;
+  }
+}
+
+@include mobile {
+  .calendarDay {
+    height: 34px;
+  }
+
+  // 触屏上表单月历仍保留足够的点击高度。
+  .calendarRegular .calendarDay {
+    height: 32px;
+  }
+}

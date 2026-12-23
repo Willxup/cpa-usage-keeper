@@ -5,7 +5,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
 import type { UsageQuotaRow } from '@/lib/types'
-import { CredentialQuotaPanel, CredentialsSection } from '../CredentialsSection'
+import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
+import { CredentialsSection } from '../CredentialsSection'
 import { buildCredentialRows } from '../credentialViewModels'
 import { createCredentialSectionProps, createSectionIdentity } from './credentialSectionFixtures'
 
@@ -47,6 +48,92 @@ describe('credential compact card data', () => {
     container.remove()
   })
 
+  it('never puts plugin error bodies in the message or hover title', async () => {
+    const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
+    const [row] = buildCredentialRows([identity])
+    for (const [error, text] of [
+      ['HTTP 403: CPA management access temporarily restricted', 'CPA management access temporarily restricted'],
+      ['HTTP 502: Credential sign-in expired', 'Sign-in expired. Please sign in again.'],
+      ['HTTP 502: {"error":"private https://example.test/?token=secret"}', 'Quota refresh failed. Please try again later.'],
+    ]) {
+      await act(async () => root.render(<CredentialQuotaPanel row={{ ...row, quotaError: error }} quotaUsageMode="current" />))
+      expect(container.textContent).toContain(text)
+      expect(container.querySelector('[title]')?.getAttribute('title')).toBe(text)
+      expect(container.innerHTML).not.toContain('secret')
+    }
+  })
+
+  async function renderBalances(type: string, facts: UsageQuotaRow[], variant: 'compact' | 'full' | 'detail' = 'compact') {
+    const identity = createSectionIdentity({ type, plugin_quota_supported: true })
+    const quota = facts.map((fact) => ({ scope: 'balance', metric: 'credits', ...fact }))
+    const [row] = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota }]]))
+    await act(async () => root.render(<CredentialQuotaPanel row={row} variant={variant} quotaUsageMode="current" />))
+    return Array.from(container.querySelectorAll('dl > div'), (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent])
+  }
+
+  it('keeps card names and unknown counts in Doubao Work details without burying credits', async () => {
+    const facts = [
+      { key: 'doubaowork.subscription', remaining: 4000, displayLimit: '4,800' },
+      { key: 'doubaowork.bonus', remaining: 80 },
+      { key: 'doubaowork.card', label: 'Event card', remaining: 5, metric: 'times' },
+      { key: 'doubaowork.card_2', label: 'Invite card', metric: 'unknown' },
+    ]
+    const details = await renderBalances('doubaowork', facts, 'detail')
+    expect(details.slice(2)).toEqual([['Event card', '5 uses'], ['Invite card', 'Unknown']])
+    expect(await renderBalances('doubaowork', facts)).toEqual(details.slice(0, 2))
+    facts[1].remaining = 0
+    expect(await renderBalances('doubaowork', facts, 'full')).toEqual(details.slice(0, 1))
+    expect(await renderBalances('doubaowork', facts.slice(2))).toEqual(details.slice(2))
+    expect(await renderBalances('doubaowork', [facts[2]])).toEqual([['Card remaining', '5 uses']])
+  })
+
+  it('renders unknown Trae credits separately from zero dollars and unlimited credits', async () => {
+    expect((await renderBalances('trae', [{ key: 'trae.credits', metric: 'unknown' }]))[0][1]).toBe('Unknown')
+    expect((await renderBalances('trae', [{ key: 'trae.usd', metric: 'usd', remaining: 0 }]))[0][1]).toBe('$0.00 USD')
+    expect((await renderBalances('trae', [{ key: 'trae.credits', metric: 'unlimited' }]))[0][1]).toBe('Unlimited')
+  })
+
+  it('keeps Qoder pool names in details and shows usable alternatives when personal balances run out', async () => {
+    const facts = [
+      { key: 'qoder.credits', remaining: 0 },
+      { key: 'qoder.addon_credits', remaining: 400 },
+      { key: 'qoder.shared_credits', remaining: 8 },
+      { key: 'qoder.dedicated_credits_1', label: 'Dedicated A', remaining: 9, metric: 'requests' },
+      { key: 'qoder.dedicated_credits_2', label: 'Dedicated credits 2', remaining: 20 },
+    ]
+    const details = await renderBalances('qoder', facts, 'detail')
+    expect(details.slice(3)).toEqual([['Dedicated A', '9 requests'], ['Dedicated 2', '20 credits']])
+    expect(await renderBalances('qoder', facts)).toEqual(details.slice(0, 2))
+    facts[1].remaining = 0
+    expect(await renderBalances('qoder', facts, 'full')).toEqual([details[2], ['Dedicated 1', '9 requests'], details[4]])
+  })
+
+  it('shows only the WorkBuddy total unless prepaid is the remaining option', async () => {
+    const facts = [
+      { key: 'workbuddy.total_credits', remaining: 415, displayLimit: '540.5' },
+      { key: 'workbuddy.credits', remaining: 400 },
+      { key: 'workbuddy.extra_credits', remaining: 15 },
+      { key: 'workbuddy.prepaid', metric: 'present' },
+    ]
+    const details = await renderBalances('workbuddy', facts, 'detail')
+    expect(details.map(([, value]) => value)).toEqual(['415 / 540.5 credits', '400 credits', '15 credits', 'Available'])
+    expect(await renderBalances('workbuddy', facts)).toEqual(details.slice(0, 1))
+    expect(await renderBalances('workbuddy', facts, 'full')).toEqual(details.slice(0, 1))
+    expect(await renderBalances('workbuddy', [{ key: 'workbuddy.total_credits', remaining: 0 }, facts[3]])).toContainEqual(details[3])
+  })
+
+  it('shows ZCode windows and active gifts in summaries, with supplemental balances only in details', async () => {
+    const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
+    const facts = ['gift', 'mcp', 'pending_claims', 'five_hour_resets'].map((key) => ({ key: `zcode.${key}`, scope: 'balance', metric: 'tokens', remaining: 100 }))
+    const [row] = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota: [quota('five_hour', 18000, { scope: 'window' }), ...facts] }]]))
+    for (const variant of ['compact', 'full', 'detail'] as const) {
+      await act(async () => root.render(<CredentialQuotaPanel row={row} variant={variant} quotaUsageMode="current" />))
+      expect(container.querySelectorAll('[data-quota-key]')).toHaveLength(1)
+      expect(container.querySelectorAll('[data-quota-fact]')).toHaveLength(variant === 'detail' ? 4 : 1)
+      expect(container.querySelector('[data-quota-fact="zcode.gift"]')).not.toBeNull()
+    }
+  })
+
   it('renders Plus with two real windows and each Pro with one Weekly, independently of the health strip', async () => {
     const rows = [
       codexRow('plus', [quota('rate_limit.primary_window', 18_000), quota('rate_limit.secondary_window', 604_800)]),
@@ -81,7 +168,7 @@ describe('credential compact card data', () => {
     expect(quotaPanel().textContent).toContain('1.00M')
     expect(quotaPanel().textContent).toContain('$2.50')
     expect(quotaPanel().textContent).not.toContain('4.00M')
-    const estimated = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Estimated')!
+    const estimated = container.querySelector<HTMLButtonElement>('button[aria-label="Estimated usage"]')!
     await act(async () => estimated.click())
 
     expect(quotaPanel().textContent).toContain('4.00M')
@@ -140,7 +227,7 @@ describe('credential compact card data', () => {
     expect(container.textContent).toContain('Claude and GPT models explanation')
   })
 
-  it.each([1, 0.44056508, 0])('renders a real Argon Weekly group at fraction %s without the plan description', async (fraction) => {
+  it('renders only Gemini and Claude & GPT as canonical Antigravity groups while unknown groups fall back flat', async () => {
     const identity = createSectionIdentity({ type: 'antigravity', provider: 'antigravity' })
     const rawQuotas = [
       quota('bucket.antigravity-gemini-models.gemini-weekly', 604_800, {
@@ -149,11 +236,8 @@ describe('credential compact card data', () => {
       }),
       quota('bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly', 604_800, {
         label: 'Weekly', scope: 'quota_group', groupKey: 'antigravity-gemini-4-argon', groupLabel: 'Gemini 4 Argon',
-        groupDescription: 'For paid Pro plans, Argon quota is separate.', usedPercent: undefined, remainingFraction: fraction,
+        groupDescription: 'Legacy Argon explanation', usedPercent: undefined, remainingFraction: 0.44,
         resetAt: '2099-10-30T09:33:19Z', window_usage_tokens: 100, window_usage_cost: 0.5,
-      }),
-      quota('bucket.antigravity-image-models.image-weekly', 604_800, {
-        label: 'Image Weekly', scope: 'quota_group', groupKey: 'antigravity-image-models', groupLabel: 'Image Models', groupDescription: 'Image group explanation',
       }),
       quota('bucket.antigravity-other-models.other-weekly', 604_800, {
         label: 'Other Weekly', scope: 'quota_group', groupKey: 'antigravity-other-models', groupLabel: 'Other Models', groupDescription: 'Other group explanation',
@@ -164,69 +248,22 @@ describe('credential compact card data', () => {
     await render('current')
 
     expect(Array.from(container.querySelectorAll('[data-quota-group]'), (group) => group.getAttribute('data-quota-group'))).toEqual([
-      'antigravity-gemini-models', 'antigravity-gemini-4-argon',
+      'antigravity-gemini-models',
     ])
     expect(Array.from(container.querySelectorAll('[data-quota-key]'), (bar) => bar.getAttribute('data-quota-key'))).toEqual(rawQuotas.map((item) => item.key))
-    const image = container.querySelector<HTMLElement>('[data-quota-key="bucket.antigravity-image-models.image-weekly"]')!
+    const legacyArgon = container.querySelector<HTMLElement>('[data-quota-key="bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly"]')!
     const other = container.querySelector<HTMLElement>('[data-quota-key="bucket.antigravity-other-models.other-weekly"]')!
-    expect(image.closest('[data-quota-group]')).toBeNull()
+    expect(legacyArgon.closest('[data-quota-group]')).toBeNull()
     expect(other.closest('[data-quota-group]')).toBeNull()
-    expect(image.textContent).toContain('Image Models')
-    expect(other.textContent).toContain('Other Models')
     expect(other.className).toContain('credentialQuotaBarTooltipRight')
-    const argon = container.querySelector<HTMLElement>('[data-quota-group="antigravity-gemini-4-argon"]')!
-    const bar = argon.querySelector<HTMLElement>('[data-quota-key]')!
-    expect(argon.textContent).toContain('Gemini 4 Argon')
-    expect(bar.textContent).toContain('Weekly')
-    expect(bar.textContent).toContain(`${Math.round(fraction * 100)}%`)
-    expect(bar.className).toContain('credentialQuotaWindowFull')
-    expect(bar.querySelector('[data-quota-reset-countdown="true"]')).not.toBeNull()
-    expect(argon.querySelector('[role="tooltip"]')).toBeNull()
-    expect(container.textContent).not.toContain('For paid Pro plans')
     expect(container.textContent).toContain('Gemini explanation')
-    expect(container.textContent).toContain('Image group explanation')
     expect(container.textContent).toContain('Other group explanation')
     const gemini = container.querySelector<HTMLElement>('[data-quota-group="antigravity-gemini-models"]')!
     expect(gemini.textContent).toContain('200')
     expect(gemini.textContent).toContain('$1.00')
-    expect(bar.textContent).toContain('100')
-    expect(bar.textContent).toContain('$0.50')
     await render('estimated')
     expect(gemini.textContent).toContain('400')
     expect(gemini.textContent).toContain('$2.00')
-    if (fraction > 0 && fraction < 1) {
-      expect(bar.textContent).toContain('179')
-      expect(bar.textContent).toContain('$0.89')
-    } else {
-      expect(bar.textContent).toContain('100')
-      expect(bar.textContent).toContain('$0.50')
-    }
-  })
-
-  it('keeps the official Argon bar when its local usage pair is unavailable', async () => {
-    const identity = createSectionIdentity({ type: 'antigravity', provider: 'antigravity' })
-    const row = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota: [quota('bucket.antigravity-gemini-4-argon.gemini-argon-wtu-weekly', 604_800, {
-      label: 'Weekly', scope: 'quota_group', groupKey: 'antigravity-gemini-4-argon', groupLabel: 'Gemini 4 Argon', usedPercent: undefined, remainingFraction: 0.5,
-      window_usage_tokens: undefined, window_usage_cost: undefined,
-    })] }]]))[0]
-    await act(async () => root.render(<CredentialQuotaPanel row={row} quotaUsageMode="estimated" variant="compact" />))
-    const argon = container.querySelector<HTMLElement>('[data-quota-group="antigravity-gemini-4-argon"]')!
-    expect(argon.textContent).toContain('Weekly')
-    expect(argon.textContent).toContain('50%')
-    expect(argon.querySelector('[data-quota-bar="true"]')).not.toBeNull()
-    expect(argon.querySelector('img')).toBeNull()
-    expect(argon.textContent).not.toContain('$0.00')
-  })
-
-  it('does not synthesize Argon for an Antigravity account without the group', async () => {
-    const identity = createSectionIdentity({ type: 'antigravity', provider: 'antigravity' })
-    const row = buildCredentialRows([identity], new Map([[identity.identity, { id: identity.identity, quota: [quota('bucket.antigravity-gemini-models.gemini-weekly', 604_800, {
-      scope: 'quota_group', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models',
-    })] }]]))[0]
-    await act(async () => root.render(<CredentialQuotaPanel row={row} quotaUsageMode="current" variant="compact" />))
-    expect(container.querySelectorAll('[data-quota-group]')).toHaveLength(1)
-    expect(container.querySelectorAll('[data-quota-key]')).toHaveLength(1)
-    expect(container.textContent).not.toContain('Argon')
   })
 
   it('preserves canonical grouping without provider or row-key restrictions', async () => {

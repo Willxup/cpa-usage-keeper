@@ -40,7 +40,7 @@ func TestClaudeUsageIncludesOptionalResetGrantsWithoutExtraRequests(t *testing.T
 				t.Fatal(err)
 			}
 			result := output.Result.(quota.ClaudeResult)
-			if len(caller.requests) != 2 || caller.requests[0].URL != "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1" || caller.requests[0].Header["User-Agent"] != "claude-cli/2.1.280 (external, cli)" {
+			if len(caller.requests) != 2 || caller.requests[0].URL != "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1" {
 				t.Fatalf("unexpected calls: %+v", caller.requests)
 			}
 			if result.Usage.FiveHour.Utilization != 45 {

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
+import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type { UsageIdentityModelsRange, UsageIdentityModelTotals } from '@/lib/types'
 import { calculateCacheReadRate, calculateDisplayInputTokens, calculateDisplayOutputTokens, formatCompactTokenValue, formatUsd } from '@/utils/usage'
 import { USAGE_CHART_TOKEN_COLORS } from '@/utils/usage/chartConfig'
-import { cacheReadRateTone, credentialToneClassName, formatCredentialNumber, formatCredentialPercent } from './CredentialSectionShell'
+import { cacheReadRateTone, credentialToneClassName, formatCredentialNumber, formatCredentialPercent } from './credentialMetrics'
 import { useCredentialModelUsage } from './useCredentialModelUsage'
 import styles from './CredentialModelUsage.module.scss'
 
@@ -33,7 +33,7 @@ export function CredentialModelUsage(props: CredentialModelUsageProps) {
 function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialModelUsageProps) {
   const { t } = useTranslation()
   const isMobile = useMediaQuery('(max-width: 768px)')
-  const [selection, setSelection] = useState<{ range: UsageIdentityModelsRange; revision: number }>({ range: '7d', revision: 0 })
+  const [selection, setSelection] = useState<{ range: UsageIdentityModelsRange; revision: number }>({ range: 'today', revision: 0 })
   const { range } = selection
   const [minimumHeight, setMinimumHeight] = useState(0)
   const panelRef = useRef<HTMLElement>(null)
@@ -72,7 +72,6 @@ function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialMo
           {RANGES.map(option => (
             <button key={option} type="button" data-model-range={option} aria-pressed={(data?.range ?? range) === option}
               aria-busy={enabled && loading && range === option ? true : undefined}
-              title={enabled && loading && range === option ? t('common.loading') : undefined}
               onClick={() => setSelection(current => current.range === option ? current : { range: option, revision: current.revision + 1 })}>
               {option === 'today' ? t('usage_stats.range_today') : t('usage_stats.range_last_days', { count: option === '30d' ? 30 : 7 })}
             </button>
@@ -109,7 +108,7 @@ function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialMo
                       </div>
                     </td>
                     <td className={styles.cacheCell}><span className={styles.mobileLabel}>{t('usage_stats.cache_rate')} </span><ModelCacheRate totals={model} /></td>
-                    <td className={styles.costCell}><span className={styles.mobileLabel}>{t('usage_stats.credentials_models_cost')} </span><ModelCost totals={model} /></td>
+                    <td className={styles.costCell}><span className={styles.mobileLabel}>{t('usage_stats.credentials_models_cost')} </span><ModelCost totals={model} enabled={enabled && !loading} /></td>
                   </tr>
                 })}</tbody>
                 <tfoot><tr><th scope="row">{totalName}</th>
@@ -122,7 +121,7 @@ function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialMo
                     </div>}
                   </td>
                   <td><span className={styles.mobileLabel}>{t('usage_stats.cache_rate')} </span><ModelCacheRate totals={data.summary} /></td>
-                  <td><span className={styles.mobileLabel}>{t('usage_stats.credentials_models_cost')} </span><ModelCost totals={data.summary} /></td>
+                  <td><span className={styles.mobileLabel}>{t('usage_stats.credentials_models_cost')} </span><ModelCost totals={data.summary} enabled={enabled && !loading} /></td>
                 </tr>{isMobile ? <tr className={styles.summaryBreakdownRow}><td colSpan={5}><TokenBreakdown model={data.summary} name={totalName} enabled={enabled && !loading} /></td></tr> : null}</tfoot>
               </table>
             </> : null}
@@ -163,16 +162,7 @@ function ModelName({ text, enabled }: { text: string; enabled: boolean }) {
   useEffect(() => {
     if (!enabled) dismiss()
   }, [enabled, dismiss])
-  useEffect(() => {
-    if (!interactive || !tooltip) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) dismiss() }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismiss()) { event.preventDefault(); event.stopPropagation() }
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
-    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', escape, true) }
-  }, [interactive, tooltip, dismiss])
+  useTooltipDismiss({ open: interactive && tooltip !== null, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
 
   return <>
     <strong ref={anchor} className={styles.modelName} data-model-name="model"
@@ -194,9 +184,43 @@ function ModelCacheRate({ totals }: { totals: UsageIdentityModelTotals }) {
   return <span data-model-cache-rate className={credentialToneClassName('credentialMetricValue', cacheReadRateTone(rate))}>{formatCredentialPercent(rate)}</span>
 }
 
-function ModelCost({ totals }: { totals: UsageIdentityModelTotals }) {
+function ModelCost({ totals, enabled }: { totals: UsageIdentityModelTotals; enabled: boolean }) {
   const { t } = useTranslation()
-  return <>{formatUsd(totals.cost_usd)}{!totals.cost_available ? <abbr className={styles.costIncomplete} title={t('usage_stats.credentials_models_cost_incomplete')} aria-label={t('usage_stats.credentials_models_cost_incomplete')}>*</abbr> : null}</>
+  const id = `model-cost-${useId()}`
+  const anchor = useRef<HTMLSpanElement>(null)
+  const pointerType = useRef<string | null>(null)
+  const { tooltip, showOnMouseEnter, hideOnMouseLeave, showOnFocus, hideOnBlur, dismiss } = usePortalTooltip({ trackAnchor: true })
+  const formatted = formatUsd(totals.cost_usd)
+  const hint = t('usage_stats.credentials_models_cost_incomplete')
+  const interactive = enabled && !totals.cost_available
+
+  useEffect(() => {
+    if (!interactive) dismiss()
+  }, [interactive, dismiss])
+  useTooltipDismiss({ open: interactive && tooltip !== null, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
+
+  if (totals.cost_available) return <>{formatted}</>
+
+  return <>
+    <span
+      ref={anchor}
+      className={styles.incompleteCostTarget}
+      data-model-cost-incomplete="true"
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={`${formatted} (${hint})`}
+      aria-describedby={interactive && tooltip ? id : undefined}
+      onPointerDown={event => { pointerType.current = event.pointerType }}
+      onPointerEnter={event => { if (interactive && event.pointerType !== 'touch') showOnMouseEnter([hint], event.currentTarget) }}
+      onPointerLeave={event => { if (event.pointerType !== 'touch') hideOnMouseLeave(event.currentTarget) }}
+      onFocus={event => { if (interactive && !pointerType.current) showOnFocus([hint], event.currentTarget) }}
+      onBlur={event => { pointerType.current = null; hideOnBlur(event.currentTarget) }}
+      onClick={event => { if (interactive && (pointerType.current === 'touch' || pointerType.current === 'pen')) { if (tooltip) dismiss(); else showOnFocus([hint], event.currentTarget) } }}
+    >
+      {formatted}
+      <span className={styles.costIncomplete} aria-hidden="true">*</span>
+    </span>
+    <PortalTooltip id={id} tooltip={interactive ? tooltip : null} />
+  </>
 }
 
 function TokenLegend() {
@@ -225,16 +249,7 @@ function TokenBreakdown({ model, name, enabled }: { model: UsageIdentityModelTot
   useEffect(() => {
     if (!enabled) dismiss()
   }, [enabled, dismiss])
-  useEffect(() => {
-    if (!isOpen || !enabled) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) dismiss() }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismiss()) { event.preventDefault(); event.stopPropagation() }
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
-    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', escape, true) }
-  }, [isOpen, enabled, dismiss])
+  useTooltipDismiss({ open: isOpen && enabled, dismiss, outsidePointer: { anchorRef: anchor, capture: true } })
 
   return <>
     <div ref={anchor} className={styles.tokenTarget} data-token-breakdown role="img" tabIndex={enabled ? 0 : -1}
