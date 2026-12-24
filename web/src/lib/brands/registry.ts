@@ -126,10 +126,11 @@ export const BRAND_DEFINITIONS = {
     logo: { src: geminiIcon, background: '#fff', scale: 0.8, outline: 'light' },
     types: ['gemini', 'gemini-cli', 'gemini-interactions'], owners: ['google', 'google-ai'], model: /^gemini(?:[-_.:]|\d|$)/,
   },
+  // CPA 内置 GitHub Copilot 渠道的凭证类型与模型 owned_by 都是 copilot。
   githubcopilot: {
     kind: 'brand', name: 'GitHub Copilot',
     logo: { src: githubCopilotIcon, background: '#000', scale: 0.75, invert: true, outline: 'dark' },
-    types: ['githubcopilot'],
+    types: ['copilot', 'githubcopilot'],
   },
   hunyuan: {
     kind: 'brand', name: 'Hunyuan',

@@ -20,6 +20,7 @@ const CREDENTIAL_PROVIDER_FILTERS = [
   { key: 'workbuddy', types: ['workbuddy'] },
   { key: 'zcode', types: ['zcode'] },
   { key: 'devin', types: ['devin'] },
+  { key: 'copilot', types: ['copilot'] },
   // Gemini Credential 兼容 CPA 的原始与 CLI type，并统一复用 Gemini 品牌筛选。
   { key: 'gemini', types: ['gemini', 'gemini-cli'] },
   { key: 'kimi', types: ['kimi', 'kimi-ai', 'kimi.ai', 'kimi.com'] },

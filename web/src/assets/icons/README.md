@@ -52,7 +52,8 @@ The following unchanged SVGs are vendored from Lobe Icons revision
 
 Avatar values follow upstream `src/{Cline,RooCode,Pi,GithubCopilot,CodeBuddy}/style.ts`.
 Upstream Pi metadata identifies **Pi Agent / https://pi.dev**; GithubCopilot identifies
-GitHub Copilot, not Microsoft Copilot. DeepSeek Harness reuses the existing DeepSeek
+GitHub Copilot, not Microsoft Copilot. The GitHub Copilot brand also matches CPA's built-in
+`copilot` credential type and model owner. DeepSeek Harness reuses the existing DeepSeek
 brand. Zed has no matching resource in this pinned Lobe tree and uses Keeper's generic
 branch icon while retaining its recognized client name. No external icon library is installed.
 

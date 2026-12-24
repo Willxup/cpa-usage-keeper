@@ -114,6 +114,14 @@ describe('brand resolvers', () => {
     }
   })
 
+  it('recognizes the CPA GitHub Copilot channel as the GitHub Copilot brand', () => {
+    for (const resolve of [resolveSourceBrand, resolveCredentialBrand]) expect(resolve('copilot')?.id).toBe('githubcopilot')
+    expect(resolveModelBrand('mai-code-2', 'copilot')?.id).toBe('githubcopilot')
+    // 已知家族的模型仍按模型前缀归类，不因经由 Copilot 渠道而改变。
+    expect(resolveModelBrand('claude-opus-5', 'copilot')?.id).toBe('claude')
+    expect(resolveSessionClientBrand('github-copilot-chat')).toMatchObject({ id: 'github-copilot-chat', kind: 'product', logo: { id: 'githubcopilot' } })
+  })
+
   it('shows Meta authentication files as Muse without changing other contexts', () => {
     expect(resolveCredentialBrand('meta')?.id).toBe('muse')
     expect(resolveSourceBrand('meta')?.id).toBe('meta')
