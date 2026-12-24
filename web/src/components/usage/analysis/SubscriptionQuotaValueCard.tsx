@@ -761,13 +761,16 @@ export function SubscriptionQuotaValueCard({
                       ({ pool }) => pool.cycles.length > 0 || pool.avg_used_percent != null || pool.current_used_percent != null,
                     )
 
+                    const brand = resolveSourceBrand(account.provider)
+
                     return (
                       <tr key={account.identity_id} data-identity-id={account.identity_id}>
                         <th scope="row" className={styles.accountStickyCell}>
                           <div className={styles.accountCellInner}>
-                            <span className={styles.providerIconFrame} aria-hidden="true">
-                              <ProviderBrandIcon brand={resolveSourceBrand(account.provider)} size={18} />
-                            </span>
+                            {/* 与其他列表一致直接用圆形品牌头像；未识别的供应商留出同宽占位，账号名保持对齐。 */}
+                            {brand
+                              ? <ProviderBrandIcon brand={brand} size={24} />
+                              : <span className={styles.providerIconPlaceholder} aria-hidden="true" />}
                             <span className={styles.accountName} title={account.display_name}>
                               {account.display_name}
                             </span>

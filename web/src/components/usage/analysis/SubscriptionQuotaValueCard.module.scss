@@ -301,16 +301,10 @@
   }
 }
 
-.providerIconFrame {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.providerIconPlaceholder {
   width: 24px;
   height: 24px;
   flex: 0 0 auto;
-  border-radius: 7px;
-  border: 1px solid color-mix(in srgb, var(--border-color) 85%, transparent);
-  background: var(--bg-primary);
 }
 
 .accountName {
