@@ -24,21 +24,28 @@ type overviewSeriesJSON struct {
 	CacheReadRate []*float64 `json:"cache_read_rate"`
 }
 
-func TestLongCustomDayOverviewCapsAlignedSeriesAtNinetyPoints(t *testing.T) {
+func TestLongCustomDayOverviewReturnsOnlyDaysWithUsage(t *testing.T) {
 	db := openAPITestDatabase(t)
 
 	now := time.Now().In(time.Local)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	start := today.AddDate(0, 0, -120)
-	rows := make([]entities.UsageOverviewDailyStat, 0, 121)
+	start := today.AddDate(0, 0, -119)
+	rows := make([]entities.UsageOverviewDailyStat, 0, 100)
 	storedCost, unavailable := 0.125, int64(0)
-	for bucket := start; !bucket.After(today); bucket = bucket.AddDate(0, 0, 1) {
+	// 120 天里每 6 天留一处空档，仍有 100 个独立的日桶。
+	for i := 0; i < 120; i++ {
+		if i%6 == 2 {
+			continue
+		}
+		bucket := start.AddDate(0, 0, i)
 		rows = append(rows, entities.UsageOverviewDailyStat{
 			BucketStart: bucket, APIGroupKey: "provider-a", Model: "model-a",
-			RequestCount: 1, SuccessCount: 1, InputTokens: 10, CacheReadTokens: 4, TotalTokens: 10,
+			RequestCount: 1, SuccessCount: 1, InputTokens: 100, CacheReadTokens: int64(len(rows)), TotalTokens: 100,
 			CostUSD: &storedCost, UnavailableCostCount: &unavailable,
 		})
 	}
+	// 每桶缓存率对应其序号；中间一桶仅有输出，缓存率应为 null，区别于首桶的 0%。
+	rows[50].InputTokens, rows[50].CacheReadTokens, rows[50].OutputTokens = 0, 0, 100
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("seed daily rollups: %v", err)
 	}
@@ -64,14 +71,14 @@ func TestLongCustomDayOverviewCapsAlignedSeriesAtNinetyPoints(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode long Overview response: %v body=%s", err, response.Body.String())
 	}
-	if payload.Usage.TotalRequests != 121 || payload.Usage.TotalTokens != 1210 {
+	if payload.Usage.TotalRequests != 100 || payload.Usage.TotalTokens != 10000 {
 		t.Fatalf("top totals must use the complete range, got %+v", payload.Usage)
 	}
-	if !overviewAPICostClose(payload.Summary.TotalCost, 15.125) || !payload.Summary.CostAvailable {
+	if !overviewAPICostClose(payload.Summary.TotalCost, 12.5) || !payload.Summary.CostAvailable {
 		t.Fatalf("summary must use stored daily fees: %+v", payload.Summary)
 	}
-	if len(payload.Series.Buckets) != 90 {
-		t.Fatalf("expected exactly 90 merged points, got %d", len(payload.Series.Buckets))
+	if len(payload.Series.Buckets) != len(rows) {
+		t.Fatalf("got %d daily buckets, want %d", len(payload.Series.Buckets), len(rows))
 	}
 	for name, length := range map[string]int{
 		"requests": len(payload.Series.Requests), "tokens": len(payload.Series.Tokens),
@@ -82,23 +89,27 @@ func TestLongCustomDayOverviewCapsAlignedSeriesAtNinetyPoints(t *testing.T) {
 			t.Fatalf("%s length=%d, buckets=%d", name, length, len(payload.Series.Buckets))
 		}
 	}
-	var seriesRequests int64
-	var seriesCost float64
-	for _, requests := range payload.Series.Requests {
-		seriesRequests += requests
-	}
-	for _, cost := range payload.Series.Cost {
-		seriesCost += cost
-	}
-	if seriesRequests != 121 {
-		t.Fatalf("merged series lost requests: %d", seriesRequests)
-	}
-	if !overviewAPICostClose(seriesCost, 15.125) {
-		t.Fatalf("merged series lost persisted fee: %g", seriesCost)
-	}
-	for index, rate := range payload.Series.CacheReadRate {
-		if rate == nil || *rate != 40 {
-			t.Fatalf("merged cache rate[%d] = %v, want 40", index, rate)
+	for i, row := range rows {
+		day := row.BucketStart
+		if payload.Series.Buckets[i] != day.Format(time.DateOnly) || payload.Series.Requests[i] != 1 || payload.Series.Tokens[i] != 100 {
+			t.Fatalf("day %d: bucket=%s requests=%d tokens=%d", i, payload.Series.Buckets[i], payload.Series.Requests[i], payload.Series.Tokens[i])
+		}
+		minutes := day.AddDate(0, 0, 1).Sub(day).Minutes()
+		if math.Abs(payload.Series.RPM[i]-1/minutes) > 1e-12 || math.Abs(payload.Series.TPM[i]-100/minutes) > 1e-12 {
+			t.Fatalf("day %d: rpm=%g tpm=%g", i, payload.Series.RPM[i], payload.Series.TPM[i])
+		}
+		if !overviewAPICostClose(payload.Series.Cost[i], storedCost) {
+			t.Fatalf("day %d: cost=%g, want %g", i, payload.Series.Cost[i], storedCost)
+		}
+		rate := payload.Series.CacheReadRate[i]
+		if row.InputTokens == 0 {
+			if rate != nil {
+				t.Fatalf("day %d: cache rate=%g, want null", i, *rate)
+			}
+		} else if rate == nil {
+			t.Fatalf("day %d: cache rate=null, want %d", i, i)
+		} else if math.Abs(*rate-float64(i)) > 1e-12 {
+			t.Fatalf("day %d: cache rate=%g, want %d", i, *rate, i)
 		}
 	}
 }

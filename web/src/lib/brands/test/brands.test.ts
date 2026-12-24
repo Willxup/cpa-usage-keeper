@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import i18n from '@/i18n'
+import i18n, { SUPPORTED_LANGUAGES } from '@/i18n'
 import { resolveCredentialBrand, resolveModelBrand, resolveRankingModelBrand, resolveSessionClientBrand, resolveSourceBrand } from '..'
 import { BRAND_DEFINITIONS, type BrandDefinition } from '../registry'
 
@@ -33,7 +33,7 @@ describe('brand registry', () => {
   it('names every entry, with translations for localized names', () => {
     for (const [id, definition] of definitions) {
       expect(definition.name.trim(), id).not.toBe('')
-      for (const language of ['en', 'zh', 'zh-TW']) {
+      for (const language of SUPPORTED_LANGUAGES) {
         if (definition.nameKey) expect(i18n.getResource(language, 'translation', definition.nameKey), `${id} ${language}`).toMatch(/\S/)
       }
     }

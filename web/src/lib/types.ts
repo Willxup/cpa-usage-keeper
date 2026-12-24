@@ -246,6 +246,7 @@ export interface UsageComparisonItem {
   token_series?: number[]
   key: string
   label: string
+  source_type?: string
   requests: number
   failures: number
   input_tokens: number

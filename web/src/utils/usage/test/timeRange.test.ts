@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as rangeQuery from '../rangeQuery';
 import { resolveUsageFilterWindow } from '../../usage';
-import { isDailyAverageRange } from '../overview';
 
 describe('usage rolling time ranges', () => {
   it('normalizes every bounded hour and day range', () => {
@@ -111,20 +110,5 @@ describe('usage rolling time ranges', () => {
       customStart: '2026-07-16T14:00:00+08:00',
       customEnd: '2026-07-17T14:00:00+08:00',
     }).valid).toBe(false);
-  });
-
-  it('shows daily averages only for day-unit ranges longer than 24 hours', () => {
-    expect(isDailyAverageRange({ range: '1d' })).toBe(false);
-    expect(isDailyAverageRange({ range: '2d' })).toBe(true);
-    expect(isDailyAverageRange({ range: '17d' })).toBe(true);
-    expect(isDailyAverageRange({ range: '13h' })).toBe(false);
-    expect(isDailyAverageRange({ range: 'custom', customUnit: 'day', customStart: '2026-07-16', customEnd: '2026-07-17' })).toBe(true);
-    expect(isDailyAverageRange({ range: 'custom', customUnit: 'day', customStart: '2026-07-17', customEnd: '2026-07-17' })).toBe(false);
-    expect(isDailyAverageRange({
-      range: 'custom',
-      customUnit: 'hour',
-      customStart: '2026-07-17T10:00:00+08:00',
-      customEnd: '2026-07-17T15:00:00+08:00',
-    })).toBe(false);
   });
 });

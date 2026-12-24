@@ -52,7 +52,6 @@ import {
   useRecentActivityWindow,
   useUsageActivityData,
   useOverviewRealtimeData,
-  useSparklines,
   useCredentialsTabData,
   type CredentialDetailSelection,
 } from '@/components/usage';
@@ -66,7 +65,6 @@ import {
 import { RequestEventsImportModal } from '@/components/usage/RequestEventsImportModal';
 import { clampCustomRangeToCurrentBounds, clampStoredUsageRangeStateToCurrentBounds, parseLegacyCustomRange, parseStoredUsageRangeState, resolveUsageRangeRecoveryTimeZone, serializeUsageRangeState, type StoredUsageRangeState } from '@/utils/usage/customRange';
 import { buildUsageRangeQuery } from '@/utils/usage/rangeQuery';
-import { getDailyAverageCardUsage, isDailyAverageRange } from '@/utils/usage/overview';
 import type { Theme } from '@/types';
 import { BrandLink } from '@/components/BrandLink';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
@@ -802,6 +800,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const {
     usage,
     currentUsage: currentOverviewUsage,
+    lastRefreshedAt,
     loading,
     error,
     loadUsage
@@ -1936,14 +1935,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   // 只有需要时间范围的 tab 才渲染 Range 控件，避免 Credentials/Pricing 产生空白占位。
   const showRangeControls = shouldShowRangeControls(activeTab);
   const showApiKeyFilter = shouldShowApiKeyFilter(activeTab);
-  const {
-    requestsSparkline,
-    tokensSparkline,
-    rpmSparkline,
-    tpmSparkline,
-    cacheReadRateSparkline,
-    costSparkline
-  } = useSparklines({ usage: currentOverviewUsage, loading });
 
   const [overviewLoadStarted, setOverviewLoadStarted] = useState(false);
   if (loading && !overviewLoadStarted) {
@@ -2024,14 +2015,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     () => ({ healthFirstReveal: aiProviderHealthFirstReveal, quotaFirstReveal: false }),
     [aiProviderHealthFirstReveal],
   );
-  const reserveDailyAverageCard = isDailyAverageRange({
-    range: timeRange,
-    customUnit: customRange?.unit,
-    customStart: customRange?.start,
-    customEnd: customRange?.end,
-  });
-  const dailyAverageCardUsage = getDailyAverageCardUsage(currentOverviewUsage, usage, reserveDailyAverageCard, loading);
-
   const pageHeader = isEmbeddedInCPAMC ? (
     <header className={styles.topBar}>
       <div className={styles.brandBlock}>
@@ -2256,24 +2239,15 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {activeTab === 'overview' && (
               <>
-                <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={currentOverviewUsage} refreshSignal={overviewChartRefresh}>
-                  <StatCards
-                  usage={usage}
-                  loading={overviewDisplayLoading}
-                  dailyAverageUsage={dailyAverageCardUsage}
-                  reserveDailyAverage={reserveDailyAverageCard}
+                <StatCards
+                  usage={apiKeyFilterReady ? currentOverviewUsage : null}
+                  range={usageRangeQuery}
+                  receivedAt={lastRefreshedAt}
+                  loading={overviewPending || (!currentOverviewUsage && !error)}
                   enterReady={overviewEnterReady}
                   firstReveal={overviewFirstReveal}
-                  sparklines={{
-                    requests: requestsSparkline,
-                    tokens: tokensSparkline,
-                    rpm: rpmSparkline,
-                    tpm: tpmSparkline,
-                    cacheReadRate: cacheReadRateSparkline,
-                    cost: costSparkline
-                  }}
+                  refreshRevision={overviewChartRefresh?.revision}
                 />
-                </ChartLifecycleProvider>
 
                 <RecentActivityPanel
                   activity={activity}

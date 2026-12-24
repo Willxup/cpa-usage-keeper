@@ -97,6 +97,27 @@ func TestUsageSessionConflictingParentsFail(t *testing.T) {
 	}
 }
 
+func TestUsageSessionParentsWithinSameRoot(t *testing.T) {
+	db := openTestDatabase(t)
+	upper := insertSessionEvents(t, db,
+		sessionEvent("a", "root", "", "2026-11-10T00:00:00Z"),
+		sessionEvent("a", "sub-b", "root", "2026-11-10T01:00:00Z"),
+		sessionEvent("a", "sub-c", "sub-b", "2026-11-10T02:00:00Z"),
+		sessionEvent("a", "sub-c", "root", "2026-11-10T03:00:00Z"),
+	)
+	groups, err := repository.ResolveUsageSessionMembership(db, sessionFilter(upper))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 {
+		t.Fatalf("groups=%v", groups)
+	}
+	sort.Strings(groups[0].SessionIDs)
+	if want := []string{"root", "sub-b", "sub-c"}; groups[0].RootSessionID != "root" || !reflect.DeepEqual(groups[0].SessionIDs, want) {
+		t.Fatalf("got %+v want root members %v", groups[0], want)
+	}
+}
+
 func TestUsageSessionDeepChainHasNoDepthLimit(t *testing.T) {
 	db := openTestDatabase(t)
 	events := []entities.UsageEvent{sessionEvent("a", "s0", "", "2026-11-10T00:00:00Z")}

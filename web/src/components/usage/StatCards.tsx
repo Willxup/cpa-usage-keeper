@@ -1,363 +1,348 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useId, useMemo, useState, type CSSProperties, type HTMLAttributes, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Line } from './charts/UsageChart';
-import {
-  IconDiamond,
-  IconDollarSign,
-  IconPercent,
-  IconSatellite,
-  IconTimer,
-  IconTrendingUp,
-} from '@/components/ui/icons';
-import {
-  calculateCacheReadRate,
-  formatCompactNumber,
-  formatFixedTwoDecimals,
-  formatPerMinuteValue,
-  formatUsd,
-} from '@/utils/usage';
-import { sparklineOptions } from '@/utils/usage/chartConfig';
-import type { UsageOverviewPayload, UsagePayload } from './hooks/useUsageData';
-import type { SparklineBundle } from './hooks/useSparklines';
-import { CountUpText } from './FirstRevealMotion';
-import { buildDailyAverageMetrics, DailyAverageCard } from './DailyAverageCard';
-import styles from './OverviewActivity.module.scss';
+import { useTooltipDismiss } from '@/components/ui';
+import { IconDiamond, IconDollarSign, IconPercent, IconSatellite, IconTrendingUp } from '@/components/ui/icons';
+import type { UsageOverviewResponse, UsageRangeRequest } from '@/lib/types';
+import { calculateCacheReadRate, calculateDisplayInputTokens, formatCompactNumber, formatFixedTwoDecimals, formatUsd } from '@/utils/usage';
+import { CountUpText, isReducedMotionPreferred } from './FirstRevealMotion';
+import { buildStatSeries, type StatPoint } from './statCardSeries';
+import { TokenTrajectory } from './TokenTrajectory';
+import enterStyles from './OverviewActivity.module.scss';
+import styles from './StatCards.module.scss';
 
-interface StatCardData {
-  key: string;
-  label: string;
-  icon: ReactNode;
-  accent: string;
-  accentSoft: string;
-  accentBorder: string;
-  value: ReactNode;
-  meta?: ReactNode;
-  trend: SparklineBundle | null;
-}
-
-export interface StatCardsProps {
-  usage: UsageOverviewPayload | null;
+interface StatCardsProps {
+  usage: UsageOverviewResponse | null;
+  range: UsageRangeRequest;
+  receivedAt: number | null;
   loading: boolean;
-  dailyAverageUsage: UsageOverviewPayload | null;
-  reserveDailyAverage: boolean;
-  enterReady?: boolean;
-  firstReveal?: boolean;
-  sparklines: {
-    requests: SparklineBundle | null;
-    tokens: SparklineBundle | null;
-    rpm: SparklineBundle | null;
-    tpm: SparklineBundle | null;
-    cacheReadRate: SparklineBundle | null;
-    cost: SparklineBundle | null;
-  };
+  enterReady: boolean;
+  firstReveal: boolean;
+  refreshRevision?: number;
 }
 
-interface StatCardMetrics {
-  requestStats: { successRate: number | null };
-  tokenBreakdown: { cacheReadTokens: number; cacheCreationTokens: number; reasoningTokens: number };
-  rateStats: { rpm: number; tpm: number; requestCount: number; tokenCount: number };
-  cacheReadRateStats: { cacheReadRate: number | null; cacheReadTokens: number; inputTokens: number };
-  totalCost: number;
-  costAvailable: boolean;
+type Metric = 'tokens' | 'requests' | 'cost' | 'cache' | 'rpm' | 'tpm';
+const cards = ['tokens', 'requests', 'cost', 'cache', 'throughput'] as const;
+type Card = typeof cards[number];
+const icons = { tokens: IconDiamond, requests: IconSatellite, cost: IconDollarSign, cache: IconPercent, throughput: IconTrendingUp };
+const integer = (value: number) => Math.round(value).toLocaleString();
+const percent = (value: number) => `${formatFixedTwoDecimals(value)}%`;
+const rate = (value: number) => value >= 1000 ? formatCompactNumber(value) : formatFixedTwoDecimals(value);
+const format = { tokens: formatCompactNumber, requests: integer, cost: formatUsd, cache: percent, rpm: rate, tpm: rate };
+
+function Columns({ points, active }: { points: StatPoint[]; active?: StatPoint }) {
+  const max = Math.max(...points.map(p => p.value));
+  const peak = points.find(p => p.value === max);
+  return (
+    <svg className={styles.columns} aria-hidden="true">
+      {points.map(point => {
+        // 补齐的空档只用来读数，不画柱子。
+        if (!point.value) return null;
+        const height = point.value / max * 100;
+        return (
+          <rect key={point.time} x={`${point.x * 100}%`} y="100%" rx={2.5}
+            style={{ width: `min(28px, ${(point.right - point.left) * 88}%)`, height: `max(2.5px, ${height}%)` }}
+            fill={point === (active ?? peak) ? 'currentColor' : 'var(--bar)'}
+            opacity={active && active !== point ? .38 : 1} />
+        );
+      })}
+    </svg>
+  );
 }
 
-const safeNumber = (value: unknown): number => {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-};
-
-const calculateSuccessRate = (usageSnapshot: UsagePayload | null): number | null => {
-  const totalRequests = Math.max(safeNumber(usageSnapshot?.total_requests), 0);
-  if (totalRequests <= 0) {
-    return null;
-  }
-  return (Math.max(safeNumber(usageSnapshot?.success_count), 0) / totalRequests) * 100;
-};
-
-export function buildStatCardMetrics({ usage }: { usage: UsageOverviewPayload | null }): StatCardMetrics {
-  // overview 运行态和旧测试夹具的 snapshot 位置不同，这里统一后再计算请求成功率。
-  const usageSnapshot = (usage?.usage ?? usage) as UsagePayload | null;
-  const requestStats = { successRate: calculateSuccessRate(usageSnapshot) };
-
-  if (!usage?.summary) {
-    return {
-      requestStats,
-      tokenBreakdown: { cacheReadTokens: 0, cacheCreationTokens: 0, reasoningTokens: 0 },
-      rateStats: { rpm: 0, tpm: 0, requestCount: 0, tokenCount: 0 },
-      cacheReadRateStats: { cacheReadRate: null, cacheReadTokens: 0, inputTokens: 0 },
-      totalCost: 0,
-      costAvailable: false,
-    };
-  }
-
-  const cacheReadTokens = Math.max(safeNumber(usage.summary.cache_read_tokens), 0);
-  const cacheCreationTokens = Math.max(safeNumber(usage.summary.cache_creation_tokens), 0);
-  const inputTokens = Math.max(safeNumber(usage.summary.input_tokens), 0);
-
-  return {
-    requestStats,
-    tokenBreakdown: {
-      cacheReadTokens,
-      cacheCreationTokens,
-      reasoningTokens: usage.summary.reasoning_tokens ?? 0,
-    },
-    rateStats: {
-      rpm: usage.summary.rpm ?? 0,
-      tpm: usage.summary.tpm ?? 0,
-      requestCount: Math.max(safeNumber(usageSnapshot?.total_requests), 0),
-      tokenCount: Math.max(safeNumber(usageSnapshot?.total_tokens), 0),
-    },
-    cacheReadRateStats: {
-      cacheReadRate: calculateCacheReadRate({ inputTokens, cacheReadTokens }),
-      cacheReadTokens,
-      inputTokens,
-    },
-    totalCost: usage.summary.total_cost ?? 0,
-    costAvailable: usage.summary.cost_available === true,
-  };
+function CostSteps({ points, peak, active }: { points: StatPoint[]; peak: StatPoint; active?: StatPoint }) {
+  const gradient = useId();
+  const max = peak.value;
+  const dot = active ?? peak;
+  const y = (p: StatPoint) => max > 0 ? 100 - p.value / max * 100 : 100;
+  // 时段已补齐且首尾相接，空档按 0 画回基线。
+  const path = points.map((p, i) => `${i === 0 ? `M${p.left * 100},` : 'V'}${y(p)} H${p.right * 100}`).join(' ');
+  return (
+    <svg className={styles.steps} aria-hidden="true">
+      <defs>
+        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".16" />
+          <stop offset="1" stopColor="currentColor" stopOpacity=".01" />
+        </linearGradient>
+      </defs>
+      <line x2="100%" y1="100%" y2="100%" stroke="var(--border-color)" />
+      {active && <rect x={`${active.left * 100}%`} width={`${(active.right - active.left) * 100}%`} height="100%" fill="currentColor" opacity=".11" />}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" overflow="visible">
+        <path d={`${path} V100 H${points[0].left * 100} Z`} fill={`url(#${gradient})`} />
+        <path d={path} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <circle cx={`${dot.x * 100}%`} cy={`${y(dot)}%`} r={3} fill="currentColor" stroke="var(--bg-primary)" strokeWidth={1.5} />
+    </svg>
+  );
 }
 
-const formatLocaleInteger = (value: number): string => Math.round(value).toLocaleString();
-const formatPercentValue = (value: number): string => `${formatFixedTwoDecimals(value)}%`;
+function CacheBand({ points, active, min, max }: { points: StatPoint[]; active?: StatPoint; min: number; max: number }) {
+  const margin = Math.max(1.2, (max - min) * .28);
+  const lo = Math.max(0, min - margin), hi = max + margin;
+  const y = (value: number) => (hi - value) / (hi - lo) * 100;
+  const dot = active ?? points[points.length - 1];
+  const decimals = max - min < 4 ? 1 : 0;
+  return (
+    <svg className={styles.band} aria-hidden="true">
+      <rect y={`${y(max)}%`} width="100%" height={`${y(min) - y(max)}%`} fill="currentColor" opacity=".07" />
+      {(max === min ? [max] : [max, min]).map(value => (
+        <g key={value}>
+          <line x2="100%" y1={`${y(value)}%`} y2={`${y(value)}%`} stroke="var(--border-color)" strokeDasharray="2 2" />
+          <text x="100%" dx={36} y={max === min ? '50%' : value === max ? '20%' : '80%'} dy={3} textAnchor="end">{value.toFixed(decimals)}%</text>
+        </g>
+      ))}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" overflow="visible">
+        <polyline points={points.map(p => `${p.x * 100},${y(p.value)}`).join(' ')} fill="none" stroke="currentColor"
+          strokeWidth={1.75} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {active && <line x1={`${dot.x * 100}%`} x2={`${dot.x * 100}%`} y2="100%" stroke="currentColor" opacity=".45" strokeDasharray="2 2" />}
+      <circle cx={`${dot.x * 100}%`} cy={`${y(dot.value)}%`} r={3} fill="currentColor" stroke="var(--bg-primary)" strokeWidth={1.5} />
+    </svg>
+  );
+}
 
-export function StatCards({
-  usage,
-  loading,
-  dailyAverageUsage,
-  reserveDailyAverage,
-  enterReady = true,
-  firstReveal = false,
-  sparklines,
-}: StatCardsProps) {
+export function StatCards({ usage, range, receivedAt, loading, enterReady, firstReveal, refreshRevision }: StatCardsProps) {
   const { t } = useTranslation();
-  const usageSnapshot = usage?.usage ?? null;
-  const shouldExpandDailyAverage = Boolean(buildDailyAverageMetrics(dailyAverageUsage)) || reserveDailyAverage;
-  const [dailyAverageExpanded, setDailyAverageExpanded] = useState(false);
-  const { requestStats, tokenBreakdown, rateStats, cacheReadRateStats, totalCost, costAvailable } = useMemo(
-    () => buildStatCardMetrics({ usage }),
-    [usage]
-  );
+  const [reading, setReading] = useState<{ metric: Metric; time: number } | null>(null);
+  const series = useMemo(() => usage?.series && receivedAt !== null
+    ? buildStatSeries(usage.series, range, receivedAt, usage.timezone)
+    : null, [usage, range, receivedAt]);
+  const titles = {
+    tokens: t('usage_stats.total_tokens'), requests: t('usage_stats.total_requests'),
+    cost: t('usage_stats.total_cost'), cache: t('usage_stats.cache_rate'), throughput: t('usage_stats.stats_throughput'),
+    rpm: t('usage_stats.rpm'), tpm: t('usage_stats.tpm'),
+  };
+  const empty = t('usage_stats.stats_empty');
+  const summary = usage?.summary;
+  const showCostSeries = summary && (summary.cost_available || summary.total_cost > 0);
+  const pending = loading && !usage;
+  const animate = firstReveal && !isReducedMotionPreferred();
+  // 自动刷新可能移动窗口或替换最后一桶。按桶时间保留读数，不沿用旧数组下标。
+  const activeIndex = reading && series && (reading.metric !== 'cost' || showCostSeries)
+    ? series[reading.metric].findIndex(point => point.time === reading.time) : -1;
+  const active = reading && series ? series[reading.metric][activeIndex] : undefined;
+  // 换范围、账号或移出滚动窗口后，旧读数不能在同名桶再次出现时恢复。
+  if (reading && !active) setReading(null);
+  useTooltipDismiss({ open: Boolean(active), dismiss: () => { setReading(null); return true; } });
 
-  useEffect(() => {
-    // 等浏览器完成当前布局后再切换展开态，让首次出现和范围切换都能触发卡片布局动画。
-    const frame = window.requestAnimationFrame(() => setDailyAverageExpanded(shouldExpandDailyAverage));
-    return () => window.cancelAnimationFrame(frame);
-  }, [shouldExpandDailyAverage]);
+  const readout = (metric: Metric, point: StatPoint) => {
+    const value = format[metric](point.value);
+    if (metric === 'tokens') {
+      return t('usage_stats.stats_through', { time: point.label, value, share: Math.round(point.value / series!.total * 100) });
+    }
+    const prefix = metric === 'rpm' || metric === 'tpm' ? titles[metric] + ' ' : '';
+    return `${point.label} · ${prefix}${value}`;
+  };
+  const chart = (metric: Metric): HTMLAttributes<HTMLDivElement> => {
+    const points: StatPoint[] = series![metric];
+    const current = active && reading?.metric === metric ? activeIndex : points.length - 1;
+    const show = (index: number) => {
+      const time = points[index].time;
+      if (reading?.metric !== metric || time !== reading.time) setReading({ metric, time });
+    };
+    const hide = () => { if (reading?.metric === metric) setReading(null); };
+    const inspect = (event: PointerEvent<HTMLDivElement>) => {
+      const rect = event.currentTarget.querySelector('svg')!.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width;
+      // 累计曲线的读数点在时段末端，按最近的点吸附，竖线离鼠标不超过半格。
+      // 其余图优先命中画出的半开区间；缓存率的空值时段和「今天」的预测区没有区间，取最近的点。
+      const hit = metric === 'tokens' ? -1 : points.findIndex(point => point.left <= x && x < point.right);
+      show(hit >= 0 ? hit : points.reduce((closest, point, i) =>
+        Math.abs(point.x - x) < Math.abs(points[closest].x - x) ? i : closest, 0));
+    };
+    return {
+      role: 'slider', tabIndex: 0,
+      'aria-label': `${titles[metric]} · ${t('usage_stats.comparison_chart_keyboard')}`,
+      'aria-valuemin': 1, 'aria-valuemax': points.length, 'aria-valuenow': current + 1,
+      'aria-valuetext': readout(metric, points[current]),
+      onFocus: () => show(current), onBlur: hide, onPointerLeave: hide,
+      onPointerMove: inspect,
+      onKeyDown: event => {
+        let index: number;
+        switch (event.key) {
+          case 'ArrowLeft': index = Math.max(0, current - 1); break;
+          case 'ArrowRight': index = Math.min(points.length - 1, current + 1); break;
+          case 'Home': index = 0; break;
+          case 'End': index = points.length - 1; break;
+          default: return;
+        }
+        event.preventDefault();
+        show(index);
+      },
+    };
+  };
+  const card = (key: Card, status: ReactNode, body: ReactNode, tone = '') => {
+    const Icon = icons[key];
+    const showing = active && reading && (key === reading.metric || (key === 'throughput' && (reading.metric === 'rpm' || reading.metric === 'tpm')));
+    return (
+      <article key={key} aria-label={titles[key]} className={`${styles.card} ${styles[key]}`}>
+        <header className={styles.header}>
+          <span className={styles.title}><span className={styles.icon}><Icon size={13} /></span>{titles[key]}</span>
+          <span className={`${styles.status} ${showing ? styles.reading : tone}`}>
+            {showing ? readout(reading.metric, active) : status}
+          </span>
+        </header>
+        {body}
+      </article>
+    );
+  };
+  const number = (metric: Metric, value: number | null) => {
+    if (value === null) return <span className={styles.muted}>—</span>;
+    if (animate) return <CountUpText value={value} active integer={metric === 'requests' || metric === 'tokens'} format={format[metric]} />;
+    return format[metric](value).split(/(\.\d+|[KMB%$])/).map((part, i) => {
+      if (i % 2 === 0) return part;
+      return <span key={i} className={part.startsWith('.') ? styles.decimal : styles.unit}>{part}</span>;
+    });
+  };
+  const average = (value: string) => <><i className={styles.dot} />{t('usage_stats.stats_daily')} <b>{value}</b></>;
+  const peak = t('usage_stats.stats_peak');
+  const rangeName = range.range === 'today' || range.range === 'yesterday' || range.range === 'custom'
+    ? t(`usage_stats.range_${range.range}`)
+    : t(range.range.endsWith('h') ? 'usage_stats.range_last_hours' : 'usage_stats.range_last_days', { count: parseInt(range.range, 10) });
 
-  const statsCards: StatCardData[] = [
-    {
-      key: 'requests',
-      label: t('usage_stats.total_requests'),
-      icon: <IconSatellite size={16} />,
-      accent: '#3b82f6',
-      accentSoft: 'rgba(59, 130, 246, 0.18)',
-      accentBorder: 'rgba(59, 130, 246, 0.34)',
-      value: loading ? '-' : (
-        <CountUpText
-          active={firstReveal}
-          integer
-          value={usageSnapshot?.total_requests ?? 0}
-          format={formatLocaleInteger}
-        />
-      ),
-      meta: (
+  function content() {
+    if (!usage || !summary || !series) {
+      return cards.map(key => card(key, pending ? <i className={styles.skeleton} /> : '—', (
         <>
-          <span className={styles.statMetaItem}>
-            <span className={styles.statMetaDot} style={{ backgroundColor: '#10b981' }} />
-            {t('usage_stats.success_requests')}: {loading ? '-' : (usageSnapshot?.success_count ?? 0)}
-          </span>
-          <span className={styles.statMetaItem}>
-            <span className={styles.statMetaDot} style={{ backgroundColor: '#c65746' }} />
-            {t('usage_stats.failed_requests')}: {loading ? '-' : (usageSnapshot?.failure_count ?? 0)}
-          </span>
-          <span className={styles.statMetaItem}>
-            {t('usage_stats.success_rate')}:{' '}
-            {loading || requestStats.successRate === null ? '-' : `${formatFixedTwoDecimals(requestStats.successRate)}%`}
-          </span>
+          <div className={styles.value}>{pending ? <i className={styles.skeleton} /> : '—'}</div>
+          <div className={`${styles.bay} ${pending ? styles.skeleton : ''}`} />
+          {pending && <i className={styles.skeleton} />}
         </>
-      ),
-      trend: sparklines.requests,
-    },
-    {
-      key: 'tokens',
-      label: t('usage_stats.total_tokens'),
-      icon: <IconDiamond size={16} />,
-      accent: '#8b5cf6',
-      accentSoft: 'rgba(139, 92, 246, 0.18)',
-      accentBorder: 'rgba(139, 92, 246, 0.35)',
-      value: loading ? '-' : (
-        <CountUpText
-          active={firstReveal}
-          integer
-          value={usageSnapshot?.total_tokens ?? 0}
-          format={formatCompactNumber}
-        />
-      ),
-      meta: (
-        <>
-          <span className={styles.statMetaItem}>
-            {t('usage_stats.cache_read_tokens')}:{' '}
-            {loading ? '-' : formatCompactNumber(tokenBreakdown.cacheReadTokens)}
-          </span>
-          <span className={styles.statMetaItem}>
-            {t('usage_stats.cache_creation_tokens')}:{' '}
-            {loading ? '-' : formatCompactNumber(tokenBreakdown.cacheCreationTokens)}
-          </span>
-          <span className={styles.statMetaItem}>
-            {t('usage_stats.reasoning_tokens')}:{' '}
-            {loading ? '-' : formatCompactNumber(tokenBreakdown.reasoningTokens)}
-          </span>
-        </>
-      ),
-      trend: sparklines.tokens,
-    },
-    {
-      key: 'rpm',
-      label: t('usage_stats.rpm'),
-      icon: <IconTimer size={16} />,
-      accent: '#22c55e',
-      accentSoft: 'rgba(34, 197, 94, 0.18)',
-      accentBorder: 'rgba(34, 197, 94, 0.32)',
-      value: loading ? '-' : (
-        <CountUpText active={firstReveal} value={rateStats.rpm} format={formatPerMinuteValue} />
-      ),
-      meta: (
-        <span className={styles.statMetaItem}>
-          {t('usage_stats.total_requests')}:{' '}
-          {loading ? '-' : rateStats.requestCount.toLocaleString()}
-        </span>
-      ),
-      trend: sparklines.rpm,
-    },
-    {
-      key: 'tpm',
-      label: t('usage_stats.tpm'),
-      icon: <IconTrendingUp size={16} />,
-      accent: '#f97316',
-      accentSoft: 'rgba(249, 115, 22, 0.18)',
-      accentBorder: 'rgba(249, 115, 22, 0.32)',
-      value: loading ? '-' : (
-        <CountUpText active={firstReveal} value={rateStats.tpm} format={formatPerMinuteValue} />
-      ),
-      meta: (
-        <span className={styles.statMetaItem}>
-          {t('usage_stats.total_tokens')}:{' '}
-          {loading ? '-' : formatCompactNumber(rateStats.tokenCount)}
-        </span>
-      ),
-      trend: sparklines.tpm,
-    },
-    {
-      key: 'cache-read-rate',
-      label: t('usage_stats.cache_rate'),
-      icon: <IconPercent size={16} />,
-      accent: '#14b8a6',
-      accentSoft: 'rgba(20, 184, 166, 0.18)',
-      accentBorder: 'rgba(20, 184, 166, 0.34)',
-      value: loading || cacheReadRateStats.cacheReadRate === null ? '-' : (
-        <CountUpText
-          active={firstReveal}
-          value={cacheReadRateStats.cacheReadRate}
-          format={formatPercentValue}
-        />
-      ),
-      meta: (
-        <>
-          <span className={styles.statMetaItem}>
-            {t('usage_stats.cache_read_tokens')}:{' '}
-            {loading ? '-' : formatCompactNumber(cacheReadRateStats.cacheReadTokens)}
-          </span>
-          <span className={styles.statMetaItem}>
-            {t('usage_stats.input_tokens')}:{' '}
-            {loading ? '-' : formatCompactNumber(cacheReadRateStats.inputTokens)}
-          </span>
-        </>
-      ),
-      trend: sparklines.cacheReadRate,
-    },
-    {
-      key: 'cost',
-      label: t('usage_stats.total_cost'),
-      icon: <IconDollarSign size={16} />,
-      accent: '#f59e0b',
-      accentSoft: 'rgba(245, 158, 11, 0.18)',
-      accentBorder: 'rgba(245, 158, 11, 0.32)',
-      value: loading ? '-' : (
-        <CountUpText active={firstReveal} value={totalCost} format={formatUsd} />
-      ),
-      meta: (
-        <>
-          <span className={styles.statMetaItem}>
-            {t('usage_stats.total_tokens')}:{' '}
-            {loading ? '-' : formatCompactNumber(usageSnapshot?.total_tokens ?? 0)}
-          </span>
-          {!costAvailable && (
-            <span className={`${styles.statMetaItem} ${styles.statSubtle}`}>
-              {t('usage_stats.cost_need_price')}
-            </span>
-          )}
-        </>
-      ),
-      trend: sparklines.cost,
-    },
-  ];
+      )));
+    }
 
-  const primaryCards = statsCards.slice(0, 2);
-  const secondaryCards = statsCards.slice(2);
-  const renderStatCard = (card: StatCardData) => (
-    <div
-      key={card.key}
-      className={styles.statCard}
-      style={
-        {
-          '--accent': card.accent,
-          '--accent-soft': card.accentSoft,
-          '--accent-border': card.accentBorder,
-        } as CSSProperties
-      }
-    >
-      <div className={styles.statCardHeader}>
-        <div className={styles.statLabelGroup}>
-          <span className={styles.statLabel}>{card.label}</span>
-        </div>
-        <span className={styles.statIconBadge}>{card.icon}</span>
-      </div>
-      <div className={styles.statValue}>{card.value}</div>
-      {card.meta && <div className={styles.statMetaRow}>{card.meta}</div>}
-      <div className={styles.statTrend}>
-        {card.trend ? (
-          <Line
-            className={styles.sparkline}
-            data={card.trend.data}
-            options={sparklineOptions}
-          />
-        ) : (
-          <div className={styles.statTrendPlaceholder}></div>
-        )}
-      </div>
-    </div>
-  );
+    const { total_tokens: total, total_requests: requests, success_count: success, failure_count: failure } = usage.usage;
+    const { input_tokens: input, cache_read_tokens: read, cache_creation_tokens: written, daily_average_tokens: dailyTokens,
+      daily_average_requests: dailyRequests, daily_average_cost: dailyCost, cost_available: priced } = summary;
+    const parts = [
+      { label: t('usage_stats.cache_read_tokens'), value: read, color: styles.read },
+      { label: t('usage_stats.cache_creation_tokens'), value: written, color: styles.write },
+      { label: t('usage_stats.insights_uncached'), value: calculateDisplayInputTokens({
+        inputTokens: input, cacheReadTokens: read, cacheCreationTokens: written,
+      }), color: styles.input },
+    ];
+    const successRate = requests ? success / requests * 100 : null;
+    const { tokenPeak, requestPeak, costPeak, projection } = series;
+    const cacheRate = calculateCacheReadRate({ inputTokens: input, cacheReadTokens: read });
+    const rates = series.cache.map(point => point.value);
+    const min = Math.min(...rates), max = Math.max(...rates);
+    const filled = cacheRate === null ? 0 : cacheRate / 100 * 24;
+
+    return (
+      <>
+        {card('tokens', dailyTokens !== undefined ? average(formatCompactNumber(dailyTokens))
+          : projection !== null ? <>{t('usage_stats.stats_projection')} <b>≈ {formatCompactNumber(projection)}</b></> : rangeName, (
+          <>
+            <div className={styles.tokenRow}>
+              <div className={styles.value}>{number('tokens', total)}</div>
+              <div className={styles.metrics}>
+                <span>{t('usage_stats.stats_per_request')}<b>{requests ? formatCompactNumber(total / requests) : '—'}</b></span>
+                <span>{t('usage_stats.stats_peak_slot')}<b>{tokenPeak ? <>{formatCompactNumber(tokenPeak.value)}<small>{tokenPeak.label}</small></> : '—'}</b></span>
+                <span>{t('usage_stats.reasoning_tokens')}<b>{formatCompactNumber(summary.reasoning_tokens)}</b></span>
+              </div>
+            </div>
+            {series.tokens.length ? (
+              <div className={styles.bay} {...chart('tokens')}>
+                <TokenTrajectory series={series} active={reading?.metric === 'tokens' ? active : undefined} refreshRevision={refreshRevision} />
+              </div>
+            ) : <div className={`${styles.bay} ${styles.empty}`}>{empty}</div>}
+            <div className={styles.composition}>
+              <div className={styles.split} aria-hidden="true">
+                {parts.map(part => part.value > 0 && <i key={part.color} className={part.color} style={{ flexGrow: part.value }} />)}
+              </div>
+              <div className={styles.legend}>
+                {parts.map(part => <span key={part.color}>
+                  <i className={part.color} />{part.label} <b>{formatCompactNumber(part.value)}</b> {input ? (part.value / input * 100).toFixed(1) + '%' : '—'}
+                </span>)}
+              </div>
+            </div>
+          </>
+        ), dailyTokens === undefined && projection === null ? styles.quiet : '')}
+
+        {card('requests', dailyRequests !== undefined ? average(dailyRequests.toLocaleString(undefined, { maximumFractionDigits: 1 }))
+          : requestPeak ? <>{peak} <b>{integer(requestPeak.value)}</b> <span>{requestPeak.label}</span></> : '—', (
+          <>
+            <div className={styles.requestRow}>
+              <div className={styles.value}>{number('requests', requests)}</div>
+              <span>{t('usage_stats.success_rate')} <b>{successRate === null ? '—' : percent(successRate)}</b></span>
+            </div>
+            <div className={styles.scale} aria-hidden="true">
+              <div><i /><i /><i /><i /><i /></div>
+              {successRate !== null && <b style={{ left: `${Math.max(0, (successRate - 90) * 10)}%` }} />}
+              {[90, 95, 98, 100].map(value => <span key={value} style={{ left: `${(value - 90) * 10}%` }}>{value}%</span>)}
+            </div>
+            <div className={styles.counts}>
+              <span><i className={styles.dot} />{t('usage_stats.success_requests')} <b>{integer(success)}</b></span>
+              <span><i className={styles.dot} />{t('usage_stats.failed_requests')} <b className={failure ? styles.danger : ''}>{integer(failure)}</b></span>
+            </div>
+            {series.requests.length ? (
+              <div className={styles.mini} {...chart('requests')}>
+                <Columns points={series.requests} active={reading?.metric === 'requests' ? active : undefined} />
+              </div>
+            ) : <div className={`${styles.mini} ${styles.empty}`}>{empty}</div>}
+          </>
+        ))}
+
+        {card('cost', !priced ? t('usage_stats.stats_need_price') : dailyCost !== undefined ? average(formatUsd(dailyCost))
+          : costPeak ? <>{peak} <b>{formatUsd(costPeak.value)}</b> <span>{costPeak.label}</span></> : '—', (
+          <>
+            <div className={styles.value}>{number('cost', summary.total_cost)}</div>
+            {!showCostSeries ? <div className={`${styles.bay} ${styles.noPrice}`}>{t('usage_stats.stats_price_hint')}</div>
+              : costPeak ? (
+                <div className={styles.bay} {...chart('cost')}>
+                  <CostSteps points={series.cost} peak={costPeak} active={reading?.metric === 'cost' ? active : undefined} />
+                </div>
+              ) : <div className={`${styles.bay} ${styles.empty}`}>{empty}</div>}
+            <footer className={styles.footer}>
+              <span><b>{priced && total ? formatUsd(summary.total_cost / total * 1e6) : '—'}</b> {t('usage_stats.stats_per_million')}</span>
+              {showCostSeries && dailyCost !== undefined && costPeak && <span>{peak} <b>{formatUsd(costPeak.value)}</b></span>}
+            </footer>
+          </>
+        ), priced ? '' : styles.warn)}
+
+        {card('cache', rates.length ? `${min.toFixed(1)}–${max.toFixed(1)}%` : '—', (
+          <>
+            <div className={styles.value}>{number('cache', cacheRate)}</div>
+            <div className={styles.gauge} aria-hidden="true">
+              {Array.from({ length: 24 }, (_, i) => <i key={i} style={{ '--filled': `${Math.min(1, Math.max(0, filled - i)) * 100}%` } as CSSProperties} />)}
+            </div>
+            {rates.length ? (
+              <div className={styles.bay} {...chart('cache')}>
+                <CacheBand points={series.cache} active={reading?.metric === 'cache' ? active : undefined} min={min} max={max} />
+              </div>
+            ) : <div className={`${styles.bay} ${styles.empty}`}>{empty}</div>}
+            <footer className={styles.footer}>
+              <span>{t('usage_stats.stats_read')} <b>{formatCompactNumber(read)}</b></span>
+              <span>{t('usage_stats.input_tokens')} <b>{formatCompactNumber(input)}</b></span>
+            </footer>
+          </>
+        ))}
+
+        {card('throughput', t('usage_stats.stats_avg_peak'), (
+          <div className={styles.channels}>
+            {(['rpm', 'tpm'] as const).map(key => (
+              <div key={key} className={`${styles.channel} ${styles[key]}`}>
+                <div>
+                  <span>{titles[key]}</span>
+                  <div className={styles.value}>{number(key, summary[key])}</div>
+                  <small>{peak} <b>{series[key].length ? rate(series[`${key}Peak`]) : '—'}</b></small>
+                </div>
+                {series[key].length ? (
+                  <div className={styles.mini} {...chart(key)}>
+                    <Columns points={series[key]} active={reading?.metric === key ? active : undefined} />
+                  </div>
+                ) : <div className={styles.empty}>{empty}</div>}
+              </div>
+            ))}
+          </div>
+        ), styles.quiet)}
+      </>
+    );
+  }
 
   return (
-    <div
-      className={`${styles.statsSection} ${enterReady ? styles.overviewEnterStep0 : styles.overviewEnterPending}`}
-      data-section-enter={enterReady ? 'ready' : 'pending'}
-    >
-      <div
-        className={`${styles.primaryStatsRow} ${dailyAverageExpanded ? styles.primaryStatsRowExpanded : ''}`.trim()}
-      >
-        <div className={styles.dailyAverageSlot} aria-hidden={!dailyAverageExpanded}>
-          <DailyAverageCard usage={dailyAverageUsage} loading={loading} firstReveal={firstReveal} />
-        </div>
-        {primaryCards.map((card) => (
-          <div key={card.key} className={styles.primaryStatSlot}>
-            {renderStatCard(card)}
-          </div>
-        ))}
-      </div>
-      <div className={styles.secondaryStatsGrid}>
-        {secondaryCards.map(renderStatCard)}
-      </div>
+    <div className={`${styles.container} ${enterReady ? enterStyles.overviewEnterStep0 : enterStyles.overviewEnterPending}`}
+      data-section-enter={enterReady ? 'ready' : 'pending'} aria-busy={pending}>
+      <div className={styles.grid}>{content()}</div>
     </div>
   );
 }

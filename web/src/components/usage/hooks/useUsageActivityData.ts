@@ -10,8 +10,12 @@ export interface UseUsageActivityDataOptions {
   onAuthRequired?: () => void;
 }
 
+export interface ReceivedActivity extends UsageActivityResponse {
+  receivedAt: number;
+}
+
 export interface UseUsageActivityDataReturn {
-  activity: UsageActivityResponse | null;
+  activity: ReceivedActivity | null;
   activityMatchesRequest: boolean;
   loading: boolean;
   error: string;
@@ -58,7 +62,7 @@ export function useUsageActivityData({
   );
   const queryScope = `${viewer}:${normalizedAPIKeyID}`;
   const activeRequestRef = useRef<ActiveActivityRequest | null>(null);
-  const [response, setResponse] = useState<UsageActivityResponse | null>(null);
+  const [response, setResponse] = useState<ReceivedActivity | null>(null);
   const [responseQueryKey, setResponseQueryKey] = useState('');
   const [responseQueryScope, setResponseQueryScope] = useState('');
   const [loading, setLoading] = useState(false);
@@ -87,7 +91,8 @@ export function useUsageActivityData({
           ? await fetchKeyActivity({ request: normalizedRequest, signal: controller.signal })
           : await fetchUsageActivity({ request: normalizedRequest, apiKeyId: normalizedAPIKeyID, signal: controller.signal });
         if (activeRequestRef.current !== activeRequest) return;
-        setResponse(next);
+        // 窗口切换或后台刷新时，图表和“现在”一起保留到新响应到达。
+        setResponse({ ...next, receivedAt: Date.now() });
         setResponseQueryKey(queryKey);
         setResponseQueryScope(queryScope);
         setLoading(false);
