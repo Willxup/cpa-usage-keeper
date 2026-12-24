@@ -161,6 +161,26 @@ describe('Modal', () => {
     expect(closeDrawer).not.toHaveBeenCalled()
   })
 
+  it('leaves Escape to the input method while it is composing', async () => {
+    const onClose = vi.fn()
+    await render(<Modal open title="Access" onClose={onClose}><input aria-label="Search" /></Modal>)
+    const input = document.body.querySelector<HTMLInputElement>('input')!
+    input.focus()
+
+    // Safari 先结束组合再派发按键，只剩 229 标记。
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...composing })
+      await act(async () => { input.dispatchEvent(escape) })
+      expect(escape.defaultPrevented).toBe(false)
+    }
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('blocks overlay scrolling without changing body layout and restores the content scroll', async () => {
     container.className = 'content'
     container.scrollTop = 125
