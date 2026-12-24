@@ -9,15 +9,19 @@ import cohereIcon from '@/assets/icons/cohere.svg'
 import deepseekIcon from '@/assets/icons/deepseek.svg'
 import devinIcon from '@/assets/icons/devin.svg'
 import doubaoIcon from '@/assets/icons/doubao-color.svg'
+import easyCliProxyApiIcon from '@/assets/icons/easy-cliproxyapi.webp'
 import geminiIcon from '@/assets/icons/gemini.svg'
 import githubCopilotIcon from '@/assets/icons/githubcopilot.svg'
 import grokIcon from '@/assets/icons/grok.svg'
 import hunyuanIcon from '@/assets/icons/hunyuan.svg'
+import keeperIcon from '@/assets/icons/keeper.svg'
 import kimiIcon from '@/assets/icons/kimi.svg'
 import metaIcon from '@/assets/icons/meta.svg'
 import minimaxIcon from '@/assets/icons/minimax.svg'
 import mistralIcon from '@/assets/icons/mistral.svg'
 import museIcon from '@/assets/icons/muse.svg'
+import ohMyCpaDarkIcon from '@/assets/icons/oh-my-cpa-dark.svg'
+import ohMyCpaIcon from '@/assets/icons/oh-my-cpa.svg'
 import openCodeIcon from '@/assets/icons/opencode.svg'
 import openaiIcon from '@/assets/icons/openai.svg'
 import orcaIcon from '@/assets/icons/orca.svg'
@@ -45,7 +49,7 @@ export interface BrandLogoStyle {
   /** 深色主题改用的图片；只有双色标记需要。 */
   readonly darkSrc?: string
   readonly background?: string
-  /** 图片在头像内的缩放；自带底色的客户端头像不缩放。 */
+  /** 图片相对容器的缩放；自带底色的客户端头像不缩放。 */
   readonly scale?: number
   /** 单色图标反白后放在深色底上。 */
   readonly invert?: boolean
@@ -259,6 +263,19 @@ export const BRAND_DEFINITIONS = {
   't3-code': { kind: 'client', name: 'T3 Code', logo: { src: t3CodeIcon }, sessionClients: ['t3-code'] },
   orca: { kind: 'client', name: 'Orca', logo: { src: orcaIcon }, sessionClients: ['orca'] },
   cindy: { kind: 'client', name: 'Cindy', logo: { src: cindyIcon }, sessionClients: ['cindy'] },
+  // 排行榜上报客户端显示为 12px 小方标。
+  keeper: { kind: 'client', name: 'Keeper', logo: { src: keeperIcon, shape: 'mark' }, rankingClients: ['keeper', 'cpa-usage-keeper'] },
+  // 栅格应用图标在 12px 标记里显示为 11px、2.5px 圆角的方块。
+  'easy-cliproxyapi': {
+    kind: 'client', name: 'EasyCLIProxyAPI',
+    logo: { src: easyCliProxyApiIcon, shape: 'mark', scale: 11 / 12, radius: '2.5px' },
+    rankingClients: ['easy-cliproxyapi', 'ecpa'],
+  },
+  'oh-my-cpa': {
+    kind: 'client', name: 'Oh-My-CPA',
+    logo: { src: ohMyCpaIcon, darkSrc: ohMyCpaDarkIcon, shape: 'mark' },
+    rankingClients: ['oh-my-cpa'],
+  },
 } as const satisfies Record<string, BrandDefinition>
 
 export type BrandId = keyof typeof BRAND_DEFINITIONS

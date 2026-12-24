@@ -26,7 +26,7 @@ SOFTWARE.
 
 EasyCLIProxyAPI — Application Icon
 Source: https://github.com/router-for-me/EasyCLIProxyAPI
-Asset: src-tauri/icons/icon.png (downsampled to web/src/assets/ecpa-mark.webp)
+Asset: src-tauri/icons/icon.png (downsampled to web/src/assets/icons/easy-cliproxyapi.webp)
 
 MIT License
 
@@ -52,7 +52,7 @@ SOFTWARE.
 
 Oh-My-CPA — Brand Mark
 Source: https://github.com/WizisCool/oh-my-cpa
-Asset: web/public/favicon.svg
+Asset: web/public/favicon.svg (light and dark fills as web/src/assets/icons/oh-my-cpa.svg and oh-my-cpa-dark.svg)
 
 MIT License
 

@@ -21,8 +21,11 @@
   overflow: hidden;
 }
 
-// 小方标嵌在可聚焦的提示锚点里，图片不单独接收指针，避免拖拽与长按出图片菜单。
+// 小方标按布局尺寸缩放（与原标记的像素对齐一致）；图片嵌在可聚焦的提示锚点里，不单独接收指针，避免拖拽与长按出图片菜单。
 .providerBrandIconMark .providerBrandIconAsset {
+  width: calc(100% * var(--provider-brand-icon-scale, 1));
+  height: calc(100% * var(--provider-brand-icon-scale, 1));
+  transform: none;
   pointer-events: none;
 }
 
