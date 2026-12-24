@@ -1,0 +1,133 @@
+package repository
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"slices"
+
+	"cpa-usage-keeper/internal/entities"
+
+	"gorm.io/gorm"
+)
+
+var ErrCredentialAccessConflict = errors.New("credential access changed")
+
+type CredentialAccess struct {
+	IdentityIDs []int64
+}
+
+// 授权弹窗只需要比较账号是否变化，不回传上游账号 ID。
+type CredentialAccount struct {
+	Name        string `json:"name"`
+	AccountHash string `json:"accountHash,omitempty"`
+}
+
+func CredentialAccountSnapshot(row entities.UsageIdentity) CredentialAccount {
+	account := CredentialAccount{Name: row.Name}
+	if id := trimOptionalString(row.AccountID); id != nil {
+		sum := sha256.Sum256([]byte(*id))
+		account.AccountHash = hex.EncodeToString(sum[:])
+	}
+	return account
+}
+
+type CredentialAccessSummary struct {
+	Count int
+	Types []string
+}
+
+func nativeKey(db *gorm.DB, keyID int64) (entities.CPAAPIKey, error) {
+	var key entities.CPAAPIKey
+	err := db.Where("id = ? AND source_type = ? AND is_deleted = ?", keyID, entities.CPAAPIKeySourceNative, false).First(&key).Error
+	return key, err
+}
+
+// 先限制授权集合再做分页、分组或限额读取；无关联时子查询自然返回空集。
+func grantedCredentials(db *gorm.DB, keyID int64) *gorm.DB {
+	ids := db.Session(&gorm.Session{NewDB: true}).Model(&entities.CPAAPIKeyIdentity{}).Select("usage_identity_id").Where("cpa_api_key_id = ?", keyID)
+	return db.Where("auth_type = ? AND is_deleted = ? AND id IN (?)", entities.UsageIdentityAuthTypeCredential, false, ids)
+}
+
+func CredentialSummaries(db *gorm.DB) (map[int64]CredentialAccessSummary, error) {
+	var rows []struct {
+		KeyID int64
+		Type  string
+		Count int
+	}
+	err := db.Model(&entities.CPAAPIKeyIdentity{}).Joins("JOIN usage_identities AS u ON u.id = usage_identity_id").
+		Where("u.auth_type = ? AND u.is_deleted = ?", entities.UsageIdentityAuthTypeCredential, false).
+		Select("cpa_api_key_id AS key_id, u.type, COUNT(*) AS count").Group("cpa_api_key_id, u.type").Order("u.type").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[int64]CredentialAccessSummary)
+	for _, row := range rows {
+		v := result[row.KeyID]
+		v.Count += row.Count
+		v.Types = append(v.Types, row.Type)
+		result[row.KeyID] = v
+	}
+	return result, nil
+}
+
+func CredentialOptions(db *gorm.DB) ([]entities.UsageIdentity, error) {
+	var rows []entities.UsageIdentity
+	err := db.Select("id, name, account_id, alias, type, file_name, disabled").Where("auth_type = ? AND is_deleted = ?", entities.UsageIdentityAuthTypeCredential, false).Order("type, name, id").Find(&rows).Error
+	return rows, err
+}
+
+func GetCredentialAccess(db *gorm.DB, keyID int64) (CredentialAccess, error) {
+	if _, err := nativeKey(db, keyID); err != nil {
+		return CredentialAccess{}, err
+	}
+	var access CredentialAccess
+	err := grantedCredentials(db, keyID).Model(&entities.UsageIdentity{}).Order("id").Pluck("id", &access.IdentityIDs).Error
+	return access, err
+}
+
+// 原授权换号时同步已撤权；新增授权还需核对打开弹窗时的账号，避免同索引换号后误授权。
+func ReplaceCredentialAccess(db *gorm.DB, keyID int64, expected, next CredentialAccess, accounts map[int64]CredentialAccount) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		current, err := GetCredentialAccess(tx, keyID)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(current.IdentityIDs, expected.IdentityIDs) {
+			return ErrCredentialAccessConflict
+		}
+		const selectBatch = 500
+		grants := make([]entities.CPAAPIKeyIdentity, 0, len(next.IdentityIDs))
+		for batch := range slices.Chunk(next.IdentityIDs, selectBatch) {
+			var rows []entities.UsageIdentity
+			if err := tx.Select("id, name, account_id").Where("id IN ? AND auth_type = ? AND is_deleted = ?", batch, entities.UsageIdentityAuthTypeCredential, false).Find(&rows).Error; err != nil {
+				return err
+			}
+			if len(rows) != len(batch) {
+				return ErrCredentialAccessConflict
+			}
+			for _, row := range rows {
+				if _, granted := slices.BinarySearch(current.IdentityIDs, row.ID); !granted {
+					before, ok := accounts[row.ID]
+					after := CredentialAccountSnapshot(row)
+					if !ok || accountFieldChanged(before.Name, after.Name) || accountFieldChanged(before.AccountHash, after.AccountHash) {
+						return ErrCredentialAccessConflict
+					}
+				}
+				grants = append(grants, entities.CPAAPIKeyIdentity{CPAAPIKeyID: keyID, UsageIdentityID: row.ID})
+			}
+		}
+		files := tx.Model(&entities.UsageIdentity{}).Select("id").Where("auth_type = ?", entities.UsageIdentityAuthTypeCredential)
+		if err := tx.Where("cpa_api_key_id = ? AND usage_identity_id IN (?)", keyID, files).Delete(&entities.CPAAPIKeyIdentity{}).Error; err != nil {
+			return err
+		}
+		if len(grants) == 0 {
+			return nil
+		}
+		return tx.CreateInBatches(&grants, insertBatchSize(entities.CPAAPIKeyIdentity{})).Error
+	})
+}
+
+func clearIdentityGrants(tx *gorm.DB, ids []int64) error {
+	return tx.Where("usage_identity_id IN ?", ids).Delete(&entities.CPAAPIKeyIdentity{}).Error
+}

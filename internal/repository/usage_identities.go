@@ -841,10 +841,11 @@ func normalizeUsageIdentityTypes(identityTypes []string) []string {
 const usageIdentitySyncColumns = "id, name, auth_type_name, identity, type, provider, lookup_key, prefix, base_url, file_name, file_path, priority, disabled, note, account_id, project_id, xai_user_id, siwc_bind_supported, siwc_bound, use_siwc, siwc_status, siwc_expires_at, active_start, active_until, plan_type, quota_plugin_id, is_deleted, deleted_at"
 
 type usageIdentityUpdate struct {
-	id          int64
-	fields      map[string]any
-	oldPriority *int
-	oldDisabled *bool
+	id             int64
+	fields         map[string]any
+	oldPriority    *int
+	oldDisabled    *bool
+	accountChanged bool
 }
 
 type usageIdentityChanges struct {
@@ -877,7 +878,7 @@ func prepareUsageIdentitySync(reader *gorm.DB, identities []entities.UsageIdenti
 			fields := usageIdentityMetadataDiff(row, identity)
 			if len(fields) > 0 {
 				fields["updated_at"] = timeutil.FormatStorageTime(now)
-				changes.update = append(changes.update, usageIdentityUpdate{id: row.ID, fields: fields, oldPriority: row.Priority, oldDisabled: row.Disabled})
+				changes.update = append(changes.update, usageIdentityUpdate{id: row.ID, fields: fields, oldPriority: row.Priority, oldDisabled: row.Disabled, accountChanged: credentialAccountChanged(row, identity)})
 			}
 			continue
 		}
@@ -931,8 +932,15 @@ func applyUsageIdentitySync(db *gorm.DB, changes usageIdentityChanges, now time.
 					query = query.Where("disabled = ?", *change.oldDisabled)
 				}
 			}
-			if err := query.Updates(change.fields).Error; err != nil {
-				return fmt.Errorf("update usage identity: %w", err)
+			result := query.Updates(change.fields)
+			if result.Error != nil {
+				return fmt.Errorf("update usage identity: %w", result.Error)
+			}
+			// 仅随实际生效的换号撤权，不能清除被并发保护跳过的记录。
+			if change.accountChanged && result.RowsAffected > 0 {
+				if err := clearIdentityGrants(tx, []int64{change.id}); err != nil {
+					return err
+				}
 			}
 		}
 		if len(changes.create) > 0 {
@@ -952,8 +960,23 @@ func markStaleUsageIdentityRowsDeleted(tx *gorm.DB, staleIDs []int64, now time.T
 			Updates(map[string]any{"is_deleted": true, "deleted_at": timeutil.FormatStorageTime(now), "updated_at": timeutil.FormatStorageTime(now)}).Error; err != nil {
 			return fmt.Errorf("%s: %w", context, err)
 		}
+		if err := clearIdentityGrants(tx, staleIDs[start:end]); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func credentialAccountChanged(existing, incoming entities.UsageIdentity) bool {
+	return incoming.AuthType == entities.UsageIdentityAuthTypeCredential &&
+		(accountFieldChanged(existing.Name, incoming.Name) ||
+			(existing.AccountID != nil && incoming.AccountID != nil && accountFieldChanged(*existing.AccountID, *incoming.AccountID)))
+}
+
+// 上游补齐或暂时缺少账号信息时不视为换号。同步撤权和弹窗保存使用相同规则。
+func accountFieldChanged(previous, current string) bool {
+	previous, current = strings.TrimSpace(previous), strings.TrimSpace(current)
+	return previous != "" && current != "" && previous != current
 }
 
 // usageIdentityMetadataDiff 只比较 CPA 负责的字段，保留本地 alias、统计、游标和创建时间。
@@ -998,10 +1021,7 @@ func usageIdentityMetadataDiff(existing, incoming entities.UsageIdentity) map[st
 	if !optionalEqual(existing.AccountID, incoming.AccountID) {
 		fields["account_id"] = incoming.AccountID
 	}
-	oldAccountID := trimOptionalString(existing.AccountID)
-	if incoming.AuthType == entities.UsageIdentityAuthTypeCredential &&
-		((oldAccountID != nil && incoming.AccountID != nil && *oldAccountID != *incoming.AccountID) ||
-			(strings.TrimSpace(existing.Name) != "" && incoming.Name != "" && strings.TrimSpace(existing.Name) != incoming.Name)) {
+	if credentialAccountChanged(existing, incoming) {
 		// 同一个 auth_index 换号时清除上一个账号的官方套餐。
 		fields["subscription_plan"] = nil
 		fields["subscription_tier_id"] = nil
