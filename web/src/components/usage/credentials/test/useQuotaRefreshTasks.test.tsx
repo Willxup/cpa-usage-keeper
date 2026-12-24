@@ -17,9 +17,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 let latest: ReturnType<typeof useQuotaRefreshTasks> | null = null
 let quotaCache: Record<string, UsageQuotaCheckResponse> = {}
-function Harness({ enabled = true, onAuthRequired }: { enabled?: boolean; onAuthRequired?: () => void }) {
+function Harness({ enabled = true, onAuthRequired, onRefreshCompleted }: { enabled?: boolean; onAuthRequired?: () => void; onRefreshCompleted?: () => Promise<void> }) {
   const cache = useQuotaCache({ enabled, authIndexes: ['auth-1'], onAuthRequired })
-  const result = useQuotaRefreshTasks({ enabled, currentAuthIndexes: ['auth-1'], quotaStateByAuthIndex: cache.quotaStateByAuthIndex, applyRefreshUpdates: cache.applyRefreshUpdates, onAuthRequired })
+  const result = useQuotaRefreshTasks({ enabled, currentAuthIndexes: ['auth-1'], quotaStateByAuthIndex: cache.quotaStateByAuthIndex, applyRefreshUpdates: cache.applyRefreshUpdates, onAuthRequired, onRefreshCompleted })
   useEffect(() => {
     latest = { ...result, resetQuotaRefreshTasks: () => { cache.resetQuotaCache(); result.resetQuotaRefreshTasks() } }
     quotaCache = cache.quotaResponseByAuthIndex
@@ -50,6 +50,25 @@ describe('quota refresh task ownership', () => {
     latest = null
     quotaCache = {}
     vi.useRealTimers()
+  })
+
+  it('reloads identity metadata after a completed quota task', async () => {
+    const onRefreshCompleted = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(refreshUsageQuotas).mockResolvedValue(submission)
+    vi.mocked(fetchUsageQuotaRefreshTask).mockResolvedValue({ authIndex: 'auth-1', status: 'completed', quota: { id: 'auth-1', quota: [] } })
+    await act(async () => root.render(<Harness onRefreshCompleted={onRefreshCompleted} />))
+    await act(async () => latest!.refreshQuotaForAuthIndex('auth-1'))
+    expect(onRefreshCompleted).toHaveBeenCalledOnce()
+    expect(quotaCache['auth-1']).toEqual({ id: 'auth-1', quota: [] })
+  })
+
+  it('does not reload identity metadata for a failed quota task', async () => {
+    const onRefreshCompleted = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(refreshUsageQuotas).mockResolvedValue(submission)
+    vi.mocked(fetchUsageQuotaRefreshTask).mockResolvedValue({ authIndex: 'auth-1', status: 'failed', error: 'unavailable' })
+    await act(async () => root.render(<Harness onRefreshCompleted={onRefreshCompleted} />))
+    await act(async () => latest!.refreshQuotaForAuthIndex('auth-1'))
+    expect(onRefreshCompleted).not.toHaveBeenCalled()
   })
 
   it('ignores an accepted POST returned after reset and lets a new manual refresh work', async () => {
