@@ -6,7 +6,7 @@ import type { UsageComparisonItem, UsageOverviewComparisons } from '@/lib/types'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import { IconButton, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
 import { IconChartLine, IconFileText, IconKey, IconModelCluster, IconMoreHorizontal, IconPercent, IconSidebarProviders, IconSidebarUsage } from '@/components/ui/icons';
-import { resolveCredentialBrand, resolveModelBrand } from '@/lib/brands';
+import { resolveCredentialBrand, resolveModelBrand, resolveSourceBrand } from '@/lib/brands';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import { getUsageChartTheme } from '@/utils/usage/chartConfig';
 import { disambiguateTimeLabels, getIntlTimeZone } from '@/utils/usage/timeLabels';
@@ -309,7 +309,8 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
               const rate = row.requests ? (row.requests - row.failures) / row.requests * 100 : null;
               const brand = row.other || dimension.value === 'api_keys' ? undefined
                 : dimension.value === 'models' ? resolveModelBrand(row.key)
-                : resolveCredentialBrand(row.source_type);
+                : dimension.value === 'credentials' ? resolveCredentialBrand(row.source_type)
+                : resolveSourceBrand(row.source_type);
               const Icon = row.other ? IconMoreHorizontal : dimension.icon;
               return (
                 <tr
