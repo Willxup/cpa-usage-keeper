@@ -40,6 +40,14 @@ describe('ApiKeySettingsCard', () => {
     expect(html).not.toContain('Local ID');
   });
 
+  it('uses credential counts and a short permissions action for native keys', () => {
+    const html = renderCard({ apiKeys: apiKeys.map((key, index) => ({ ...key, credentialCount: index + 1 })) });
+    expect(html).toContain('Visible credentials');
+    expect(html).toContain('1 credential</strong>');
+    expect(html).toContain('2 credentials</strong>');
+    expect(countOccurrences(html, 'Permissions')).toBe(2);
+  });
+
   it('renders third-party aliases and safe source text with only the shared edit action', () => {
     const html = renderCard({ apiKeys: [{
       id: '7', sourceType: 'plugin', accessProvider: 'plugin:external-plugin:auth-provider',

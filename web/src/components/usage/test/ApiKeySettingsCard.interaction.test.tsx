@@ -224,6 +224,86 @@ describe('ApiKeySettingsCard interactions', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
   }
+  it('keeps the permission form mounted through a slow load, failure and retry', async () => {
+    const first = deferred<Response>()
+    const retry = deferred<Response>()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise)
+    await renderCard(vi.fn())
+    const action = (label: string) => [...document.querySelectorAll('button')].find(el => el.textContent === label)!
+    await click(action('usage_stats.key_access'))
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    const search = dialog.querySelector<HTMLInputElement>('input[type="search"]')!
+    expect(dialog.textContent).toContain('usage_stats.key_access_title')
+    expect(search.disabled).toBe(true)
+    expect(action('usage_stats.key_access_select').disabled).toBe(true)
+    expect(action('Save').disabled).toBe(true)
+    expect(action('Cancel').disabled).toBe(false)
+    expect(dialog.querySelector('[aria-busy="true"]')).not.toBeNull()
+    expect(dialog.textContent).not.toContain('usage_stats.key_access_empty')
+    await act(async () => first.resolve(Response.json({}, { status: 500 })))
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('usage_stats.key_access_load_failed')
+    expect(search.isConnected).toBe(true)
+    await click(action('common.retry'))
+    expect(dialog.querySelector('[role="alert"]')).toBeNull()
+    expect(search.disabled).toBe(true)
+    await act(async () => retry.resolve(Response.json({ access: { identityIds: [] }, options: [] })))
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(dialog.querySelector('input[type="search"]')).toBe(search)
+    expect(search.disabled).toBe(false)
+    expect(dialog.textContent).toContain('usage_stats.key_access_empty')
+    expect(dialog.querySelector('[aria-busy="true"]')).toBeNull()
+  })
+
+  it('keeps the permission draft when Escape dismisses an IME candidate in search', async () => {
+    const options = [{ id: '1', name: 'one', displayName: 'one', type: 'codex' }]
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access: { identityIds: [] }, options }))
+    await renderCard(vi.fn())
+    await click([...container.querySelectorAll('button')].find(button => button.textContent === 'usage_stats.key_access')!)
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]')!
+    const choice = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!
+    await click(choice)
+    input.focus()
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+      await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, ...ime })) })
+      expect(input.isConnected && choice.checked).toBe(true)
+    }
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(input.isConnected).toBe(false)
+  })
+
+  it('preserves hidden selections, only grants visible search results and skips plugins', async () => {
+    const access = { identityIds: ['1'] }
+    const options = ['one', 'two', 'three'].map((name, i) => ({ id: String(i + 1), name, displayName: name, accountHash: `hash-${name}`, type: 'codex', disabled: i === 1 }))
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access, options })).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await renderCard(vi.fn(), [apiKey, pluginKey])
+    const controls = (text: string) => [...document.querySelectorAll('button')].filter(el => el.textContent === text)
+    const open = controls('usage_stats.key_access')
+    expect(open).toHaveLength(1)
+    await click(open[0])
+    const search = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]')!
+    const actions = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] fieldset button')
+    expect(actions).toHaveLength(1)
+    const toggle = actions[0]
+    await changeAlias(search, 'missing')
+    expect(toggle.disabled).toBe(true)
+    await changeAlias(search, 'two')
+    expect(toggle.textContent).toBe('usage_stats.key_access_select')
+    await click(toggle)
+    expect(toggle.textContent).toBe('usage_stats.key_access_unselect')
+    await click(toggle)
+    await changeAlias(search, '')
+    expect(document.querySelectorAll('[role="dialog"] input:checked')).toHaveLength(1)
+    await changeAlias(search, 'two')
+    await click(toggle)
+    await changeAlias(search, '')
+    expect(toggle.textContent).toBe('usage_stats.key_access_select')
+    expect(document.querySelectorAll('[role="dialog"] input:checked')).toHaveLength(2)
+    await click(controls('Save')[0])
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ expected: access, access: { identityIds: ['1', '2'] },
+      expectedAccounts: { '2': { name: 'two', accountHash: 'hash-two' } } })
+    fetch.mockRestore()
+  })
+
   const openPluginEditor = async () => {
     const opener = button('Edit alias')
     await act(async () => { opener.focus(); opener.click() })

@@ -227,6 +227,8 @@ describe('demo endpoint contracts', () => {
       ['GET /usage/api-keys/options', () => ['/usage/api-keys/options?scope=overview&range=7d']],
       ['GET /usage/api-keys', () => ['/usage/api-keys']],
       ['GET /usage/api-keys/settings', () => ['/usage/api-keys/settings']],
+      ['GET /usage/api-keys/:param/credential-access', () => ['/usage/api-keys/key-1/credential-access']],
+      ['PUT /usage/api-keys/:param/credential-access', () => ['/usage/api-keys/key-1/credential-access', write('PUT', { expected: { identityIds: [] }, access: { identityIds: ['codex-pro20'] }, expectedAccounts: { 'codex-pro20': { name: 'codex-pro20' } } })]],
       ['PATCH /usage/api-keys/:param', () => ['/usage/api-keys/key-1', write('PATCH', { keyAlias: 'Primary Key' })]],
       ['GET /status', () => ['/status']],
       ['GET /version', () => ['/version']],

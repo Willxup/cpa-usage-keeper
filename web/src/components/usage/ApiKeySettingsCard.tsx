@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
-import { IconCheck, IconCopy, IconEye, IconEyeOff } from '@/components/ui/icons';
+import { IconCheck, IconCopy, IconEye, IconEyeOff, IconShield } from '@/components/ui/icons';
+import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
+import { resolveCredentialBrand } from '@/lib/brands';
+import { CredentialAccessModal } from './CredentialAccessModal';
 import { PillSwitcher } from '@/components/ui/PillSwitcher';
 import { InlineAliasEditor } from './InlineAliasEditor';
 import { formatCredentialTimestamp } from './credentials/credentialViewModels';
@@ -88,6 +92,8 @@ export async function copyApiKeyToClipboard(apiKey: string | undefined, context:
 }
 
 export interface ApiKeySettingsCardProps {
+  onAccessSaved?: () => void;
+  onAuthRequired?: () => void;
   apiKeys: CpaApiKeySettingsItem[];
   hideApiKeyPlaintext?: boolean;
   loading?: boolean;
@@ -96,7 +102,8 @@ export interface ApiKeySettingsCardProps {
   onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void;
 }
 
-function ApiKeyRow({ item, hideApiKeyPlaintext, savingId, copied, onCopy, onSaveAlias, renderSourceText }: {
+function ApiKeyRow({ item, hideApiKeyPlaintext, savingId, copied, onCopy, onSaveAlias, renderSourceText, onAccess }: {
+  onAccess: () => void;
   item: CpaApiKeySettingsItem;
   hideApiKeyPlaintext: boolean;
   savingId: string | null;
@@ -141,14 +148,26 @@ function ApiKeyRow({ item, hideApiKeyPlaintext, savingId, copied, onCopy, onSave
         </div>
         {plugin && <div className={styles.source}>{t('usage_stats.api_key_settings_source')} · {renderSourceText(item.accessProvider.replace(/^plugin:/, ''))}</div>}
       </div>
+      <div className={styles.grants}>
+        {plugin ? '—' : item.credentialCount ? <>
+          <div className={styles.summary}>
+            {item.credentialTypes?.slice(0, 3).map(type => <ProviderBrandIcon key={type} brand={resolveCredentialBrand(type)} size={22} />)}
+            <strong>{t('usage_stats.key_access_count', { count: item.credentialCount })}</strong>
+          </div>
+        </> : t('usage_stats.key_access_none')}
+      </div>
       <div className={styles.sync}>
         {!plugin && item.lastSyncedAt ? <time dateTime={item.lastSyncedAt}>{(formatCredentialTimestamp(item.lastSyncedAt) ?? item.lastSyncedAt).replace(/ UTC(?:[+-]\d{2}:\d{2})?$/, '')}</time> : '—'}
       </div>
+      {!plugin && <Button className={styles.access} variant="secondary" aria-haspopup="dialog" onClick={onAccess}>
+        <IconShield size={15} />{t('usage_stats.key_access')}
+      </Button>}
     </li>
   );
 }
 
-export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loading = false, savingId = null, onSaveAlias, onNotice }: ApiKeySettingsCardProps) {
+export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loading = false, savingId = null, onSaveAlias, onNotice, onAccessSaved, onAuthRequired }: ApiKeySettingsCardProps) {
+  const [target, setTarget] = useState<CpaApiKeySettingsItem | null>(null);
   const { t } = useTranslation();
   const [source, setSource] = useState<'all' | 'native' | 'plugin'>('all');
   const [search, setSearch] = useState('');
@@ -203,17 +222,24 @@ export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loadi
         ) : (
           <>
             <div className={styles.head}><span>{t('usage_stats.api_key_settings_name')}</span>
+              <span>{t('usage_stats.key_access_visible')}</span>
               <span className={styles.sync}>{t('usage_stats.api_key_settings_last_synced')}</span>
+              <span>{t('usage_stats.key_access_actions')}</span>
             </div>
             {!visible.length && <div className={styles.hint}>{t('usage_stats.api_key_settings_no_results')}</div>}
             <ul>
-            {visible.map((item) => <ApiKeyRow key={item.id} item={item} hideApiKeyPlaintext={hideApiKeyPlaintext}
+            {visible.map((item) => <ApiKeyRow key={item.id} item={item} onAccess={() => setTarget(item)} hideApiKeyPlaintext={hideApiKeyPlaintext}
               savingId={savingId} copied={copiedId === item.id} onCopy={handleCopyApiKey} onSaveAlias={onSaveAlias} renderSourceText={renderSourceText} />)}
             </ul>
           </>
         )}
       </div>
       <PortalTooltip tooltip={tooltip.tooltip} id={tooltipId} />
+      {target && <CredentialAccessModal key={target.id} id={target.id} name={target.keyAlias || target.displayKey}
+        onAuthRequired={onAuthRequired} onClose={() => setTarget(null)} onSaved={() => {
+          onAccessSaved?.();
+          onNotice?.('success', t('usage_stats.key_access_saved'));
+        }} />}
     </Card>
   );
 }

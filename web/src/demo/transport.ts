@@ -92,6 +92,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       status: 'available',
       expiresAt: iso(sessionStart + (index + 1) * week),
     }))]))
+  const grants = new Map<string, import('@/lib/types').CredentialAccess>()
+  const accessFor = (id: string): import('@/lib/types').CredentialAccess => grants.get(id) ?? { identityIds: [] }
   const keyItem = (id: string): CpaApiKeyDisplayItem => ({ sourceType: 'native', accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
@@ -616,7 +618,29 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const ids = new Set(rows.map(e => e.keyId)); return json({ options: [...keyAliases.keys()].filter(id => ids.has(id)).map(id => ({ id, label: keyItem(id).label })) } satisfies CpaApiKeyOptionsResponse)
       }
       if (method === 'GET' && path === '/usage/api-keys') return json({ items: [...keyAliases.keys()].map(id => keyItem(id)) } satisfies CpaApiKeysResponse)
-      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })), hideApiKeyPlaintext: false } satisfies CpaApiKeySettingsResponse)
+      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => {
+        const { identityIds } = accessFor(id)
+        return { ...keyItem(id), apiKey: apiKeySecret(id), credentialCount: identityIds.length,
+          credentialTypes: distinct(identityIds.map(key => demoIdentityById.get(key)!.type)) }
+      }), hideApiKeyPlaintext: false } satisfies CpaApiKeySettingsResponse)
+      const accessMatch = /^\/usage\/api-keys\/([^/]+)\/credential-access$/.exec(path)
+      if (accessMatch) {
+        const key = decodeURIComponent(accessMatch[1])
+        if (!keyAliases.has(key)) return error('Key not found', 404)
+        const access = accessFor(key)
+        const options = [...identities.keys()].map(identity).filter((row): row is UsageIdentity => !!row && row.auth_type === 1 && !row.is_deleted)
+          .map(row => ({ id: row.id, name: row.name, type: row.type, displayName: row.displayName, fileName: row.file_name, disabled: row.disabled }))
+        if (method === 'GET') return json({ access, options })
+        if (method === 'PUT') {
+          const next = body.access as typeof access
+          if (!Array.isArray(next?.identityIds) || next.identityIds.some(id => !options.some(o => o.id === id))) return error('Invalid selection', 400)
+          const accounts = body.expectedAccounts as Record<string, { name: string }> | undefined
+          if (JSON.stringify(body.expected) !== JSON.stringify(access) || next.identityIds.some(id =>
+            !access.identityIds.includes(id) && accounts?.[id]?.name !== options.find(o => o.id === id)?.name)) return error('Access changed', 409)
+          grants.set(key, next)
+          return new Response(null, { status: 204 })
+        }
+      }
       const keyMatch = /^\/usage\/api-keys\/([^/]+)$/.exec(path)
       if (keyMatch && method === 'PATCH') { const id = decodeURIComponent(keyMatch[1]); if (!keyAliases.has(id)) return error('Key not found', 404); const alias = String(body.keyAlias || ''); keyAliases.set(id, alias); data.setKeyAlias(id, alias); return json(keyItem(id) satisfies CpaApiKeyDisplayItem) }
       if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(sessionLoginAt), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] } satisfies AuthManagedSessionsResponse)
@@ -644,6 +668,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           const id = name.replace(/\.json$/, ''), found = activeIdentity(id)
           if (found && found.definition.authType === 1) {
             found.state.deleted = true
+            for (const access of grants.values()) access.identityIds = access.identityIds.filter(key => key !== found.definition.id)
             data.markIdentityDeleted(id)
             affected++
           }

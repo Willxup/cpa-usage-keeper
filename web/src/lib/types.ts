@@ -1107,8 +1107,19 @@ export interface CpaApiKeyDisplayItem {
   lastSyncedAt: string | null
 }
 
+export interface CredentialAccess {
+  identityIds: string[]
+}
+
+export interface CredentialAccessResponse {
+  access: CredentialAccess
+  options: { id: string; name: string; accountHash?: string; displayName: string; fileName: string | null; type: string; disabled: boolean }[]
+}
+
 export interface CpaApiKeySettingsItem extends CpaApiKeyDisplayItem {
   apiKey?: string
+  credentialCount?: number
+  credentialTypes?: string[]
 }
 
 export interface CpaApiKeyOption {

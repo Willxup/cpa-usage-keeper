@@ -1113,6 +1113,23 @@ export async function fetchCpaApiKeys(signal?: AbortSignal): Promise<CpaApiKeysR
   return response.json()
 }
 
+export async function fetchCredentialAccess(id: string, signal: AbortSignal): Promise<import('./types').CredentialAccessResponse> {
+  const response = await apiFetch(apiPath(`/usage/api-keys/${encodeURIComponent(id)}/credential-access`), { signal })
+  if (!response.ok) await parseApiError(response, 'Failed to load credential access')
+  return response.json()
+}
+
+export async function saveCredentialAccess(id: string, { access: expected, options }: import('./types').CredentialAccessResponse, access: import('./types').CredentialAccess) {
+  const added = new Set(access.identityIds)
+  for (const existing of expected.identityIds) added.delete(existing)
+  const expectedAccounts = Object.fromEntries(options.filter(item => added.has(item.id))
+    .map(({ id, name, accountHash }) => [id, { name, accountHash }]))
+  const response = await apiFetch(apiPath(`/usage/api-keys/${encodeURIComponent(id)}/credential-access`), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expected, access, expectedAccounts }),
+  })
+  if (!response.ok) await parseApiError(response, 'Failed to update credential access')
+}
+
 export async function fetchCpaApiKeySettings(signal?: AbortSignal): Promise<CpaApiKeySettingsResponse> {
   const response = await apiFetch(apiPath('/usage/api-keys/settings'), { signal, cache: 'no-store' })
   if (!response.ok) {
