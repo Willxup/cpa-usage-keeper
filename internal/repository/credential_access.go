@@ -49,6 +49,18 @@ func grantedCredentials(db *gorm.DB, keyID int64) *gorm.DB {
 	return db.Where("auth_type = ? AND is_deleted = ? AND id IN (?)", entities.UsageIdentityAuthTypeCredential, false, ids)
 }
 
+func HasGrantedCredentials(db *gorm.DB, keyID int64) (bool, error) {
+	var count int64
+	err := grantedCredentials(db, keyID).Model(&entities.UsageIdentity{}).Count(&count).Error
+	return count > 0, err
+}
+
+func GrantedQuotaTargets(db *gorm.DB, keyID int64, indexes []string) ([]entities.UsageIdentity, error) {
+	var files []entities.UsageIdentity
+	err := grantedCredentials(db, keyID).Where("identity IN ?", indexes).Find(&files).Error
+	return files, err
+}
+
 func CredentialSummaries(db *gorm.DB) (map[int64]CredentialAccessSummary, error) {
 	var rows []struct {
 		KeyID int64

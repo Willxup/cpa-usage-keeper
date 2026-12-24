@@ -21,10 +21,19 @@ type CredentialAccessSummary = repository.CredentialAccessSummary
 var ErrCredentialAccessConflict = repository.ErrCredentialAccessConflict
 
 type CredentialAccessProvider interface {
+	HasGrantedCredentials(context.Context, int64) (bool, error)
+	GrantedQuotaTargets(context.Context, int64, []string) ([]entities.UsageIdentity, error)
 	CredentialAccess(context.Context, int64) (CredentialAccess, error)
 	CredentialOptions(context.Context) ([]entities.UsageIdentity, error)
 	CredentialSummaries(context.Context) (map[int64]CredentialAccessSummary, error)
 	ReplaceCredentialAccess(context.Context, int64, CredentialAccess, CredentialAccess, map[int64]CredentialAccount) error
+}
+
+func (s *cpaAPIKeyService) HasGrantedCredentials(ctx context.Context, keyID int64) (bool, error) {
+	return repository.HasGrantedCredentials(s.db.WithContext(ctx), keyID)
+}
+func (s *cpaAPIKeyService) GrantedQuotaTargets(ctx context.Context, keyID int64, indexes []string) ([]entities.UsageIdentity, error) {
+	return repository.GrantedQuotaTargets(s.db.WithContext(ctx), keyID, indexes)
 }
 
 func (s *cpaAPIKeyService) CredentialAccess(ctx context.Context, keyID int64) (CredentialAccess, error) {

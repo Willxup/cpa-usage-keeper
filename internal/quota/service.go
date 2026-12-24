@@ -423,6 +423,12 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 	return response, statsAttached, nil
 }
 
+// SupportsQuotaRefresh 与刷新入队共用当前服务的处理器和插件判定，不访问上游。
+func (s *Service) SupportsQuotaRefresh(identity entities.UsageIdentity) bool {
+	_, _, ok := s.resolveQuotaHandlerForIdentity(identity)
+	return ok
+}
+
 func (s *Service) resolveQuotaHandlerForIdentity(identity entities.UsageIdentity) (string, ProviderHandler, bool) {
 	if supported := PluginQuotaSupported(identity); supported != nil {
 		if !*supported {

@@ -92,12 +92,13 @@ func ReplaceUsageIdentitiesForProviderTypes(ctx context.Context, db *gorm.DB, id
 }
 
 type ListUsageIdentitiesPageRequest struct {
-	AuthType   *entities.UsageIdentityAuthType
-	ActiveOnly *bool
-	Types      []string
-	Sort       string
-	Page       int
-	PageSize   int
+	ViewerKeyID *int64
+	AuthType    *entities.UsageIdentityAuthType
+	ActiveOnly  *bool
+	Types       []string
+	Sort        string
+	Page        int
+	PageSize    int
 }
 
 const (
@@ -166,7 +167,7 @@ func ListActiveUsageIdentitiesPage(ctx context.Context, db *gorm.DB, request Lis
 	}
 
 	// 先在同一过滤条件下统计总数，再追加 offset/limit 取当前页数据。
-	query := activeUsageIdentitiesPageBaseQuery(db.WithContext(ctx), request.AuthType, request.ActiveOnly)
+	query := usageIdentityPageScope(db.WithContext(ctx), request)
 	query = applyUsageIdentityTypesFilter(query, types)
 	var total int64
 	if err := query.Model(&entities.UsageIdentity{}).Count(&total).Error; err != nil {
@@ -307,7 +308,7 @@ func ListActiveUsageIdentityTypeCounts(ctx context.Context, db *gorm.DB, request
 	}
 	var counts []dto.UsageIdentityTypeCount
 	// 按数据库原始 type 聚合，不做 lower/alias/归一化；展示归并交给前端映射层。
-	if err := activeUsageIdentitiesPageBaseQuery(db.WithContext(ctx), request.AuthType, request.ActiveOnly).
+	if err := usageIdentityPageScope(db.WithContext(ctx), request).
 		Model(&entities.UsageIdentity{}).
 		Select("type, COUNT(*) AS count").
 		Group("type").
@@ -325,6 +326,13 @@ func activeUsageIdentitiesQuery(db *gorm.DB, authType *entities.UsageIdentityAut
 		query = query.Where("auth_type = ?", *authType)
 	}
 	return query
+}
+
+func usageIdentityPageScope(db *gorm.DB, request ListUsageIdentitiesPageRequest) *gorm.DB {
+	if request.ViewerKeyID != nil {
+		db = grantedCredentials(db, *request.ViewerKeyID)
+	}
+	return activeUsageIdentitiesPageBaseQuery(db, request.AuthType, request.ActiveOnly)
 }
 
 func activeUsageIdentitiesPageBaseQuery(db *gorm.DB, authType *entities.UsageIdentityAuthType, activeOnly *bool) *gorm.DB {

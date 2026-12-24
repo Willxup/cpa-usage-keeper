@@ -12,12 +12,13 @@ import (
 )
 
 type ListUsageIdentitiesRequest struct {
-	AuthType   *entities.UsageIdentityAuthType
-	ActiveOnly *bool
-	Types      []string
-	Sort       string
-	Page       int
-	PageSize   int
+	ViewerKeyID *int64
+	AuthType    *entities.UsageIdentityAuthType
+	ActiveOnly  *bool
+	Types       []string
+	Sort        string
+	Page        int
+	PageSize    int
 }
 
 type UsageIdentityTypeCount = repodto.UsageIdentityTypeCount
@@ -125,18 +126,23 @@ func (s *usageIdentityService) GetUsageIdentity(ctx context.Context, id int64) (
 }
 
 func (s *usageIdentityService) ListActiveUsageIdentitiesPage(ctx context.Context, request ListUsageIdentitiesRequest) (ListUsageIdentitiesResponse, error) {
+	// 共享列表固定按优先级排序，不能通过查询参数触发全库订阅周期顺延。
+	if request.ViewerKeyID != nil {
+		request.Sort = repository.UsageIdentityPageSortPriority
+	}
 	if request.Sort == repository.UsageIdentityPageSortSubscriptionPeriodEnd {
 		if err := s.rollForwardAutoRenewSubscriptions(ctx); err != nil {
 			return ListUsageIdentitiesResponse{}, err
 		}
 	}
 	items, total, typeCounts, err := repository.ListActiveUsageIdentitiesPage(ctx, s.db, repository.ListUsageIdentitiesPageRequest{
-		AuthType:   request.AuthType,
-		ActiveOnly: request.ActiveOnly,
-		Types:      request.Types,
-		Sort:       request.Sort,
-		Page:       request.Page,
-		PageSize:   request.PageSize,
+		ViewerKeyID: request.ViewerKeyID,
+		AuthType:    request.AuthType,
+		ActiveOnly:  request.ActiveOnly,
+		Types:       request.Types,
+		Sort:        request.Sort,
+		Page:        request.Page,
+		PageSize:    request.PageSize,
 	})
 	if err != nil {
 		return ListUsageIdentitiesResponse{}, err

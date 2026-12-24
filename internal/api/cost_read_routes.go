@@ -42,7 +42,7 @@ func isCostReadRoute(method, path string) bool {
 			return true
 		}
 	case http.MethodPost:
-		return path == "/api/v1/quota/cache" || path == "/api/v1/quota/refresh"
+		return path == "/api/v1/quota/cache" || path == "/api/v1/quota/refresh" || path == "/api/v1/key-credentials/quota/cache"
 	}
 	return false
 }
