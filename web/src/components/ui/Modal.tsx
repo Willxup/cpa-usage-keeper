@@ -290,7 +290,8 @@ export function Modal({
       // 抽屉内可能继续打开列设置或请求日志；只有最上层弹窗处理 Esc 与焦点循环。
       if (!isTopmostModal()) return;
       if (event.key === 'Escape') {
-        if (closeDisabled) return;
+        // 输入法组合中的 Esc 只取消候选词；Safari 先结束组合再派发按键，只能靠 229 识别。
+        if (closeDisabled || event.isComposing || event.keyCode === 229) return;
         event.preventDefault();
         handleClose();
         return;
