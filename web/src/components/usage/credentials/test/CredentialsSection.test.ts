@@ -22,7 +22,6 @@ type RowFixture = Omit<Partial<CredentialRow>, 'identity'> & { identity?: Partia
 const createRow = (overrides: RowFixture = {}): CredentialRow => ({
   identity: { id: '1', identity: 'auth-1', is_deleted: false },
   displayName: 'Codex Account', maskedIdentity: 'auth-1',
-  providerLabel: 'Codex', typeLabel: 'codex', authTypeLabel: 'oauth',
   totalRequests: 0, successCount: 0, failureCount: 0, successRate: null,
   totalTokens: 0, cacheReadRate: null, windowCacheReadRate: null,
   quota: [], quotaLoading: false, displayQuotas: [],

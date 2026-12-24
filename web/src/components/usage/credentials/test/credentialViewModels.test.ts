@@ -87,17 +87,15 @@ describe('credentialViewModels', () => {
     expect(updateCredentialDetailStats(renewed, identity({ subscription_billing: null })).row.identity.subscription_billing).toBeNull()
   })
 
-  it('uses Muse only for Meta credential brand fields, preserving user names and raw identities', () => {
+  it('keeps user names on credentials and raw provider and type labels on AI providers', () => {
     const meta = identity({ type: 'meta', provider: 'Meta', displayName: 'My Meta account', alias: 'My Meta account' })
     const [credential] = buildCredentialRows([meta])
     const [provider] = buildAiProviderCredentialRows([{ ...meta, auth_type: 2 }])
 
-    expect(credential).toMatchObject({ displayName: 'My Meta account', providerLabel: 'Muse', typeLabel: 'Muse', identity: meta })
+    expect(credential).toMatchObject({ displayName: 'My Meta account', identity: meta })
     expect(provider).toMatchObject({ displayName: 'My Meta account', providerLabel: 'Meta', typeLabel: 'meta' })
     expect(buildCredentialRows([{ ...meta, displayName: 'Meta', alias: 'Meta' }])[0].displayName).toBe('Meta')
-    expect(buildCredentialRows([{ ...meta, provider: 'My Meta Team' }])[0].providerLabel).toBe('My Meta Team')
-    expect(buildCredentialRows([{ ...meta, type: 'claude', provider: 'meta' }])[0].providerLabel).toBe('meta')
-    expect(buildCredentialRows([{ ...meta, type: ' META ', provider: '' }])[0]).toMatchObject({ providerLabel: 'Muse', typeLabel: 'Muse' })
+    expect(buildAiProviderCredentialRows([{ ...meta, auth_type: 2, provider: 'My Meta Team' }])[0].providerLabel).toBe('My Meta Team')
   })
 
   it('splits usage identities by auth type while keeping deleted rows for traffic display', () => {
@@ -310,7 +308,6 @@ describe('credentialViewModels', () => {
     const rows = buildCredentialRows([identity({ identity: 'auth-1', displayName: 'Claude Auth', total_requests: 10, success_count: 9, input_tokens: 1000, cache_read_tokens: 250, total_tokens: 1500 })], quotas)
 
     expect(rows[0].displayName).toBe('Claude Auth')
-    expect(rows[0].typeLabel).toBe('claude')
     expect(rows[0].totalRequests).toBe(10)
     expect(rows[0].successCount).toBe(9)
     expect(rows[0].failureCount).toBe(0)

@@ -1,59 +1,62 @@
 import type { UsageIdentityTypeCount } from '@/lib/types'
-import type { ProviderBrandIconKey } from '@/components/ProviderBrandIcon'
+import { resolveCredentialBrand, resolveSourceBrand, type Brand } from '@/lib/brands'
 
 export type CredentialProviderFilterScope = 'credentials' | 'ai-provider'
-export type KnownCredentialProviderFilterKey = ProviderBrandIconKey | 'zcode'
+
+interface KnownCredentialProviderFilter {
+  key: string
+  types: readonly string[]
+}
+
+// 筛选标识是本地偏好与链接里的稳定值，与 Logo 标识无关；types 是请求参数，按 CPA 原始 type 列出。
+const CREDENTIAL_PROVIDER_FILTERS = [
+  { key: 'antigravity', types: ['antigravity'] },
+  { key: 'claude', types: ['claude'] },
+  { key: 'codex', types: ['codex'] },
+  { key: 'doubaowork', types: ['doubaowork'] },
+  { key: 'opencode-zen-free', types: ['opencode-zen-free'] },
+  { key: 'qoder', types: ['qoder'] },
+  { key: 'trae', types: ['trae'] },
+  { key: 'workbuddy', types: ['workbuddy'] },
+  { key: 'zcode', types: ['zcode'] },
+  { key: 'devin', types: ['devin'] },
+  { key: 'copilot', types: ['copilot'] },
+  // Gemini Credential 兼容 CPA 的原始与 CLI type，并统一复用 Gemini 品牌筛选。
+  { key: 'gemini', types: ['gemini', 'gemini-cli'] },
+  { key: 'kimi', types: ['kimi', 'kimi-ai', 'kimi.ai', 'kimi.com'] },
+  // 认证文件的 meta 按 Muse 展示，筛选值仍是 meta。
+  { key: 'meta', types: ['meta'] },
+  { key: 'xai', types: ['xai'] },
+  { key: 'vertex', types: ['vertex'] },
+] as const satisfies readonly KnownCredentialProviderFilter[]
+
+const AI_PROVIDER_FILTERS = [
+  { key: 'codex', types: ['codex'] },
+  { key: 'xai', types: ['xai'] },
+  // AI Provider 的 Gemini 品牌同时兼容普通、CLI 与 Interactions 三种原始 type。
+  { key: 'gemini', types: ['gemini', 'gemini-cli', 'gemini-interactions'] },
+  { key: 'claude', types: ['claude'] },
+  { key: 'vertex', types: ['vertex'] },
+  { key: 'meta', types: ['meta'] },
+  { key: 'openai', types: ['openai'] },
+] as const satisfies readonly KnownCredentialProviderFilter[]
+
+export type KnownCredentialProviderFilterKey = (typeof CREDENTIAL_PROVIDER_FILTERS)[number]['key'] | (typeof AI_PROVIDER_FILTERS)[number]['key']
 export type CredentialProviderFilterKey = 'all' | KnownCredentialProviderFilterKey
 
 export interface CredentialProviderFilterOption {
   key: CredentialProviderFilterKey
   count: number
-  labelKey: string
-  knownKey?: KnownCredentialProviderFilterKey
+  /** 名称与 Logo 按分区语境从品牌注册表解析；All 没有品牌。 */
+  brand?: Brand
 }
 
-interface KnownCredentialProviderFilter {
-  key: KnownCredentialProviderFilterKey
-  labelKey: string
-  types: string[]
-}
-
-const CREDENTIAL_PROVIDER_FILTERS: KnownCredentialProviderFilter[] = [
-  { key: 'antigravity', labelKey: 'usage_stats.credentials_filter_antigravity', types: ['antigravity'] },
-  { key: 'claude', labelKey: 'usage_stats.credentials_filter_claude', types: ['claude'] },
-  { key: 'codex', labelKey: 'usage_stats.credentials_filter_codex', types: ['codex'] },
-  { key: 'doubaowork', labelKey: 'usage_stats.credentials_filter_doubaowork', types: ['doubaowork'] },
-  { key: 'opencode-zen-free', labelKey: 'usage_stats.credentials_filter_zen_free', types: ['opencode-zen-free'] },
-  { key: 'qoder', labelKey: 'usage_stats.credentials_filter_qoder', types: ['qoder'] },
-  { key: 'trae', labelKey: 'usage_stats.credentials_filter_trae', types: ['trae'] },
-  { key: 'workbuddy', labelKey: 'usage_stats.credentials_filter_workbuddy', types: ['workbuddy'] },
-  { key: 'zcode', labelKey: 'usage_stats.credentials_filter_zcode', types: ['zcode'] },
-  { key: 'devin', labelKey: 'usage_stats.credentials_filter_devin', types: ['devin'] },
-  // Gemini Credential 兼容 CPA 的原始与 CLI type，并统一复用 Gemini 品牌筛选。
-  { key: 'gemini', labelKey: 'usage_stats.credentials_filter_gemini', types: ['gemini', 'gemini-cli'] },
-  { key: 'kimi', labelKey: 'usage_stats.credentials_filter_kimi', types: ['kimi', 'kimi-ai', 'kimi.ai', 'kimi.com'] },
-  { key: 'meta', labelKey: 'usage_stats.credentials_filter_meta', types: ['meta'] },
-  { key: 'xai', labelKey: 'usage_stats.credentials_filter_xai', types: ['xai'] },
-  { key: 'vertex', labelKey: 'usage_stats.credentials_filter_vertex', types: ['vertex'] },
-]
-
-const AI_PROVIDER_FILTERS: KnownCredentialProviderFilter[] = [
-  { key: 'codex', labelKey: 'usage_stats.credentials_filter_codex', types: ['codex'] },
-  { key: 'xai', labelKey: 'usage_stats.credentials_filter_xai', types: ['xai'] },
-  // AI Provider 的 Gemini 品牌同时兼容普通、CLI 与 Interactions 三种原始 type。
-  { key: 'gemini', labelKey: 'usage_stats.credentials_filter_gemini', types: ['gemini', 'gemini-cli', 'gemini-interactions'] },
-  { key: 'claude', labelKey: 'usage_stats.credentials_filter_claude', types: ['claude'] },
-  { key: 'vertex', labelKey: 'usage_stats.credentials_filter_vertex', types: ['vertex'] },
-  { key: 'meta', labelKey: 'usage_stats.credentials_filter_meta', types: ['meta'] },
-  { key: 'openai', labelKey: 'usage_stats.credentials_filter_openai', types: ['openai'] },
-]
-
-const FILTERS_BY_SCOPE: Record<CredentialProviderFilterScope, KnownCredentialProviderFilter[]> = {
+const FILTERS_BY_SCOPE: Record<CredentialProviderFilterScope, readonly KnownCredentialProviderFilter[]> = {
   'credentials': CREDENTIAL_PROVIDER_FILTERS,
   'ai-provider': AI_PROVIDER_FILTERS,
 }
 
-function credentialProviderFiltersForScope(scope: CredentialProviderFilterScope): KnownCredentialProviderFilter[] {
+function credentialProviderFiltersForScope(scope: CredentialProviderFilterScope): readonly KnownCredentialProviderFilter[] {
   return FILTERS_BY_SCOPE[scope]
 }
 
@@ -61,7 +64,7 @@ export function credentialProviderFilterTypes(scope: CredentialProviderFilterSco
   if (filter === 'all') {
     return []
   }
-  return credentialProviderFiltersForScope(scope).find((item) => item.key === filter)?.types ?? []
+  return [...credentialProviderFiltersForScope(scope).find((item) => item.key === filter)?.types ?? []]
 }
 
 // 恢复持久化筛选时使用：跨分区（例如 凭证独有的 antigravity）或未知的 key 一律回落到 all。
@@ -105,7 +108,8 @@ export function buildCredentialProviderFilterOptions(scope: CredentialProviderFi
     return []
   }
 
-  const options: CredentialProviderFilterOption[] = [{ key: 'all', labelKey: 'usage_stats.credentials_filter_all', count: allCount }]
+  const options: CredentialProviderFilterOption[] = [{ key: 'all', count: allCount }]
+  const resolveBrand = scope === 'credentials' ? resolveCredentialBrand : resolveSourceBrand
 
   // 每个品牌按钮可以聚合多个原始 type；未知 type 仍只计入 All，不单独生成按钮。
   for (const filter of credentialProviderFiltersForScope(scope)) {
@@ -114,7 +118,7 @@ export function buildCredentialProviderFilterOptions(scope: CredentialProviderFi
     if (count <= 0 && filter.key !== selected) {
       continue
     }
-    options.push({ key: filter.key, labelKey: filter.labelKey, count, knownKey: filter.key })
+    options.push({ key: filter.key as KnownCredentialProviderFilterKey, count, brand: resolveBrand(filter.key) })
   }
 
   return options

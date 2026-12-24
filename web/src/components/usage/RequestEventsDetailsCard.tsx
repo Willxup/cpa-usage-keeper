@@ -16,8 +16,8 @@ import { IconButton } from '@/components/ui/IconButton';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
-import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon';
-import { modelProvider } from '@/components/usage/models/modelCatalogUtils';
+import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
+import { resolveModelBrand, resolveSourceBrand } from '@/lib/brands';
 import { Select } from '@/components/ui/Select';
 import {
   IconArrowUpFromLine,
@@ -257,7 +257,7 @@ function RequestEventsModelCell({
   }, [tooltipActions]);
 
   const interactive = tooltipLines.length > 0;
-  const modelIcon = modelProvider(row.model).icon;
+  const modelBrand = resolveModelBrand(row.model);
   return (
     <td
       ref={cellRef}
@@ -278,15 +278,15 @@ function RequestEventsModelCell({
         : undefined}
     >
       <span className={styles.requestEventsModelIdentity}>
-        {modelIcon ? <ProviderBrandIcon providerType={modelIcon} size={22} /> : null}
+        <ProviderBrandIcon brand={modelBrand} size={22} />
         <span className={`${styles.requestEventsStackedPrimary} ${styles.requestEventsModelPrimary}`}>{row.model}</span>
       </span>
       {row.responseModel ? (
-        <span className={`${styles.requestEventsStackedResponse} ${modelIcon ? styles.requestEventsModelSubline : ''}`.trim()}>
+        <span className={`${styles.requestEventsStackedResponse} ${modelBrand ? styles.requestEventsModelSubline : ''}`.trim()}>
           <span aria-hidden="true">↳ </span>{upstreamResponseLabel}: {row.responseModel}
         </span>
       ) : null}
-      {row.modelAlias ? <span className={`${styles.requestEventsStackedSecondary} ${modelIcon ? styles.requestEventsModelSubline : ''}`.trim()}>{row.modelAlias}</span> : null}
+      {row.modelAlias ? <span className={`${styles.requestEventsStackedSecondary} ${modelBrand ? styles.requestEventsModelSubline : ''}`.trim()}>{row.modelAlias}</span> : null}
     </td>
   );
 }
@@ -1051,21 +1051,24 @@ export function RequestEventsDetailsCard({
         id: 'source',
         label: t('usage_stats.request_events_source'),
         header: <th>{t('usage_stats.request_events_source')}</th>,
-        renderCell: (row) => (
-          <td className={styles.requestEventsSourceCell} title={row.source}>
-            <span className={styles.requestEventsSourceStack}>
-              <span className={styles.requestEventsSourceIdentity}>
-                <ProviderBrandIcon providerType={row.sourceType} size={22} />
-                <span className={styles.requestEventsSourceValue}>{row.source}</span>
-              </span>
-              {row.isDelete ? (
-                <span className={`${styles.requestEventsSourceTags} ${providerBrandIconKey(row.sourceType) ? styles.requestEventsSourceTagsIndented : ''}`.trim()}>
-                  <span className={styles.requestEventsDeletedTag}>{t('usage_stats.deleted')}</span>
+        renderCell: (row) => {
+          const sourceBrand = resolveSourceBrand(row.sourceType);
+          return (
+            <td className={styles.requestEventsSourceCell} title={row.source}>
+              <span className={styles.requestEventsSourceStack}>
+                <span className={styles.requestEventsSourceIdentity}>
+                  <ProviderBrandIcon brand={sourceBrand} size={22} />
+                  <span className={styles.requestEventsSourceValue}>{row.source}</span>
                 </span>
-              ) : null}
-            </span>
-          </td>
-        ),
+                {row.isDelete ? (
+                  <span className={`${styles.requestEventsSourceTags} ${sourceBrand ? styles.requestEventsSourceTagsIndented : ''}`.trim()}>
+                    <span className={styles.requestEventsDeletedTag}>{t('usage_stats.deleted')}</span>
+                  </span>
+                ) : null}
+              </span>
+            </td>
+          );
+        },
       },
       {
         id: 'model',

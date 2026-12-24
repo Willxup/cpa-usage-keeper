@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { resolveSourceBrand } from '@/lib/brands'
 import styles from '../CredentialSections.module.scss'
 import listStyles from './CredentialList.module.scss'
 import { formatCredentialTimestamp } from '../credentialViewModels'
@@ -29,7 +30,7 @@ export function AiProviderListView({ rows, onEdit, onOpenDetails, statusPendingI
           key={row.identity.id || row.identity.identity}
           icon={isCredentialStatusToggleSupported(row.identity.type) ? (
             <CredentialStatusToggle
-              providerType={row.identity.type}
+              brand={resolveSourceBrand(row.identity.type)}
               displayName={row.displayName}
               disabled={row.identity.disabled}
               pending={statusPendingIdentityIds?.has(row.identity.id || row.identity.identity) ?? false}
@@ -38,7 +39,7 @@ export function AiProviderListView({ rows, onEdit, onOpenDetails, statusPendingI
             />
           ) : (
             // OpenAI 兼容类供应商没有对应的整条停用语义，静态图标复用同一套行内提示。
-            <CredentialStatusUnsupportedIcon displayName={row.displayName} providerType={row.identity.type} />
+            <CredentialStatusUnsupportedIcon displayName={row.displayName} brand={resolveSourceBrand(row.identity.type)} />
           )}
           title={onEdit ? (
             <CredentialAliasEditor

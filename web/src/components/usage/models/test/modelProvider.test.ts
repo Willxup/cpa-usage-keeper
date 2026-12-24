@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { modelProvider, normalizeCatalog } from '../modelCatalogUtils'
+import i18n from '@/i18n'
+import { modelProvider, modelProviderLabel, normalizeCatalog } from '../modelCatalogUtils'
+
+function classify(model: string, owner?: string) {
+  const provider = modelProvider(model, owner)
+  return { key: provider.key, label: modelProviderLabel(provider, i18n.t) }
+}
 
 describe('model provider prefix priority', () => {
   it.each([
@@ -38,7 +44,7 @@ describe('model provider prefix priority', () => {
     ['z-ai/GLM-5', 'openai', 'provider:zai', 'Z.ai'],
     ['chatglm3-6b', 'openai', 'provider:zai', 'Z.ai'],
   ])('classifies %s by its model family despite owned_by=%s', (model, owner, key, label) => {
-    expect(modelProvider(model, owner)).toMatchObject({ key, label })
+    expect(classify(model, owner)).toEqual({ key, label })
   })
 
   it.each<[string, string | undefined, string, string]>([
@@ -61,13 +67,13 @@ describe('model provider prefix priority', () => {
     ['custom-model', undefined, 'unknown', ''],
     ['', '   ', 'unknown', ''],
   ])('falls back to owned_by for an unrecognized family: %s', (model, owner, key, label) => {
-    expect(modelProvider(model, owner)).toMatchObject({ key, label })
+    expect(classify(model, owner)).toEqual({ key, label })
   })
 
   it('recognizes prefixes without owner metadata and preserves the full request ID', () => {
     const id = 'xxx/gpt-6-astra'
-    expect(normalizeCatalog([{ id }, { id }, { id: '' }])).toEqual([
-      { id, provider: { key: 'provider:openai', label: 'OpenAI', icon: 'openai' } },
+    expect(normalizeCatalog([{ id }, { id }, { id: '' }]).map((model) => [model.id, model.provider.key, model.provider.brand?.id])).toEqual([
+      [id, 'provider:openai', 'openai'],
     ])
   })
 

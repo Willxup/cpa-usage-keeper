@@ -3,16 +3,15 @@ import { useTranslation } from 'react-i18next';
 import type { Chart as ChartJS, ChartData, ChartOptions, Plugin, Point } from 'chart.js';
 import '@/lib/chartjs';
 import type { UsageComparisonItem, UsageOverviewComparisons } from '@/lib/types';
-import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon';
+import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import { IconButton, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
 import { IconChartLine, IconFileText, IconKey, IconModelCluster, IconMoreHorizontal, IconPercent, IconSidebarProviders, IconSidebarUsage } from '@/components/ui/icons';
+import { resolveCredentialBrand, resolveModelBrand, resolveSourceBrand } from '@/lib/brands';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import { getUsageChartTheme } from '@/utils/usage/chartConfig';
 import { disambiguateTimeLabels, getIntlTimeZone } from '@/utils/usage/timeLabels';
 import { formatBucketLabels } from './analysis/analysisTimeLabels';
 import { Line } from './charts/UsageChart';
-import { credentialBrandOverride } from './credentials/credentialBrand';
-import { modelProvider } from './models/modelCatalogUtils';
 import { buildComparisonView, formatComparisonBucket, type ComparisonRow } from './usageComparisonData';
 import enterStyles from './OverviewActivity.module.scss';
 import styles from './UsageComparisonCharts.module.scss';
@@ -309,8 +308,9 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
               const locked = !off && visible.length === 1;
               const rate = row.requests ? (row.requests - row.failures) / row.requests * 100 : null;
               const brand = row.other || dimension.value === 'api_keys' ? undefined
-                : dimension.value === 'models' ? modelProvider(row.key).icon
-                : providerBrandIconKey(credentialBrandOverride(row.source_type)?.iconType ?? row.source_type);
+                : dimension.value === 'models' ? resolveModelBrand(row.key)
+                : dimension.value === 'credentials' ? resolveCredentialBrand(row.source_type)
+                : resolveSourceBrand(row.source_type);
               const Icon = row.other ? IconMoreHorizontal : dimension.icon;
               return (
                 <tr
@@ -325,7 +325,7 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
                   <td>
                     <button type="button" className={styles.name} aria-pressed={!off} aria-disabled={locked} title={row.label}>
                       <i className={styles.dot} />
-                      {brand ? <ProviderBrandIcon providerType={brand} size={22} />
+                      {brand ? <ProviderBrandIcon brand={brand} size={22} />
                         : <span className={styles.avatar}><Icon size={14} /></span>}
                       <span className={styles.label}>{row.label}</span>
                     </button>

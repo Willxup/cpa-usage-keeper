@@ -16,7 +16,7 @@ describe('CredentialProviderFilterBar', () => {
     const html = renderToStaticMarkup(
       <CredentialProviderFilterBar scope="ai-provider" typeCounts={[{ type: 'gemini-cli', count: 2 }, { type: 'gemini-interactions', count: 3 }]} value="all" onChange={() => undefined} />,
     )
-    expect(html).toContain('usage_stats.credentials_filter_gemini')
+    expect(html).toContain('>Gemini<')
     expect(html).toContain('data-provider-brand-icon="gemini"')
     expect(html).toContain('>5</span>')
   })
@@ -25,7 +25,7 @@ describe('CredentialProviderFilterBar', () => {
     const html = renderToStaticMarkup(
       <CredentialProviderFilterBar scope="ai-provider" typeCounts={[{ type: 'xai', count: 2 }]} value="all" onChange={() => undefined} />,
     )
-    expect(html).toContain('usage_stats.credentials_filter_xai')
+    expect(html).toContain('>xAI<')
     expect(html).toContain('data-provider-brand-icon="xai"')
     expect(html).toContain('>2</span>')
   })
@@ -34,7 +34,7 @@ describe('CredentialProviderFilterBar', () => {
     const html = renderToStaticMarkup(
       <CredentialProviderFilterBar scope="credentials" typeCounts={[{ type: 'xai', count: 1 }]} value="all" onChange={() => undefined} />,
     )
-    expect(html).toContain('usage_stats.credentials_filter_xai')
+    expect(html).toContain('>xAI<')
     expect(html).toContain('data-provider-brand-icon="xai"')
   })
 
@@ -46,9 +46,9 @@ describe('CredentialProviderFilterBar', () => {
       <CredentialProviderFilterBar scope="ai-provider" typeCounts={[{ type: 'meta', count: 3 }]} value="all" onChange={() => undefined} />,
     )
 
-    expect(credentialsHtml).toContain('usage_stats.credentials_filter_devin')
+    expect(credentialsHtml).toContain('>Devin<')
     expect(credentialsHtml).toContain('data-provider-brand-icon="devin"')
-    expect(providersHtml).toContain('usage_stats.credentials_filter_meta')
+    expect(providersHtml).toContain('>Meta<')
     expect(providersHtml).toContain('data-provider-brand-icon="meta"')
   })
 
@@ -57,11 +57,11 @@ describe('CredentialProviderFilterBar', () => {
     const credentialsHtml = renderToStaticMarkup(<CredentialProviderFilterBar scope="credentials" {...props} />)
     const providersHtml = renderToStaticMarkup(<CredentialProviderFilterBar scope="ai-provider" {...props} />)
 
-    expect(credentialsHtml).toContain('usage_stats.credentials_filter_muse')
+    expect(credentialsHtml).toContain('>Muse<')
     expect(credentialsHtml).toContain('data-provider-brand-icon="muse"')
     expect(credentialsHtml).toContain(renderToStaticMarkup(<img src={museIcon} alt="" />).match(/src="[^"]+"/)![0])
     expect(credentialsHtml).not.toContain('data-provider-brand-icon="meta"')
-    expect(providersHtml).toContain('usage_stats.credentials_filter_meta')
+    expect(providersHtml).toContain('>Meta<')
     expect(providersHtml).toContain('data-provider-brand-icon="meta"')
     expect(providersHtml).toContain(renderToStaticMarkup(<img src={metaIcon} alt="" />).match(/src="[^"]+"/)![0])
     expect(providersHtml).not.toContain('data-provider-brand-icon="muse"')
@@ -82,13 +82,13 @@ describe('CredentialProviderFilterBar', () => {
       />,
     )
 
-    expect(html).toContain('usage_stats.credentials_filter_kimi')
-    expect(html).toContain('usage_stats.credentials_filter_vertex')
-    expect(html).toContain('usage_stats.credentials_filter_gemini')
+    expect(html).toContain('>Kimi<')
+    expect(html).toContain('>Vertex AI<')
+    expect(html).toContain('>Gemini<')
     expect(html).toContain('data-provider-brand-icon="kimi"')
     expect(html).toContain('data-provider-brand-icon="vertex"')
     expect(html).toContain('data-provider-brand-icon="gemini"')
-    expect(html).not.toContain('usage_stats.credentials_filter_iflow')
+    expect(html).not.toContain('iflow')
   })
 
   it('hides the whole filter bar when no credentials are loaded', () => {

@@ -237,7 +237,11 @@ describe('SubscriptionQuotaValueCard', () => {
     // 第 1 列账号名干净展示图标与账号名
     const agHeaderCell = agRow.querySelector('th')!
     expect(agHeaderCell.textContent).toBe('ag-ultra-main')
-    expect(agHeaderCell.querySelector('[data-provider-brand-icon="antigravity"]')).not.toBeNull()
+    // 账号图标与其他列表一样是 24px 圆形头像，直接放在单元格里，不再套方框。
+    const agIcon = agHeaderCell.querySelector<HTMLElement>('[data-provider-brand-icon="antigravity"]')!
+    expect(agIcon.getAttribute('data-provider-brand-icon-tone')).toBe('avatar')
+    expect(agIcon.style.width).toBe('24px')
+    expect(agIcon.parentElement?.querySelector(':scope > span:last-child')?.textContent).toBe('ag-ultra-main')
 
     // 第 2 列流光套餐徽章在上、$199.99/mo 月费在下
     const agPlanCell = agCells[1]
