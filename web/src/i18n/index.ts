@@ -1,10 +1,11 @@
 import i18n from 'i18next';
 import { rankingEn, rankingZh, rankingTw } from './ranking';
 import { initReactI18next } from 'react-i18next';
+import ru from './ru.json';
 
 const LANGUAGE_STORAGE_KEY = 'cpa-usage-keeper-language';
 const DEFAULT_LANGUAGE = 'en';
-export const SUPPORTED_LANGUAGES = ['en', 'zh', 'zh-TW'] as const;
+export const SUPPORTED_LANGUAGES = ['en', 'zh', 'zh-TW', 'ru'] as const;
 
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
@@ -19,6 +20,7 @@ const getInitialLanguage = (): SupportedLanguage => {
 };
 
 const resources = {
+  ru: { translation: ru },
   en: {
     translation: {
       ranking: rankingEn,
