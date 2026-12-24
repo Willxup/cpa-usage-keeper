@@ -72,8 +72,8 @@ describe('model provider prefix priority', () => {
 
   it('recognizes prefixes without owner metadata and preserves the full request ID', () => {
     const id = 'xxx/gpt-6-astra'
-    expect(normalizeCatalog([{ id }, { id }, { id: '' }]).map((model) => ({ id: model.id, ...classify(model.id, model.owned_by) }))).toEqual([
-      { id, key: 'provider:openai', label: 'OpenAI' },
+    expect(normalizeCatalog([{ id }, { id }, { id: '' }]).map((model) => [model.id, model.provider.key, model.provider.brand?.id])).toEqual([
+      [id, 'provider:openai', 'openai'],
     ])
   })
 
