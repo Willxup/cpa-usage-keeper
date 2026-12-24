@@ -929,7 +929,7 @@
     "credentials_detail_client_context": "Контекст клиента",
     "credentials_detail_request_tier": "Уровень обслуживания запроса",
     "credentials_detail_effective_tier": "Эффективный уровень обслуживания",
-    "credentials_detail_response_tier": "Уровень службы реагирования",
+    "credentials_detail_response_tier": "Уровень обслуживания в ответе",
     "credentials_detail_executor": "Исполнитель",
     "credentials_detail_expand_request": "Развернуть детали запроса",
     "credentials_detail_collapse_request": "Свернуть детали запроса",
