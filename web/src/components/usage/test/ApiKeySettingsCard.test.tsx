@@ -35,7 +35,7 @@ describe('ApiKeySettingsCard', () => {
     expect(html).toContain('aria-label="Show API key"');
     expect(countOccurrences(html, 'aria-label="Copy"')).toBe(2);
     expect(html).not.toContain('title="sk-*********123456"');
-    expect(html).not.toContain('<input');
+    expect(html).toContain('type="search"');
     expect(html).not.toContain('9007199254740993');
     expect(html).not.toContain('Local ID');
   });
@@ -52,8 +52,8 @@ describe('ApiKeySettingsCard', () => {
     expect(html).not.toContain('plugin:external-plugin');
     expect(html).not.toContain('aria-label="Copy"');
     expect(html).not.toContain('aria-label="Show API key"');
-    expect(html).not.toContain('Last synced');
-    expect(html).not.toContain('<input');
+    expect(html).not.toContain('<time');
+    expect(html).not.toContain('type="text"');
   });
 
   it('copies the raw key value', async () => {

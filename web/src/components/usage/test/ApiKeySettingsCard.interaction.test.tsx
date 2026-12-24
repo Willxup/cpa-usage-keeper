@@ -12,7 +12,9 @@ const translations: Record<string, string> = {
   'common.save': 'Save',
   'common.cancel': 'Cancel',
   'common.close': 'Close',
-  'usage_stats.credentials_edit_title': 'Edit credential',
+  'usage_stats.credentials_alias_save': 'Save alias',
+  'usage_stats.credentials_alias_cancel': 'Cancel alias edit',
+  'usage_stats.credentials_alias_saving': 'Saving alias',
   'usage_stats.api_key_settings_edit_alias': 'Edit alias',
   'usage_stats.api_key_settings_plugin_identity': 'Third-party Identity #{{id}}',
   'usage_stats.api_key_settings_plugin': 'Third-party',
@@ -223,9 +225,9 @@ describe('ApiKeySettingsCard interactions', () => {
     })
   }
   const openPluginEditor = async () => {
-    const opener = button('Edit credential')
+    const opener = button('Edit alias')
     await act(async () => { opener.focus(); opener.click() })
-    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!
+    const input = container.querySelector<HTMLInputElement>('li input[aria-label="Alias"]')!
     return { opener, input }
   }
 
@@ -234,11 +236,14 @@ describe('ApiKeySettingsCard interactions', () => {
     await renderCard(vi.fn(), [longApiKey], save)
 
     await expectNoTextTooltip(textElement(longAlias))
-    const editButton = button('Edit credential')
-    expect(editButton.title).toBe('Edit credential')
+    const editButton = button('Edit alias')
+    expect(editButton.title).toBe('Edit alias')
     await click(editButton)
-    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    const input = container.querySelector<HTMLInputElement>('li input[aria-label="Alias"]')!
     expect(input.value).toBe(longAlias)
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, longAlias.length])
+    expect(button('Save alias').disabled).toBe(true)
     await changeAlias(input, 'Renamed key')
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     expect(save).toHaveBeenCalledExactlyOnceWith(longApiKey.id, 'Renamed key')
@@ -285,8 +290,8 @@ describe('ApiKeySettingsCard interactions', () => {
     expect(container.textContent).toContain(apiKey.displayKey)
     expect(container.innerHTML).not.toContain(apiKey.apiKey)
     expect(container.querySelector('button[aria-label="Show API key"], button[aria-label="Hide API key"], button[aria-label="Copy"]')).toBeNull()
-    await click(button('Edit credential'))
-    expect(document.querySelector('[role="dialog"] input')).toHaveProperty('value', apiKey.keyAlias)
+    await click(button('Edit alias'))
+    expect(container.querySelector('li input')).toHaveProperty('value', apiKey.keyAlias)
   })
 
   it('does not show a tooltip when the masked key is also used as the native name', async () => {
@@ -310,8 +315,8 @@ describe('ApiKeySettingsCard interactions', () => {
 
   it('keeps third-party cards limited to alias editing and shows the complete safe source in a portal tooltip', async () => {
     await renderCard(vi.fn(), [pluginKey])
-    expect(container.querySelectorAll('button')).toHaveLength(1)
-    expect(container.querySelector('input')).toBeNull()
+    expect(container.querySelectorAll('li button')).toHaveLength(1)
+    expect(container.querySelector('li input')).toBeNull()
     expect(container.textContent).toContain('Third-party Identity #7')
     expect(container.textContent).not.toContain(pluginKey.apiKey)
     const source = Array.from(container.querySelectorAll<HTMLSpanElement>('span[tabindex="0"]')).find((el) => el.textContent === 'external-plugin:auth-provider')!
@@ -319,6 +324,19 @@ describe('ApiKeySettingsCard interactions', () => {
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('external-plugin:auth-provider')
     expect(document.querySelector('[role="tooltip"]')?.textContent).not.toContain(pluginKey.apiKey)
     expect(container.querySelector('[title="external-plugin:auth-provider"]')).toBeNull()
+  })
+
+  it('combines source and alias search without matching raw secrets', async () => {
+    await renderCard(vi.fn(), [apiKey, pluginKey])
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await changeAlias(input, apiKey.apiKey!)
+    expect(container.querySelectorAll('li')).toHaveLength(0)
+    await changeAlias(input, apiKey.displayKey)
+    expect(container.querySelectorAll('li')).toHaveLength(1)
+    await click(Array.from(container.querySelectorAll('button')).find(el => el.textContent === 'Third-party')!)
+    expect(container.querySelectorAll('li')).toHaveLength(0)
+    await changeAlias(input, 'external-plugin')
+    expect(container.querySelector('li')?.textContent).toContain('Third-party Identity #7')
   })
 
   it('reveals native keys independently and never places a revealed raw key in a tooltip', async () => {
@@ -342,7 +360,7 @@ describe('ApiKeySettingsCard interactions', () => {
     await renderCard(vi.fn(), [pluginKey], save)
     const { opener, input } = await openPluginEditor()
     expect(input.maxLength).toBe(128)
-    expect(document.querySelectorAll('[role="dialog"] input')).toHaveLength(1)
+    expect(container.querySelectorAll('li input')).toHaveLength(1)
     expect(save).not.toHaveBeenCalled()
     await changeAlias(input, '  External team  ')
     await act(async () => {
@@ -352,13 +370,13 @@ describe('ApiKeySettingsCard interactions', () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))
     })
     expect(save).not.toHaveBeenCalled()
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(input.isConnected).toBe(true)
     await act(async () => {
       input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     expect(save).toHaveBeenCalledExactlyOnceWith('7', 'External team')
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(input.isConnected).toBe(false)
     expect(document.activeElement).toBe(opener)
   })
 
@@ -366,37 +384,34 @@ describe('ApiKeySettingsCard interactions', () => {
     const pending = deferred<CpaApiKeySettingsItem>()
     const save = vi.fn(() => pending.promise)
     await renderSavingHarness([pluginKey, apiKey], save)
-    const opener = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit credential"]')[1]
+    const opener = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit alias"]')[1]
     await act(async () => { opener.focus(); opener.click() })
-    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!
+    const input = container.querySelector<HTMLInputElement>('li input[aria-label="Alias"]')!
     await changeAlias(input, 'Renamed native key')
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
 
     expect(save).toHaveBeenCalledExactlyOnceWith(apiKey.id, 'Renamed native key')
     expect(input.disabled).toBe(true)
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
-    const saveButton = Array.from(dialog.querySelectorAll('button')).find((element) => element.textContent === 'Save')!
-    const cancelButton = Array.from(dialog.querySelectorAll('button')).find((element) => element.textContent === 'Cancel')!
-    const closeButton = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+    const saveButton = button('Saving alias')
+    const cancelButton = button('Cancel alias edit')
     expect(saveButton.disabled).toBe(true)
     expect(cancelButton.disabled).toBe(true)
-    expect(closeButton.disabled).toBe(true)
+    expect(button('Edit alias').disabled).toBe(true)
     await act(async () => {
       saveButton.click()
       cancelButton.click()
-      closeButton.click()
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
-    expect(document.querySelector('[role="dialog"]')).toBe(dialog)
+    expect(input.isConnected).toBe(true)
     expect(save).toHaveBeenCalledTimes(1)
     const openerStayedConnected = opener.isConnected
 
     await act(async () => pending.resolve({ ...apiKey, keyAlias: 'Renamed native key', label: 'Renamed native key' }))
 
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(input.isConnected).toBe(false)
     expect(container.textContent).toContain('Renamed native key')
     expect(container.textContent).toContain('Third-party Identity #7')
-    const editedCardButton = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit credential"]')[1]
+    const editedCardButton = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit alias"]')[1]
     expect(document.activeElement).toBe(editedCardButton)
     expect(editedCardButton).toBe(opener)
     expect(openerStayedConnected).toBe(true)
@@ -422,11 +437,11 @@ describe('ApiKeySettingsCard interactions', () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toBe('Unable to save alias.')
     expect(input.disabled).toBe(false)
     expect(input.value).toBe('Draft alias')
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(input.isConnected).toBe(true)
     await act(async () => { input.focus(); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(input.isConnected).toBe(false)
     expect(container.textContent).not.toContain('Draft alias')
-    const currentButton = button('Edit credential')
+    const currentButton = button('Edit alias')
     expect(document.activeElement).toBe(currentButton)
     expect(currentButton).toBe(opener)
     expect(openerStayedConnected).toBe(true)
@@ -438,14 +453,14 @@ describe('ApiKeySettingsCard interactions', () => {
       await act(async () => root.render(<ApiKeySettingsCard apiKeys={[apiKey]} savingId={savingId} onSaveAlias={save} />))
     }
     await renderWithSavingId(apiKey.id)
-    const opener = button('Edit credential')
+    const opener = button('Edit alias')
     await click(opener)
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(container.querySelector('li input')).toBeNull()
     expect(save).not.toHaveBeenCalled()
 
     await renderWithSavingId(null)
-    expect(button('Edit credential')).toBe(opener)
+    expect(button('Edit alias')).toBe(opener)
     await click(opener)
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(container.querySelector('li input')).not.toBeNull()
   })
 })
