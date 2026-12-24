@@ -48,9 +48,6 @@ export interface CredentialRow {
   identity: UsageIdentity
   displayName: string
   maskedIdentity: string
-  providerLabel: string
-  typeLabel: string
-  authTypeLabel: string
   priorityLabel?: string
   subscriptionBadge?: SubscriptionBadgeModel
   remainingDaysLabel?: string
@@ -197,9 +194,6 @@ export function buildCredentialRows(
       identity,
       displayName: credentialDisplayName(identity),
       maskedIdentity: identity.identity,
-      providerLabel: credentialProviderLabel(identity),
-      typeLabel: credentialTypeLabel(identity),
-      authTypeLabel: credentialAuthTypeLabel(identity),
       priorityLabel: credentialPriorityLabel(identity.priority),
       subscriptionBadge,
       remainingDaysLabel: remainingDaysLabel(identity.active_until),

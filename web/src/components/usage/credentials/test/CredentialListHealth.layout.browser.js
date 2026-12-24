@@ -16,7 +16,7 @@ const health = {
 }
 const row = {
   identity: { id: 'credential-1', identity: 'auth-1', type: 'codex', provider: 'codex', is_deleted: false, disabled: false, last_used_at: '2026-07-16T14:58:00+08:00', stats_updated_at: '2026-07-16T15:00:00+08:00' },
-  displayName: 'Test credential', typeLabel: 'Codex', totalRequests: 10, successCount: 9, failureCount: 1,
+  displayName: 'Test credential', totalRequests: 10, successCount: 9, failureCount: 1,
   successRate: 90, totalTokens: 100, cacheReadRate: 40, windowCacheReadRate: 40, credentialHealth: health,
   lastUsedText: '2026-07-16T14:58:00+08:00', statsUpdatedText: '2026-07-16T15:00:00+08:00',
   quota: [],
@@ -30,7 +30,7 @@ const row = {
 const antigravityRow = {
   ...row,
   identity: { ...row.identity, id: 'credential-2', identity: 'auth-2', type: 'antigravity', provider: 'antigravity' },
-  displayName: 'Antigravity credential', typeLabel: 'Antigravity',
+  displayName: 'Antigravity credential',
   displayQuotas: [
     { key: 'ag_pro', label: 'Gemini Pro', scope: 'quota_group', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', percent: 25, barPercent: 75, percentKind: 'remaining', resetText: '2099-07-16T18:00:00+08:00', status: 'ok' },
     { key: 'ag_flash', label: 'Gemini Flash', scope: 'quota_group', groupKey: 'antigravity-gemini-models', groupLabel: 'Gemini Models', percent: 40, barPercent: 60, percentKind: 'remaining', resetText: '2099-07-16T18:00:00+08:00', status: 'ok' },

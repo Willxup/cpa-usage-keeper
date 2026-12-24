@@ -468,7 +468,7 @@ export function CredentialDetailDrawer({
   const accountName = resolveCredentialDetailAccountName(selection)
   const subtitleText = selection.kind === 'credential'
     ? identity.file_name?.trim() || '-'
-    : `${row.providerLabel} · ${row.typeLabel} · ${row.authTypeLabel}`
+    : `${selection.row.providerLabel} · ${selection.row.typeLabel} · ${selection.row.authTypeLabel}`
 
   // 认证文件按凭证语境识别（meta 是 Muse），AI 供应商按原始来源类型识别；图标的无障碍名称用品牌名。
   const brand = selection.kind === 'credential' ? resolveCredentialBrand(identity.type) : resolveSourceBrand(identity.type)
