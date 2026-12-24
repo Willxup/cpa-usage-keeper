@@ -664,7 +664,11 @@ describe('brand mapping baseline', () => {
     const resolved = inputs.map((input): [string, string] => [input, resolveRankingClients([input]).map((client) => `${client.id} ${client.name}`).join(', ') || '-'])
     await i18n.changeLanguage('en')
     const container = await renderInto(<RankingClientBadges clients={['keeper', 'ecpa', 'oh-my-cpa', 'keeper']} />)
-    const marks = [...container.querySelectorAll('[data-ranking-client]')].map((mark): [string, string] => [mark.getAttribute('data-ranking-client') ?? '', mark.getAttribute('aria-label') ?? ''])
+    const marks = [...container.querySelectorAll('[data-ranking-client]')].map((mark): [string, string, string] => [
+      mark.getAttribute('data-ranking-client') ?? '',
+      mark.getAttribute('aria-label') ?? '',
+      [...mark.querySelectorAll('img')].map((img) => assetName(img.getAttribute('src'))).join(' + ') || '-',
+    ])
     expect(table([...resolved, ...marks])).toMatchInlineSnapshot(`
       "
       " Keeper " → keeper Keeper
@@ -675,9 +679,9 @@ describe('brand mapping baseline', () => {
       "omc" → -
       "cpamc" → -
       "constructor" → -
-      "keeper" → Keeper
-      "easy-cliproxyapi" → EasyCLIProxyAPI
-      "oh-my-cpa" → Oh-My-CPA
+      "keeper" → Keeper | keeper.svg
+      "easy-cliproxyapi" → EasyCLIProxyAPI | easy-cliproxyapi.webp
+      "oh-my-cpa" → Oh-My-CPA | oh-my-cpa.svg + oh-my-cpa-dark.svg
       "
     `)
   })
