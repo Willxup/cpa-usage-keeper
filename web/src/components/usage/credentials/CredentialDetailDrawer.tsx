@@ -10,6 +10,7 @@ import { IconRefreshCw } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { brandLabel, resolveCredentialBrand, resolveSourceBrand } from '@/lib/brands'
 import { RequestEventLogModal } from '@/components/usage/RequestEventLogModal'
+import { ViewerDetailReads } from './credentialDetailReads'
 import { ApiError, fetchErrorEvents, fetchUsageEvents, isCostsBusy } from '@/lib/api'
 import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse, UsageIdentity } from '@/lib/types'
 import { CredentialQuotaPanel } from './quota/CredentialQuotaPanel'
@@ -175,6 +176,7 @@ export function CredentialDetailDrawer({
   const row = selection?.row ?? null
   const identity = row?.identity ?? null
   const selectionKey = selection ? `${selection.kind}:${identity?.id || identity?.identity || ''}` : ''
+  const viewer = useContext(ViewerDetailReads)
   const sourceFilter = identity?.identity?.trim() ?? ''
   const authTypeFilter = identity?.auth_type
   const identityId = String(identity?.id ?? '').trim()
@@ -258,7 +260,7 @@ export function CredentialDetailDrawer({
     setEventsError('')
     try {
       // 详情列表固定从当前凭证最近的原始事件开始，不继承外层页面的查询条件。
-      const response = await fetchUsageEvents(undefined, controller.signal, {
+      const response = await (viewer?.requests ?? fetchUsageEvents)(undefined, controller.signal, {
         authType: authTypeFilter,
         pageSize: REQUEST_EVENTS_PAGE_SIZE,
         cursorMode: true,
@@ -286,7 +288,7 @@ export function CredentialDetailDrawer({
         setEventsLoading(false)
       }
     }
-  }, [activeTab, authTypeFilter, onAuthRequired, open, sourceFilter, t])
+  }, [activeTab, authTypeFilter, onAuthRequired, open, sourceFilter, t, viewer])
 
   useEffect(() => {
     if (!open || activeTab !== 'requests') return
@@ -312,7 +314,7 @@ export function CredentialDetailDrawer({
     setErrorEventsError('')
     try {
       // Errors API 使用 Keeper Identity ID 定位凭证，前端不接触 CPA auth_index 等敏感关联字段。
-      const response = await fetchErrorEvents(identityId, controller.signal, undefined, ERROR_EVENTS_PAGE_SIZE)
+      const response = await (viewer?.errors ?? fetchErrorEvents)(identityId, controller.signal, undefined, ERROR_EVENTS_PAGE_SIZE)
       if (errorFirstPageControllerRef.current !== controller) return
       setErrorEvents(response.events)
       setErrorEventsNextCursor(response.has_more === true ? response.next_cursor?.trim() || null : null)
@@ -331,7 +333,7 @@ export function CredentialDetailDrawer({
         setErrorEventsLoading(false)
       }
     }
-  }, [activeTab, identityId, onAuthRequired, open, t])
+  }, [activeTab, identityId, onAuthRequired, open, t, viewer])
 
   useEffect(() => {
     if (!open || activeTab !== 'errors') return
@@ -403,7 +405,7 @@ export function CredentialDetailDrawer({
     setEventsLoadingMore(true)
     setEventsError('')
     try {
-      const response = await fetchUsageEvents(undefined, controller.signal, {
+      const response = await (viewer?.requests ?? fetchUsageEvents)(undefined, controller.signal, {
         authType: authTypeFilter,
         pageSize: REQUEST_EVENTS_PAGE_SIZE,
         cursorMode: true,
@@ -429,7 +431,7 @@ export function CredentialDetailDrawer({
         setEventsLoadingMore(false)
       }
     }
-  }, [authTypeFilter, eventsLoading, eventsLoadingMore, eventsNextCursor, onAuthRequired, sourceFilter, t])
+  }, [authTypeFilter, eventsLoading, eventsLoadingMore, eventsNextCursor, onAuthRequired, sourceFilter, t, viewer])
 
   const loadMoreErrorEvents = useCallback(async () => {
     const cursor = errorEventsNextCursor?.trim()
@@ -439,7 +441,7 @@ export function CredentialDetailDrawer({
     setErrorEventsLoadingMore(true)
     setErrorEventsError('')
     try {
-      const response = await fetchErrorEvents(identityId, controller.signal, cursor, ERROR_EVENTS_PAGE_SIZE)
+      const response = await (viewer?.errors ?? fetchErrorEvents)(identityId, controller.signal, cursor, ERROR_EVENTS_PAGE_SIZE)
       if (errorLoadMoreControllerRef.current !== controller) return
       setErrorEvents((current) => appendCredentialErrorEvents(current, response.events))
       setErrorEventsAutoLoadMore(true)
@@ -459,7 +461,7 @@ export function CredentialDetailDrawer({
         setErrorEventsLoadingMore(false)
       }
     }
-  }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, onAuthRequired, t])
+  }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, onAuthRequired, t, viewer])
 
   if (!selection || !row || !identity) return null
   // 订阅信息只属于认证文件；AI Provider 即使响应里有该字段也不展示。
@@ -663,7 +665,7 @@ export function CredentialDetailDrawer({
               <CredentialSubscriptionSection
                 billing={subscriptionBilling}
                 displayName={row.displayName}
-                readOnly={Boolean(identity.is_deleted)}
+                readOnly={!!viewer || Boolean(identity.is_deleted)}
                 renewal={subscriptionRenewals?.[identity.id] ?? null}
                 onEdit={onEditSubscription}
                 onRenew={onRenewSubscription ? () => onRenewSubscription(identity) : undefined}

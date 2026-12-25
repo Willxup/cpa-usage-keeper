@@ -57,6 +57,24 @@ func HasGrantedCredentials(db *gorm.DB, keyID int64) (bool, error) {
 	return count > 0, err
 }
 
+// 日聚合与错误事件只存 auth_index；已删除的另一种身份也可能留下历史。
+func GrantedCredential(db *gorm.DB, keyID, id int64, requireUniqueIndex bool) (entities.UsageIdentity, error) {
+	var file entities.UsageIdentity
+	if err := grantedCredentials(db, keyID).Where("id = ?", id).First(&file).Error; err != nil {
+		return file, err
+	}
+	if requireUniqueIndex {
+		var count int64
+		if err := db.Model(&entities.UsageIdentity{}).Where("identity = ? AND auth_type <> ?", file.Identity, file.AuthType).Count(&count).Error; err != nil {
+			return file, err
+		}
+		if count > 0 {
+			return file, ErrCredentialAccessConflict
+		}
+	}
+	return file, nil
+}
+
 func GrantedQuotaTargets(db *gorm.DB, keyID int64, indexes []string) ([]entities.UsageIdentity, error) {
 	var files []entities.UsageIdentity
 	err := grantedCredentials(db, keyID).Where("identity IN ?", indexes).Find(&files).Error

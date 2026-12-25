@@ -578,7 +578,20 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           id, identity, type, provider, auth_type, auth_type_name, name: alias || `***${id.slice(-4)}`, displayName: alias || `***${id.slice(-4)}`, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at,
         })) })
       }
-      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset|subscription-billing(?:\/(?:renew|undo))?))?$/.exec(path)
+      const detail = method === 'GET' && keyOnly ? /^\/key-credentials\/([^/]+)(?:\/(errors|models|quota-history|requests))?$/.exec(path) : null
+      if (detail) {
+        if (!canViewDetail) return error('Forbidden', 403)
+        const id = decodeURIComponent(detail[1])
+        if (!shared.includes(id) || !activeIdentity(id)) return error('Not found', 404)
+        if (!detail[2]) return json({ ...identity(id), file_path: undefined, note: undefined, last_aggregated_usage_event_id: undefined })
+        if (detail[2] === 'quota-history') return json(history(id, p.get('window_role')))
+        if (detail[2] === 'requests') {
+          const params = new URLSearchParams({ source: id, auth_type: 'oauth', cursor_mode: 'true', page_size: p.get('page_size') || '50' })
+          if (p.get('cursor')) params.set('cursor', p.get('cursor')!)
+          return json(data.page(params))
+        }
+      }
+      const identityMatch = detail ?? /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset|subscription-billing(?:\/(?:renew|undo))?))?$/.exec(path)
       if (identityMatch) {
         const id = decodeURIComponent(identityMatch[1]), found = activeIdentity(id)
         if (!found) return error('Identity not found', 404)

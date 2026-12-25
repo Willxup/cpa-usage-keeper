@@ -616,7 +616,7 @@ export interface UsageIdentity {
 	reasoning_tokens: number
 	cache_read_tokens: number
 	total_tokens: number
-  last_aggregated_usage_event_id: string
+  last_aggregated_usage_event_id?: string
   first_used_at?: string
   last_used_at?: string
   stats_updated_at?: string

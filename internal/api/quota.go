@@ -99,24 +99,7 @@ func registerQuotaRoutes(router gin.IRoutes, provider QuotaProvider) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "auth_index is required"})
 			return
 		}
-		request := quota.CodexQuotaHistoryRequest{AuthIndex: authIndex}
-		if rawRole, ok := c.GetQuery("window_role"); ok {
-			role := strings.TrimSpace(rawRole)
-			request.WindowRole = &role
-		}
-		response, err := provider.GetCodexQuotaHistory(c.Request.Context(), request)
-		if err != nil {
-			switch {
-			case errors.Is(err, quota.ErrValidation), errors.Is(err, quota.ErrUnsupportedType):
-				c.JSON(http.StatusBadRequest, gin.H{"error": "quota history request is invalid"})
-			case errors.Is(err, quota.ErrNotFound):
-				c.JSON(http.StatusNotFound, gin.H{"error": "quota auth identity not found"})
-			default:
-				writeInternalError(c, "quota history lookup failed", err)
-			}
-			return
-		}
-		c.JSON(http.StatusOK, response)
+		writeQuotaHistory(c, provider, authIndex)
 	})
 
 	router.GET("/quota/auto-refresh/settings", func(c *gin.Context) {
@@ -382,6 +365,27 @@ func quotaProviderErrorStatus(err error) int {
 		return httpErr.StatusCode
 	}
 	return http.StatusInternalServerError
+}
+
+func writeQuotaHistory(c *gin.Context, provider QuotaProvider, authIndex string) {
+	request := quota.CodexQuotaHistoryRequest{AuthIndex: authIndex}
+	if rawRole, ok := c.GetQuery("window_role"); ok {
+		role := strings.TrimSpace(rawRole)
+		request.WindowRole = &role
+	}
+	response, err := provider.GetCodexQuotaHistory(c.Request.Context(), request)
+	if err != nil {
+		switch {
+		case errors.Is(err, quota.ErrValidation), errors.Is(err, quota.ErrUnsupportedType):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "quota history request is invalid"})
+		case errors.Is(err, quota.ErrNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "quota auth identity not found"})
+		default:
+			writeInternalError(c, "quota history lookup failed", err)
+		}
+		return
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func writeQuotaResetCreditsError(c *gin.Context, statusCode int, err error) {

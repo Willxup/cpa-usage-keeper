@@ -10,6 +10,7 @@ import (
 	"cpa-usage-keeper/internal/api"
 	"cpa-usage-keeper/internal/auth"
 	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/pricing"
 	"cpa-usage-keeper/internal/quota"
 	"cpa-usage-keeper/internal/repository"
 	"cpa-usage-keeper/internal/service"
@@ -28,7 +29,11 @@ func credentialViewerFixture(t *testing.T) credentialViewer {
 	db := openAPITestDatabase(t)
 	keys := []entities.CPAAPIKey{{ID: 1, APIKey: "local"}, {ID: 2, APIKey: "other"}}
 	secret := "sensitive.json"
-	files := []entities.UsageIdentity{{ID: 1, AuthType: 1, Name: secret, Identity: "first", FileName: &secret, Type: "codex"}, {ID: 2, AuthType: 1, Name: "Hidden", Identity: "second", Type: "claude"}}
+	note := "private admin note"
+	files := []entities.UsageIdentity{
+		{ID: 1, AuthType: 1, Name: secret, Identity: "first", FileName: &secret, Type: "codex", Note: &note, LastAggregatedUsageEventID: 42},
+		{ID: 2, AuthType: 1, Name: "Hidden", Identity: "second", Type: "claude"},
+	}
 	if err := db.Create(&keys).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +55,7 @@ func credentialViewerFixture(t *testing.T) credentialViewer {
 	quotaService := quota.NewService(db, nil)
 	t.Cleanup(quotaService.StopRefreshTasks)
 	q := &quotaProviderStub{QuotaProvider: quotaService, cacheResponse: quota.CacheResponse{Items: []quota.CachedQuotaItem{{AuthIndex: "first", FileName: &secret, Error: secret, Quota: &quota.CheckResponse{ID: secret}}, {AuthIndex: "second"}}}}
-	router := api.NewRouter(nil, nil, nil, nil, config, api.NewAuthHandler(config, sessions), "", api.OptionalProviders{CPAAPIKeys: service.NewCPAAPIKeyService(db), UsageIdentity: service.NewUsageIdentityService(db), Quota: q})
+	router := api.NewRouter(nil, nil, service.NewUsageService(db, pricing.NewCatalog(nil)), nil, config, api.NewAuthHandler(config, sessions), "", api.OptionalProviders{CPAAPIKeys: service.NewCPAAPIKeyService(db), UsageIdentity: service.NewUsageIdentityService(db), Quota: q, ErrorEvents: service.NewErrorEventService(db)})
 	return credentialViewer{db, q, router, &http.Cookie{Name: standardSessionCookieName, Value: token}}
 }
 
@@ -121,6 +126,71 @@ func TestKeyCredentialForcedPriority(t *testing.T) {
 	if unshared.SubscriptionBillingPeriodEnd == nil || !unshared.SubscriptionBillingPeriodEnd.Equal(end) || unshared.SubscriptionBillingLastRenewedAt != nil {
 		t.Fatal("viewer caused a subscription write on an unshared credential")
 	}
+}
+
+func (v credentialViewer) permissions(t *testing.T, details, refresh bool) {
+	t.Helper()
+	access, err := repository.GetCredentialAccess(v.db, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := access
+	next.CanViewDetail = details
+	next.CanRefreshQuota = refresh
+	if err := repository.ReplaceCredentialAccess(v.db, 1, access, next, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeyCredentialDetails(t *testing.T) {
+	v := credentialViewerFixture(t)
+	const file = "key-credentials/1"
+	for _, suffix := range []string{"", "/models?range=7d", "/requests", "/errors", "/quota-history"} {
+		v.call(t, file+suffix, "", 403)
+	}
+	v.permissions(t, true, false)
+	for _, suffix := range []string{"", "/models?range=7d", "/requests", "/errors", "/quota-history"} {
+		v.call(t, "key-credentials/2"+suffix, "", 404)
+		v.call(t, file+suffix, "", 200)
+	}
+	if v.quota.historyRequest.AuthIndex != "first" {
+		t.Fatalf("history: %+v", v.quota.historyRequest)
+	}
+	if s := v.call(t, file, "", 200); !strings.Contains(s, "sensitive.json") || strings.Contains(s, `"note":`) || strings.Contains(s, `"last_aggregated_usage_event_id":`) {
+		t.Fatal(s)
+	}
+	data := []entities.UsageEvent{
+		{EventKey: "1", AuthIndex: "first", AuthType: "oauth", Timestamp: time.Now(), APIGroupKey: "other", Model: "shared-event"},
+		{EventKey: "2", AuthIndex: "second", AuthType: "oauth", Timestamp: time.Now(), APIGroupKey: "local", Model: "hidden-event"},
+		{EventKey: "3", AuthIndex: "first", AuthType: "apikey", Timestamp: time.Now(), APIGroupKey: "local", Model: "hidden-provider"},
+	}
+	for i := range data {
+		data[i].CostUSD = new(float64)
+		data[i].CostAvailable = new(bool)
+	}
+	if err := v.db.Create(&data).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := v.db.Callback().Query().After("gorm:query").Register("test:no_request_count", func(tx *gorm.DB) {
+		if tx.Statement.Table == "usage_events" && strings.Contains(strings.ToLower(tx.Statement.SQL.String()), "count(") {
+			t.Error("cursor-based requests should not count the full history")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := v.call(t, file+"/requests?source=second&api_key_id=1&auth_type=apikey", "", 200)
+	if strings.Contains(s, "hidden-") || !strings.Contains(s, "shared-event") {
+		t.Fatal(s)
+	}
+	v.call(t, file+"/requests?cursor=bad", "", 400)
+	if err := v.db.Create(&entities.UsageIdentity{Identity: "first", AuthType: 2, IsDeleted: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	v.call(t, file+"/models?range=7d", "", 409)
+	v.call(t, file+"/errors", "", 409)
+	v.call(t, file+"/requests", "", 200)
+	v.permissions(t, false, true)
+	v.call(t, file+"/requests", "", 403)
 }
 
 func TestKeyCredentialScope(t *testing.T) {

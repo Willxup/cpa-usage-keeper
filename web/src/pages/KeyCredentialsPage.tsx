@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { KeyCredentialDetail } from '@/features/key-viewer/KeyCredentialDetail'
 import { KeyViewerShell } from '@/features/key-viewer'
 import type { KeyViewerPageProps } from '@/features/key-viewer/KeyViewerShell'
 import { CredentialsSection } from '@/components/usage/credentials/CredentialsSection'
@@ -11,6 +12,12 @@ import { ApiError, fetchKeyCredentials, fetchKeyQuotaCache, isCostsBusy } from '
 import type { KeyCredentialsPageResponse } from '@/lib/types'
 import { cachedQuotaUpdates, type QuotaSnapshot } from '@/components/usage/credentials/useQuotaCache'
 import { buildCredentialQuotaStateMap } from '@/components/usage/credentials/useCredentialsTabData'
+
+const readFailure = {
+  page: 'usage_stats.key_credentials_failed',
+  cache: 'usage_stats.key_credentials_cache_failed',
+  detail: 'usage_stats.key_credentials_detail_failed',
+} as const
 
 interface Props extends KeyViewerPageProps {
   reloadSession: () => Promise<unknown>
@@ -29,29 +36,32 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
   const [version, setVersion] = useState(0)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState('')
-  const refresh = () => setVersion(value => value + 1)
+  const [selectedId, setSelectedId] = useState('')
+  const refresh = useCallback(() => setVersion(value => value + 1), [])
 
-  const handleFailure = useEffectEvent((error: unknown, pageLoaded: boolean) => {
+  const handleFailure = useCallback((error: unknown, source: keyof typeof readFailure = 'detail') => {
     if (error instanceof ApiError && error.status === 401) return shell.onAuthRequired?.()
-    setFailure(isCostsBusy(error) ? 'usage_stats.costs_busy' : pageLoaded ? 'usage_stats.key_credentials_cache_failed' : 'usage_stats.key_credentials_failed')
     const accessChanged = error instanceof ApiError && [403, 404].includes(error.status)
-    // 列表请求失败时清空旧筛选结果；仅缓存读取失败时保留新列表。
-    if (!pageLoaded || accessChanged) {
+    if (source !== 'cache' || accessChanged) setSelectedId('')
+    setFailure(isCostsBusy(error) ? 'usage_stats.costs_busy' : readFailure[source])
+    // 列表请求失败时清空旧筛选结果；缓存或详情读取失败时保留列表。
+    if (source === 'page' || accessChanged) {
       setData(undefined)
       setSnapshot({ quotas: {}, states: {} })
     }
     if (accessChanged) {
       void reloadSession().catch(() => setFailure('usage_stats.key_credentials_failed'))
-      if (pageLoaded) refresh()
+      if (source !== 'page') refresh()
     }
-  })
+  }, [refresh, reloadSession, shell.onAuthRequired])
+  const loadFailed = useEffectEvent(handleFailure)
 
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
     async function load() {
       setLoading(true)
-      let pageLoaded = false
+      let source: 'page' | 'cache' = 'page'
       try {
         const result = await fetchKeyCredentials(signal, { page, pageSize, activeOnly, types: credentialProviderFilterTypes('credentials', providerFilter) })
         if (signal.aborted) return
@@ -59,7 +69,8 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
           setFilters(current => ({ ...current, page: Math.max(1, result.total_pages) }))
           return
         }
-        pageLoaded = true
+        source = 'cache'
+        setSelectedId(id => result.canViewDetail && result.identities.some(item => item.id === id) ? id : '')
         setData(result)
         setSnapshot({ quotas: {}, states: {} })
         const indexes = selectQuotaEligibleAuthIndexes(result.identities)
@@ -69,7 +80,7 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
         setFailure('')
         setSnapshot(cachedQuotaUpdates(indexes, items))
       } catch (error) {
-        if (!signal.aborted) handleFailure(error, pageLoaded)
+        if (!signal.aborted) loadFailed(error, source)
       } finally {
         if (!signal.aborted) setLoading(false)
       }
@@ -90,9 +101,15 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
       totalPages={Math.max(1, data?.total_pages ?? 1)} pageSize={pageSize} activeOnly={activeOnly}
       loading={loading} viewMode={viewMode} quotaRefreshing={false}
       quotaRefreshError={failure ? t(failure) : ''}
+      onOpenDetails={data?.canViewDetail ? row => {
+        setFailure(current => current === readFailure.detail ? '' : current)
+        setSelectedId(row.identity.id)
+      } : undefined}
       onViewModeChange={value => setFilters({ ...filters, viewMode: value })}
       onPageChange={value => setFilters({ ...filters, page: value })}
       onPageSizeChange={value => setFilters({ ...filters, pageSize: value, page: 1 })}
       onActiveOnlyChange={value => setFilters({ ...filters, activeOnly: value, page: 1 })} />
+    {data?.canViewDetail && selectedId && <KeyCredentialDetail key={selectedId} id={selectedId} cache={cache} quotaStates={quotaStates}
+      timeZone={data.timezone} onAuthRequired={shell.onAuthRequired} onClose={() => setSelectedId('')} onError={handleFailure} />}
   </KeyViewerShell>
 }
