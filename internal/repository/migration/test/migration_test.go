@@ -111,6 +111,7 @@ func TestOrderedMigrationsPreservesExecutionOrder(t *testing.T) {
 		"20261214_quota_cycle_plan_override",
 		"20261214_quota_cycle_subscription_mixed",
 		"20261214_key_credential_grants",
+		"20261214_key_credential_permissions",
 	}
 	assertStringSlicesEqual(t, want, got)
 }

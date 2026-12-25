@@ -70,7 +70,8 @@ func registerKeyCredentials(router *gin.RouterGroup, access service.CredentialAc
 		for _, item := range result.TypeCounts {
 			counts = append(counts, usageIdentityTypeCount{Type: item.Type, Count: item.Count})
 		}
-		c.JSON(200, gin.H{"identities": items, "total_count": result.Total, "page": request.Page, "page_size": request.PageSize, "total_pages": totalPages(result.Total, request.PageSize), "type_counts": counts, "timezone": time.Local.String()})
+		c.JSON(200, gin.H{"identities": items, "total_count": result.Total, "page": request.Page, "page_size": request.PageSize, "total_pages": totalPages(result.Total, request.PageSize), "type_counts": counts, "timezone": time.Local.String(),
+			"canViewDetail": key.CanViewIdentityDetail, "canRefreshQuota": key.CanRefreshQuota})
 	})
 	router.POST("/quota/cache", func(c *gin.Context) {
 		indexes, ok := viewerQuotaIndexes(c, access)

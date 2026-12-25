@@ -14,7 +14,9 @@ import (
 var ErrCredentialAccessConflict = errors.New("credential access changed")
 
 type CredentialAccess struct {
-	IdentityIDs []int64
+	IdentityIDs     []int64
+	CanViewDetail   bool
+	CanRefreshQuota bool
 }
 
 // 授权弹窗只需要比较账号是否变化，不回传上游账号 ID。
@@ -90,11 +92,12 @@ func CredentialOptions(db *gorm.DB) ([]entities.UsageIdentity, error) {
 }
 
 func GetCredentialAccess(db *gorm.DB, keyID int64) (CredentialAccess, error) {
-	if _, err := nativeKey(db, keyID); err != nil {
+	key, err := nativeKey(db, keyID)
+	if err != nil {
 		return CredentialAccess{}, err
 	}
-	var access CredentialAccess
-	err := grantedCredentials(db, keyID).Model(&entities.UsageIdentity{}).Order("id").Pluck("id", &access.IdentityIDs).Error
+	access := CredentialAccess{CanViewDetail: key.CanViewIdentityDetail, CanRefreshQuota: key.CanRefreshQuota}
+	err = grantedCredentials(db, keyID).Model(&entities.UsageIdentity{}).Order("id").Pluck("id", &access.IdentityIDs).Error
 	return access, err
 }
 
@@ -105,7 +108,7 @@ func ReplaceCredentialAccess(db *gorm.DB, keyID int64, expected, next Credential
 		if err != nil {
 			return err
 		}
-		if !slices.Equal(current.IdentityIDs, expected.IdentityIDs) {
+		if current.CanViewDetail != expected.CanViewDetail || current.CanRefreshQuota != expected.CanRefreshQuota || !slices.Equal(current.IdentityIDs, expected.IdentityIDs) {
 			return ErrCredentialAccessConflict
 		}
 		const selectBatch = 500
@@ -133,13 +136,36 @@ func ReplaceCredentialAccess(db *gorm.DB, keyID int64, expected, next Credential
 		if err := tx.Where("cpa_api_key_id = ? AND usage_identity_id IN (?)", keyID, files).Delete(&entities.CPAAPIKeyIdentity{}).Error; err != nil {
 			return err
 		}
-		if len(grants) == 0 {
-			return nil
+		if len(grants) != 0 {
+			if err := tx.CreateInBatches(&grants, insertBatchSize(entities.CPAAPIKeyIdentity{})).Error; err != nil {
+				return err
+			}
 		}
-		return tx.CreateInBatches(&grants, insertBatchSize(entities.CPAAPIKeyIdentity{})).Error
+		return tx.Model(&entities.CPAAPIKey{}).Where("id = ?", keyID).UpdateColumns(map[string]any{
+			"can_view_identity_detail": len(grants) != 0 && next.CanViewDetail,
+			"can_refresh_quota":        len(grants) != 0 && next.CanRefreshQuota,
+		}).Error
 	})
 }
 
 func clearIdentityGrants(tx *gorm.DB, ids []int64) error {
-	return tx.Where("usage_identity_id IN ?", ids).Delete(&entities.CPAAPIKeyIdentity{}).Error
+	// 未授权的文件发生变化时，不对 Key 表发起空更新。
+	var affected []int64
+	if err := tx.Model(&entities.CPAAPIKeyIdentity{}).Where("usage_identity_id IN ?", ids).
+		Distinct().Pluck("cpa_api_key_id", &affected).Error; err != nil || len(affected) == 0 {
+		return err
+	}
+	if err := tx.Where("usage_identity_id IN ?", ids).Delete(&entities.CPAAPIKeyIdentity{}).Error; err != nil {
+		return err
+	}
+	// 一份文件可能共享给大量 Key；仅关闭失去最后一份文件的 Key 的开关。
+	for batch := range slices.Chunk(affected, 500) {
+		remaining := tx.Model(&entities.CPAAPIKeyIdentity{}).Select("1").Where("cpa_api_key_id = cpa_api_keys.id")
+		if err := tx.Model(&entities.CPAAPIKey{}).Where("id IN ? AND NOT EXISTS (?)", batch, remaining).UpdateColumns(map[string]any{
+			"can_view_identity_detail": false, "can_refresh_quota": false,
+		}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

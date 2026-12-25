@@ -14,7 +14,9 @@ import (
 )
 
 type credentialAccessPayload struct {
-	IdentityIDs []string `json:"identityIds"`
+	IdentityIDs     []string `json:"identityIds"`
+	CanViewDetail   *bool    `json:"canViewDetail"`
+	CanRefreshQuota *bool    `json:"canRefreshQuota"`
 }
 
 type credentialOption struct {
@@ -28,9 +30,11 @@ type credentialOption struct {
 
 func (p credentialAccessPayload) parse() (service.CredentialAccess, bool) {
 	var result service.CredentialAccess
-	if p.IdentityIDs == nil {
+	if p.IdentityIDs == nil || p.CanViewDetail == nil || p.CanRefreshQuota == nil {
 		return result, false
 	}
+	result.CanViewDetail = *p.CanViewDetail
+	result.CanRefreshQuota = *p.CanRefreshQuota
 	for _, raw := range p.IdentityIDs {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {
@@ -92,7 +96,7 @@ func registerCredentialAccessRoutes(router gin.IRoutes, provider service.Credent
 		for _, r := range rows {
 			options = append(options, credentialOption{ID: strconv.FormatInt(r.ID, 10), CredentialAccount: service.CredentialAccountSnapshot(r), DisplayName: helper.UsageIdentityDisplayName(r), Type: r.Type, FileName: r.FileName, Disabled: r.Disabled != nil && *r.Disabled})
 		}
-		payload := credentialAccessPayload{IdentityIDs: make([]string, 0, len(access.IdentityIDs))}
+		payload := credentialAccessPayload{IdentityIDs: make([]string, 0, len(access.IdentityIDs)), CanViewDetail: &access.CanViewDetail, CanRefreshQuota: &access.CanRefreshQuota}
 		for _, id := range access.IdentityIDs {
 			payload.IdentityIDs = append(payload.IdentityIDs, strconv.FormatInt(id, 10))
 		}

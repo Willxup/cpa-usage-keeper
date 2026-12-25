@@ -93,7 +93,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       expiresAt: iso(sessionStart + (index + 1) * week),
     }))]))
   const grants = new Map<string, import('@/lib/types').CredentialAccess>()
-  const accessFor = (id: string): import('@/lib/types').CredentialAccess => grants.get(id) ?? { identityIds: [] }
+  const accessFor = (id: string): import('@/lib/types').CredentialAccess => grants.get(id) ?? { identityIds: [], canViewDetail: false, canRefreshQuota: false }
   const keyItem = (id: string): CpaApiKeyDisplayItem => ({ sourceType: 'native', accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
@@ -527,7 +527,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     if (!keyOnly && path.startsWith('/key-')) return error('Forbidden', 403)
     if (path === '/ranking/status' && method === 'GET') return json(demoRankingStatus())
     const viewerScope = keyOnly ? (viewerKeyId ?? 'key-1') : false
-    const shared = viewerScope ? accessFor(viewerScope).identityIds : []
+    const { identityIds: shared, canViewDetail, canRefreshQuota } = accessFor(viewerScope || '')
     if (path.startsWith('/key-credentials/') && !shared.length) return error('Forbidden', 403)
     try {
       if (method === 'GET' && (path === '/usage/overview' || path === '/key-overview')) return json(data.overview(p, viewerScope))
@@ -574,7 +574,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
         const result = { identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse
         if (!keyOnly) return json(result)
-        return json({ ...result, timezone: DEMO_TIMEZONE, identities: result.identities.map(({ id, identity, type, provider, auth_type, auth_type_name, alias, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at }) => ({
+        return json({ ...result, canViewDetail, canRefreshQuota, timezone: DEMO_TIMEZONE, identities: result.identities.map(({ id, identity, type, provider, auth_type, auth_type_name, alias, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at }) => ({
           id, identity, type, provider, auth_type, auth_type_name, name: alias || `***${id.slice(-4)}`, displayName: alias || `***${id.slice(-4)}`, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at,
         })) })
       }
@@ -629,8 +629,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       }
       if (method === 'GET' && path === '/usage/api-keys') return json({ items: [...keyAliases.keys()].map(id => keyItem(id)) } satisfies CpaApiKeysResponse)
       if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => {
-        const { identityIds } = accessFor(id)
-        return { ...keyItem(id), apiKey: apiKeySecret(id), credentialCount: identityIds.length,
+        const { identityIds, ...permissions } = accessFor(id)
+        return { ...keyItem(id), ...permissions, apiKey: apiKeySecret(id), credentialCount: identityIds.length,
           credentialTypes: distinct(identityIds.map(key => demoIdentityById.get(key)!.type)) }
       }), hideApiKeyPlaintext: false } satisfies CpaApiKeySettingsResponse)
       const accessMatch = /^\/usage\/api-keys\/([^/]+)\/credential-access$/.exec(path)
@@ -647,7 +647,9 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           const accounts = body.expectedAccounts as Record<string, { name: string }> | undefined
           if (JSON.stringify(body.expected) !== JSON.stringify(access) || next.identityIds.some(id =>
             !access.identityIds.includes(id) && accounts?.[id]?.name !== options.find(o => o.id === id)?.name)) return error('Access changed', 409)
-          grants.set(key, next)
+          if (typeof next.canViewDetail !== 'boolean' || typeof next.canRefreshQuota !== 'boolean') return error('Invalid access', 400)
+          if (next.identityIds.length) grants.set(key, next)
+          else grants.delete(key)
           return new Response(null, { status: 204 })
         }
       }
@@ -678,7 +680,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           const id = name.replace(/\.json$/, ''), found = activeIdentity(id)
           if (found && found.definition.authType === 1) {
             found.state.deleted = true
-            for (const access of grants.values()) access.identityIds = access.identityIds.filter(key => key !== found.definition.id)
+            for (const [key, access] of grants) {
+              access.identityIds = access.identityIds.filter(id => id !== found.definition.id)
+              if (!access.identityIds.length) grants.delete(key)
+            }
             data.markIdentityDeleted(id)
             affected++
           }

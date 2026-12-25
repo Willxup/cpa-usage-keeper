@@ -119,6 +119,7 @@ const (
 	migrationQuotaCyclePlanOverride              = "20261214_quota_cycle_plan_override"
 	migrationQuotaCycleSubscriptionMixed         = "20261214_quota_cycle_subscription_mixed"
 	migrationKeyCredentialGrants                 = "20261214_key_credential_grants"
+	migrationKeyCredentialPermissions            = "20261214_key_credential_permissions"
 )
 
 type schemaMigration struct {
@@ -349,6 +350,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationQuotaCyclePlanOverride, run: addQuotaCyclePlanOverrideMigration},
 		{version: migrationQuotaCycleSubscriptionMixed, run: addQuotaCycleSubscriptionMixedMigration},
 		{version: migrationKeyCredentialGrants, run: addKeyCredentialGrants},
+		{version: migrationKeyCredentialPermissions, run: addKeyCredentialPermissions},
 	}
 }
 
