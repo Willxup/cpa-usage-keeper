@@ -261,6 +261,8 @@ describe('demo endpoint contracts', () => {
       ['GET /key-credentials/:param/models', () => ['/key-credentials/codex-pro20/models?range=7d']],
       ['GET /key-credentials/:param/quota-history', () => ['/key-credentials/codex-pro20/quota-history']],
       ['GET /key-credentials/:param/requests', () => ['/key-credentials/codex-pro20/requests']],
+      ['POST /key-credentials/quota/refresh', () => ['/key-credentials/quota/refresh', write('POST', { auth_indexes: ['codex-pro20'] })]],
+      ['GET /key-credentials/quota/refresh/:param', () => ['/key-credentials/quota/refresh/codex-pro20']],
       ['POST /key-credentials/quota/cache', () => ['/key-credentials/quota/cache', write('POST', { auth_indexes: ['codex-pro20'] })]],
       ['GET /key-overview', () => ['/key-overview?range=7d']],
       ['GET /key-overview/comparisons', () => ['/key-overview/comparisons?range=7d']],

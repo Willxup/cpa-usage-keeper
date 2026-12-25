@@ -17,9 +17,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 let latest: ReturnType<typeof useQuotaRefreshTasks> | null = null
 let quotaCache: Record<string, UsageQuotaCheckResponse> = {}
-function Harness({ enabled = true, onAuthRequired }: { enabled?: boolean; onAuthRequired?: () => void }) {
+function Harness({ enabled = true, onAuthRequired, viewer }: { enabled?: boolean; onAuthRequired?: () => void; viewer?: { onAccessChange: (error: ApiError) => void } }) {
   const cache = useQuotaCache({ enabled, authIndexes: ['auth-1'], onAuthRequired })
-  const result = useQuotaRefreshTasks({ enabled, currentAuthIndexes: ['auth-1'], quotaStateByAuthIndex: cache.quotaStateByAuthIndex, applyRefreshUpdates: cache.applyRefreshUpdates, onAuthRequired })
+  const result = useQuotaRefreshTasks({ enabled, viewer, currentAuthIndexes: ['auth-1'], quotaStateByAuthIndex: cache.quotaStateByAuthIndex, applyRefreshUpdates: cache.applyRefreshUpdates, onAuthRequired })
   useEffect(() => {
     latest = { ...result, resetQuotaRefreshTasks: () => { cache.resetQuotaCache(); result.resetQuotaRefreshTasks() } }
     quotaCache = cache.quotaResponseByAuthIndex
@@ -86,6 +86,24 @@ describe('quota refresh task ownership', () => {
     expect(latest!.quotaStateByAuthIndex['auth-1']).toBeUndefined()
     expect(quotaCache).toEqual({})
     await act(async () => vi.advanceTimersByTimeAsync(5_000))
+    expect(fetchUsageQuotaRefreshTask).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([403, 404])('retires viewer polling without logging out after %s', async status => {
+    const viewer = { onAccessChange: vi.fn() }
+    const onAuthRequired = vi.fn()
+    vi.mocked(refreshUsageQuotas).mockResolvedValue(submission)
+    vi.mocked(fetchUsageQuotaRefreshTask).mockResolvedValueOnce({ authIndex: 'auth-1', status: 'running' })
+      .mockRejectedValueOnce(new ApiError('revoked', status))
+    await act(async () => root.render(<Harness viewer={viewer} onAuthRequired={onAuthRequired} />))
+    await act(async () => latest!.refreshQuotaForAuthIndex('auth-1'))
+    expect(refreshUsageQuotas).toHaveBeenCalledWith(['auth-1'], undefined, true)
+    expect(fetchUsageQuotaRefreshTask).toHaveBeenCalledWith('auth-1', expect.any(AbortSignal), true)
+    await act(async () => vi.advanceTimersByTimeAsync(5_000))
+    expect(viewer.onAccessChange).toHaveBeenCalledOnce()
+    expect(onAuthRequired).not.toHaveBeenCalled()
+    expect(latest!.quotaRefreshing).toBe(false)
+    await act(async () => vi.advanceTimersByTimeAsync(10_000))
     expect(fetchUsageQuotaRefreshTask).toHaveBeenCalledTimes(2)
   })
 

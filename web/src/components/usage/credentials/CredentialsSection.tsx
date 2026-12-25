@@ -49,6 +49,7 @@ interface CredentialsSectionProps {
   onSortChange?: (sort: UsageIdentityPageSort) => void
   onRefreshQuota?: () => Promise<void>
   onRefreshQuotaForAuthIndex?: (authIndex: string) => Promise<void>
+  quotaRefreshDisabled?: boolean
   onResetQuotaForAuthIndex?: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   /** 编辑行消失时，焦点留在当前列表的原生筛选控件，不改变页面容器。 */
   editFallbackRef?: Ref<HTMLInputElement>
@@ -66,7 +67,7 @@ interface CredentialsSectionProps {
   onAfterInvalidAccountAction?: () => Promise<void>
 }
 
-export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus = null, quotaInspectionLoading = false, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
+export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus = null, quotaInspectionLoading = false, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
   const { t } = useTranslation()
   const [inspectionOpen, setInspectionOpen] = useState(false)
   const [quotaUsageMode, setQuotaUsageMode] = useState<QuotaUsageMode>('current')
@@ -155,12 +156,12 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
       {loading && rows.length === 0 && <div className={styles.credentialEmptyState}>{t('common.loading')}</div>}
       {!loading && rows.length === 0 && <div className={styles.credentialEmptyState}>{t('usage_stats.credentials_empty')}</div>}
       {viewMode === 'cards'
-        ? <CredentialCardsView rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode}
+        ? <CredentialCardsView rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode} quotaRefreshDisabled={quotaRefreshDisabled}
             onRefreshQuotaForAuthIndex={onRefreshQuotaForAuthIndex} onResetQuotaForAuthIndex={onResetQuotaForAuthIndex}
             onEdit={onEdit} onOpenDetails={onOpenDetails} statusPendingIdentityIds={statusPendingIdentityIds}
             onToggleStatus={onToggleStatus} onSavePriority={onSavePriority}
             subscriptionRenewals={subscriptionRenewals} onRenewSubscription={onRenewSubscription} onUndoSubscriptionRenewal={onUndoSubscriptionRenewal} />
-        : <CredentialListView rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode} contentMode={listContentMode}
+        : <CredentialListView rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode} contentMode={listContentMode} quotaRefreshDisabled={quotaRefreshDisabled}
             onRefreshQuotaForAuthIndex={onRefreshQuotaForAuthIndex} onResetQuotaForAuthIndex={onResetQuotaForAuthIndex}
             onEdit={onEdit} onOpenDetails={onOpenDetails} statusPendingIdentityIds={statusPendingIdentityIds}
             onToggleStatus={onToggleStatus} onSavePriority={onSavePriority}

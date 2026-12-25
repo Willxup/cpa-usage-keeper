@@ -933,9 +933,9 @@ export async function deleteCodexQuotaHistoryCycle(authIndex: string, cycleId: n
   }
 }
 
-export async function refreshUsageQuotas(authIndexes: string[], signal?: AbortSignal): Promise<UsageQuotaRefreshResponse> {
+export async function refreshUsageQuotas(authIndexes: string[], signal?: AbortSignal, keyViewer = false): Promise<UsageQuotaRefreshResponse> {
   // refresh 会创建后台任务，前端提交当前页所有 auth_index。
-  const response = await apiFetch(apiPath('/quota/refresh'), {
+  const response = await apiFetch(apiPath(keyViewer ? '/key-credentials/quota/refresh' : '/quota/refresh'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1003,8 +1003,8 @@ export async function fetchClaudeResetGrants(authIndex: string, signal?: AbortSi
   return response.json()
 }
 
-export async function fetchUsageQuotaRefreshTask(authIndex: string, signal?: AbortSignal): Promise<UsageQuotaRefreshTaskResponse> {
-  const response = await apiFetch(apiPath(`/quota/refresh/${encodeURIComponent(authIndex)}`), { signal })
+export async function fetchUsageQuotaRefreshTask(authIndex: string, signal?: AbortSignal, keyViewer = false): Promise<UsageQuotaRefreshTaskResponse> {
+  const response = await apiFetch(apiPath(keyViewer ? `/key-credentials/quota/refresh/${encodeURIComponent(authIndex)}` : `/quota/refresh/${encodeURIComponent(authIndex)}`), { signal })
   if (!response.ok) {
     await parseApiError(response, `Failed to load usage quota refresh task: ${response.status}`)
   }

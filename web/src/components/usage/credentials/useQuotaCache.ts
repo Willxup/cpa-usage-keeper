@@ -153,7 +153,7 @@ export function cachedQuotaUpdates(authIndexes: string[], items: UsageQuotaCache
   return (current: QuotaSnapshot) => applyQuotaUpdates(current, states, quotas, 'cache')
 }
 
-function applyQuotaUpdates(current: QuotaSnapshot, states: Record<string, QuotaState>, quotas: Record<string, UsageQuotaCheckResponse>, source: 'refresh' | 'cache'): QuotaSnapshot {
+export function applyQuotaUpdates(current: QuotaSnapshot, states: Record<string, QuotaState>, quotas: Record<string, UsageQuotaCheckResponse>, source: 'refresh' | 'cache'): QuotaSnapshot {
   let next = current
   for (const [authIndex, update] of Object.entries(states)) {
     const previous = current.states[authIndex]

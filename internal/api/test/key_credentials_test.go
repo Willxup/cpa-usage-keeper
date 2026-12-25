@@ -22,6 +22,7 @@ type credentialViewer struct {
 	quota  *quotaProviderStub
 	router http.Handler
 	cookie *http.Cookie
+	gate   *service.CostReadGate
 }
 
 func credentialViewerFixture(t *testing.T) credentialViewer {
@@ -55,8 +56,9 @@ func credentialViewerFixture(t *testing.T) credentialViewer {
 	quotaService := quota.NewService(db, nil)
 	t.Cleanup(quotaService.StopRefreshTasks)
 	q := &quotaProviderStub{QuotaProvider: quotaService, cacheResponse: quota.CacheResponse{Items: []quota.CachedQuotaItem{{AuthIndex: "first", FileName: &secret, Error: secret, Quota: &quota.CheckResponse{ID: secret}}, {AuthIndex: "second"}}}}
-	router := api.NewRouter(nil, nil, service.NewUsageService(db, pricing.NewCatalog(nil)), nil, config, api.NewAuthHandler(config, sessions), "", api.OptionalProviders{CPAAPIKeys: service.NewCPAAPIKeyService(db), UsageIdentity: service.NewUsageIdentityService(db), Quota: q, ErrorEvents: service.NewErrorEventService(db)})
-	return credentialViewer{db, q, router, &http.Cookie{Name: standardSessionCookieName, Value: token}}
+	gate := service.NewCostReadGate()
+	router := api.NewRouter(nil, nil, service.NewUsageService(db, pricing.NewCatalog(nil)), nil, config, api.NewAuthHandler(config, sessions), "", api.OptionalProviders{CostReadGate: gate, CPAAPIKeys: service.NewCPAAPIKeyService(db), UsageIdentity: service.NewUsageIdentityService(db), Quota: q, ErrorEvents: service.NewErrorEventService(db)})
+	return credentialViewer{db, q, router, &http.Cookie{Name: standardSessionCookieName, Value: token}, gate}
 }
 
 func (v credentialViewer) call(t *testing.T, path, body string, status int) string {
@@ -191,6 +193,76 @@ func TestKeyCredentialDetails(t *testing.T) {
 	v.call(t, file+"/requests", "", 200)
 	v.permissions(t, false, true)
 	v.call(t, file+"/requests", "", 403)
+}
+
+func TestKeyCredentialRefresh(t *testing.T) {
+	v := credentialViewerFixture(t)
+	const refresh = "key-credentials/quota/refresh"
+	const one = `{"auth_indexes":["first"],"source":"scheduled"}`
+	for _, detail := range []bool{false, true} {
+		v.permissions(t, detail, false)
+		v.call(t, refresh, one, 403)
+		v.call(t, refresh+"/first", "", 403)
+	}
+	v.permissions(t, false, true)
+	v.call(t, refresh, `{"auth_indexes":["second"]}`, 404)
+	v.call(t, refresh, `{"auth_indexes":["first","second"]}`, 400)
+	v.call(t, refresh, `{"auth_indexes":[`+strings.Repeat(`"first",`, 50)+`"first"]}`, 400)
+	v.call(t, refresh+"/second", "", 404)
+	if v.quota.refreshRequest.AuthIndexes != nil || v.quota.taskAuthIndex != "" {
+		t.Fatal("unauthorized targets reached queue")
+	}
+	secret := "sensitive.json"
+	v.quota.taskResponse = quota.RefreshTaskResponse{AuthIndex: "first", Status: "failed", FileName: &secret, Error: secret, Quota: &quota.CheckResponse{ID: secret}, UpstreamResponses: []quota.UpstreamResponse{{}}}
+	v.call(t, refresh, one, 200)
+	if v.quota.refreshRequest.Source != quota.RefreshSourceManual || len(v.quota.refreshRequest.AuthIndexes) != 1 {
+		t.Fatal(v.quota.refreshRequest)
+	}
+	s := v.call(t, refresh+"/first", "", 200)
+	if strings.Contains(s, "sensitive") || strings.Contains(s, "upstream_responses") || !strings.Contains(s, "failed") {
+		t.Fatal(s)
+	}
+	v.permissions(t, true, true)
+	v.call(t, refresh, one, 200)
+	v.call(t, "key-credentials/1", "", 200)
+	v.permissions(t, true, false)
+	v.call(t, refresh+"/first", "", 403)
+	v.permissions(t, false, true)
+	if err := v.db.Model(&entities.UsageIdentity{}).Where("id = 1").Update("type", "opencode-zen-free").Error; err != nil {
+		t.Fatal(err)
+	}
+	v.call(t, refresh, one, 400)
+}
+
+func TestKeyCredentialRefreshRejectsBatchesEvenWhenAllFilesAreGranted(t *testing.T) {
+	v := credentialViewerFixture(t)
+	access := repository.CredentialAccess{IdentityIDs: []int64{1, 2}, CanRefreshQuota: true}
+	if err := repository.ReplaceCredentialAccess(v.db, 1, repository.CredentialAccess{IdentityIDs: []int64{1}}, access, map[int64]repository.CredentialAccount{2: {Name: "Hidden"}}); err != nil {
+		t.Fatal(err)
+	}
+	const batch = `{"auth_indexes":["first","second"]}`
+	v.call(t, "key-credentials/quota/cache", batch, 200)
+	v.call(t, "key-credentials/quota/refresh", batch, 400)
+	if len(v.quota.cacheRequest.AuthIndexes) != 2 || v.quota.refreshRequest.AuthIndexes != nil {
+		t.Fatal("only cache reads may accept multiple files")
+	}
+}
+
+func TestKeyCredentialCostReadGate(t *testing.T) {
+	v := credentialViewerFixture(t)
+	v.permissions(t, true, true)
+	resume, err := v.gate.BlockAndDrain(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resume()
+	for _, path := range []string{"1/models?range=7d", "1/requests", "1/quota-history", "quota/refresh/first"} {
+		v.call(t, "key-credentials/"+path, "", 503)
+	}
+	for _, path := range []string{"cache", "refresh"} {
+		v.call(t, "key-credentials/quota/"+path, `{"auth_indexes":["first"]}`, 503)
+	}
+	v.call(t, "key-credentials/page", "", 200)
 }
 
 func TestKeyCredentialScope(t *testing.T) {

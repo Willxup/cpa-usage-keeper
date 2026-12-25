@@ -741,8 +741,12 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         if (keyOnly) return json({ items: items.map(({ auth_index, quota, status }) => ({ auth_index, status, quota: quota && { id: auth_index, quota: quota.quota } })) })
         return json({ items } satisfies UsageQuotaCacheResponse)
       }
-      if (path === '/quota/refresh' && method === 'POST') {
+      if ((path === '/quota/refresh' || path === '/key-credentials/quota/refresh') && method === 'POST') {
         const rawIds = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []
+        if (keyOnly && !canRefreshQuota) return error('Forbidden', 403)
+        if (keyOnly && rawIds.length !== 1) return error('Select one credential', 400)
+        if (keyOnly && !shared.includes(rawIds[0])) return error('Not found', 404)
+        if (keyOnly && identity(rawIds[0])?.plugin_quota_supported === false) return error('Invalid target', 400)
         if (!rawIds.length) return error('auth_indexes are required', 400)
         const seen = new Set<string>(), tasks: Array<{ authIndex: string }> = [], rejected: UsageQuotaRefreshRejectedAuthIndex[] = []
         for (const raw of rawIds) {
@@ -781,6 +785,14 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         quotaWindow(id, fiveHours, now).used = 0
         quotaWindow(id, week, now).used = 0
         return json({ authIndex: id, code: 'reset', windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
+      }
+      const viewerTask = /^\/key-credentials\/quota\/refresh\/([^/]+)$/.exec(path)
+      if (viewerTask && method === 'GET') {
+        if (!canRefreshQuota) return error('Forbidden', 403)
+        const id = decodeURIComponent(viewerTask[1])
+        if (!shared.includes(id)) return error('Not found', 404)
+        if (activeIdentity(id)?.definition.quotaErrorStatus) return json({ authIndex: id, status: 'failed' })
+        return json({ authIndex: id, status: 'completed', quota: { id, quota: quota(id).quota } })
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+)(\/subscription-plan)?)?$/.exec(path)
       if (quotaMatch) {

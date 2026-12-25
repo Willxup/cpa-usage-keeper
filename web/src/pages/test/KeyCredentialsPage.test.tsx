@@ -138,6 +138,36 @@ describe('shared credential list', () => {
     if (status === 503) expect(container.textContent).toContain(message)
   })
 
+  it('reloads the remaining files on a single quota refresh 404', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...twoFiles, canRefreshQuota: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ ...page, canRefreshQuota: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn().mockResolvedValue(undefined)} onNavigate={vi.fn()} />))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Refresh quota for Personal"]')!.click())
+    expect(fetch.mock.calls[2][0]).toContain('/key-credentials/quota/refresh')
+    expect(fetch.mock.calls.filter(([url]) => url.includes('/key-credentials/page'))).toHaveLength(2)
+    expect(container.textContent).toContain('Work')
+    expect(container.textContent).not.toContain('Personal')
+  })
+
+  it('withholds unsupported single refresh even when the viewer can refresh other files', async () => {
+    const identities = [
+      { ...page.identities[0], quota_refresh_supported: true },
+      { ...page.identities[0], id: '2', identity: 'second', displayName: 'Other', type: 'devin', quota_refresh_supported: false },
+    ]
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...page, identities, total_count: 2, canRefreshQuota: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    expect(container.textContent).toContain('Other')
+    expect(container.querySelector('[aria-label="Refresh quota for Work"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Refresh quota for Other"]')).toBeNull()
+    expect(JSON.parse(fetch.mock.calls[1][1].body).auth_indexes).toEqual(['file'])
+  })
+
   it.each(['page', 'cache'])('reports cost updates during %s reads without rechecking permissions', async stage => {
     const fetch = vi.fn()
     if (stage === 'cache') fetch.mockResolvedValueOnce(Response.json(page))

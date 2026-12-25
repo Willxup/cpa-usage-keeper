@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -74,7 +75,7 @@ func registerKeyCredentials(router *gin.RouterGroup, access service.CredentialAc
 			"canViewDetail": key.CanViewIdentityDetail, "canRefreshQuota": key.CanRefreshQuota})
 	})
 	router.POST("/quota/cache", func(c *gin.Context) {
-		indexes, ok := viewerQuotaIndexes(c, access)
+		indexes, ok := viewerQuotaIndexes(c, access, false)
 		if !ok {
 			return
 		}
@@ -96,6 +97,59 @@ func registerKeyCredentials(router *gin.RouterGroup, access service.CredentialAc
 		}
 		c.JSON(200, quota.CacheResponse{Items: items})
 	})
+	refresh := router.Group("/quota/refresh", func(c *gin.Context) {
+		_, key, ok := activeAPIKeyViewerContext(c)
+		if !ok || !key.CanRefreshQuota {
+			c.AbortWithStatus(http.StatusForbidden)
+			return
+		}
+		if quotas == nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+		}
+	})
+	refresh.POST("", func(c *gin.Context) {
+		indexes, ok := viewerQuotaIndexes(c, access, true)
+		if !ok {
+			return
+		}
+		result, err := quotas.Refresh(c.Request.Context(), quota.RefreshRequest{AuthIndexes: indexes, Source: quota.RefreshSourceManual})
+		if err != nil {
+			writeInternalError(c, "submit quota refresh failed", err)
+			return
+		}
+		if result.Tasks == nil {
+			result.Tasks = []quota.RefreshTaskRef{}
+		}
+		// 仅允许已知的队列拒绝原因；不将上游错误文本带回 Viewer。
+		for i, r := range result.Rejected {
+			switch r.Error {
+			case "invalid", "duplicate_request", "duplicate", "not_found", "not_credential", "unsupported":
+			default:
+				result.Rejected[i].Error = "failed"
+			}
+		}
+		c.JSON(http.StatusOK, result)
+	})
+	refresh.GET("/:auth_index", func(c *gin.Context) {
+		index := c.Param("auth_index")
+		if !validateQuotaTargets(c, access, []string{index}, true) {
+			return
+		}
+		result, err := quotas.GetRefreshTaskByAuthIndex(c.Request.Context(), index)
+		if errors.Is(err, quota.ErrTaskNotFound) {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			writeInternalError(c, "get quota task failed", err)
+			return
+		}
+		if result.AuthIndex != index {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.JSON(http.StatusOK, quota.RefreshTaskResponse{AuthIndex: index, Status: result.Status, Quota: viewerQuota(index, result.Quota), RefreshedAt: result.RefreshedAt, ExpiresAt: result.ExpiresAt})
+	})
 }
 
 func viewerQuota(index string, data *quota.CheckResponse) *quota.CheckResponse {
@@ -105,29 +159,45 @@ func viewerQuota(index string, data *quota.CheckResponse) *quota.CheckResponse {
 	return &quota.CheckResponse{ID: index, Quota: data.Quota}
 }
 
-func viewerQuotaIndexes(c *gin.Context, access service.CredentialAccessProvider) ([]string, bool) {
+func viewerQuotaIndexes(c *gin.Context, access service.CredentialAccessProvider, refresh bool) ([]string, bool) {
 	var request quota.CacheRequest
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
-	if err := c.ShouldBindJSON(&request); err != nil || len(request.AuthIndexes) == 0 || len(request.AuthIndexes) > maxViewerQuotaTargets {
+	limit := maxViewerQuotaTargets
+	if refresh {
+		limit = 1
+	}
+	if err := c.ShouldBindJSON(&request); err != nil || len(request.AuthIndexes) == 0 || len(request.AuthIndexes) > limit {
 		c.Status(http.StatusBadRequest)
 		return nil, false
 	}
+	return request.AuthIndexes, validateQuotaTargets(c, access, request.AuthIndexes, refresh)
+}
+
+func validateQuotaTargets(c *gin.Context, access service.CredentialAccessProvider, indexes []string, refresh bool) bool {
 	// 必须精确匹配整批，禁止配额服务再次规范化后指向其他文件。
-	for _, index := range request.AuthIndexes {
+	for _, index := range indexes {
 		if index == "" || strings.TrimSpace(index) != index {
 			c.Status(http.StatusBadRequest)
-			return nil, false
+			return false
 		}
 	}
 	_, key, _ := activeAPIKeyViewerContext(c)
-	files, err := access.GrantedQuotaTargets(c.Request.Context(), key.ID, request.AuthIndexes)
+	files, err := access.GrantedQuotaTargets(c.Request.Context(), key.ID, indexes)
 	if err != nil {
 		writeInternalError(c, "resolve credential targets failed", err)
-		return nil, false
+		return false
 	}
-	if len(files) != len(request.AuthIndexes) {
+	if len(files) != len(indexes) {
 		c.Status(http.StatusNotFound)
-		return nil, false
+		return false
 	}
-	return request.AuthIndexes, true
+	if refresh {
+		for _, file := range files {
+			if supported := quota.PluginQuotaSupported(file); supported != nil && !*supported {
+				c.Status(http.StatusBadRequest)
+				return false
+			}
+		}
+	}
+	return true
 }
