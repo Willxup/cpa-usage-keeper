@@ -747,7 +747,14 @@ export async function fetchUsageIdentityModels(id: string, range: UsageIdentityM
 }
 
 export async function fetchUsageIdentitiesPage(signal?: AbortSignal, options?: FetchUsageIdentitiesPageOptions): Promise<UsageIdentitiesPageResponse> {
-  // Credentials 两个分区共用分页接口，通过 auth_type 控制服务端过滤。
+  return fetchIdentityPage(false, signal, options)
+}
+
+export function fetchKeyCredentials(signal: AbortSignal, options: Omit<FetchUsageIdentitiesPageOptions, 'sort'>) {
+  return fetchIdentityPage<import('./types').KeyCredentialsPageResponse>(true, signal, options)
+}
+
+async function fetchIdentityPage<T extends UsageIdentitiesPageResponse = UsageIdentitiesPageResponse>(keyViewer: boolean, signal?: AbortSignal, options?: FetchUsageIdentitiesPageOptions): Promise<T> {
   const params = new URLSearchParams()
   if (options?.authType) {
     params.set('auth_type', String(options.authType))
@@ -770,7 +777,7 @@ export async function fetchUsageIdentitiesPage(signal?: AbortSignal, options?: F
     params.set('page_size', String(Math.floor(options.pageSize)))
   }
   const query = params.toString()
-  const response = await apiFetch(`${apiPath('/usage/identities/page')}${query ? `?${query}` : ''}`, { signal })
+  const response = await apiFetch(`${apiPath(keyViewer ? '/key-credentials/page' : '/usage/identities/page')}${query ? `?${query}` : ''}`, { signal })
   if (!response.ok) {
     await parseApiError(response, `Failed to load usage identities page: ${response.status}`)
   }
@@ -845,8 +852,16 @@ export async function resetUsageIdentityStats(id: string): Promise<UsageIdentity
 }
 
 export async function fetchUsageQuotaCache(authIndexes: string[], signal?: AbortSignal): Promise<UsageQuotaCacheResponse> {
+  return fetchQuotaCache(false, authIndexes, signal)
+}
+
+export function fetchKeyQuotaCache(authIndexes: string[], signal: AbortSignal) {
+  return fetchQuotaCache(true, authIndexes, signal)
+}
+
+async function fetchQuotaCache(keyViewer: boolean, authIndexes: string[], signal?: AbortSignal): Promise<UsageQuotaCacheResponse> {
   // cache 只读后端已有结果，不携带刷新 limit，避免把缓存读取误当队列提交。
-  const response = await apiFetch(apiPath('/quota/cache'), {
+  const response = await apiFetch(apiPath(keyViewer ? '/key-credentials/quota/cache' : '/quota/cache'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1111,6 +1126,23 @@ export async function fetchCpaApiKeys(signal?: AbortSignal): Promise<CpaApiKeysR
     await parseApiError(response, `Failed to load CPA API keys: ${response.status}`)
   }
   return response.json()
+}
+
+export async function fetchCredentialAccess(id: string, signal: AbortSignal): Promise<import('./types').CredentialAccessResponse> {
+  const response = await apiFetch(apiPath(`/usage/api-keys/${encodeURIComponent(id)}/credential-access`), { signal })
+  if (!response.ok) await parseApiError(response, 'Failed to load credential access')
+  return response.json()
+}
+
+export async function saveCredentialAccess(id: string, { access: expected, options }: import('./types').CredentialAccessResponse, access: import('./types').CredentialAccess) {
+  const added = new Set(access.identityIds)
+  for (const existing of expected.identityIds) added.delete(existing)
+  const expectedAccounts = Object.fromEntries(options.filter(item => added.has(item.id))
+    .map(({ id, name, accountHash }) => [id, { name, accountHash }]))
+  const response = await apiFetch(apiPath(`/usage/api-keys/${encodeURIComponent(id)}/credential-access`), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expected, access, expectedAccounts }),
+  })
+  if (!response.ok) await parseApiError(response, 'Failed to update credential access')
 }
 
 export async function fetchCpaApiKeySettings(signal?: AbortSignal): Promise<CpaApiKeySettingsResponse> {

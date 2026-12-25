@@ -29,6 +29,7 @@ export const createCredentialSectionProps = (
   quotaInspectionLoading: false,
   quotaInspectionStarting: false,
   quotaInspectionError: '',
+  onToggleStatus: () => undefined,
   onRefreshQuota: async () => undefined,
   onRefreshQuotaForAuthIndex: async () => undefined,
   onResetQuotaForAuthIndex: async () => undefined,

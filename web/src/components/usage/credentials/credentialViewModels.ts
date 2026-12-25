@@ -154,9 +154,13 @@ export function credentialSIWCState(identity: UsageIdentity): CredentialSIWCStat
   return null
 }
 
+export function supportsQuotaRefresh(identity: UsageIdentity) {
+  return identity.quota_refresh_supported ?? (identity.plugin_quota_supported !== false)
+}
+
 export function selectQuotaEligibleAuthIndexes(identities: UsageIdentity[]): string[] {
   return identities
-    .filter((identity) => identity.auth_type === 1 && !identity.is_deleted && identity.plugin_quota_supported !== false)
+    .filter((identity) => identity.auth_type === 1 && !identity.is_deleted && supportsQuotaRefresh(identity))
     .map((identity) => identity.identity)
 }
 

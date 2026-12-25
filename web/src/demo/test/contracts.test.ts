@@ -26,6 +26,9 @@ function normalizeApiPathExpression(node: ts.Expression, sourceFile: ts.SourceFi
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return [node.text]
   }
+  if (ts.isConditionalExpression(node)) {
+    return [...normalizeApiPathExpression(node.whenTrue, sourceFile), ...normalizeApiPathExpression(node.whenFalse, sourceFile)]
+  }
   if (ts.isTemplateExpression(node)) {
     let variants = [node.head.text]
     for (const span of node.templateSpans) {
@@ -227,6 +230,8 @@ describe('demo endpoint contracts', () => {
       ['GET /usage/api-keys/options', () => ['/usage/api-keys/options?scope=overview&range=7d']],
       ['GET /usage/api-keys', () => ['/usage/api-keys']],
       ['GET /usage/api-keys/settings', () => ['/usage/api-keys/settings']],
+      ['GET /usage/api-keys/:param/credential-access', () => ['/usage/api-keys/key-1/credential-access']],
+      ['PUT /usage/api-keys/:param/credential-access', () => ['/usage/api-keys/key-1/credential-access', write('PUT', { expected: { identityIds: [] }, access: { identityIds: ['codex-pro20'] }, expectedAccounts: { 'codex-pro20': { name: 'codex-pro20' } } })]],
       ['PATCH /usage/api-keys/:param', () => ['/usage/api-keys/key-1', write('PATCH', { keyAlias: 'Primary Key' })]],
       ['GET /status', () => ['/status']],
       ['GET /version', () => ['/version']],
@@ -250,6 +255,8 @@ describe('demo endpoint contracts', () => {
 
     const keyViewerProbes = new Map<string, () => [string, RequestInit?]>([
       ['POST /auth/api-key-login', () => ['/auth/api-key-login', write('POST', { apiKey: DEMO_API_KEY })]],
+      ['GET /key-credentials/page', () => ['/key-credentials/page']],
+      ['POST /key-credentials/quota/cache', () => ['/key-credentials/quota/cache', write('POST', { auth_indexes: ['codex-pro20'] })]],
       ['GET /key-overview', () => ['/key-overview?range=7d']],
       ['GET /key-overview/comparisons', () => ['/key-overview/comparisons?range=7d']],
       ['GET /key-overview/realtime', () => ['/key-overview/realtime?window=15m']],
