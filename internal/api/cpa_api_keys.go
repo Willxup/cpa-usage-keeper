@@ -37,6 +37,8 @@ type cpaAPIKeySettingsResponse struct {
 	APIKey          string   `json:"apiKey,omitempty"`
 	CredentialCount int      `json:"credentialCount,omitempty"`
 	CredentialTypes []string `json:"credentialTypes,omitempty"`
+	CanViewDetail   *bool    `json:"canViewDetail,omitempty"`
+	CanRefreshQuota *bool    `json:"canRefreshQuota,omitempty"`
 }
 
 type cpaAPIKeySettingsListResponse struct {
@@ -167,6 +169,8 @@ func listCPAAPIKeySettingsRows(c *gin.Context, provider service.CPAAPIKeyProvide
 		if item.SourceType == entities.CPAAPIKeySourceNative {
 			item.CredentialCount = summaries[row.ID].Count
 			item.CredentialTypes = summaries[row.ID].Types
+			item.CanViewDetail = &row.CanViewIdentityDetail
+			item.CanRefreshQuota = &row.CanRefreshQuota
 		}
 		response = append(response, item)
 	}

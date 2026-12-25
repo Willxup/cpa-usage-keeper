@@ -191,7 +191,9 @@ func NewRouter(
 	registerKeyActivityRoute(keyViewerProtected, usageProvider)
 	registerKeyUsageAnalysisRoute(keyViewerProtected, usageProvider)
 	if access, ok := cpaAPIKeyProvider.(service.CredentialAccessProvider); ok && usageIdentityProvider != nil {
-		registerKeyCredentials(keyViewerProtected.Group("/key-credentials"), access, usageIdentityProvider, quotaProvider)
+		credentials := keyViewerProtected.Group("/key-credentials")
+		registerKeyCredentials(credentials, access, usageIdentityProvider, quotaProvider)
+		registerKeyCredentialDetails(credentials, usageIdentityProvider, quotaProvider, usageProvider, errorEventProvider, cpaAPIKeyProvider)
 	}
 
 	registerStaticRoutes(router, appGroup, staticFS, authConfig.FrameAncestorOrigins, basePath, nil)

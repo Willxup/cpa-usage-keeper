@@ -111,6 +111,18 @@ func (s *usageIdentityService) ListActiveUsageIdentities(ctx context.Context) ([
 	return repository.ListActiveUsageIdentities(ctx, s.db)
 }
 
+type GrantedCredentialReader interface {
+	GrantedCredential(ctx context.Context, keyID, id int64, requireUniqueIndex bool) (UsageIdentityDetail, error)
+}
+
+func (s *usageIdentityService) GrantedCredential(ctx context.Context, keyID, id int64, requireUniqueIndex bool) (UsageIdentityDetail, error) {
+	identity, err := repository.GrantedCredential(s.db.WithContext(ctx), keyID, id, requireUniqueIndex)
+	if err != nil {
+		return UsageIdentityDetail{}, err
+	}
+	return s.identityDetail(identity), nil
+}
+
 func (s *usageIdentityService) GetUsageIdentity(ctx context.Context, id int64) (UsageIdentityDetail, error) {
 	if id <= 0 {
 		return UsageIdentityDetail{}, ErrInvalidID
@@ -120,9 +132,13 @@ func (s *usageIdentityService) GetUsageIdentity(ctx context.Context, id int64) (
 	if err != nil {
 		return UsageIdentityDetail{}, err
 	}
+	return s.identityDetail(identity), nil
+}
+
+func (s *usageIdentityService) identityDetail(identity entities.UsageIdentity) UsageIdentityDetail {
 	// 与列表共用内存健康快照，只处理当前凭证，不额外查询请求历史。
 	health := s.credentialHealthSnapshots([]entities.UsageIdentity{identity})[0]
-	return UsageIdentityDetail{Identity: identity, CredentialHealth: health}, nil
+	return UsageIdentityDetail{Identity: identity, CredentialHealth: health}
 }
 
 func (s *usageIdentityService) ListActiveUsageIdentitiesPage(ctx context.Context, request ListUsageIdentitiesRequest) (ListUsageIdentitiesResponse, error) {

@@ -634,13 +634,13 @@ export async function fetchUsageEvents(request: UsageRangeRequest | undefined, s
   return response.json()
 }
 
-export async function fetchErrorEvents(identityId: string, signal?: AbortSignal, cursor?: string, pageSize = 50): Promise<ErrorEventsResponse> {
+export async function fetchErrorEvents(identityId: string, signal?: AbortSignal, cursor?: string, pageSize = 50, keyViewer = false): Promise<ErrorEventsResponse> {
   const params = new URLSearchParams()
   params.set('page_size', String(pageSize))
   const normalizedCursor = cursor?.trim()
   if (normalizedCursor) params.set('cursor', normalizedCursor)
   const query = params.toString()
-  const response = await apiFetch(`${apiPath(`/usage/identities/${encodeURIComponent(identityId)}/errors`)}?${query}`, { signal, cache: 'no-store' })
+  const response = await apiFetch(`${apiPath(keyViewer ? `/key-credentials/${encodeURIComponent(identityId)}/errors` : `/usage/identities/${encodeURIComponent(identityId)}/errors`)}?${query}`, { signal, cache: 'no-store' })
   if (!response.ok) {
     await parseApiError(response, `Failed to load CPA error events: ${response.status}`)
   }
@@ -729,6 +729,20 @@ export async function fetchUsageIdentities(signal?: AbortSignal): Promise<UsageI
   return response.json()
 }
 
+export async function fetchKeyCredential(id: string, signal: AbortSignal): Promise<UsageIdentity> {
+  const response = await apiFetch(apiPath(`/key-credentials/${encodeURIComponent(id)}`), { signal, cache: 'no-store' })
+  if (!response.ok) await parseApiError(response, 'Failed to load credential')
+  return response.json()
+}
+
+export async function fetchKeyCredentialRequests(id: string, signal?: AbortSignal, cursor?: string, pageSize = 50): Promise<UsageEventsResponse> {
+  const params = new URLSearchParams({ page_size: String(pageSize) })
+  if (cursor) params.set('cursor', cursor)
+  const response = await apiFetch(`${apiPath(`/key-credentials/${encodeURIComponent(id)}/requests`)}?${params}`, { signal, cache: 'no-store' })
+  if (!response.ok) await parseApiError(response, 'Failed to load credential requests')
+  return response.json()
+}
+
 export async function fetchUsageIdentity(id: string, signal?: AbortSignal): Promise<UsageIdentity> {
   const response = await apiFetch(apiPath(`/usage/identities/${encodeURIComponent(id)}`), { signal })
   if (!response.ok) {
@@ -737,9 +751,9 @@ export async function fetchUsageIdentity(id: string, signal?: AbortSignal): Prom
   return response.json()
 }
 
-export async function fetchUsageIdentityModels(id: string, range: UsageIdentityModelsRange, signal?: AbortSignal): Promise<UsageIdentityModelsResponse> {
+export async function fetchUsageIdentityModels(id: string, range: UsageIdentityModelsRange, signal?: AbortSignal, keyViewer = false): Promise<UsageIdentityModelsResponse> {
   const params = new URLSearchParams({ range })
-  const response = await apiFetch(apiPath(`/usage/identities/${encodeURIComponent(id)}/models?${params}`), { signal })
+  const response = await apiFetch(apiPath(keyViewer ? `/key-credentials/${encodeURIComponent(id)}/models?${params}` : `/usage/identities/${encodeURIComponent(id)}/models?${params}`), { signal })
   if (!response.ok) {
     await parseApiError(response, `Failed to load identity model usage: ${response.status}`)
   }
@@ -883,11 +897,12 @@ export async function fetchCodexQuotaHistory(
   authIndex: string,
   options: FetchCodexQuotaHistoryOptions = {},
   signal?: AbortSignal,
+  viewerIdentityId?: string,
 ): Promise<CodexQuotaHistoryResponse> {
   const params = new URLSearchParams()
   if (options.windowRole) params.set('window_role', options.windowRole)
   const query = params.toString()
-  const response = await apiFetch(`${apiPath(`/quota/history/${encodeURIComponent(authIndex)}`)}${query ? `?${query}` : ''}`, { signal })
+  const response = await apiFetch(`${apiPath(viewerIdentityId !== undefined ? `/key-credentials/${encodeURIComponent(viewerIdentityId)}/quota-history` : `/quota/history/${encodeURIComponent(authIndex)}`)}${query ? `?${query}` : ''}`, { signal })
   if (!response.ok) {
     await parseApiError(response, `Failed to load quota history: ${response.status}`)
   }
@@ -918,9 +933,9 @@ export async function deleteCodexQuotaHistoryCycle(authIndex: string, cycleId: n
   }
 }
 
-export async function refreshUsageQuotas(authIndexes: string[], signal?: AbortSignal): Promise<UsageQuotaRefreshResponse> {
+export async function refreshUsageQuotas(authIndexes: string[], signal?: AbortSignal, keyViewer = false): Promise<UsageQuotaRefreshResponse> {
   // refresh 会创建后台任务，前端提交当前页所有 auth_index。
-  const response = await apiFetch(apiPath('/quota/refresh'), {
+  const response = await apiFetch(apiPath(keyViewer ? '/key-credentials/quota/refresh' : '/quota/refresh'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -988,8 +1003,8 @@ export async function fetchClaudeResetGrants(authIndex: string, signal?: AbortSi
   return response.json()
 }
 
-export async function fetchUsageQuotaRefreshTask(authIndex: string, signal?: AbortSignal): Promise<UsageQuotaRefreshTaskResponse> {
-  const response = await apiFetch(apiPath(`/quota/refresh/${encodeURIComponent(authIndex)}`), { signal })
+export async function fetchUsageQuotaRefreshTask(authIndex: string, signal?: AbortSignal, keyViewer = false): Promise<UsageQuotaRefreshTaskResponse> {
+  const response = await apiFetch(apiPath(keyViewer ? `/key-credentials/quota/refresh/${encodeURIComponent(authIndex)}` : `/quota/refresh/${encodeURIComponent(authIndex)}`), { signal })
   if (!response.ok) {
     await parseApiError(response, `Failed to load usage quota refresh task: ${response.status}`)
   }

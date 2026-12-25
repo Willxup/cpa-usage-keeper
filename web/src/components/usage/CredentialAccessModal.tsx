@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
+import { SwitchControl } from '@/components/ui/SwitchControl'
 import { IconCheck } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { resolveCredentialBrand } from '@/lib/brands'
@@ -49,7 +50,8 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
   const results = data?.options.filter(item =>
     [item.name, item.displayName, item.type, item.fileName].some(value => value?.toLowerCase().includes(query))) ?? []
   const all = results.length > 0 && results.every(item => selected.has(item.id))
-  const dirty = data && (selected.size !== data.access.identityIds.length || data.access.identityIds.some(key => !selected.has(key)))
+  const dirty = data && draft && (draft.canViewDetail !== data.access.canViewDetail || draft.canRefreshQuota !== data.access.canRefreshQuota ||
+    selected.size !== data.access.identityIds.length || data.access.identityIds.some(key => !selected.has(key)))
 
   // 搜索只影响本次勾选的范围，不丢弃其他搜索结果中已选的文件。
   function change(ids: string[], checked: boolean) {
@@ -59,7 +61,17 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
       if (checked) next.add(key)
       else next.delete(key)
     }
-    setDraft({ ...draft, identityIds: [...next] })
+    setDraft({ identityIds: [...next], canViewDetail: next.size > 0 && draft.canViewDetail, canRefreshQuota: next.size > 0 && draft.canRefreshQuota })
+  }
+  function permission(field: 'canViewDetail' | 'canRefreshQuota', title: string, hint: string) {
+    const label = <><strong>{title}</strong><small>{hint}</small></>
+    if (!draft) return <div className={styles.permission}>
+      <span className={styles.permissionText}>{label}</span>
+      <span className={styles.switchPlaceholder} aria-hidden="true" />
+    </div>
+    return <SwitchControl className={styles.permission} labelClassName={styles.permissionText} checked={draft[field]}
+      disabled={!selected.size} onChange={checked => setDraft({ ...draft, [field]: checked })}
+      ariaLabel={title} label={label} />
   }
   async function save() {
     if (!data || !draft || saving) return
@@ -111,6 +123,10 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
           <span className={styles.file}><strong>{item.displayName}</strong><small>{item.fileName || item.type}</small></span>
           {item.disabled && <small>{t('usage_stats.credentials_detail_disabled')}</small>}
         </label>)}
+      </div>
+      <div className={styles.permissions}>
+        {permission('canViewDetail', t('usage_stats.key_access_allow_details'), t('usage_stats.key_access_detail_hint'))}
+        {permission('canRefreshQuota', t('usage_stats.key_access_allow_refresh'), t('usage_stats.key_access_refresh_hint'))}
       </div>
     </fieldset>
     {data && error && <div className={styles.error} role="alert">{error}</div>}

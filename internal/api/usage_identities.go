@@ -83,7 +83,7 @@ type usageIdentityResponse struct {
 	ReasoningTokens            int64                          `json:"reasoning_tokens"`
 	CacheReadTokens            int64                          `json:"cache_read_tokens"`
 	TotalTokens                int64                          `json:"total_tokens"`
-	LastAggregatedUsageEventID string                         `json:"last_aggregated_usage_event_id"`
+	LastAggregatedUsageEventID string                         `json:"last_aggregated_usage_event_id,omitempty"`
 	FirstUsedAt                *time.Time                     `json:"first_used_at,omitempty"`
 	LastUsedAt                 *time.Time                     `json:"last_used_at,omitempty"`
 	StatsUpdatedAt             *time.Time                     `json:"stats_updated_at,omitempty"`

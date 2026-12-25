@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ViewerDetailReads } from './credentialDetailReads'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, fetchUsageIdentityModels, isCostsBusy } from '@/lib/api'
 import type { UsageIdentityModelsRange, UsageIdentityModelsResponse } from '@/lib/types'
 
@@ -9,6 +10,7 @@ type ModelUsageResult = {
 }
 
 export function useCredentialModelUsage(identityId: string, range: UsageIdentityModelsRange, onAuthRequired?: () => void, enabled = true, beforeReplace?: () => void, rangeRevision = 0) {
+  const viewer = useContext(ViewerDetailReads)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<ModelUsageResult | null>(null)
   const onAuthRequiredRef = useRef(onAuthRequired)
@@ -25,7 +27,7 @@ export function useCredentialModelUsage(identityId: string, range: UsageIdentity
     if (!enabled) return
     const controller = new AbortController()
     const isCurrent = () => !controller.signal.aborted && activeKeyRef.current === key
-    void fetchUsageIdentityModels(identityId, range, controller.signal).then(data => {
+    void (viewer?.models ?? fetchUsageIdentityModels)(identityId, range, controller.signal).then(data => {
       if (!isCurrent()) return
       beforeReplace?.()
       setResult({ key, data, error: null })
@@ -44,7 +46,7 @@ export function useCredentialModelUsage(identityId: string, range: UsageIdentity
       if (authRequired) onAuthRequiredRef.current?.()
     })
     return () => controller.abort()
-  }, [identityId, range, key, enabled, beforeReplace])
+  }, [identityId, range, key, enabled, beforeReplace, viewer])
 
   const retry = useCallback(() => setAttempt(value => value + 1), [])
   const current = result?.key === key ? result : null

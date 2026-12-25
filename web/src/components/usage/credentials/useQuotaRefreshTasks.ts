@@ -16,7 +16,8 @@ export interface PendingRefreshTask {
 
 interface UseQuotaRefreshTasksOptions {
   enabled: boolean
-  currentAuthIndexes: string[]
+  viewer?: { onAccessChange: (error: ApiError) => void }
+  currentAuthIndexes?: string[]
   quotaStateByAuthIndex: Record<string, QuotaState>
   applyRefreshUpdates: (states: Record<string, QuotaState>, quotas?: Record<string, UsageQuotaCheckResponse>) => void
   onAuthRequired?: () => void
@@ -31,7 +32,7 @@ export interface QuotaRefreshTasksState {
   resetQuotaRefreshTasks: () => void
 }
 
-export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateByAuthIndex, applyRefreshUpdates, onAuthRequired }: UseQuotaRefreshTasksOptions): QuotaRefreshTasksState {
+export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateByAuthIndex, applyRefreshUpdates, onAuthRequired, viewer }: UseQuotaRefreshTasksOptions): QuotaRefreshTasksState {
   const [pendingRefreshTasks, setPendingRefreshTasks] = useState<PendingRefreshTask[]>([])
   const [batchRefreshSubmitting, setBatchRefreshSubmitting] = useState(false)
   const [quotaRefreshError, setQuotaRefreshError] = useState('')
@@ -77,7 +78,9 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
 
       await Promise.all(pendingRefreshTasks.map(async (task) => {
         try {
-          const response = await fetchUsageQuotaRefreshTask(task.authIndex, controller.signal)
+          const response = viewer
+            ? await fetchUsageQuotaRefreshTask(task.authIndex, controller.signal, true)
+            : await fetchUsageQuotaRefreshTask(task.authIndex, controller.signal)
           if (!isCurrent()) {
             return
           }
@@ -93,6 +96,11 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
           }
         } catch (nextError) {
           if (!isCurrent()) {
+            return
+          }
+          if (viewer && nextError instanceof ApiError && [403, 404].includes(nextError.status)) {
+            resetQuotaRefreshTasks()
+            viewer.onAccessChange(nextError)
             return
           }
           const errorUpdate = buildQuotaRefreshTaskErrorUpdate(task.authIndex, nextError, onAuthRequired)
@@ -133,7 +141,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
         window.clearTimeout(timer)
       }
     }
-  }, [enabled, onAuthRequired, pendingRefreshTasks, applyRefreshUpdates])
+  }, [enabled, onAuthRequired, pendingRefreshTasks, applyRefreshUpdates, resetQuotaRefreshTasks, viewer])
 
   const startQuotaRefresh = useCallback(async (authIndexes: string[], source: PendingRefreshTask['source']) => {
     if (authIndexes.length === 0) {
@@ -145,7 +153,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
       setBatchRefreshSubmitting(true)
     }
     try {
-      const response = await refreshUsageQuotas(authIndexes)
+      const response = viewer ? await refreshUsageQuotas(authIndexes, undefined, true) : await refreshUsageQuotas(authIndexes)
       if (requestGenerationRef.current !== generation) return
       const submission = buildQuotaRefreshSubmissionUpdate(response, source)
       // 后端返回的是每个 auth_index 对应的独立 task，前端按 auth_index 去重保存。
@@ -163,15 +171,21 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
         onAuthRequired?.()
         return
       }
+      if (viewer && nextError instanceof ApiError && [403, 404].includes(nextError.status)) {
+        resetQuotaRefreshTasks()
+        viewer.onAccessChange(nextError)
+        return
+      }
       setQuotaRefreshError(quotaErrorMessage(nextError))
     } finally {
       if (source === 'batch' && requestGenerationRef.current === generation) {
         setBatchRefreshSubmitting(false)
       }
     }
-  }, [onAuthRequired, applyRefreshUpdates])
+  }, [onAuthRequired, applyRefreshUpdates, resetQuotaRefreshTasks, viewer])
 
   const refreshQuotaForCurrentCredentialPage = useCallback(async () => {
+    if (!currentAuthIndexes) return
     // 批量刷新只提交当前页且未在工作的条目，单行刷新中的任务不会重复入队。
     const refreshableAuthIndexes = currentAuthIndexes.filter((authIndex) => !isQuotaRefreshWorking(quotaStateByAuthIndex[authIndex]))
     await startQuotaRefresh(refreshableAuthIndexes, 'batch')

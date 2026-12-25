@@ -83,6 +83,91 @@ describe('shared credential list', () => {
     expect(container.textContent).toContain('Unable to load cached quota.')
   })
 
+  it('keeps open credential details when a pending cache read fails', async () => {
+    const cache = Promise.withResolvers<Response>()
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...page, canViewDetail: true }))
+      .mockReturnValueOnce(cache.promise)
+      .mockResolvedValueOnce(Response.json(page.identities[0]))
+      .mockResolvedValueOnce(Response.json({ models: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    const detail = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Work'))!
+    await act(async () => detail.click())
+    expect(document.querySelector('[data-credential-detail-tab="overview"]')).not.toBeNull()
+    await act(async () => cache.resolve(new Response(null, { status: 500 })))
+    expect(container.textContent).toContain('Unable to load cached quota.')
+    expect(document.querySelector('[data-credential-detail-tab="overview"]')).not.toBeNull()
+  })
+
+  it('reloads the remaining files on a detail 404 after a cache failure', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...twoFiles, canViewDetail: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ ...page, canViewDetail: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn().mockResolvedValue(undefined)} onNavigate={vi.fn()} />))
+    expect(container.textContent).toContain('Unable to load cached quota.')
+    const detail = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Personal'))!
+    await act(async () => detail.click())
+    expect(fetch.mock.calls[2][0]).toContain('/key-credentials/2')
+    expect(fetch.mock.calls.filter(([url]) => url.includes('/key-credentials/page'))).toHaveLength(2)
+    expect(container.textContent).toContain('Work')
+    expect(container.textContent).not.toContain('Personal')
+  })
+
+  it.each([
+    [500, 'Unable to load credential details.'],
+    [503, 'Cost statistics are being updated.'],
+  ] as const)('keeps the list after a %s detail failure and clears only detail errors on retry', async (status, message) => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...page, canViewDetail: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+      .mockResolvedValueOnce(Response.json(status === 503 ? { code: 'costs_busy' } : {}, { status }))
+      .mockResolvedValueOnce(Response.json(page.identities[0]))
+      .mockResolvedValueOnce(Response.json({ models: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    const detail = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Work'))!
+    await act(async () => detail.click())
+    expect(fetch.mock.calls.at(-1)?.[0]).toContain('/key-credentials/1')
+    expect(container.textContent).toContain('Work')
+    expect(container.textContent).toContain(message)
+    await act(async () => detail.click())
+    expect(document.querySelector('[data-credential-detail-tab="overview"]')).not.toBeNull()
+    expect(container.textContent).not.toContain('Unable to load credential details.')
+    if (status === 503) expect(container.textContent).toContain(message)
+  })
+
+  it('reloads the remaining files on a single quota refresh 404', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...twoFiles, canRefreshQuota: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ ...page, canRefreshQuota: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn().mockResolvedValue(undefined)} onNavigate={vi.fn()} />))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Refresh quota for Personal"]')!.click())
+    expect(fetch.mock.calls[2][0]).toContain('/key-credentials/quota/refresh')
+    expect(fetch.mock.calls.filter(([url]) => url.includes('/key-credentials/page'))).toHaveLength(2)
+    expect(container.textContent).toContain('Work')
+    expect(container.textContent).not.toContain('Personal')
+  })
+
+  it('withholds unsupported single refresh even when the viewer can refresh other files', async () => {
+    const identities = [
+      { ...page.identities[0], quota_refresh_supported: true },
+      { ...page.identities[0], id: '2', identity: 'second', displayName: 'Other', type: 'devin', quota_refresh_supported: false },
+    ]
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...page, identities, total_count: 2, canRefreshQuota: true }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    expect(container.textContent).toContain('Other')
+    expect(container.querySelector('[aria-label="Refresh quota for Work"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Refresh quota for Other"]')).toBeNull()
+    expect(JSON.parse(fetch.mock.calls[1][1].body).auth_indexes).toEqual(['file'])
+  })
+
   it.each(['page', 'cache'])('reports cost updates during %s reads without rechecking permissions', async stage => {
     const fetch = vi.fn()
     if (stage === 'cache') fetch.mockResolvedValueOnce(Response.json(page))

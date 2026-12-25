@@ -106,7 +106,7 @@ func SyncCPAAPIKeys(db *gorm.DB, keys []string, syncedAt time.Time) error {
 		if err := tx.Where("cpa_api_key_id IN ?", staleIDs).Delete(&entities.CPAAPIKeyIdentity{}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&entities.CPAAPIKey{}).Where("id IN ? AND source_type = ?", staleIDs, entities.CPAAPIKeySourceNative).Updates(map[string]any{"is_deleted": true, "updated_at": syncedAt}).Error
+		return tx.Model(&entities.CPAAPIKey{}).Where("id IN ? AND source_type = ?", staleIDs, entities.CPAAPIKeySourceNative).Updates(map[string]any{"is_deleted": true, "updated_at": syncedAt, "can_view_identity_detail": false, "can_refresh_quota": false}).Error
 	})
 }
 

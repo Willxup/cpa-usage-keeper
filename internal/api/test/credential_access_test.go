@@ -31,12 +31,12 @@ func TestCredentialAccessSettings(t *testing.T) {
 	if resp := serveAPIGet(router, "/api/v1/usage/api-keys/2/credential-access"); resp.Code != 404 {
 		t.Fatal(resp.Code)
 	}
-	const set = `{"expected":{"identityIds":[]},"access":{"identityIds":["9007199254740993"]},"expectedAccounts":{"9007199254740993":{"name":"Visible"}}}`
+	const set = `{"expected":{"identityIds":[],"canViewDetail":false,"canRefreshQuota":false},"access":{"identityIds":["9007199254740993"],"canViewDetail":true,"canRefreshQuota":false},"expectedAccounts":{"9007199254740993":{"name":"Visible"}}}`
 	for _, tc := range []struct {
 		body   string
 		status int
 	}{
-		{`{}`, 400}, {strings.ReplaceAll(set, "9007199254740993", "2"), 409},
+		{`{}`, 400}, {`{"expected":{"identityIds":[]},"access":{"identityIds":[]}}`, 400}, {strings.ReplaceAll(set, "9007199254740993", "2"), 409},
 		{strings.Replace(set, "expectedAccounts", "missing", 1), 409}, {set, 204}, {set, 409},
 	} {
 		resp := serveCredentialMutation(router, http.MethodPut, url, tc.body)
@@ -45,7 +45,7 @@ func TestCredentialAccessSettings(t *testing.T) {
 		}
 	}
 	resp = serveAPIGet(router, "/api/v1/usage/api-keys/settings")
-	if s := resp.Body.String(); resp.Code != 200 || !strings.Contains(s, `"credentialCount":1`) || !strings.Contains(s, `"credentialTypes":["codex"]`) {
+	if s := resp.Body.String(); resp.Code != 200 || !strings.Contains(s, `"canViewDetail":true`) || !strings.Contains(s, `"canRefreshQuota":false`) || !strings.Contains(s, `"credentialCount":1`) || !strings.Contains(s, `"credentialTypes":["codex"]`) {
 		t.Fatal(s)
 	}
 }
@@ -70,7 +70,7 @@ func TestCredentialAccessRejectsReplacedAccountFromOpenDialog(t *testing.T) {
 		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &dialog) != nil || len(dialog.Options) != 1 || strings.Contains(resp.Body.String(), account) {
 			t.Fatal("invalid credential options")
 		}
-		return fmt.Sprintf(`{"expected":{"identityIds":[]},"access":{"identityIds":["7"]},"expectedAccounts":{"7":%s}}`, dialog.Options[0])
+		return fmt.Sprintf(`{"expected":{"identityIds":[],"canViewDetail":false,"canRefreshQuota":false},"access":{"identityIds":["7"],"canViewDetail":true,"canRefreshQuota":true},"expectedAccounts":{"7":%s}}`, dialog.Options[0])
 	}
 	draft := open()
 	for _, field := range []string{"account_id", "name"} {

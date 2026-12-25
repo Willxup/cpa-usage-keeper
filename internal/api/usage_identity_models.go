@@ -41,7 +41,11 @@ type usageIdentityModelsResponse struct {
 }
 
 func registerUsageIdentityModelsRoute(router gin.IRoutes, provider service.UsageIdentityProvider) {
-	router.GET("/usage/identities/:id/models", func(c *gin.Context) {
+	router.GET("/usage/identities/:id/models", usageIdentityModelsHandler(provider))
+}
+
+func usageIdentityModelsHandler(provider service.UsageIdentityProvider) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		reader, ok := provider.(service.UsageIdentityModelsReader)
 		if !ok {
 			c.JSON(http.StatusNotImplemented, gin.H{"error": "usage identity models are not configured"})
@@ -81,7 +85,7 @@ func registerUsageIdentityModelsRoute(router gin.IRoutes, provider service.Usage
 			RangeStart: result.RangeStart, RangeEnd: result.RangeEnd, Models: models,
 			Summary: mapUsageIdentityModelTotals(result.Summary),
 		})
-	})
+	}
 }
 
 func mapUsageIdentityModelTotals(totals service.UsageIdentityModelTotals) usageIdentityModelTotalsResponse {
