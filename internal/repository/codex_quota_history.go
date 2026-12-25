@@ -288,8 +288,15 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 	if observation.LastObservedAt.Before(tail.LastObservedAt) {
 		return nil
 	}
-	// 专门额度接口可信地确认同周期百分比更高时，较低尾段已不可能真实存在，必须在本事务内纠正数据库事实。
 	if observation.Authoritative && observation.RemainingPercent > tail.RemainingPercent {
+		// A full weekly refill can leave the provider's scheduled reset unchanged.
+		// Only split at a fresh zero-usage reading, outside normal reset jitter.
+		if (cycle.Provider == "claude" || cycle.Provider == "codex") && cycle.WindowSeconds == subscriptionQuotaWeekSeconds &&
+			tail.RemainingPercent == 0 && observation.ZeroUsage && observation.RemainingPercent == 100 &&
+			observation.FirstObservedAt.After(cycle.LastObservedAt) && observation.FirstObservedAt.After(cycle.WindowStartedAt) &&
+			observation.FirstObservedAt.Before(cycle.ResetAt.Add(-codexQuotaResetTolerance)) {
+			return splitWeeklyQuotaRefill(tx, cycle, observation)
+		}
 		if err := correctQuotaPercentTail(tx, cycle, observation); err != nil {
 			return err
 		}
@@ -393,6 +400,31 @@ func closestMatchingQuotaCycle(candidates []entities.QuotaCycle, windowSeconds i
 		}
 	}
 	return selected, selected.ID != 0
+}
+
+func splitWeeklyQuotaRefill(tx *gorm.DB, cycle entities.QuotaCycle, observation repositorydto.CodexMainQuotaObservation) error {
+	next := newQuotaCycle(observation, cycle.QuotaKey)
+	next.WindowStartedAt = observation.FirstObservedAt
+	next.ResetAt, next.ResetAtSource = cycle.ResetAt, cycle.ResetAtSource
+	next.SubscriptionPlan = cycle.SubscriptionPlan
+	next.SubscriptionPlanOverride = cycle.SubscriptionPlanOverride
+	next.SubscriptionPlanMixed = cycle.SubscriptionPlanMixed
+
+	// Release the unique scheduled reset before inserting its continuation.
+	if err := tx.Model(&cycle).Update("reset_at", timeutil.FormatSortableStorageTime(next.WindowStartedAt)).Error; err != nil {
+		return fmt.Errorf("close exhausted quota cycle: %w", err)
+	}
+	if err := markQuotaCycleBoundaryDirty(tx, cycle.ID); err != nil {
+		return err
+	}
+	if err := tx.Create(&next).Error; err != nil {
+		return fmt.Errorf("create refilled quota cycle: %w", err)
+	}
+	segment := newQuotaPercentSegment(next.ID, observation)
+	if err := tx.Create(&segment).Error; err != nil {
+		return fmt.Errorf("record weekly refill: %w", err)
+	}
+	return nil
 }
 
 func correctQuotaPercentTail(tx *gorm.DB, cycle entities.QuotaCycle, observation repositorydto.CodexMainQuotaObservation) error {
@@ -500,7 +532,12 @@ func upgradeQuotaCycleBoundary(tx *gorm.DB, cycle *entities.QuotaCycle, observat
 		return nil
 	}
 	oldStart := cycle.WindowStartedAt
-	newStart := observation.ResetAt.Add(-time.Duration(observation.WindowSeconds) * time.Second)
+	duration := time.Duration(observation.WindowSeconds) * time.Second
+	newStart := observation.ResetAt.Add(-duration)
+	// A shortened week starts at the observed refill even if the deadline drifts.
+	if cycle.WindowSeconds == subscriptionQuotaWeekSeconds && cycle.ResetAt.Sub(oldStart) < duration {
+		newStart = oldStart
+	}
 	updates := map[string]any{
 		"reset_at_source":   observation.ResetAtSource,
 		"reset_at":          timeutil.FormatSortableStorageTime(observation.ResetAt),

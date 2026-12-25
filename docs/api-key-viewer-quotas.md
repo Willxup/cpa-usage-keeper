@@ -105,6 +105,12 @@ logs or local token/cost accounting are returned. Responses use `no-store`.
   100%. A reading reported seconds before a window's nominal start holds from the
   start. After a recorded reset with no newer cycle the account is assumed full
   for one window (tooltips say so), then unknown.
+- A direct Claude or Codex weekly check reporting zero usage after exhaustion
+  can indicate a refill with the same deadline. More than two minutes before
+  reset, the history writer closes the exhausted period at the first such
+  reading and starts a shorter period ending at the scheduled reset. This is
+  the observation time, not necessarily when the refill happened. Partial
+  rises still follow upstream correction rules.
 - Burn rate counts recorded drops over the selected window; refills never offset
   it. The dashed **Projected** line drains the pooled burn (times the Future
   usage multiplier) across accounts in proportion to their recent burn, shifting
@@ -398,6 +404,7 @@ Keep future merges focused on these integration points.
 | Admin cache response and viewer route registration | `internal/api/quota_display.go`, `internal/api/key_quota.go` | Cached metadata stays additive; active-key authorization, default-off capability and DTO allowlist remain enforced. |
 | Quota cache and normalization | `PeekCachedQuota`, presence checks, scheduler-based freshness | Retire each safeguard only when upstream supplies equivalent behavior and its existing regression tests pass against that behavior. |
 | Quota history endpoint and client | `quotas/quotaPool.ts`, `quotas/useQuotaPoolHistory.ts` | `fetchCodexQuotaHistory` name, window roles, cycle effective bounds, first percentage and transition `interval_*` fields, `costs_busy` gating and the 30-day range. |
+| Weekly refill preservation | `repository/codex_quota_history.go` | Remove the split and start-boundary guard together once upstream preserves same-deadline refills. Check that recalibration still respects existing shortened periods. |
 | Quota history tables, usage events and API keys | `quota/pool_estimate.go`, `repository/quota_pool_estimate.go`, `quotas/quotaPoolKeys.ts` | `quota_cycles`/`quota_percent_segments` columns, effective periods (`buildCodexQuotaEfficiencyCyclePeriods`) and cycle plans (`quotaCyclePlan`), `usage_events` OAuth columns and `usageEventTimeReads`, persisted plans with a cache fallback for older Claude credentials, `cpa_api_keys` labels and the cost-read gate. Recheck the $0.50 convention, plan names and cutover if pricing changes. |
 
 In v2.2.3, upstream cache reads still prune task state and zero-valued normalized

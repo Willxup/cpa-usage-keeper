@@ -76,3 +76,50 @@ func TestQuotaHistoryUsageIsolatedByProvider(t *testing.T) {
 		assertCodexQuotaEfficiencyUsage(t, result.Cycles[0].Usage, int64(i+1)*1000000, float64(i+1), true)
 	}
 }
+
+func TestWeeklyRefillKeepsExhaustedHistoryAndScheduledReset(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDatabase(t)
+	refill := time.Date(2026, 12, 25, 7, 30, 0, 0, time.UTC)
+	reset := refill.Add(5 * 24 * time.Hour)
+	reading := func(percent int, offset time.Duration) repositorydto.CodexMainQuotaObservation {
+		o := codexQuotaHistoryObservation("weekly", "secondary", 604800, reset, percent, refill.Add(offset))
+		o.Provider, o.QuotaKey = "claude", "seven_day"
+		return o
+	}
+	full := reading(100, 0)
+	full.Authoritative, full.ZeroUsage, full.NonHeaderZeroUsage = true, true, true
+	// A later calibration must not move the new period back across the refill.
+	calibration := reading(75, time.Hour)
+	calibration.Authoritative = true
+	calibration.ResetAt = reset.Add(-time.Second)
+	if err := repository.WriteCodexMainQuotaObservations(ctx, db, []repositorydto.CodexMainQuotaObservation{
+		reading(100, -3*time.Hour), reading(75, -2*time.Hour), reading(0, -time.Hour), full, calibration,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, offset := range []time.Duration{-time.Second, 0} {
+		event := usageEventForQuotaEfficiency(offset.String(), "oauth", "weekly", refill.Add(offset), 100)
+		event.Provider = "claude"
+		seedCodexQuotaEfficiencyUsage(t, db, event)
+	}
+	now := refill.Add(2 * time.Hour)
+	syncAllQuotaCyclesForTest(t, db, now)
+	history, err := repository.BuildCodexQuotaEfficiencyHistory(ctx, db, repositorydto.CodexQuotaEfficiencyQuery{
+		Provider: "claude", AuthIndex: "weekly", Now: now, RangeStart: now.Add(-7 * 24 * time.Hour),
+	})
+	if err != nil || len(history.Cycles) != 2 {
+		t.Fatalf("expected both sides of the refill, got %d periods, err=%v", len(history.Cycles), err)
+	}
+	current, previous := history.Cycles[0], history.Cycles[1]
+	if !previous.EffectiveEndedAt.Equal(refill) || len(previous.Transitions) != 2 ||
+		previous.Transitions[1].ToRemainingPercent != 0 || previous.Usage.Requests != 1 {
+		t.Fatalf("lost pre-refill history: %+v", previous)
+	}
+	if !current.EffectiveStartedAt.Equal(refill) || !current.ResetAt.Equal(calibration.ResetAt) ||
+		len(current.Transitions) != 1 || current.Transitions[0].FromRemainingPercent != 100 ||
+		current.Transitions[0].ToRemainingPercent != 75 || current.Usage.Requests != 1 {
+		t.Fatalf("unexpected post-refill history: %+v", current)
+	}
+}
