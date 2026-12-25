@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { KeyCredentialsPage } from '../KeyCredentialsPage'
+import '@/i18n'
+
+vi.mock('@/features/key-viewer', () => ({
+  KeyViewerShell: ({ children, onRefresh }: { children: ReactNode; onRefresh: () => void }) => <><button data-reload onClick={onRefresh} />{children}</>,
+}))
+
+const page = {
+  identities: [{ id: '1', identity: 'file', displayName: 'Work', auth_type: 1, type: 'codex', disabled: true }],
+  total_count: 1, total_pages: 1, type_counts: [], timezone: 'UTC',
+}
+const twoFiles = {
+  ...page, total_count: 2,
+  identities: [{ ...page.identities[0], id: '2', identity: 'second', displayName: 'Personal', disabled: false }, ...page.identities],
+}
+
+describe('shared credential list', () => {
+  let root: Root
+  let container: HTMLDivElement
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps disabled icons read-only and clears old rows after a failed filter change', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="List view"]')!.click())
+    expect(fetch.mock.calls[0][0]).not.toContain('sort=')
+    expect(container.textContent).not.toContain('Sort')
+    const icon = container.querySelector('[data-provider-brand-icon][aria-label="Work: Disabled"]')
+    expect(icon).not.toBeNull()
+    expect(icon!.closest('button')).toBeNull()
+    await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    expect(fetch.mock.calls.at(-1)?.[0]).toContain('active_only=true')
+    expect(container.textContent).not.toContain('Work')
+    expect(container.textContent).toContain('Unable to load credentials. Please try again.')
+    expect(container.querySelector('[data-provider-brand-icon]')).toBeNull()
+  })
+
+  it('reloads the remaining files on a cache 404 even after a cache failure', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(twoFiles))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(Response.json(twoFiles))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn().mockResolvedValue(undefined)} onNavigate={vi.fn()} />))
+    expect(container.textContent).toContain('Unable to load cached quota.')
+    expect(container.textContent).toContain('Personal')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-reload]')!.click())
+    expect(fetch.mock.calls.filter(([url]) => url.includes('/key-credentials/page'))).toHaveLength(3)
+    expect(container.textContent).toContain('Work')
+    expect(container.textContent).not.toContain('Personal')
+  })
+
+  it('reports a cached failure without dropping the file, even if a cache reload fails', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(Response.json({ items: [{ auth_index: 'file', status: 'failed' }] }))
+      .mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    expect(container.textContent).toContain('Quota refresh failed')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-reload]')!.click())
+    expect(container.textContent).toContain('Work')
+    expect(container.textContent).toContain('Unable to load cached quota.')
+  })
+
+  it.each(['page', 'cache'])('reports cost updates during %s reads without rechecking permissions', async stage => {
+    const fetch = vi.fn()
+    if (stage === 'cache') fetch.mockResolvedValueOnce(Response.json(page))
+    fetch.mockResolvedValueOnce(Response.json({ code: 'costs_busy' }, { status: 503 }))
+    vi.stubGlobal('fetch', fetch)
+    const reloadSession = vi.fn()
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={reloadSession} onNavigate={vi.fn()} />))
+    expect(container.textContent).toContain('Cost statistics are being updated.')
+    expect(reloadSession).not.toHaveBeenCalled()
+  })
+})

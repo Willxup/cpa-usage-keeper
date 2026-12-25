@@ -7,8 +7,8 @@ export interface CredentialViewProps {
   rows: CredentialRow[]
   timeZone?: string
   quotaUsageMode: QuotaUsageMode
-  onRefreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-  onResetQuotaForAuthIndex: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
+  onRefreshQuotaForAuthIndex?: (authIndex: string) => Promise<void>
+  onResetQuotaForAuthIndex?: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   onEdit?: (row: CredentialRow) => void
   onOpenDetails?: (row: CredentialRow) => void
   statusPendingIdentityIds?: ReadonlySet<string>

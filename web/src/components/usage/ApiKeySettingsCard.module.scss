@@ -114,7 +114,7 @@
 .summary { display: flex; align-items: center; min-width: 0; }
 .summary strong { margin-left: 8px; color: var(--text-primary); }
 .summary > span + span { margin-left: -4px; }
-.access:global(.btn) { justify-self: center; background: var(--bg-secondary); border-color: var(--border-primary); }
+.apiKeySettingsItem .access { justify-self: center; background: var(--bg-secondary); border-color: var(--border-primary); }
 .hint { padding: 24px; text-align: center; }
 
 @container key-panel (max-width: 640px) {
@@ -134,7 +134,7 @@
   .head { display: none; }
   .apiKeySettingsItem { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 16px; gap: 5px; }
   .grants { grid-column: 1 / -1; font-size: 11px; }
-  .access:global(.btn) { grid-area: 1 / 2; align-self: start; padding-inline: 9px; font-size: 11px; }
+  .apiKeySettingsItem .access { grid-area: 1 / 2; align-self: start; padding-inline: 9px; font-size: 11px; }
   .identity:only-child, .identity:has(.source) { grid-column: 1 / -1; }
   .identity:has(.source) + .grants { display: none; }
 }

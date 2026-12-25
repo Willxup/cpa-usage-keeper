@@ -1,6 +1,7 @@
 export type AuthRole = 'admin' | 'api_key_viewer'
 
 export interface AuthSessionAPIKeySummary {
+  has_credentials?: boolean
   id?: string
   display_key: string
   alias?: string
@@ -597,6 +598,7 @@ export interface UsageIdentity {
   disabled: boolean
   note?: string
   plugin_quota_supported?: boolean
+  quota_refresh_supported?: boolean
   siwc_bind_supported?: boolean | null
   siwc_bound?: boolean | null
   use_siwc?: boolean | null
@@ -634,6 +636,10 @@ export interface UsageIdentitiesResponse {
 export interface UsageIdentityTypeCount {
   type: string
   count: number
+}
+
+export interface KeyCredentialsPageResponse extends UsageIdentitiesPageResponse {
+  timezone: string
 }
 
 export interface UsageIdentitiesPageResponse {
