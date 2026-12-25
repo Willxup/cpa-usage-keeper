@@ -586,7 +586,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         if (!detail[2]) return json({ ...identity(id), file_path: undefined, note: undefined, last_aggregated_usage_event_id: undefined })
         if (detail[2] === 'quota-history') return json(history(id, p.get('window_role')))
         if (detail[2] === 'requests') {
-          const params = new URLSearchParams({ source: id, auth_type: 'oauth', cursor_mode: 'true', page_size: p.get('page_size') || '50' })
+          const params = new URLSearchParams({ source: id, auth_type: '1', cursor_mode: 'true', page_size: p.get('page_size') || '50' })
           if (p.get('cursor')) params.set('cursor', p.get('cursor')!)
           return json(data.page(params))
         }

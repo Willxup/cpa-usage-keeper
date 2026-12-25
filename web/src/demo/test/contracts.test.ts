@@ -96,6 +96,47 @@ afterEach(() => {
 })
 
 describe('demo endpoint contracts', () => {
+  it.each([[false, false], [true, false], [false, true], [true, true]])('isolates shared files with details=%s refresh=%s', async (canViewDetail, canRefreshQuota) => {
+    const demo = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
+    const req = (path: string, init?: RequestInit) => demo.request(base + path, init)
+    const config = '/usage/api-keys/key-1/credential-access'
+    const file = '/key-credentials/codex-pro20'
+    const batch = (ids: string[]) => write('POST', { auth_indexes: ids })
+    await req('/auth/login', write('POST', { password: DEMO_PASSWORD }))
+    const { access: expected } = await (await req(config)).json()
+    const access = { identityIds: ['codex-pro20', 'codex-paused'], canViewDetail, canRefreshQuota }
+    const expectedAccounts = Object.fromEntries(access.identityIds.map(name => [name, { name }]))
+    expect((await req(config, write('PUT', { expected, access, expectedAccounts }))).status).toBe(204)
+    await req('/auth/logout', { method: 'POST' })
+    await req('/auth/api-key-login', write('POST', { apiKey: DEMO_API_KEY }))
+    expect((await (await req('/auth/session')).json()).api_key.has_credentials).toBe(true)
+    const page = await (await req('/key-credentials/page?api_key_id=key-2&sort=total_requests')).json()
+    expect(page).toMatchObject({ total_count: 2, canViewDetail, canRefreshQuota })
+    expect(page.identities[0]).toMatchObject({ id: 'codex-paused', quota_refresh_supported: true })
+    expect(page.identities[0]).not.toHaveProperty('file_name')
+    expect((await req(config)).status).toBe(403)
+    expect((await req('/usage/identities/codex-pro20')).status).toBe(403)
+    expect((await req('/key-credentials/quota/cache', batch(['codex-pro20', 'claude-pro']))).status).toBe(404)
+    const detail = await req(file)
+    expect(detail.status).toBe(canViewDetail ? 200 : 403)
+    if (canViewDetail) {
+      const fields = await detail.json()
+      expect(fields.file_name).toBe('codex-pro20.json')
+      for (const key of ['file_path', 'note', 'last_aggregated_usage_event_id']) expect(fields).not.toHaveProperty(key)
+    }
+    const requests = await req(`${file}/requests?source=claude-pro`)
+    expect(requests.status).toBe(canViewDetail ? 200 : 403)
+    if (canViewDetail) {
+      const { events } = await requests.json()
+      expect(events.length).toBeGreaterThan(0)
+      expect(new Set(events.map((event: { auth_index: string }) => event.auth_index))).toEqual(new Set(['codex-pro20']))
+    }
+    expect((await req('/key-credentials/quota/cache', batch(access.identityIds))).status).toBe(200)
+    expect((await req('/key-credentials/quota/refresh', batch(access.identityIds))).status).toBe(canRefreshQuota ? 400 : 403)
+    expect((await req('/key-credentials/quota/refresh', batch(['codex-pro20']))).status).toBe(canRefreshQuota ? 200 : 403)
+    expect((await req('/key-credentials/quota/refresh/codex-pro20')).status).toBe(canRefreshQuota ? 200 : 403)
+  })
+
   it('covers the dashboard reads and makes simulated writes observable', async () => {
     const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
     const req = (path: string, init?: RequestInit) => d.request(base + path, init)

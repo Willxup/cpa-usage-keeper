@@ -154,6 +154,11 @@ function ApiKeyRow({ item, hideApiKeyPlaintext, savingId, copied, onCopy, onSave
             {item.credentialTypes?.slice(0, 3).map(type => <ProviderBrandIcon key={type} brand={resolveCredentialBrand(type)} size={22} />)}
             <strong>{t('usage_stats.key_access_count', { count: item.credentialCount })}</strong>
           </div>
+          <span className={styles.permissions}>
+            {item.canViewDetail || item.canRefreshQuota
+              ? [item.canViewDetail && t('usage_stats.key_access_detail'), item.canRefreshQuota && t('usage_stats.key_access_refresh')].filter(Boolean).join(' · ')
+              : t('usage_stats.key_access_list_only')}
+          </span>
         </> : t('usage_stats.key_access_none')}
       </div>
       <div className={styles.sync}>

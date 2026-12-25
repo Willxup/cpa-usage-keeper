@@ -234,6 +234,9 @@ describe('ApiKeySettingsCard interactions', () => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
     const search = dialog.querySelector<HTMLInputElement>('input[type="search"]')!
     expect(dialog.textContent).toContain('usage_stats.key_access_title')
+    expect(dialog.textContent).toContain('usage_stats.key_access_detail_hint')
+    expect(dialog.textContent).toContain('usage_stats.key_access_refresh_hint')
+    expect(dialog.querySelector('input[type="checkbox"]')).toBeNull()
     expect(search.disabled).toBe(true)
     expect(action('usage_stats.key_access_select').disabled).toBe(true)
     expect(action('Save').disabled).toBe(true)
@@ -246,7 +249,9 @@ describe('ApiKeySettingsCard interactions', () => {
     await click(action('common.retry'))
     expect(dialog.querySelector('[role="alert"]')).toBeNull()
     expect(search.disabled).toBe(true)
-    await act(async () => retry.resolve(Response.json({ access: { identityIds: [] }, options: [] })))
+    const access = { identityIds: [], canViewDetail: false, canRefreshQuota: false }
+    await act(async () => retry.resolve(Response.json({ access, options: [] })))
+    expect(dialog.querySelectorAll('input[type="checkbox"]:disabled')).toHaveLength(2)
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(dialog.querySelector('input[type="search"]')).toBe(search)
     expect(search.disabled).toBe(false)
@@ -256,7 +261,7 @@ describe('ApiKeySettingsCard interactions', () => {
 
   it('keeps the permission draft when Escape dismisses an IME candidate in search', async () => {
     const options = [{ id: '1', name: 'one', displayName: 'one', type: 'codex' }]
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access: { identityIds: [] }, options }))
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access: { identityIds: [], canViewDetail: false, canRefreshQuota: false }, options }))
     await renderCard(vi.fn())
     await click([...container.querySelectorAll('button')].find(button => button.textContent === 'usage_stats.key_access')!)
     const input = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]')!
@@ -272,7 +277,7 @@ describe('ApiKeySettingsCard interactions', () => {
   })
 
   it('preserves hidden selections, only grants visible search results and skips plugins', async () => {
-    const access = { identityIds: ['1'] }
+    const access = { identityIds: ['1'], canViewDetail: false, canRefreshQuota: false }
     const options = ['one', 'two', 'three'].map((name, i) => ({ id: String(i + 1), name, displayName: name, accountHash: `hash-${name}`, type: 'codex', disabled: i === 1 }))
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access, options })).mockResolvedValueOnce(new Response(null, { status: 204 }))
     await renderCard(vi.fn(), [apiKey, pluginKey])
@@ -298,9 +303,30 @@ describe('ApiKeySettingsCard interactions', () => {
     await changeAlias(search, '')
     expect(toggle.textContent).toBe('usage_stats.key_access_select')
     expect(document.querySelectorAll('[role="dialog"] input:checked')).toHaveLength(2)
+    await click(document.querySelector<HTMLInputElement>('[aria-label="usage_stats.key_access_allow_refresh"]')!)
     await click(controls('Save')[0])
-    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ expected: access, access: { identityIds: ['1', '2'] },
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ expected: access, access: { ...access, identityIds: ['1', '2'], canRefreshQuota: true },
       expectedAccounts: { '2': { name: 'two', accountHash: 'hash-two' } } })
+    fetch.mockRestore()
+  })
+
+  it('turns off both permissions on deselect all and preserves the draft on a conflict', async () => {
+    const access = { identityIds: ['1'], canViewDetail: true, canRefreshQuota: true }
+    const options = [{ id: '1', name: 'main', displayName: 'primary', type: 'codex', disabled: false }]
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access, options })).mockResolvedValueOnce(Response.json({}, { status: 409 }))
+    await renderCard(vi.fn())
+    const action = (text: string) => [...document.querySelectorAll('button')].find(el => el.textContent === text)!
+    await click(action('usage_stats.key_access'))
+    const switches = [...document.querySelectorAll<HTMLInputElement>('input[aria-label^="usage_stats.key_access_allow_"]')]
+    expect(switches).toHaveLength(2)
+    expect(switches.every(el => el.checked && !el.disabled)).toBe(true)
+    await click(action('usage_stats.key_access_unselect'))
+    expect(action('usage_stats.key_access_select').disabled).toBe(false)
+    expect(switches.every(el => !el.checked && el.disabled)).toBe(true)
+    await click(action('Save'))
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ expected: access, access: { identityIds: [], canViewDetail: false, canRefreshQuota: false }, expectedAccounts: {} })
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain('usage_stats.key_access_conflict')
+    expect(switches.every(el => !el.checked && el.disabled)).toBe(true)
     fetch.mockRestore()
   })
 
