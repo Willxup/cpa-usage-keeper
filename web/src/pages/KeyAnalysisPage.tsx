@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ApiError, fetchKeyAnalysis, fetchKeyAnalysisLatency, isCostsBusy, isUsageRangeBoundsConflict } from '@/lib/api';
 import type { AnalysisLatencyDiagnostics, AnalysisResponse, AuthSessionAPIKeySummary, UsageCustomRange, UsageTimeRange } from '@/lib/types';
 import { AnalysisPanel, TimeRangeControl } from '@/components/usage';
+import { RefreshStatusChip, resolveRefreshStatus } from '@/components/usage/RefreshStatusChip';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
 import { KeyViewerShell, type KeyViewerPageProps } from '@/features/key-viewer/KeyViewerShell';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -14,8 +15,6 @@ import {
   type StoredUsageRangeState,
 } from '@/utils/usage/customRange';
 import { buildUsageRangeQuery } from '@/utils/usage/rangeQuery';
-import { Button } from '@/components/ui/Button';
-import { InlineNotice } from '@/components/ui/InlineNotice';
 import { loadKeyViewerTimeRange, persistKeyViewerTimeRange } from '@/features/key-viewer/timeRange';
 
 const loadTimeRange = (): StoredUsageRangeState => {
@@ -87,7 +86,8 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
     const controller = new AbortController();
     requestControllerRef.current = controller;
     setAnalysisLoading(true);
-    setAnalysisError('');
+    // 用户重试时保留上次错误直到成功；切换范围触发的加载不带走旧错误。
+    if (!replaySpeed) setAnalysisError('');
     setLatencyLoading(true);
     setLatencyError('');
     const scope = JSON.stringify([rangeKey, apiKey?.id]);
@@ -101,6 +101,7 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
       analysisTimeZoneRef.current = response.timezone;
       loadedAnalysisScopeRef.current = { rangeKey: rangeKey!, apiKey };
       setAnalysis(response);
+      setAnalysisError('');
       if (replaySpeed) markChartLoaded(response);
       const speed = response.model_speed;
       if (replaySpeed && speed) setModelSpeedRefresh((previous) => ({ source: speed, revision: (previous?.revision ?? 0) + 1 }));
@@ -159,40 +160,27 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
     }
   }, [loadAnalysis, manualRefreshLoading]);
 
-  const displayAnalysisError = analysisError === 'COSTS_BUSY'
-    ? t('key_analysis.costs_busy')
-    : analysisError ? t('key_analysis.load_failed') : '';
   const displayLatencyError = latencyError ? t('key_analysis.latency_load_failed') : '';
-  const panelLoading = (analysisLoading && !currentAnalysis) || (analysisError === 'COSTS_BUSY' && !currentAnalysis);
+  const refreshStatus = resolveRefreshStatus([analysisError, latencyError]);
+  // 各区块独立显示加载状态，避免整页遮罩盖住已经返回的结果。
+  const panelLoading = !currentAnalysis && (analysisLoading || analysisError === 'COSTS_BUSY');
 
   return (
     <KeyViewerShell
       rankingEnabled={rankingEnabled}
       activePage="analysis"
       apiKey={apiKey}
-      loading={analysisLoading && !currentAnalysis}
       filters={[<TimeRangeControl key="range" value={timeRange} customRange={customRange} timeZone={rangeTimeZone} onChange={handleTimeRangeChange} ariaLabel={t('usage_stats.range_filter')} labelInsideTrigger />]}
       onRefresh={() => void handleManualRefresh()}
       refreshing={manualRefreshLoading}
+      status={refreshStatus && <RefreshStatusChip status={refreshStatus} />}
       onNavigate={onNavigate}
       onAuthRequired={onAuthRequired}
     >
-      {displayAnalysisError && (
-        <InlineNotice
-          variant="danger"
-          role="alert"
-          action={
-            <Button type="button" variant="secondary" size="sm" onClick={() => void handleManualRefresh()}>
-              {t('common.retry')}
-            </Button>
-          }
-        >
-          {displayAnalysisError}
-        </InlineNotice>
-      )}
       <AnalysisPanel
         analysis={currentAnalysis}
         loading={panelLoading}
+        failed={Boolean(analysisError) && analysisError !== 'COSTS_BUSY'}
         latencyDiagnostics={loadedLatencyScopeRef.current === JSON.stringify([rangeKey, apiKey?.id]) ? latency : null}
         latencyLoading={latencyLoading}
         latencyError={displayLatencyError}

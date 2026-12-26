@@ -1204,7 +1204,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     analysisRequestControllerRef.current = controller;
 
     setAnalysisLoading(true);
-    setAnalysisError('');
+    // 用户重试时保留上次错误直到成功；切换范围触发的加载不带走旧错误。
+    if (!replaySpeed) setAnalysisError('');
     if (!sameScope) setAnalysisData(null);
     setAnalysisLatencyLoading(true);
     setAnalysisLatencyError('');
@@ -1217,6 +1218,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         if (analysisRequestControllerRef.current !== controller) return;
         analysisLoadedScopeRef.current = scope;
         setAnalysisData(response);
+        setAnalysisError('');
         if (replaySpeed) markChartLoaded(response);
         const speed = response.model_speed;
         if (replaySpeed && speed) setAnalysisModelSpeedRefresh((previous) => ({ source: speed, revision: (previous?.revision ?? 0) + 1 }));
@@ -1232,8 +1234,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        setAnalysisError(isCostsBusy(error) ? 'COSTS_BUSY'
-          : error instanceof Error ? error.message : 'Failed to load usage analysis');
+        setAnalysisError(isCostsBusy(error) ? 'COSTS_BUSY' : 'ANALYSIS_LOAD_FAILED');
       },
       onLatencyLoaded: (response) => {
         if (analysisRequestControllerRef.current !== controller) return;
@@ -1950,6 +1951,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   });
   const pageErrors = activeTab === 'overview' ? [error, comparisonsError, activityError]
     : activeTab === 'realtime' ? [realtimeError]
+    : activeTab === 'analysis' ? [analysisError]
     : [];
   const refreshStatus = resolveRefreshStatus(pageErrors);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
@@ -2253,7 +2255,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {activeTab === 'analysis' && (
               <>
-                {analysisError && <div className={styles.errorBox}>{analysisError === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : analysisError}</div>}
                 <AnalysisPanel
                   analysis={visibleAnalysis}
                   modelSpeedPreferenceScope={isEmbeddedInCPAMC ? 'admin:embed' : 'admin'}
@@ -2262,6 +2263,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   chartRefreshSignal={chartRefresh}
                   latencyRefreshSignal={latencyRefresh}
                   loading={(analysisLoading || analysisError === 'COSTS_BUSY') && !visibleAnalysis}
+                  failed={Boolean(analysisError) && analysisError !== 'COSTS_BUSY'}
                   latencyDiagnostics={loadedLatencyScopeRef.current === JSON.stringify([usageRangeQuery, requestApiKeyId]) ? analysisLatencyData : null}
                   latencyLoading={analysisLatencyLoading}
                   latencyError={analysisLatencyError}

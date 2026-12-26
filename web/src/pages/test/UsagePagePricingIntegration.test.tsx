@@ -255,6 +255,6 @@ describe('UsagePage complete pricing integration', () => {
     api.fetchAnalysisLatency.mockResolvedValueOnce({ total_points: 4 })
     await act(async () => triggerHeaderRefresh())
     expect(container.querySelector('[data-analysis-cost]')?.textContent).toBe('4.25:4')
-    expect(container.textContent).toContain('Cost statistics are being updated')
+    expect(container.textContent).toContain('Costs are updating')
   })
 })

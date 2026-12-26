@@ -116,9 +116,7 @@ const resources = {
         logout: 'Sign out',
       },
       key_analysis: {
-        load_failed: 'Unable to load API Key analysis',
         latency_load_failed: 'Unable to load API Key latency diagnostics',
-        costs_busy: 'Cost statistics are being updated. Please refresh shortly.'
       },
       usage_stats: {
         title: 'Usage',
@@ -1305,6 +1303,7 @@ const resources = {
         analysis_subscription_quota_tooltip_no_drops: 'No quota drop samples yet',
         analysis_subscription_quota_tooltip_no_completed_weeks: 'Average appears after at least 1 completed weekly cycle',
         analysis_subscription_quota_load_failed: 'Failed to load subscription quota value',
+        analysis_load_failed: 'Unable to load the analysis.',
         analysis_others: 'Others'
       }
     }
@@ -1404,9 +1403,7 @@ const resources = {
         logout: '退出登录',
       },
       key_analysis: {
-        load_failed: '无法加载 API Key 分析',
         latency_load_failed: '无法加载 API Key 延迟诊断',
-        costs_busy: '费用统计正在更新，请稍后刷新。'
       },
       usage_stats: {
         title: '用量',
@@ -2593,6 +2590,7 @@ const resources = {
         analysis_subscription_quota_tooltip_no_drops: '暂无跨百分点下降样本',
         analysis_subscription_quota_tooltip_no_completed_weeks: '至少完成 1 个周周期后计算平均周用量',
         analysis_subscription_quota_load_failed: '加载订阅限额等效价值失败',
+        analysis_load_failed: '无法加载分析数据。',
         analysis_others: '其他'
       }
     }
@@ -2692,9 +2690,7 @@ const resources = {
         logout: '登出',
       },
       key_analysis: {
-        load_failed: '無法載入 API Key 分析',
         latency_load_failed: '無法載入 API Key 延遲診斷',
-        costs_busy: '費用統計正在更新，請稍後重新整理。'
       },
       usage_stats: {
         title: '用量',
@@ -3881,6 +3877,7 @@ const resources = {
         analysis_subscription_quota_tooltip_no_drops: '暫無跨百分點下降樣本',
         analysis_subscription_quota_tooltip_no_completed_weeks: '至少完成 1 個週週期後計算平均週用量',
         analysis_subscription_quota_load_failed: '載入訂閱限額等效價值失敗',
+        analysis_load_failed: '無法載入分析資料。',
         analysis_others: '其他'
       }
     }

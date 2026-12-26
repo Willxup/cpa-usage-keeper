@@ -6,7 +6,7 @@ import '@/lib/chartjs';
 import { Interaction, Tooltip } from 'chart.js';
 import type { Chart, ChartData, ChartOptions, InteractionItem, InteractionModeFunction, Plugin, ScriptableContext, TooltipModel, TooltipPositionerFunction } from 'chart.js';
 import { Bar, Doughnut, Scatter } from '../charts/UsageChart';
-import { ChartSurface } from '@/components/ui';
+import { ChartSurface, LoadState } from '@/components/ui';
 import type { AnalysisCompositionItem, AnalysisCostSummary, AnalysisHeatmapCell, AnalysisLatencyDiagnostics, AnalysisModelEfficiencyItem, AnalysisModelUsagePayload, AnalysisResponse, AnalysisTokenUsageBucket, SubscriptionQuotaAnalysisResponse } from '@/lib/types';
 import { calculateDisplayInputTokens, calculateDisplayOutputTokens, formatCompactNumber, formatDurationMs, formatUsd } from '@/utils/usage';
 import { buildUsageChartTooltipStyle, getUsageChartTheme, toUsageChartGradientFill as toGradientFill, USAGE_CHART_TOKEN_COLORS as TOKEN_COLORS, type UsageChartGradientColor, type UsageChartTheme } from '@/utils/usage/chartConfig';
@@ -24,6 +24,8 @@ import { SubscriptionQuotaValueCard } from './SubscriptionQuotaValueCard';
 interface AnalysisPanelProps {
   analysis: AnalysisResponse | null;
   loading: boolean;
+  failed?: boolean;
+
   latencyDiagnostics?: AnalysisLatencyDiagnostics | null;
   latencyLoading?: boolean;
   latencyError?: string;
@@ -987,7 +989,7 @@ function TokenUsageChart({ rows, summary, loading, isDark, isMobile }: { rows: C
         </dl>
       )}
       {loading ? (
-        <div className={styles.emptyState}>{t('common.loading')}</div>
+        <LoadState className={styles.emptyState} />
       ) : rows.length === 0 ? (
         <div className={styles.emptyState}>{t('usage_stats.no_data')}</div>
       ) : (
@@ -1033,7 +1035,7 @@ function TopModelsCard({ modelUsage, composition, granularity, timezone, loading
   return (
     <section className={`${styles.analysisCard} ${styles.pairedChartCard} keeper-card-surface`}>
       <AnalysisCardHeader title={t('usage_stats.analysis_top_models_title')} showPricingHint={false} hint="" />
-      {loading ? <div className={styles.emptyState}>{t('common.loading')}</div> : view.series.length === 0 ? <div className={styles.emptyState}>{t('usage_stats.no_data')}</div> : (
+      {loading ? <LoadState className={styles.emptyState} /> : view.series.length === 0 ? <div className={styles.emptyState}>{t('usage_stats.no_data')}</div> : (
         <>
           <ChartSurface className={styles.analysisChartSurface}>
             <div className={styles.pairedChartFrame} role="img" onPointerDown={onPointerDown} onPointerMove={onPointerMove} aria-label={`${t('usage_stats.analysis_top_models_chart_aria')}: ${formatCompactNumber(view.rangeTotal)}`}>
@@ -1194,7 +1196,7 @@ function CompositionPanel({ tabs, loading, isDark, windowMinutes }: { tabs: Comp
           </div>
         )}
       />
-      {loading ? <div className={styles.emptyState}>{t('common.loading')}</div> : items.length === 0 ? <div className={styles.emptyState}>{t('usage_stats.no_data')}</div> : (
+      {loading ? <LoadState className={styles.emptyState} /> : items.length === 0 ? <div className={styles.emptyState}>{t('usage_stats.no_data')}</div> : (
         <>
           <ChartSurface className={styles.analysisChartSurface}>
             <div className={`${styles.pairedChartFrame} ${styles.donutCanvasBox}`} role="img"
@@ -1479,7 +1481,7 @@ function ModelEfficiencyCard({ rows, loading, isDark, isMobile }: { rows: Analys
         hint={t('usage_stats.cost_need_price')}
       />
       {loading ? (
-        <div className={styles.emptyState}>{t('common.loading')}</div>
+        <LoadState className={styles.emptyState} />
       ) : !hasData ? (
         <div className={styles.emptyState}>{t('usage_stats.no_data')}</div>
       ) : (
@@ -1589,7 +1591,7 @@ function Heatmap({ cells, apiKeys, apiKeyLabels, models, loading, isDark }: { ce
         hint={t('usage_stats.cost_need_price')}
       />
       {loading ? (
-        <div className={styles.emptyState}>{t('common.loading')}</div>
+        <LoadState className={styles.emptyState} />
       ) : cells.length === 0 ? (
         <div className={styles.emptyState}>{t('usage_stats.no_data')}</div>
       ) : (
@@ -1729,6 +1731,8 @@ function Heatmap({ cells, apiKeys, apiKeyLabels, models, loading, isDark }: { ce
 export function AnalysisPanel({
   analysis,
   loading,
+  failed = false,
+
   latencyDiagnostics,
   latencyLoading = false,
   latencyError = '',
@@ -1751,6 +1755,7 @@ export function AnalysisPanel({
   const credentialsComposition = analysis?.credentials_composition ?? EMPTY_COMPOSITION_ITEMS;
   const aiProviderComposition = analysis?.ai_provider_composition ?? EMPTY_COMPOSITION_ITEMS;
   const analysisWindowMinutes = useMemo(() => calculateAnalysisWindowMinutes(analysis), [analysis]);
+  const coreFailed = failed && !analysis;
   const pairedGridRef = useRef<HTMLDivElement | null>(null);
   const compositionTabs = useMemo<CompositionTab[]>(() => {
     const tabs: Record<AnalysisCompositionDimension, CompositionTab> = {
@@ -1805,6 +1810,8 @@ export function AnalysisPanel({
   return (
     <ChartLifecycleProvider queryKey={modelSpeedQueryKey} source={analysis} refreshSignal={chartRefreshSignal}>
     <div className={styles.analysisPanel}>
+      {/* 主数据没有加载成功时，用一处说明代替多张“暂无数据”卡片；延迟与订阅限额独立请求，照常显示。 */}
+      {coreFailed ? <LoadState className="keeper-card-surface" failure={t('usage_stats.analysis_load_failed')} /> : <>
       <TokenUsageChart rows={tokenRows} summary={analysis?.cost_summary} loading={loading} isDark={isDark} isMobile={isMobile} />
       <div ref={pairedGridRef} className={`${styles.insightGrid} ${styles.enterStep1}`}>
         <CompositionPanel tabs={compositionTabs} loading={loading} isDark={isDark} windowMinutes={analysisWindowMinutes} />
@@ -1819,14 +1826,17 @@ export function AnalysisPanel({
           isMobile={isMobile}
         />
       </div>
+      </>}
       <ChartLifecycleProvider queryKey={modelSpeedQueryKey} source={latencyDiagnostics} refreshSignal={latencyRefreshSignal}>
         <LatencyDiagnosticsCard diagnostics={latencyDiagnostics} loading={latencyLoading} error={latencyError} isDark={isDark} isMobile={isMobile} />
       </ChartLifecycleProvider>
+      {!coreFailed && <>
       <div className={`${styles.insightGrid} ${styles.enterStep3}`}>
         <AnalysisModelSpeedCard speed={analysis?.model_speed} granularity={analysis?.granularity ?? 'hourly'} loading={loading} isDark={isDark} isMobile={isMobile} timezone={analysis?.timezone} preferenceScope={modelSpeedPreferenceScope} queryKey={modelSpeedQueryKey} refreshSignal={modelSpeedRefreshSignal} />
         <ModelEfficiencyCard rows={analysis?.model_efficiency ?? []} loading={loading} isDark={isDark} isMobile={isMobile} />
       </div>
       <Heatmap cells={analysis?.heatmap?.cells ?? []} apiKeys={analysis?.heatmap?.api_keys ?? []} apiKeyLabels={analysis?.heatmap?.api_key_labels ?? {}} models={analysis?.heatmap?.models ?? []} loading={loading} isDark={isDark} />
+      </>}
       {(subscriptionQuotas !== undefined || subscriptionQuotasLoading !== undefined || subscriptionQuotasError !== undefined) && (
         <SubscriptionQuotaValueCard
           data={subscriptionQuotas}
