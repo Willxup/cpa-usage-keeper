@@ -519,7 +519,7 @@ for (const engine of ['chromium', 'webkit']) {
         await page.addStyleTag({ content: '*, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }' })
         if (theme !== 'default') await page.locator('html').evaluate((element, value) => element.setAttribute('data-theme', value), theme)
         await page.evaluate(() => window.mountFixture('reference'))
-        const reference = page.getByRole('button', { name: 'Reference Select', exact: true })
+        const reference = page.getByRole('button', { name: 'Reference Select: One', exact: true })
         await reference.waitFor({ state: 'visible' })
         const referenceBefore = await focusStyle(reference)
         await tabTo(page, reference)
