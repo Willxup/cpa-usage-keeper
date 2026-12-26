@@ -2,9 +2,9 @@ package test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +22,11 @@ type wrappedStub struct {
 func (s *wrappedStub) Summary(_ context.Context, year int) (wrapped.Summary, error) {
 	s.year = year
 	return wrapped.Summary{Year: year, Days: 3}, s.err
+}
+
+func (s *wrappedStub) Highlights(_ context.Context, year int) (wrapped.Highlights, error) {
+	s.year = year
+	return wrapped.Highlights{Since: "2026-05-01"}, s.err
 }
 
 func TestWrappedRoutesServeAdministratorsOnly(t *testing.T) {
@@ -42,25 +47,25 @@ func TestWrappedRoutesServeAdministratorsOnly(t *testing.T) {
 	admin := &http.Cookie{Name: standardSessionCookieName, Value: adminToken}
 	viewer := &http.Cookie{Name: standardSessionCookieName, Value: viewerToken}
 
-	const path = "/api/v1/usage/wrapped"
-	if got := serveAPIGet(router, path+"?year=2026", viewer).Code; got != http.StatusForbidden {
-		t.Fatalf("viewer status = %d", got)
-	}
-	for _, query := range []string{"", "?year=", "?year=abc", "?year=26"} {
-		if got := serveAPIGet(router, path+query, admin).Code; got != http.StatusBadRequest {
-			t.Fatalf("query %q status = %d", query, got)
+	for path, want := range map[string]string{"/api/v1/usage/wrapped": `"year":2026`, "/api/v1/usage/wrapped/highlights": `"since":"2026-05-01"`} {
+		provider.year, provider.err = 0, nil
+		if got := serveAPIGet(router, path+"?year=2026", viewer).Code; got != http.StatusForbidden {
+			t.Fatalf("%s viewer status = %d", path, got)
 		}
-	}
-	if provider.year != 0 {
-		t.Fatal("rejected requests must not reach the provider")
-	}
-	response := serveAPIGet(router, path+"?year=2026", admin)
-	var body struct{ Year, Days int }
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != http.StatusOK || body.Year != 2026 || body.Days != 3 {
-		t.Fatalf("admin response = %d %s", response.Code, response.Body.String())
-	}
-	provider.err = errors.New("database path /secret.db")
-	if response := serveAPIGet(router, path+"?year=2026", admin); response.Code != http.StatusInternalServerError || response.Body.String() != `{"error":"internal server error"}` {
-		t.Fatalf("failure response = %d %s", response.Code, response.Body.String())
+		for _, query := range []string{"", "?year=", "?year=abc", "?year=26"} {
+			if got := serveAPIGet(router, path+query, admin).Code; got != http.StatusBadRequest {
+				t.Fatalf("%s%s status = %d", path, query, got)
+			}
+		}
+		if provider.year != 0 {
+			t.Fatalf("%s: rejected requests must not reach the provider", path)
+		}
+		if response := serveAPIGet(router, path+"?year=2026", admin); response.Code != http.StatusOK || provider.year != 2026 || !strings.Contains(response.Body.String(), want) {
+			t.Fatalf("%s response = %d %s", path, response.Code, response.Body.String())
+		}
+		provider.err = errors.New("database path /secret.db")
+		if response := serveAPIGet(router, path+"?year=2026", admin); response.Code != http.StatusInternalServerError || response.Body.String() != `{"error":"internal server error"}` {
+			t.Fatalf("%s failure = %d %s", path, response.Code, response.Body.String())
+		}
 	}
 }
