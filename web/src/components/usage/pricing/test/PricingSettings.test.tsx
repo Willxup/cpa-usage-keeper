@@ -362,6 +362,23 @@ describe('PricingSettings', () => {
     expect(dialog.querySelector<HTMLButtonElement>('[data-pricing-field="model"]')?.textContent).toBe('openai/gpt-5')
   })
 
+  it('filters add candidates by keyword and reports when none match', async () => {
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_add').click())
+    const select = document.querySelector<HTMLButtonElement>('[data-pricing-field="model"]')!
+    const options = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)
+    await act(async () => select.click())
+    expect(options()).toEqual(['openai/gpt-5', 'gemini/3'])
+    const query = document.querySelector<HTMLInputElement>('[role="combobox"]')!
+    await setInput(query, 'claude')
+    expect(options()).toEqual([])
+    expect(document.querySelector('[data-select-dropdown]')?.textContent).toContain('usage_stats.models_no_matches')
+    await setInput(query, 'GEMINI')
+    expect(options()).toEqual(['gemini/3'])
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(select.textContent).toBe('gemini/3')
+  })
+
   it('shows submitted validation only after save, focuses the field, and accepts explicit zero', async () => {
     vi.useFakeTimers()
     await renderSettings()

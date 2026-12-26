@@ -454,6 +454,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
             ariaInvalid={Boolean(errors.model)}
             triggerClassName={errors.model && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
             options={modelOptions.map((model) => ({ value: model, label: model }))}
+            search={{ placeholder: t('usage_stats.pricing_settings_search'), noResultsText: t('usage_stats.models_no_matches') }}
             onChange={(model) => {
               setDraft((current) => ({ ...current, model }))
               setErrors({}); setRequestError(''); setShakeAttempt(0); focusPath.current = null
