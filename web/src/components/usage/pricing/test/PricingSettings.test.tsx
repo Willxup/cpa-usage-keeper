@@ -82,6 +82,7 @@ describe('PricingSettings', () => {
   let container: HTMLDivElement
   let root: Root
   let configs: ModelPricingConfig[]
+  let modelOptions: string[]
   let revision: number
   let currentTask: PricingRecalculationTask | null
   let writes: Array<{ method: string; url: URL; body?: ModelPricingConfig }>
@@ -89,6 +90,7 @@ describe('PricingSettings', () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     configs = [structuredClone(existing)]
+    modelOptions = ['provider/claude-sonnet', 'openai/gpt-5', 'gemini/3']
     revision = 7
     currentTask = null
     writes = []
@@ -96,7 +98,7 @@ describe('PricingSettings', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname.endsWith('/pricing/model-options')) {
-        return Response.json({ models: ['provider/claude-sonnet', 'openai/gpt-5', 'gemini/3'] })
+        return Response.json({ models: modelOptions })
       }
       if (url.pathname.endsWith('/pricing/recalculations/current')) return Response.json(currentTask)
       if (url.pathname === '/api/v1/models') return Response.json({ data: [
@@ -360,6 +362,102 @@ describe('PricingSettings', () => {
     dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
     expect(dialog.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.input"]')?.value).toBe('')
     expect(dialog.querySelector<HTMLButtonElement>('[data-pricing-field="model"]')?.textContent).toBe('openai/gpt-5')
+  })
+
+  it('filters add candidates by keyword and reports when none match', async () => {
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_add').click())
+    const select = document.querySelector<HTMLButtonElement>('[data-pricing-field="model"]')!
+    const options = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)
+    await act(async () => select.click())
+    expect(options()).toEqual(['openai/gpt-5', 'gemini/3'])
+    const query = document.querySelector<HTMLInputElement>('[role="combobox"]')!
+    await setInput(query, 'claude')
+    expect(options()).toEqual([])
+    expect(document.querySelector('[data-select-dropdown]')?.textContent).toContain('usage_stats.models_no_matches')
+    await setInput(query, 'GEMINI')
+    expect(options()).toEqual(['gemini/3'])
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(select.textContent).toBe('gemini/3')
+  })
+
+  it('copies a complete configuration into an editable draft for a model the user must choose', async () => {
+    modelOptions = ['gemini/3', 'channel-b/Claude-Sonnet', 'openai/gpt-5', 'claude-sonnet', 'provider/claude-sonnet']
+    await renderSettings()
+    const copy = button('usage_stats.pricing_settings_copy')
+    expect(copy.getAttribute('aria-label')).toBe('usage_stats.pricing_settings_copy_title:{"model":"provider/claude-sonnet"}')
+    await act(async () => copy.click())
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog.textContent).toContain('usage_stats.pricing_settings_copy_title:{"model":"provider/claude-sonnet"}')
+    const select = dialog.querySelector<HTMLButtonElement>('[data-pricing-field="model"]')!
+    expect(select.textContent).toBe('usage_stats.pricing_settings_select_model')
+    expect(dialog.querySelector<HTMLDetailsElement>('[data-pricing-conditions]')!.open).toBe(true)
+    expect(dialog.querySelector<HTMLDetailsElement>('[data-pricing-branches]')!.open).toBe(true)
+
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(0)
+    expect(select.getAttribute('aria-invalid')).toBe('true')
+
+    // 同一模型的其他渠道排在最前，已配置的来源不会出现。
+    await act(async () => select.click())
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent))
+      .toEqual(['channel-b/Claude-Sonnet', 'claude-sonnet', 'gemini/3', 'openai/gpt-5'])
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    await setInput(dialog.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.input"]')!, '3.5')
+    // 追加的条件不能与复制来的条件互相改写。
+    const added = { key: 'service_tier', value: 'priority', multiplier: 2 }
+    await act(async () => button('usage_stats.pricing_settings_add_condition').click())
+    for (const [field, value] of Object.entries(added)) {
+      await setInput(dialog.querySelector<HTMLInputElement>(`[data-pricing-field="conditional_multipliers[2].${field}"]`)!, String(value))
+    }
+    await act(async () => button('common.save').click())
+
+    expect(writes.map((write) => write.body)).toEqual([{
+      ...existing, model: 'channel-b/Claude-Sonnet', base_prices: { ...existing.base_prices, input: 3.5 },
+      conditional_multipliers: [...existing.conditional_multipliers, added],
+      branches: [{ ...existing.branches[0], days: 'all' }],
+    }])
+    expect(configs[0]).toEqual(existing)
+    expect(container.textContent).toContain('usage_stats.pricing_settings_saved')
+    expect(priceCount()?.textContent).toBe('2')
+  })
+
+  it('keeps hidden long prices when copying a flat configuration', async () => {
+    configs[0] = { ...configs[0], cache_write_default_tier: null, base_prices: { ...existing.base_prices, cache_write_long: 6 },
+      branches: [{ ...existing.branches[0], prices: { ...existing.branches[0].prices, cache_write_long: 5 } }] }
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_copy').click())
+    await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="model"]')!, 'openai/gpt-5')
+    await act(async () => button('common.save').click())
+    expect(writes).toHaveLength(1)
+    expect(writes[0].body?.cache_write_default_tier).toBeNull()
+    expect(writes[0].body?.base_prices.cache_write_long).toBe(6)
+    expect(writes[0].body?.branches[0].prices.cache_write_long).toBe(5)
+  })
+
+  it('keeps the copied cache tier when the pricing style changes', async () => {
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_copy').click())
+    await selectOption(document.querySelector<HTMLButtonElement>('[data-pricing-field="pricing_style"]')!, 'usage_stats.model_price_style_openai')
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="cache_write_tiered"]')!.checked).toBe(true)
+  })
+
+  it('discards a cancelled copy and opens the next add blank', async () => {
+    await renderSettings()
+    await act(async () => button('usage_stats.pricing_settings_copy').click())
+    await act(async () => button('common.cancel').click())
+    expect(writes).toHaveLength(0)
+    await act(async () => button('usage_stats.pricing_settings_add').click())
+    expect(document.querySelector('[data-pricing-field="model"]')?.textContent).toBe('openai/gpt-5')
+    expect(document.querySelector<HTMLInputElement>('[data-pricing-field="base_prices.input"]')?.value).toBe('')
+    expect(document.querySelector('[data-pricing-field="conditional_multipliers[0].key"]')).toBeNull()
+  })
+
+  it('disables copying when every model already has pricing', async () => {
+    modelOptions = ['provider/claude-sonnet']
+    await renderSettings()
+    expect(button('usage_stats.pricing_settings_copy').disabled).toBe(true)
+    expect(button('common.edit').disabled).toBe(false)
   })
 
   it('shows submitted validation only after save, focuses the field, and accepts explicit zero', async () => {
@@ -1165,6 +1263,7 @@ describe('PricingSettings', () => {
     expect(button('usage_stats.pricing_settings_sync_title').disabled).toBe(true)
     expect(button('usage_stats.pricing_recalculation_title').disabled).toBe(true)
     expect(button('common.edit').disabled).toBe(true)
+    expect(button('usage_stats.pricing_settings_copy').disabled).toBe(true)
     expect(document.querySelector<HTMLButtonElement>('[aria-label="common.delete provider/claude-sonnet"]')!.disabled).toBe(true)
     expect(document.body.textContent).toContain('50%')
     expect(button('usage_stats.pricing_recalculation_view_progress').disabled).toBe(false)

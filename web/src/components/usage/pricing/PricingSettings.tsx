@@ -21,6 +21,8 @@ import { usePricingRecalculation } from './usePricingRecalculation'
 import styles from './PricingSettings.module.scss'
 
 const priceKeys: RequiredPriceKey[] = ['input', 'output', 'cache_read', 'cache_write']
+// 去掉渠道前缀后的模型名，复制时用来把同一模型的其他渠道排在前面。
+const baseModelName = (model: string): string => model.slice(model.lastIndexOf('/') + 1).toLowerCase()
 const displayPrice = (value: number | null | undefined): string => value == null ? '—' : `$${value}`
 
 export interface PricingSettingsProps {
@@ -35,7 +37,7 @@ export interface PricingSettingsHandle {
   refresh: () => Promise<void>
 }
 
-// 完整模型配置列表负责添加、编辑与删除；写成功后重读配置，不改写历史费用。
+// 完整模型配置列表负责添加、复制、编辑与删除；写成功后重读配置，不改写历史费用。
 export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettingsProps>(function PricingSettings(
   { pricing, enabled = true, onAuthRequired, timezone, onRecalculationSettled }: PricingSettingsProps,
   ref,
@@ -56,6 +58,7 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
   const pricingLocked = !enabled || recalculationRunning || Boolean(recalculation.connectionError) ||
     (recalculation.loading && !recalculation.task)
   const [editorConfig, setEditorConfig] = useState<ModelPricingConfig | null>(null)
+  const [copySource, setCopySource] = useState<ModelPricingConfig | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<ModelPricingConfig | null>(null)
@@ -84,10 +87,18 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
     const saved = new Set(pricing.models.map((config) => config.model))
     return pricing.modelOptions.filter((model) => !saved.has(model))
   }, [pricing.modelOptions, pricing.models])
+  const addDisabled = pricingLocked || !availableModels.length || pricing.loading
+  const editorModelOptions = useMemo(() => {
+    if (!copySource) return availableModels
+    const sourceName = baseModelName(copySource.model)
+    const isSameModel = (model: string) => baseModelName(model) === sourceName
+    return [...availableModels.filter(isSameModel), ...availableModels.filter((model) => !isSameModel(model))]
+  }, [availableModels, copySource])
 
-  // 每次打开创建独立草稿，取消不改变服务端配置。
-  const openEditor = (config: ModelPricingConfig | null) => {
+  // 每次打开创建独立草稿，取消不改变服务端配置；复制即以来源配置预填的新增。
+  const openEditor = (config: ModelPricingConfig | null, source: ModelPricingConfig | null = null) => {
     setEditorConfig(config)
+    setCopySource(source)
     setEditorKey((key) => key + 1)
     setNotice('')
     setEditorOpen(true)
@@ -133,7 +144,7 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
           onClick={() => { setNotice(''); setSyncOpen(true) }}><IconRefreshCw size={16} />{t('usage_stats.pricing_settings_sync_title')}</Button>
         <Button type="button" variant="secondary" appearance="action" className={styles.actionButton} disabled={pricingLocked || pricing.loading || Boolean(pricing.error) || pricing.configRevision === null}
           onClick={() => { setNotice(''); setRecalculationOpen(true) }}><IconHistory size={16} />{t('usage_stats.pricing_recalculation_title')}</Button>
-        <Button type="button" appearance="action" className={styles.actionButton} disabled={pricingLocked || !availableModels.length || pricing.loading}
+        <Button type="button" appearance="action" className={styles.actionButton} disabled={addDisabled}
           onClick={() => openEditor(null)}><IconPlus size={16} />{t('usage_stats.pricing_settings_add')}</Button>
       </div>
     </div>
@@ -189,6 +200,8 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
           </div>
           <div className={styles.modelActions}>
             <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.modelActionButton}`} disabled={pricingLocked} onClick={() => openEditor(config)}>{t('common.edit')}</Button>
+            <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.modelActionButton}`} disabled={addDisabled}
+              aria-label={t('usage_stats.pricing_settings_copy_title', { model: config.model })} onClick={() => openEditor(null, config)}>{t('usage_stats.pricing_settings_copy')}</Button>
             <IconButton type="button" variant="danger" ariaLabel={`${t('common.delete')} ${config.model}`}
               disabled={pricingLocked}
               className={styles.iconDelete} onClick={() => { setDeleteError(''); setDeleteTarget(config) }}><IconTrash2 size={16} /></IconButton>
@@ -208,8 +221,8 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
       {' '}{t('usage_stats.pricing_recalculation_partial_kept')}
     </InlineNotice> : null}
 
-    {editorKey > 0 ? <ModelPricingEditor key={editorKey} open={editorOpen} initialConfig={editorConfig}
-      modelOptions={availableModels} timezone={timezone} locked={pricingLocked} onClose={() => setEditorOpen(false)} onSave={saveModel} /> : null}
+    {editorKey > 0 ? <ModelPricingEditor key={editorKey} open={editorOpen} initialConfig={editorConfig} copySource={copySource}
+      modelOptions={editorModelOptions} timezone={timezone} locked={pricingLocked} onClose={() => setEditorOpen(false)} onSave={saveModel} /> : null}
     <CompletePricingSyncModal open={syncOpen} models={pricing.models} locked={pricingLocked} onClose={() => setSyncOpen(false)}
       onRefreshPricing={pricing.refreshAfterMutation} onNotice={setNotice} onAuthRequired={onAuthRequired}
       onPricingBusy={() => void recalculation.refreshCurrent()} />

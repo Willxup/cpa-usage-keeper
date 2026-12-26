@@ -85,7 +85,7 @@
 
 .modelCard {
   display: grid;
-  grid-template-columns: minmax(118px, 1.1fr) minmax(220px, 2.5fr) minmax(110px, .8fr) auto;
+  grid-template-columns: minmax(118px, 1.1fr) minmax(220px, 2.5fr) minmax(136px, .8fr) auto;
   align-items: center;
   gap: 12px;
   min-width: 0;
@@ -142,6 +142,7 @@
 .modelActions {
   justify-content: flex-end;
   flex-wrap: nowrap;
+  gap: 8px;
 }
 
 .emptyState {
@@ -734,7 +735,7 @@
   }
 }
 
-@container pricing-list (max-width: 679px) {
+@container pricing-list (max-width: 799px) {
   .modelCard {
     grid-template-columns: minmax(0, 1fr) auto;
   }
