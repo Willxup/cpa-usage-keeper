@@ -735,7 +735,7 @@
   }
 }
 
-@container pricing-list (max-width: 719px) {
+@container pricing-list (max-width: 799px) {
   .modelCard {
     grid-template-columns: minmax(0, 1fr) auto;
   }
