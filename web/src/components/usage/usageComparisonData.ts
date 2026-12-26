@@ -1,35 +1,39 @@
 import type { UsageComparisonItem } from '@/lib/types';
 
-export interface ComparisonRow extends UsageComparisonItem {
+export interface ComparisonRow extends Pick<UsageComparisonItem, 'key' | 'label' | 'source_type' | 'requests' | 'failures' | 'total_tokens' | 'cost' | 'token_series'> {
   share: number | null;
   other?: boolean;
 }
-export const COMPARISON_TOP_LIMIT = 5;
-const SUM_FIELDS = ['requests', 'failures', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_creation_tokens', 'reasoning_tokens', 'total_tokens'] as const;
+
+const COMPARISON_TOP_LIMIT = 5;
 
 export function buildComparisonView(items: UsageComparisonItem[], othersLabel: string) {
-  const ranked = [...items].sort((a,b) => b.total_tokens - a.total_tokens || a.key.localeCompare(b.key));
-  const total = ranked.reduce((sum,item) => sum + item.total_tokens,0);
-  const rows: ComparisonRow[] = ranked.slice(0,COMPARISON_TOP_LIMIT).map(item => ({
-    ...item, share:total > 0 ? item.total_tokens / total * 100 : null,
+  const ranked = [...items].sort((a, b) => b.total_tokens - a.total_tokens || a.key.localeCompare(b.key));
+  const total = ranked.reduce((sum, item) => sum + item.total_tokens, 0);
+  const share = (tokens: number) => total > 0 ? tokens / total * 100 : null;
+  const rows: ComparisonRow[] = ranked.slice(0, COMPARISON_TOP_LIMIT).map(item => ({
+    ...item, share: share(item.total_tokens),
   }));
-  // 排名与堆叠系列固定按区间 Token；“其他”同时合并 Tooltip/列表指标，任何缺价都保留为未知。
+
+  // 区间前五名以外的项目逐桶合并，任一项缺价时合计费用也未知。
   const tail = ranked.slice(COMPARISON_TOP_LIMIT);
-  if (tail.length > 0) {
+  if (tail.length) {
+    const tokenSeries: number[] = [];
     const other: ComparisonRow = {
-      key:'__comparison_others__', label:othersLabel, other:true, share:null,
-      requests:0, failures:0, input_tokens:0, output_tokens:0, cache_read_tokens:0,
-      cache_creation_tokens:0, reasoning_tokens:0, total_tokens:0, cost:0, token_series:[],
+      key: '__comparison_others__', label: othersLabel, other: true, share: null,
+      requests: 0, failures: 0, total_tokens: 0, cost: 0, token_series: tokenSeries,
     };
     for (const item of tail) {
-      for (const field of SUM_FIELDS) other[field] += item[field];
-      item.token_series?.forEach((value, index) => { other.token_series![index] = (other.token_series![index] ?? 0) + value; });
+      other.requests += item.requests;
+      other.failures += item.failures;
+      other.total_tokens += item.total_tokens;
+      item.token_series?.forEach((value, index) => { tokenSeries[index] = (tokenSeries[index] ?? 0) + value; });
       other.cost = other.cost === null || item.cost === null ? null : other.cost + item.cost;
     }
-    other.share = total > 0 ? other.total_tokens / total * 100 : null;
+    other.share = share(other.total_tokens);
     rows.push(other);
   }
-  return {rows,total};
+  return { rows, total };
 }
 
 // 日桶是项目本地日期，不进行 UTC 转换；小时桶使用响应时区，Local 则保留 API 的本地钟面。

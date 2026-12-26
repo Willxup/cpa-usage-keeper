@@ -12,7 +12,3 @@ export type { UseRecentActivityWindowReturn } from './useRecentActivityWindow';
 
 export { useUsageActivityData } from './useUsageActivityData';
 export type { UseUsageActivityDataOptions, UseUsageActivityDataReturn } from './useUsageActivityData';
-
-
-export { useSparklines } from './useSparklines';
-export type { SparklineData, SparklineBundle, UseSparklinesOptions, UseSparklinesReturn } from './useSparklines';

@@ -1,7 +1,14 @@
 // 时间身份与显示风格分离：调用方保留原 locale、精度和 fallback，这里只处理响应时区与回拨歧义。
 export const getIntlTimeZone = (timezone: string | undefined): string | undefined => {
   const trimmed = timezone?.trim();
-  return !trimmed || trimmed === 'Local' ? undefined : trimmed;
+  if (!trimmed || trimmed === 'Local') return undefined;
+  // 服务端时区库可能比浏览器新，例如 Safari 不认识 America/Coyhaique。此时按浏览器本地时间显示，不让整页报错。
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed });
+    return trimmed;
+  } catch {
+    return undefined;
+  }
 };
 
 export interface ZonedParts {

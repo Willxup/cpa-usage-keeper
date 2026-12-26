@@ -47,27 +47,16 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { UsagePage } from '../UsagePage';
 
 const overviewSnapshot = {
-  timezone: 'UTC',
-  usage: {
-    total_requests: 12,
-    success_count: 12,
-    failure_count: 0,
-    total_tokens: 240,
-  },
+  timezone: 'Asia/Shanghai',
+  usage: { total_requests: 12, success_count: 12, failure_count: 0, total_tokens: 240 },
   summary: {
-    total_requests: 12,
-    success_count: 12,
-    failure_count: 0,
-    input_tokens: 160,
-    output_tokens: 80,
-    reasoning_tokens: 0,
-    cache_read_tokens: 0,
-    cache_creation_tokens: 0,
-    total_tokens: 240,
-    total_cost_usd: 0.04,
-    cost_available: true,
+    rpm: .2, tpm: 4, input_tokens: 160, reasoning_tokens: 0, cache_read_tokens: 0,
+    cache_creation_tokens: 0, total_cost: .04, cost_available: true,
   },
-} as unknown as UsageOverviewResponse;
+  series: {
+    buckets: ['2026-06-03T03:00:00Z'], tokens: [240], requests: [12], rpm: [.2], tpm: [4], cost: [.04], cache_read_rate: [0],
+  },
+} satisfies UsageOverviewResponse;
 
 describe('UsagePage section-enter coordination and tab re-entry keys', () => {
   let container: HTMLDivElement;
@@ -92,7 +81,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     api.fetchCpaApiKeyOptions.mockReset().mockResolvedValue({ options: [] });
     api.fetchUsageOverview.mockReset();
     api.fetchUsageOverviewRealtime.mockReset();
-    api.fetchUsageActivity.mockReset().mockResolvedValue(buildUsageActivityFixture());
+    api.fetchUsageActivity.mockReset().mockResolvedValue(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
     api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({
       models: [],
       api_keys: [],
@@ -126,8 +115,15 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
   });
 
   it('holds overview sections pending behind the initial loading overlay, then animates on reveal and cached tab re-entry without replaying on refresh', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
     const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
     api.fetchUsageOverview.mockReturnValueOnce(initialOverview.promise);
+    api.fetchUsageOverviewComparisons.mockResolvedValueOnce({
+      granularity: 'daily', buckets: ['2026-06-03'], models: [],
+      api_keys: ['one', 'two'].map(key => ({
+        key, label: key, requests: 1, failures: 0, total_tokens: 120, token_series: [120], cost: null,
+      })),
+    });
 
     await act(async () => root.render(<UsagePage />));
 
@@ -141,6 +137,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     }
 
     await act(async () => {
+      clock.mockReturnValue(Date.parse('2026-06-03T04:00:00Z'));
       initialOverview.resolve(overviewSnapshot);
       await initialOverview.promise;
     });
@@ -153,6 +150,23 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(revealedSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
     expect(revealedSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
 
+    expect(revealedSections[0].textContent).toContain('Now 12:00 · 240');
+    expect(revealedSections[0].querySelector('[data-count-up]')).not.toBeNull();
+    const timeline = Array.from(revealedSections[1].querySelectorAll('button')).find(button => button.textContent === 'Timeline')!;
+    await act(async () => timeline.click());
+    // Activity 先于 overview 到达；切换视图只重绘已收到的快照。
+    expect(revealedSections[1].textContent).toContain('Now 11:58');
+    const distribution = revealedSections[2];
+    await act(async () => distribution.querySelector<HTMLButtonElement>('[data-dimension="api_keys"]')!.click());
+    await act(async () => distribution.querySelector<HTMLButtonElement>('[aria-label="Show 100% share"]')!.click());
+    await act(async () => distribution.querySelector<HTMLButtonElement>('tbody button')!.click());
+    expect(distribution.querySelector('tbody button')?.getAttribute('aria-pressed')).toBe('false');
+    expect(distribution.querySelector('[aria-label="Show stacked usage"]')).not.toBeNull();
+    expect(api.fetchUsageActivity).toHaveBeenCalledOnce();
+    expect(api.fetchUsageOverview).toHaveBeenCalledOnce();
+    expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledOnce();
+    clock.mockReturnValue(Date.parse('2026-06-03T04:05:00Z'));
+
     // 同视图手动刷新期间已有 usage 缓存，既不重新盖遮罩也不卸载重建宏区块。
     const manualRefresh = Promise.withResolvers<UsageOverviewResponse>();
     api.fetchUsageOverview.mockReturnValueOnce(manualRefresh.promise);
@@ -163,13 +177,18 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     const refreshingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(refreshingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
     expect(refreshingSections[0]).toBe(revealedSections[0]);
+    expect(refreshingSections[0].textContent).toContain('Now 12:00 · 240');
     expect(refreshingSections[1]).toBe(revealedSections[1]);
+    expect(refreshingSections[1].textContent).toContain('Now 12:05');
     expect(refreshingSections[2]).toBe(revealedSections[2]);
 
     await act(async () => {
+      clock.mockReturnValue(Date.parse('2026-06-03T04:06:00Z'));
       manualRefresh.resolve(overviewSnapshot);
       await manualRefresh.promise;
     });
+
+    expect(revealedSections[0].textContent).toContain('Now 12:06 · 240');
 
     // 切去其他 Tab 再切回 overview：宏区块随分支重挂载，且命中缓存首帧即处于 ready 错峰态。
     await navigate('settings');

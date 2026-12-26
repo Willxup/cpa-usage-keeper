@@ -14,12 +14,10 @@ import {
   StatCards,
   TimeRangeControl,
   useRecentActivityWindow,
-  useSparklines,
   useUsageActivityData,
   useUsageComparisonsData,
 } from '@/components/usage';
-import type { UsageOverviewPayload } from '@/components/usage/hooks/useUsageData';
-import { getCurrentOverviewUsage, getDailyAverageCardUsage, getOverviewDisplayLoading, isDailyAverageRange } from '@/utils/usage/overview';
+import { getCurrentOverviewUsage, getOverviewDisplayLoading } from '@/utils/usage/overview';
 import { clampStoredUsageRangeStateToCurrentBounds, resolveUsageRangeRecoveryTimeZone, type StoredUsageRangeState } from '@/utils/usage/customRange';
 import { buildUsageRangeQuery } from '@/utils/usage/rangeQuery';
 import { InlineNotice } from '@/components/ui/InlineNotice';
@@ -145,8 +143,12 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
   const [timeRangeState, setTimeRangeState] = useState<StoredUsageRangeState>(loadTimeRange);
   const { range: timeRange, customRange } = timeRangeState;
   const [realtimeWindow, setRealtimeWindow] = useState<OverviewRealtimeWindow>(loadRealtimeWindow);
-  const [usage, setUsage] = useState<UsageOverviewPayload | null>(null);
-  const [loadedUsageRange, setLoadedUsageRange] = useState<string | null>(null);
+  const [loadedUsage, setLoadedUsage] = useState<{
+    data: UsageOverviewResponse;
+    receivedAt: number;
+    rangeKey: string | null;
+    apiKey: AuthSessionAPIKeySummary | undefined;
+  } | null>(null);
   const [realtime, setRealtime] = useState<OverviewRealtimeBlock | null>(null);
   const [loading, setLoading] = useState(false);
   const [realtimeLoading, setRealtimeLoading] = useState(false);
@@ -167,7 +169,6 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
   const [realtimeChartRefresh, setRealtimeChartRefresh] = useState<ChartRefreshSignal>();
   const overviewRequestControllerRef = useRef<AbortController | null>(null);
   const realtimeRequestControllerRef = useRef<AbortController | null>(null);
-  const loadedUsageAPIKeyRef = useRef<AuthSessionAPIKeySummary | undefined>(undefined);
   const loadedRealtimeAPIKeyRef = useRef<AuthSessionAPIKeySummary | undefined>(undefined);
   const usageRangeQuery = useMemo(() => buildUsageRangeQuery({
     range: timeRange,
@@ -177,8 +178,8 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
   }), [customRange?.end, customRange?.start, customRange?.unit, timeRange]);
   const usageRangeQueryKey = usageRangeQuery.valid ? buildUsageStatsQueryKey(usageRangeQuery) : null;
   // 暂缓期间仅保留同范围、同 Viewer 的已提交费用，避免旧范围或旧账号显示为当前结果。
-  const visibleUsage = loadedUsageAPIKeyRef.current === apiKey
-    ? getCurrentOverviewUsage(usage, usageRangeQueryKey, loadedUsageRange)
+  const visibleUsage = loadedUsage && loadedUsage.apiKey === apiKey
+    ? getCurrentOverviewUsage(loadedUsage.data, usageRangeQueryKey, loadedUsage.rangeKey)
     : null;
   const visibleRealtime = loadedRealtimeAPIKeyRef.current === apiKey && realtime?.window === realtimeWindow ? realtime : null;
   const {
@@ -256,9 +257,7 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
     try {
       const overview = await fetchKeyOverview(usageRangeQuery, controller.signal);
       if (overviewRequestControllerRef.current !== controller) return;
-      loadedUsageAPIKeyRef.current = apiKey;
-      setUsage(overview as UsageOverviewResponse as UsageOverviewPayload);
-      setLoadedUsageRange(usageRangeQueryKey);
+      setLoadedUsage({ data: overview, receivedAt: Date.now(), rangeKey: usageRangeQueryKey, apiKey });
       if (options.replayCharts) markOverviewLoaded(overview);
     } catch (nextError) {
       if (controller.signal.aborted) return;
@@ -404,22 +403,6 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
     ready: !(realtimePending && !visibleRealtime) && Boolean(visibleRealtime?.insights),
     lockSignature: JSON.stringify([realtimeWindow, apiKey?.id ?? null]),
   });
-  const currentOverviewUsage = visibleUsage;
-  const reserveDailyAverageCard = isDailyAverageRange({
-    range: timeRange,
-    customUnit: customRange?.unit,
-    customStart: customRange?.start,
-    customEnd: customRange?.end,
-  });
-  const dailyAverageCardUsage = getDailyAverageCardUsage(currentOverviewUsage, visibleUsage, reserveDailyAverageCard, loading);
-  const {
-    requestsSparkline,
-    tokensSparkline,
-    rpmSparkline,
-    tpmSparkline,
-    cacheReadRateSparkline,
-    costSparkline,
-  } = useSparklines({ usage: visibleUsage, loading });
 
   const refreshDisabled = manualRefreshLoading;
   const handleManualRefresh = useCallback(async () => {
@@ -460,24 +443,15 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
       {page === 'overview' && <>
       {(displayError || displayComparisonsError) && <InlineNotice variant="danger">{displayError || displayComparisonsError}</InlineNotice>}
 
-      <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQueryKey, apiKey?.id])} source={visibleUsage} refreshSignal={overviewChartRefresh}>
-        <StatCards
+      <StatCards
         usage={visibleUsage}
+        range={usageRangeQuery}
+        receivedAt={loadedUsage?.receivedAt ?? null}
         loading={overviewDisplayLoading}
-        dailyAverageUsage={dailyAverageCardUsage}
-        reserveDailyAverage={reserveDailyAverageCard}
         enterReady={overviewEnterReady}
         firstReveal={overviewFirstReveal}
-        sparklines={{
-          requests: requestsSparkline,
-          tokens: tokensSparkline,
-          rpm: rpmSparkline,
-          tpm: tpmSparkline,
-          cacheReadRate: cacheReadRateSparkline,
-          cost: costSparkline,
-        }}
+        refreshRevision={overviewChartRefresh?.revision}
       />
-      </ChartLifecycleProvider>
 
       <RecentActivityPanel
         activity={activity}
