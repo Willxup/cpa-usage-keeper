@@ -49,7 +49,6 @@ interface CredentialDetailDrawerProps {
   onRequestLogOpen?: (event: UsageEvent) => void
   requestLogLoadingEventId?: string | null
   requestLogResponse?: UsageEventRequestLogResponse | null
-  requestLogError?: string
   onRequestLogClose?: () => void
   onRequestLogDownload?: (eventId: string) => void
   requestLogDownloading?: boolean
@@ -119,7 +118,6 @@ export function CredentialDetailDrawer({
   onRequestLogOpen,
   requestLogLoadingEventId = null,
   requestLogResponse = null,
-  requestLogError = '',
   onRequestLogClose,
   onRequestLogDownload,
   requestLogDownloading = false,
@@ -738,7 +736,6 @@ export function CredentialDetailDrawer({
         <RequestEventLogModal
           loadingEventId={requestLogLoadingEventId}
           response={requestLogResponse}
-          error={requestLogError}
           onClose={onRequestLogClose}
           onDownload={onRequestLogDownload}
           downloading={requestLogDownloading}

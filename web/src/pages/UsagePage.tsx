@@ -932,7 +932,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [credentialPriorityRevision, setCredentialPriorityRevision] = useState(0);
   const credentialDetailRequestRef = useRef<{ id: string; controller: AbortController } | null>(null);
   const [requestLogResponse, setRequestLogResponse] = useState<UsageEventRequestLogResponse | null>(null);
-  const [requestLogError, setRequestLogError] = useState('');
   const [requestLogLoadingEventId, setRequestLogLoadingEventId] = useState<string | null>(null);
   const [requestLogDownloading, setRequestLogDownloading] = useState(false);
   const requestLogAccessEnabled = status?.cpa_request_log_access_enabled === true;
@@ -1538,10 +1537,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const handleRequestLogOpen = useCallback(async (event: UsageEvent) => {
     if (!requestLogAccessEnabled) return;
+    notify.dismiss('request-log');
     const eventId = String(event.id ?? '').trim();
     if (!eventId) {
       setRequestLogResponse(null);
-      setRequestLogError(t('usage_stats.request_events_log_missing_event'));
+      notify.error(t('usage_stats.request_events_log_missing_event'), { key: 'request-log' });
       return;
     }
     requestLogControllerRef.current?.abort();
@@ -1549,7 +1549,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     requestLogControllerRef.current = controller;
     setRequestLogLoadingEventId(eventId);
     setRequestLogResponse(null);
-    setRequestLogError('');
     try {
       const response = await fetchUsageEventRequestLog(eventId, controller.signal);
       if (requestLogControllerRef.current !== controller) return;
@@ -1561,10 +1560,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         return;
       }
       const missing = error instanceof ApiError && error.status === 404;
-      setRequestLogError(
+      notify.error(
         missing
           ? t('usage_stats.request_events_log_unavailable')
-          : t('usage_stats.request_events_log_load_failed')
+          : t('usage_stats.request_events_log_load_failed'),
+        { key: 'request-log' },
       );
     } finally {
       if (requestLogControllerRef.current === controller) {
@@ -1580,7 +1580,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     requestLogControllerRef.current = null;
     setRequestLogLoadingEventId(null);
     setRequestLogResponse(null);
-    setRequestLogError('');
     setRequestLogDownloading(false);
   }, []);
 
@@ -1951,7 +1950,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const pageErrors = activeTab === 'overview' ? [error, comparisonsError, activityError]
     : activeTab === 'realtime' ? [realtimeError]
     : activeTab === 'analysis' ? [analysisError, analysisLatencyError, subscriptionQuotasError]
-    : activeTab === 'events' && eventsView === 'details' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
+    : activeTab === 'events' && eventsView === 'sessions' ? [sessionsFeed.error, sessionsFeed.loadMoreError]
+    : activeTab === 'events' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
     : [];
   const refreshStatus = resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
@@ -2298,8 +2298,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                 <div hidden={eventsView !== 'sessions'}>
                   <RequestSessionsCard active={eventsView === 'sessions'} sessions={sessionsFeed.sessions} totalCount={sessionsFeed.totalCount}
                     loading={sessionsFeed.loading || (usageRangeQuery.valid && !apiKeyFilterReady)} loadingMore={sessionsFeed.loadingMore} hasMore={sessionsFeed.hasMore}
-                    error={sessionsFeed.error} loadMoreError={sessionsFeed.loadMoreError}
-                    onLoadMore={() => void sessionsFeed.loadMore()} onRetry={() => void refreshSessions()} onCopyNotice={notify.show} />
+                    error={sessionsFeed.error}
+                    onLoadMore={() => void sessionsFeed.loadMore()} />
                 </div>
                 <div hidden={eventsView !== 'details'}>
                 <RequestEventsDetailsCard
@@ -2337,7 +2337,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onRequestLogOpen={handleRequestLogOpen}
                   requestLogLoadingEventId={requestLogLoadingEventId}
                   requestLogResponse={requestLogResponse}
-                  requestLogError={requestLogError}
                   onRequestLogClose={handleRequestLogClose}
                   onRequestLogDownload={handleRequestLogDownload}
                   requestLogDownloading={requestLogDownloading}
@@ -2486,7 +2485,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onRequestLogOpen={handleRequestLogOpen}
         requestLogLoadingEventId={requestLogLoadingEventId}
         requestLogResponse={requestLogResponse}
-        requestLogError={requestLogError}
         onRequestLogClose={handleRequestLogClose}
         onRequestLogDownload={handleRequestLogDownload}
         requestLogDownloading={requestLogDownloading}

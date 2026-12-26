@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
+import { useNotificationStore } from '@/stores';
 import { copyTextToClipboard } from '@/utils/clipboard';
 import { RequestSessionsCard, type RequestSessionsCardProps } from '../RequestSessionsCard';
 import styles from '../RequestSessionsCard.module.scss';
@@ -14,7 +15,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 describe('fixed session summary table', () => {
   let root: Root;
   let container: HTMLDivElement;
-  const props = (changes: Partial<RequestSessionsCardProps> = {}): RequestSessionsCardProps => ({ sessions: [sessionFixture()], totalCount: 23, loading: false, loadingMore: false, hasMore: true, error: '', loadMoreError: '', onLoadMore: vi.fn(), onRetry: vi.fn(), onCopyNotice: vi.fn(), ...changes });
+  const props = (changes: Partial<RequestSessionsCardProps> = {}): RequestSessionsCardProps => ({ sessions: [sessionFixture()], totalCount: 23, loading: false, loadingMore: false, hasMore: true, error: '', onLoadMore: vi.fn(), ...changes });
   const tooltipElement = () => document.body.querySelector<HTMLElement>('[role="tooltip"]:not([aria-hidden="true"])');
   const tooltipLines = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="tooltip"]:not([aria-hidden="true"]) > div'));
   const tooltipValues = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="tooltip"]:not([aria-hidden="true"]) [data-tooltip-value]'));
@@ -50,15 +51,19 @@ describe('fixed session summary table', () => {
     expect(container.textContent).not.toContain('Column');
     expect(container.textContent).not.toContain('Export');
     expect(container.textContent).not.toContain('Deleted');
-    const onCopyNotice = vi.fn();
-    await act(async () => root.render(<RequestSessionsCard {...props({ onCopyNotice })} />));
     const copy = container.querySelector<HTMLButtonElement>('button[title="root-session-0123456789-abcdefgh"]')!;
     expect(copy.dataset.copyState).toBe('idle');
     await act(async () => copy.click());
     expect(copyTextToClipboard).toHaveBeenCalledWith('root-session-0123456789-abcdefgh');
     expect(copy.dataset.copyState).toBe('copied');
     expect(copy.getAttribute('aria-label')).toContain('Copied session ID:');
-    expect(onCopyNotice).toHaveBeenCalledWith('success', 'Copied session ID: root-session-0123456789-abcdefgh');
+    expect(useNotificationStore.getState().toasts).toEqual([]);
+
+    vi.mocked(copyTextToClipboard).mockRejectedValueOnce(new Error('blocked'));
+    await act(async () => copy.click());
+    expect(copy.dataset.copyState).toBe('failed');
+    expect(copy.getAttribute('aria-label')).toContain('root-session-0123456789-abcdefgh');
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Failed to copy session ID' }]);
   });
 
   it('shows client names on hover and keyboard focus, including clients without a brand icon', async () => {
@@ -207,16 +212,29 @@ describe('fixed session summary table', () => {
     expect(container.textContent).toContain('short');
   });
 
-  it('disables load more during requests, keeps rows and exposes retry in place', async () => {
+  it('keeps existing rows and re-enables Load more when a request ends', async () => {
     const next = vi.fn();
     await act(async () => root.render(<RequestSessionsCard {...props({ loadingMore: true, onLoadMore: next })} />));
     const more = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Load more')!;
     expect(more.disabled).toBe(true);
-    await act(async () => root.render(<RequestSessionsCard {...props({ loadMoreError: 'Network failed', onLoadMore: next })} />));
+    await act(async () => root.render(<RequestSessionsCard {...props({ onLoadMore: next })} />));
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
-    const retry = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Retry')!;
-    await act(async () => retry.click()); expect(next).toHaveBeenCalledOnce();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Network failed');
+    expect(container.textContent).not.toContain('Retry');
+    expect(more.disabled).toBe(false);
+    await act(async () => more.click()); expect(next).toHaveBeenCalledOnce();
+    expect(container.querySelector('[data-tone]')).toBeNull();
+  });
+
+  it('shows a spinner while waiting on costs and keeps a known read failure during retry', async () => {
+    const render = (error: string, loading: boolean) => act(async () => root.render(
+      <RequestSessionsCard {...props({ sessions: [], totalCount: 0, error, loading })} />,
+    ));
+    await render('COSTS_BUSY', false);
+    expect(container.querySelector('[data-load-pending] .loading-spinner')).not.toBeNull();
+    expect(container.textContent).not.toContain('No sessions in this range');
+    await render('Unavailable', true);
+    expect(container.querySelector('[data-load-failure]')?.textContent).toContain('Unable to load sessions');
+    expect(container.querySelector('[data-load-pending]')).toBeNull();
   });
 
   it('uses the shared loading/empty/error states and localized labels', async () => {
@@ -227,10 +245,13 @@ describe('fixed session summary table', () => {
     await act(async () => root.render(<RequestSessionsCard {...props({ sessions: [], totalCount: 0, loading: false })} />));
     expect(container.textContent).toContain('No sessions in this range');
     await act(async () => root.render(<RequestSessionsCard {...props({ sessions: [], error: 'Unavailable' })} />));
-    expect(container.textContent).toContain('Unable to load sessions');
+    expect(container.querySelector('[data-load-failure]')?.textContent).toContain('Unable to load sessions');
+    expect(container.textContent).not.toContain('Unavailable');
+    expect(container.textContent).not.toContain('No sessions in this range');
     await act(async () => i18n.changeLanguage('zh'));
-    await act(async () => root.render(<RequestSessionsCard {...props({ error: 'COSTS_BUSY', loadMoreError: 'COSTS_BUSY' })} />));
-    expect(container.textContent).toContain('费用统计正在更新，请稍后刷新。');
+    await act(async () => root.render(<RequestSessionsCard {...props({ error: 'COSTS_BUSY' })} />));
+    expect(container.querySelector('[data-tone]')).toBeNull();
+    expect(container.textContent).not.toContain('加载失败');
     await act(async () => root.render(<RequestSessionsCard {...props()} />));
     expect(Array.from(container.querySelectorAll('th')).map((item) => item.textContent)).toEqual(['会话', 'API Key', '来源', '模型', '请求', '子代理', '延时', 'Token', '缓存', '成本']);
     expect(container.querySelector('.card-subtitle')).toBeNull();

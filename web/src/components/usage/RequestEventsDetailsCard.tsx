@@ -351,7 +351,6 @@ export interface RequestEventsDetailsCardProps {
   onRequestLogOpen?: (event: UsageEvent) => void;
   requestLogLoadingEventId?: string | null;
   requestLogResponse?: UsageEventRequestLogResponse | null;
-  requestLogError?: string;
   onRequestLogClose?: () => void;
   onRequestLogDownload?: (eventId: string) => void;
   requestLogDownloading?: boolean;
@@ -757,7 +756,6 @@ export function RequestEventsDetailsCard({
   onRequestLogOpen,
   requestLogLoadingEventId = null,
   requestLogResponse = null,
-  requestLogError = '',
   onRequestLogClose,
   onRequestLogDownload,
   requestLogDownloading = false,
@@ -1515,7 +1513,6 @@ export function RequestEventsDetailsCard({
       <RequestEventLogModal
         loadingEventId={requestLogLoadingEventId}
         response={requestLogResponse}
-        error={requestLogError}
         onClose={onRequestLogClose}
         onDownload={onRequestLogDownload}
         downloading={requestLogDownloading}
