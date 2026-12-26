@@ -114,6 +114,24 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps failed first-load cards still while the next automatic refresh runs', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      api.fetchUsageOverview.mockRejectedValueOnce(new Error('offline')).mockReturnValue(new Promise(() => {}));
+      await act(async () => root.render(<UsagePage />));
+      const cards = () => container.querySelector('[data-section-enter]')!;
+      expect(cards().getAttribute('aria-busy')).toBe('false');
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(api.fetchUsageOverview).toHaveBeenCalledTimes(2);
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+      expect(cards().getAttribute('aria-busy')).toBe('false');
+      expect(cards().getAttribute('data-section-enter')).toBe('ready');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('holds overview sections pending behind the initial loading overlay, then animates on reveal and cached tab re-entry without replaying on refresh', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
     const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
@@ -424,7 +442,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
       // 持久化 API Key 选项尚未返回时，直接呈现 loading 占位而不先渲染空 5 卡网格。
       expect(api.fetchUsageOverviewRealtime).not.toHaveBeenCalled();
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
       expect(sawGridDuringPending).toBe(false);
 
@@ -436,7 +454,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
       // 选项就绪后发起带 42 的实时请求，期间持续保持 loading 占位，不闪出空网格。
       expect(api.fetchUsageOverviewRealtime).toHaveBeenCalledTimes(1);
       expect(api.fetchUsageOverviewRealtime).toHaveBeenLastCalledWith(expect.objectContaining({ apiKeyId: '42' }));
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
       expect(sawGridDuringPending).toBe(false);
 
@@ -445,7 +463,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
         await initialRealtime.promise;
       });
 
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
       expect(container.textContent).toContain('gpt-5-primary');
 
@@ -460,7 +478,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
       expect(api.fetchUsageOverviewRealtime).toHaveBeenCalledTimes(2);
       expect(api.fetchUsageOverviewRealtime).toHaveBeenLastCalledWith(expect.objectContaining({ apiKeyId: '99' }));
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
       expect(sawGridDuringPending).toBe(false);
 
@@ -469,7 +487,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
         await switchedRealtime.promise;
       });
 
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
       expect(container.textContent).toContain('gpt-5-secondary');
     } finally {

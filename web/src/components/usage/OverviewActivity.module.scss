@@ -68,8 +68,6 @@
   }
 }
 
-.notice { margin: 14px 22px 0; }
-
 .body {
   padding: 18px 22px 22px;
   font-variant-numeric: tabular-nums;
@@ -318,7 +316,6 @@
 
 @container recent-activity (max-width: 760px) {
   .panel .panelHeader { padding: 18px 18px 0; }
-  .notice { margin: 12px 18px 0; }
   .body { padding: 16px 18px 18px; }
   .activityGrid {
     --health-row: 80px;

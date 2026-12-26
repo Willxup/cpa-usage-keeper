@@ -2,6 +2,7 @@ import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from
 import { CredentialFirstRevealContext, useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { CredentialEditModal } from '@/components/usage/credentials/CredentialEditModal';
 import type { SubscriptionRenewal } from '@/components/usage/credentials/CredentialSubscriptionTimer';
+import { RefreshStatusChip, resolveRefreshStatus } from '@/components/usage/RefreshStatusChip';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
 import { useState, useMemo, useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
@@ -1729,9 +1730,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     if (recoverRangeBoundsConflict(error)) return;
     if (error instanceof ApiError && error.status === 401) {
       onAuthRequired?.();
-      return;
     }
-    setStatusError(error instanceof Error ? error.message : 'REFRESH_FAILED');
+    // 其余失败已记录在各数据源的 error 中，交给工具栏统一呈现。
   }, [onAuthRequired, recoverRangeBoundsConflict]);
 
   const autoRefreshEnabled = shouldAutoRefreshUsageTab({ activeTab });
@@ -1744,9 +1744,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       if (recoverRangeBoundsConflict(error)) return;
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
-        return;
       }
-      setStatusError(error instanceof Error ? error.message : 'REFRESH_FAILED');
     } finally {
       setManualRefreshLoading(false);
     }
@@ -1904,10 +1902,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   }, [eventsFilterOptionsLoaded, eventsModelFilter, eventsModelOptions, eventsResultFilter, eventsSourceFilter, eventsSourceOptions]);
 
   const displayStatusError = statusError === 'REFRESH_FAILED' ? t('notification.refresh_failed') : statusError;
-  const displayRealtimeError = realtimeError
-    ? realtimeError === 'AUTH_REQUIRED'
-      ? t('auth.session_expired')
-      : t('usage_stats.overview_realtime_load_failed')
+  const displayRealtimeError = realtimeError && realtimeError !== 'COSTS_BUSY'
+    ? t(realtimeError === 'AUTH_REQUIRED' ? 'auth.session_expired' : 'usage_stats.overview_realtime_load_failed')
     : '';
   // 只有需要时间范围的 tab 才渲染 Range 控件，避免 Credentials/Pricing 产生空白占位。
   const showRangeControls = shouldShowRangeControls(activeTab);
@@ -1921,7 +1917,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const overviewPending = loading
     || !apiKeyFilterReady
     || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
+  // 首次加载失败后由工具栏统一说明；自动重试不再盖遮罩，也不重播入场。
+  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending && !error, hasUsage: Boolean(usage) });
   const overviewEnterReady = !overviewDisplayLoading;
   const firstRevealRegistry = useFirstRevealRegistry();
   const overviewFirstReveal = useFirstRevealGate({
@@ -1942,6 +1939,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     ready: !(realtimePending && !visibleRealtime) && Boolean(visibleRealtime?.insights),
     lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
   });
+  const pageErrors = activeTab === 'overview' ? [error, comparisonsError, activityError]
+    : activeTab === 'realtime' ? [realtimeError]
+    : [];
+  const refreshStatus = resolveRefreshStatus(pageErrors);
+  const toolbarStatus = refreshStatus ? <RefreshStatusChip status={refreshStatus} /> : null;
   const [credentialListContentMode, setCredentialListContentModeState] = useState<CredentialListContentMode>(readCredentialListContentMode);
   const handleCredentialListContentModeChange = useCallback((mode: CredentialListContentMode) => {
     setCredentialListContentModeState(mode);
@@ -2159,6 +2161,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   </div>
                 </div>
               </div>
+              {toolbarStatus && <div className={styles.embedStatus} data-dashboard-status>{toolbarStatus}</div>}
             </div>
 
             : <DashboardToolbar
@@ -2184,9 +2187,9 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               ] : []}
               onRefresh={() => void handleManualRefresh().catch(() => {})}
               refreshing={manualRefreshLoading}
+              status={toolbarStatus}
             />}
 
-            {activeTab === 'overview' && (error || comparisonsError) && <div className={styles.errorBox}>{(error || comparisonsError) === 'AUTH_REQUIRED' ? t('auth.session_expired') : (error || comparisonsError)}</div>}
             {activeTab === 'settings' && authSessionsError && <div className={styles.errorBox}>{authSessionsError}</div>}
             {activeTab === 'settings' && apiKeySettingsError && <div className={styles.errorBox}>{apiKeySettingsError}</div>}
             {!(activeTab === 'overview' ? error : activeTab === 'settings' ? (authSessionsError || apiKeySettingsError) : '') && displayStatusError && <div className={styles.errorBox}>{displayStatusError}</div>}
@@ -2197,7 +2200,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   usage={apiKeyFilterReady ? currentOverviewUsage : null}
                   range={usageRangeQuery}
                   receivedAt={lastRefreshedAt}
-                  loading={overviewPending || (!currentOverviewUsage && !error)}
+                  loading={!error || error === 'COSTS_BUSY'}
                   enterReady={overviewEnterReady}
                   firstReveal={overviewFirstReveal}
                   refreshRevision={overviewChartRefresh?.revision}
@@ -2214,7 +2217,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={overviewEnterReady} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)}
+                    failed={Boolean(comparisonsError) && comparisonsError !== 'COSTS_BUSY'} enterReady={overviewEnterReady} />
                 </ChartLifecycleProvider>
               </>
             )}

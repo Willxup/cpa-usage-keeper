@@ -2,15 +2,6 @@
 @use '../../styles/mixins' as *;
 @use './statCard';
 
-.errorBox {
-  padding: 10px;
-  background-color: rgba($error-color, 0.1);
-  border: 1px solid var(--error-color);
-  border-radius: $radius-sm;
-  color: var(--error-color);
-  font-size: 12px;
-}
-
 .statCard {
   @include statCard.base;
 }
@@ -62,19 +53,9 @@
   }
 }
 
-.overviewRealtimeLoading {
+.overviewRealtimeLoadState {
   @include section-enter(0, 0px, 220ms);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
   min-height: 180px;
-  border: 1px solid var(--border-color);
-  border-radius: $radius-lg;
-  background: var(--bg-primary);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 700;
 }
 
 .realtimeEnterStep1 {
