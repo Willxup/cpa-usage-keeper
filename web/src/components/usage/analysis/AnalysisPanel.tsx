@@ -28,10 +28,11 @@ interface AnalysisPanelProps {
 
   latencyDiagnostics?: AnalysisLatencyDiagnostics | null;
   latencyLoading?: boolean;
-  latencyError?: string;
+  latencyFailed?: boolean;
   subscriptionQuotas?: SubscriptionQuotaAnalysisResponse | null;
   subscriptionQuotasLoading?: boolean;
-  subscriptionQuotasError?: string;
+  subscriptionQuotasFailed?: boolean;
+
   isDark: boolean;
   isMobile: boolean;
   compositionDimensions?: readonly AnalysisCompositionDimension[];
@@ -1061,7 +1062,7 @@ const emptyLatencyDiagnostics = (): AnalysisLatencyDiagnostics => ({
   max_latency_ms: 0,
 });
 
-function LatencyDiagnosticsCard({ diagnostics, loading, error, isDark, isMobile }: { diagnostics: AnalysisLatencyDiagnostics | null | undefined; loading: boolean; error: string; isDark: boolean; isMobile: boolean }) {
+function LatencyDiagnosticsCard({ diagnostics, loading, failed, isDark, isMobile }: { diagnostics: AnalysisLatencyDiagnostics | null | undefined; loading: boolean; failed: boolean; isDark: boolean; isMobile: boolean }) {
   const { t } = useTranslation();
   const safeDiagnostics = diagnostics ?? emptyLatencyDiagnostics();
   const labels = useMemo(() => ({
@@ -1080,11 +1081,8 @@ function LatencyDiagnosticsCard({ diagnostics, loading, error, isDark, isMobile 
         showPricingHint={false}
         hint=""
       />
-      {error && hasData && <div role="status">{error}</div>}
-      {loading && !diagnostics ? (
-        <div className={styles.emptyState}>{t('common.loading')}</div>
-      ) : error && !hasData ? (
-        <div className={styles.emptyState}>{error}</div>
+      {!diagnostics && (failed || loading) ? (
+        <LoadState className={styles.emptyState} failure={failed && t('usage_stats.analysis_latency_load_failed')} />
       ) : unsupported ? (
         <div className={styles.emptyState}>{t('usage_stats.analysis_latency_recent_range_only')}</div>
       ) : !hasData ? (
@@ -1735,10 +1733,11 @@ export function AnalysisPanel({
 
   latencyDiagnostics,
   latencyLoading = false,
-  latencyError = '',
+  latencyFailed = false,
   subscriptionQuotas,
   subscriptionQuotasLoading,
-  subscriptionQuotasError,
+  subscriptionQuotasFailed,
+
   isDark,
   isMobile,
   compositionDimensions = DEFAULT_COMPOSITION_DIMENSIONS,
@@ -1828,7 +1827,7 @@ export function AnalysisPanel({
       </div>
       </>}
       <ChartLifecycleProvider queryKey={modelSpeedQueryKey} source={latencyDiagnostics} refreshSignal={latencyRefreshSignal}>
-        <LatencyDiagnosticsCard diagnostics={latencyDiagnostics} loading={latencyLoading} error={latencyError} isDark={isDark} isMobile={isMobile} />
+        <LatencyDiagnosticsCard diagnostics={latencyDiagnostics} loading={latencyLoading} failed={latencyFailed} isDark={isDark} isMobile={isMobile} />
       </ChartLifecycleProvider>
       {!coreFailed && <>
       <div className={`${styles.insightGrid} ${styles.enterStep3}`}>
@@ -1837,11 +1836,12 @@ export function AnalysisPanel({
       </div>
       <Heatmap cells={analysis?.heatmap?.cells ?? []} apiKeys={analysis?.heatmap?.api_keys ?? []} apiKeyLabels={analysis?.heatmap?.api_key_labels ?? {}} models={analysis?.heatmap?.models ?? []} loading={loading} isDark={isDark} />
       </>}
-      {(subscriptionQuotas !== undefined || subscriptionQuotasLoading !== undefined || subscriptionQuotasError !== undefined) && (
+      {(subscriptionQuotas !== undefined || subscriptionQuotasLoading !== undefined || subscriptionQuotasFailed !== undefined) && (
         <SubscriptionQuotaValueCard
           data={subscriptionQuotas}
           loading={subscriptionQuotasLoading ?? false}
-          error={subscriptionQuotasError}
+          failed={subscriptionQuotasFailed}
+
         />
       )}
     </div>

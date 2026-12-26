@@ -624,11 +624,12 @@ describe('SubscriptionQuotaValueCard', () => {
     await renderCard({ data: { generated_at: '2026-12-01T00:00:00Z', timezone: 'UTC', items: [] }, loading: false })
     expect(container.textContent).toContain('No Data')
 
-    await renderCard({ data: null, loading: false, error: 'Cost statistics are being updated' })
-    expect(container.textContent).toContain('Cost statistics are being updated')
+    await renderCard({ data: null, loading: false, failed: true })
+    expect(container.querySelector('[data-load-failure]')?.textContent).toContain('Unable to load subscription quotas.')
+    expect(container.textContent).not.toContain('No Data')
 
-    await renderCard({ data: dualAndSingleFixture(), loading: false, error: 'Cost statistics are being updated' })
-    expect(container.textContent).toContain('Cost statistics are being updated')
+    await renderCard({ data: dualAndSingleFixture(), loading: false, failed: true })
+    expect(container.querySelector('[data-load-failure]')).toBeNull()
     expect(container.querySelector('tbody tr[data-identity-id="18"]')).not.toBeNull()
   })
 

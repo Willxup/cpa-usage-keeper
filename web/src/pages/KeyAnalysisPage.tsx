@@ -89,7 +89,7 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
     // 用户重试时保留上次错误直到成功；切换范围触发的加载不带走旧错误。
     if (!replaySpeed) setAnalysisError('');
     setLatencyLoading(true);
-    setLatencyError('');
+    if (!replaySpeed) setLatencyError('');
     const scope = JSON.stringify([rangeKey, apiKey?.id]);
     const sameLatencyScope = loadedLatencyScopeRef.current === scope;
     if (!sameLatencyScope) setLatency(null);
@@ -120,6 +120,7 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
       if (requestControllerRef.current !== controller) return;
       loadedLatencyScopeRef.current = scope;
       setLatency(response);
+      setLatencyError('');
       if (replaySpeed) markLatencyLoaded(response);
       setLatencyLoading(false);
     }, (error: unknown) => {
@@ -130,7 +131,7 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
         onAuthRequired?.();
         return;
       }
-      setLatencyError('KEY_ANALYSIS_LATENCY_LOAD_FAILED');
+      setLatencyError(isCostsBusy(error) ? 'COSTS_BUSY' : 'KEY_ANALYSIS_LATENCY_LOAD_FAILED');
     });
     await Promise.all([coreRequest, latencyRequest]);
     if (requestControllerRef.current === controller) {
@@ -160,7 +161,7 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
     }
   }, [loadAnalysis, manualRefreshLoading]);
 
-  const displayLatencyError = latencyError ? t('key_analysis.latency_load_failed') : '';
+  const currentLatency = loadedLatencyScopeRef.current === JSON.stringify([rangeKey, apiKey?.id]) ? latency : null;
   const refreshStatus = resolveRefreshStatus([analysisError, latencyError]);
   // 各区块独立显示加载状态，避免整页遮罩盖住已经返回的结果。
   const panelLoading = !currentAnalysis && (analysisLoading || analysisError === 'COSTS_BUSY');
@@ -181,9 +182,9 @@ export function KeyAnalysisPage({ apiKey, rankingEnabled, onNavigate, onAuthRequ
         analysis={currentAnalysis}
         loading={panelLoading}
         failed={Boolean(analysisError) && analysisError !== 'COSTS_BUSY'}
-        latencyDiagnostics={loadedLatencyScopeRef.current === JSON.stringify([rangeKey, apiKey?.id]) ? latency : null}
-        latencyLoading={latencyLoading}
-        latencyError={displayLatencyError}
+        latencyDiagnostics={currentLatency}
+        latencyLoading={latencyLoading || (latencyError === 'COSTS_BUSY' && !currentLatency)}
+        latencyFailed={Boolean(latencyError) && latencyError !== 'COSTS_BUSY'}
         isDark={isDark}
         isMobile={isMobile}
         compositionDimensions={['model']}

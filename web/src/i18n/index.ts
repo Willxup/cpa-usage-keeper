@@ -115,9 +115,6 @@ const resources = {
         identity_unknown: 'Current API Key',
         logout: 'Sign out',
       },
-      key_analysis: {
-        latency_load_failed: 'Unable to load API Key latency diagnostics',
-      },
       usage_stats: {
         title: 'Usage',
         costs_busy: 'Cost statistics are being updated. Please refresh shortly.',
@@ -1302,8 +1299,9 @@ const resources = {
         analysis_subscription_quota_tooltip_calculating: 'Calculating initial cycle usage',
         analysis_subscription_quota_tooltip_no_drops: 'No quota drop samples yet',
         analysis_subscription_quota_tooltip_no_completed_weeks: 'Average appears after at least 1 completed weekly cycle',
-        analysis_subscription_quota_load_failed: 'Failed to load subscription quota value',
+        analysis_subscription_quota_load_failed: 'Unable to load subscription quotas.',
         analysis_load_failed: 'Unable to load the analysis.',
+        analysis_latency_load_failed: 'Unable to load latency diagnostics.',
         analysis_others: 'Others'
       }
     }
@@ -1401,9 +1399,6 @@ const resources = {
         tabs_aria_label: 'API Key 查看页面分区',
         identity_unknown: '当前 API Key',
         logout: '退出登录',
-      },
-      key_analysis: {
-        latency_load_failed: '无法加载 API Key 延迟诊断',
       },
       usage_stats: {
         title: '用量',
@@ -2589,8 +2584,9 @@ const resources = {
         analysis_subscription_quota_tooltip_calculating: '首算中，等待周期用量统计就绪',
         analysis_subscription_quota_tooltip_no_drops: '暂无跨百分点下降样本',
         analysis_subscription_quota_tooltip_no_completed_weeks: '至少完成 1 个周周期后计算平均周用量',
-        analysis_subscription_quota_load_failed: '加载订阅限额等效价值失败',
+        analysis_subscription_quota_load_failed: '无法加载订阅限额。',
         analysis_load_failed: '无法加载分析数据。',
+        analysis_latency_load_failed: '无法加载延迟诊断。',
         analysis_others: '其他'
       }
     }
@@ -2688,9 +2684,6 @@ const resources = {
         tabs_aria_label: 'API Key 查看頁面分區',
         identity_unknown: '目前 API Key',
         logout: '登出',
-      },
-      key_analysis: {
-        latency_load_failed: '無法載入 API Key 延遲診斷',
       },
       usage_stats: {
         title: '用量',
@@ -3876,8 +3869,9 @@ const resources = {
         analysis_subscription_quota_tooltip_calculating: '首算中，等待週期用量統計就緒',
         analysis_subscription_quota_tooltip_no_drops: '暫無跨百分點下降樣本',
         analysis_subscription_quota_tooltip_no_completed_weeks: '至少完成 1 個週週期後計算平均週用量',
-        analysis_subscription_quota_load_failed: '載入訂閱限額等效價值失敗',
+        analysis_subscription_quota_load_failed: '無法載入訂閱限額。',
         analysis_load_failed: '無法載入分析資料。',
+        analysis_latency_load_failed: '無法載入延遲診斷。',
         analysis_others: '其他'
       }
     }

@@ -247,9 +247,6 @@
     "identity_unknown": "Текущий ключ API",
     "logout": "Выйти"
   },
-  "key_analysis": {
-    "latency_load_failed": "Невозможно загрузить диагностику задержки ключа API."
-  },
   "usage_stats": {
     "title": "Статистика",
     "costs_busy": "Статистика затрат обновляется. Пожалуйста, обновите данные в ближайшее время.",
@@ -1472,8 +1469,9 @@
     "analysis_subscription_quota_tooltip_calculating": "Идёт первый расчёт расхода за цикл",
     "analysis_subscription_quota_tooltip_no_drops": "Пока нет данных о снижении лимита",
     "analysis_subscription_quota_tooltip_no_completed_weeks": "Среднее появится после завершения хотя бы одного недельного цикла",
-    "analysis_subscription_quota_load_failed": "Не удалось загрузить стоимость лимитов подписки",
+    "analysis_subscription_quota_load_failed": "Не удалось загрузить лимиты подписки.",
     "analysis_load_failed": "Не удалось загрузить анализ.",
+    "analysis_latency_load_failed": "Не удалось загрузить диагностику задержек.",
     "analysis_others": "Другие"
   }
 }

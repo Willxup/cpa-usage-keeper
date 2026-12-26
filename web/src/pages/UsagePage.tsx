@@ -990,6 +990,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [analysisLatencyLoading, setAnalysisLatencyLoading] = useState(false);
   const [analysisLatencyError, setAnalysisLatencyError] = useState('');
   const [analysisLatencyData, setAnalysisLatencyData] = useState<AnalysisLatencyDiagnostics | null>(null);
+  const visibleAnalysisLatency = loadedLatencyScopeRef.current === analysisQueryKey ? analysisLatencyData : null;
   const analysisRequestControllerRef = useRef<AbortController | null>(null);
   const [subscriptionQuotasLoading, setSubscriptionQuotasLoading] = useState(false);
   const [subscriptionQuotasError, setSubscriptionQuotasError] = useState('');
@@ -1208,7 +1209,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     if (!replaySpeed) setAnalysisError('');
     if (!sameScope) setAnalysisData(null);
     setAnalysisLatencyLoading(true);
-    setAnalysisLatencyError('');
+    if (!replaySpeed) setAnalysisLatencyError('');
     if (!sameLatencyScope) setAnalysisLatencyData(null);
 
     await loadAnalysisSections({
@@ -1240,6 +1241,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         if (analysisRequestControllerRef.current !== controller) return;
         loadedLatencyScopeRef.current = scope;
         setAnalysisLatencyData(response);
+        setAnalysisLatencyError('');
         if (replaySpeed) markLatencyLoaded(response);
         setAnalysisLatencyLoading(false);
       },
@@ -1252,7 +1254,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        setAnalysisLatencyError(error instanceof Error ? error.message : 'Failed to load analysis latency');
+        setAnalysisLatencyError(isCostsBusy(error) ? 'COSTS_BUSY' : 'ANALYSIS_LATENCY_LOAD_FAILED');
       },
     });
 
@@ -1280,11 +1282,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onAuthRequired?.();
         return;
       }
-      setSubscriptionQuotasError(
-        isCostsBusy(error)
-          ? 'COSTS_BUSY'
-          : error instanceof Error ? error.message : 'SUBSCRIPTION_QUOTAS_LOAD_FAILED',
-      );
+      setSubscriptionQuotasError(isCostsBusy(error) ? 'COSTS_BUSY' : 'SUBSCRIPTION_QUOTAS_LOAD_FAILED');
     } finally {
       if (subscriptionQuotasRequestControllerRef.current === controller) {
         subscriptionQuotasRequestControllerRef.current = null;
@@ -1951,7 +1949,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   });
   const pageErrors = activeTab === 'overview' ? [error, comparisonsError, activityError]
     : activeTab === 'realtime' ? [realtimeError]
-    : activeTab === 'analysis' ? [analysisError]
+    : activeTab === 'analysis' ? [analysisError, analysisLatencyError, subscriptionQuotasError]
     : [];
   const refreshStatus = resolveRefreshStatus(pageErrors);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
@@ -2264,18 +2262,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   latencyRefreshSignal={latencyRefresh}
                   loading={(analysisLoading || analysisError === 'COSTS_BUSY') && !visibleAnalysis}
                   failed={Boolean(analysisError) && analysisError !== 'COSTS_BUSY'}
-                  latencyDiagnostics={loadedLatencyScopeRef.current === JSON.stringify([usageRangeQuery, requestApiKeyId]) ? analysisLatencyData : null}
-                  latencyLoading={analysisLatencyLoading}
-                  latencyError={analysisLatencyError}
+                  latencyDiagnostics={visibleAnalysisLatency}
+                  latencyLoading={analysisLatencyLoading || (analysisLatencyError === 'COSTS_BUSY' && !visibleAnalysisLatency)}
+                  latencyFailed={Boolean(analysisLatencyError) && analysisLatencyError !== 'COSTS_BUSY'}
                   subscriptionQuotas={subscriptionQuotasData}
-                  subscriptionQuotasLoading={subscriptionQuotasLoading}
-                  subscriptionQuotasError={
-                    subscriptionQuotasError === 'COSTS_BUSY'
-                      ? t('usage_stats.costs_busy')
-                      : subscriptionQuotasError === 'SUBSCRIPTION_QUOTAS_LOAD_FAILED'
-                        ? t('usage_stats.analysis_subscription_quota_load_failed')
-                        : subscriptionQuotasError
-                  }
+                  subscriptionQuotasLoading={subscriptionQuotasLoading || (subscriptionQuotasError === 'COSTS_BUSY' && !subscriptionQuotasData)}
+                  subscriptionQuotasFailed={Boolean(subscriptionQuotasError) && subscriptionQuotasError !== 'COSTS_BUSY'}
                   isDark={isDark}
                   isMobile={isMobile}
                 />
