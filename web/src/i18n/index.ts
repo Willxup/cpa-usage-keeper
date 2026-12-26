@@ -45,7 +45,8 @@ const resources = {
       notification: {
         download_failed: 'Download failed',
         upload_failed: 'Upload failed',
-        refresh_failed: 'Refresh failed'
+        refresh_failed: 'Refresh failed',
+        costs_updating: 'Costs are updating',
       },
       status_bar: {
         no_requests: 'No requests'
@@ -1332,7 +1333,8 @@ const resources = {
       notification: {
         download_failed: '下载失败',
         upload_failed: '上传失败',
-        refresh_failed: '刷新失败'
+        refresh_failed: '刷新失败',
+        costs_updating: '费用重算中',
       },
       status_bar: {
         no_requests: '暂无请求'
@@ -2619,7 +2621,8 @@ const resources = {
       notification: {
         download_failed: '下載失敗',
         upload_failed: '上傳失敗',
-        refresh_failed: '重新整理失敗'
+        refresh_failed: '重新整理失敗',
+        costs_updating: '費用重算中',
       },
       status_bar: {
         no_requests: '尚無請求'

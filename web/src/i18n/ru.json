@@ -177,7 +177,8 @@
   "notification": {
     "download_failed": "Не удалось скачать файл",
     "upload_failed": "Не удалось загрузить файл",
-    "refresh_failed": "Не удалось обновить"
+    "refresh_failed": "Не удалось обновить",
+    "costs_updating": "Идёт перерасчёт"
   },
   "status_bar": {
     "no_requests": "Нет запросов"
