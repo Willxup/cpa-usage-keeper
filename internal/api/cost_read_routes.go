@@ -35,7 +35,7 @@ func isCostReadRoute(method, path string) bool {
 	case http.MethodGet:
 		switch path {
 		case "/api/v1/usage/overview", "/api/v1/usage/overview/comparisons", "/api/v1/usage/overview/realtime",
-			"/api/v1/usage/analysis", "/api/v1/usage/analysis/subscription-quotas", "/api/v1/usage/events", "/api/v1/usage/events/export", "/api/v1/usage/sessions",
+			"/api/v1/usage/analysis", "/api/v1/usage/analysis/subscription-quotas", "/api/v1/usage/events", "/api/v1/usage/events/export", "/api/v1/usage/sessions", "/api/v1/usage/wrapped",
 			"/api/v1/usage/identities/:id/models",
 			"/api/v1/key-overview", "/api/v1/key-overview/comparisons", "/api/v1/key-overview/realtime",
 			"/api/v1/key-credentials/quota/refresh/:auth_index",
