@@ -97,6 +97,25 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(submit)
   })
 
+  it('returns Tab to the dialog from a toast instead of the page behind it', async () => {
+    await render(
+      <>
+        <a href="#page">Page link</a>
+        <Modal open title="Import" onClose={vi.fn()}><button data-last-action>Submit</button></Modal>
+        <div data-toast-viewport><button data-toast-close>Close</button></div>
+      </>,
+    )
+    await act(async () => { vi.runOnlyPendingTimers() })
+    const toastButton = document.body.querySelector<HTMLButtonElement>('[data-toast-close]')!
+    for (const [shiftKey, target] of [[false, '.modal-close-floating'], [true, '[data-last-action]']] as const) {
+      toastButton.focus()
+      const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+      await act(async () => { toastButton.dispatchEvent(tab) })
+      expect(tab.defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(document.body.querySelector(target))
+    }
+  })
+
   it('preserves nested field focus and restores its parent trigger on close', async () => {
     const content = (nestedOpen: boolean) => (
       <Modal open title="Parent" onClose={vi.fn()}>

@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { notify, useNotificationStore } from '@/stores/useNotificationStore'
+import { Modal } from '../Modal'
 import { ToastViewport } from '../ToastViewport'
 
 vi.mock('react-i18next', () => {
@@ -109,4 +110,54 @@ describe('ToastViewport', () => {
     expect(cards()).toHaveLength(0)
   })
 
+  it('includes a retry in the modal keyboard loop and returns focus after activation', async () => {
+    const retry = vi.fn()
+    const onClose = vi.fn()
+    await act(async () => root.render(<><Modal open onClose={onClose}><input aria-label="alias" /></Modal><ToastViewport /></>))
+    await advance(50)
+    const input = document.body.querySelector<HTMLInputElement>('input')!
+    const close = document.body.querySelector<HTMLButtonElement>('.modal-close-floating')!
+    const tab = (shiftKey = false) => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+    })
+    input.focus()
+    await show(() => notify.error('Read failed', { action: { label: 'Retry', onClick: retry } }))
+    const action = card('Read failed').querySelector<HTMLButtonElement>('button')!
+    expect(document.activeElement).toBe(input)
+    await tab()
+    expect(document.activeElement).toBe(action)
+    expect(document.getElementById(action.getAttribute('aria-describedby')!)?.textContent).toBe('Read failed')
+    await tab()
+    expect(document.activeElement).toBe(close)
+    await tab(true)
+    expect(document.activeElement).toBe(action)
+    await act(async () => action.click())
+    expect(retry).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(close)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('closes only the focused toast on Escape and returns focus', async () => {
+    const onClose = vi.fn()
+    await act(async () => root.render(<><Modal open onClose={onClose}><input aria-label="alias" /></Modal><ToastViewport /></>))
+    await advance(50)
+    const input = document.body.querySelector<HTMLInputElement>('input')!
+    input.focus()
+    await show(() => notify.error('failed'))
+    await act(async () => closeButton('failed').focus())
+    await advance(60_000)
+    expect(cards()).toHaveLength(1)
+
+    await act(async () => { closeButton('failed').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(cards()).toHaveLength(0)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('marks the CPAMC embed so the narrow layout can clear its floating buttons', async () => {
+    expect(container.querySelector('[data-toast-viewport]')!.hasAttribute('data-embed')).toBe(false)
+    window.history.replaceState(null, '', '/?embed=cpamc')
+    await act(async () => root.render(<ToastViewport key="embed" />))
+    expect(container.querySelector('[data-toast-viewport]')!.getAttribute('data-embed')).toBe('cpamc')
+  })
 })
