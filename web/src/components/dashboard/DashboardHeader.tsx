@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandLink } from '@/components/BrandLink';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -17,9 +17,11 @@ interface DashboardHeaderProps {
   onCheckUpdates?: () => void;
   checkingUpdates?: boolean;
   updateAvailable?: boolean;
+  /** 放在语言切换之前的附加入口，接收页头图标按钮的样式。 */
+  renderEntry?: (iconButton: string, dot: string) => ReactNode;
 }
 
-export function DashboardHeader({ backToCPA, backToCPADisabled = false, identity, onLogout, loggingOut = false, onCheckUpdates, checkingUpdates = false, updateAvailable = false }: DashboardHeaderProps) {
+export function DashboardHeader({ backToCPA, backToCPADisabled = false, identity, onLogout, loggingOut = false, onCheckUpdates, checkingUpdates = false, updateAvailable = false, renderEntry }: DashboardHeaderProps) {
   const { t, i18n } = useTranslation();
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
@@ -52,6 +54,7 @@ export function DashboardHeader({ backToCPA, backToCPADisabled = false, identity
     <div className={styles.actions}>
       {backToCPA && <a className={styles.back} href={backToCPADisabled ? undefined : backToCPA} role={backToCPADisabled ? 'link' : undefined} aria-disabled={backToCPADisabled || undefined} tabIndex={backToCPADisabled ? -1 : undefined} target="_blank" rel="noreferrer" aria-label={t('usage_stats.back_to_cpa_aria')}><span className={styles.backFull}>{t('usage_stats.back_to_cpa')}</span><span className={styles.backShort}>CPA</span><IconExternalLink size={14} aria-hidden="true" /></a>}
       {identity && <span className={styles.identity} title={identity}>{identity}</span>}
+      {renderEntry?.(styles.entry, styles.updateDot)}
       <Select
         value={language}
         options={languages}

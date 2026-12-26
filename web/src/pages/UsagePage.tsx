@@ -70,6 +70,7 @@ import { BrandLink } from '@/components/BrandLink';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { DashboardToolbar, DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS } from '@/components/dashboard/DashboardToolbar';
 import { PageShell } from '@/components/dashboard/PageShell';
+import { WrappedEntry } from '@/features/wrapped';
 import { cpamcEmbedSearch, isCPAMCEmbed } from '@/embed/cpamcEmbed';
 import styles from './UsagePage.module.scss';
 
@@ -2083,6 +2084,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
       checkingUpdates={updateCheckLoading}
       updateAvailable={hasNewVersion}
+      renderEntry={import.meta.env.MODE === 'demo' ? undefined : (iconButton, dot) => <WrappedEntry className={iconButton} dotClassName={dot} />}
     />
   );
 
