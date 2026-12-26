@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReviewHighlights, ReviewSummary } from '../api';
-import { earnHonors } from '../player/honors';
+import { carryHonor, earnHonors } from '../player/honors';
 import { buildReview } from '../review';
 import { highlights, summary } from './fixtures';
 
@@ -34,5 +34,22 @@ describe('earnHonors', () => {
     const ordinary = { totals: { ...summary().totals, input_tokens: 970, output_tokens: 30 } };
     expect(ids(ordinary, highlights({ concurrency: { peak: 20, peak_at: '2026-06-03T10:00:00' }, session: null }))).toEqual(['octopus']);
     expect(ids(ordinary)).toEqual(['chronicler']);
+  });
+});
+
+describe('carryHonor', () => {
+  const early = earnHonors(buildReview(summary({ activity: steady }), null));
+  const complete = earnHonors(buildReview(summary({ activity: steady }), highlights()));
+
+  it('moves to the new first title when the viewer has not picked one', () => {
+    expect(early[0].id).not.toBe(complete[0].id);
+    expect(carryHonor(undefined, [], early)).toBe(early[0]);
+    expect(carryHonor(early[0], early, complete)).toBe(complete[0]);
+  });
+
+  it('keeps the title the viewer picked', () => {
+    const picked = complete.at(-1)!;
+    expect(picked.id).not.toBe(complete[0].id);
+    expect(carryHonor(picked, complete, complete)).toBe(picked);
   });
 });

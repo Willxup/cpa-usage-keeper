@@ -383,6 +383,11 @@ const RULES: readonly HonorRule[] = [
 const CHRONICLER: HonorRule = { id: 'chronicler', background: '#fde3a0', ink: NAVY, earn: ({ usedDays }) => usedDays };
 export const HONOR_COUNT = RULES.length + 1;
 
+/** 数据补齐后显示哪个称号：自己换过的保留，没换过就用新的首选。 */
+export const carryHonor = (shown: Honor | undefined, before: Honor[], earned: Honor[]): Honor => (
+  (shown?.id !== before[0]?.id && earned.find(({ id }) => id === shown?.id)) || earned[0]
+);
+
 /** 至少返回一个称号；普通用户先放宽门槛取最突出的一个，仍没有才是记录者。 */
 export function earnHonors(review: Review): Honor[] {
   const award = (rule: HonorRule, value: number): Honor => ({ id: rule.id, background: rule.background, ink: rule.ink, value, detail: rule.detail?.(review) ?? '' });
