@@ -88,6 +88,15 @@ it('uses source types and credential overrides for identity brands, keeping API 
   }
 });
 
+it('shows Meta sources as Muse for credentials and as Meta for AI providers', async () => {
+  const data = comparisons();
+  await render({ ...data, ai_providers: [item('meta-relay', { source_type: 'meta' })] });
+  await click('[data-dimension="credentials"]');
+  expect(brands()[0]).toBe('muse');
+  await click('[data-dimension="ai_providers"]');
+  expect(brands()).toEqual(['meta']);
+});
+
 it('restricts Key Viewer even if the response has other dimensions and the previous selection was privileged', async () => {
   const data = comparisons();
   await render(data);

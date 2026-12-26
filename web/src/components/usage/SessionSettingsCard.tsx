@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { IconCheck, IconPencil, IconX } from '@/components/ui/icons';
+import { InlineAliasEditor } from './InlineAliasEditor';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { AuthManagedSessionItem } from '@/lib/types';
 import styles from './SessionSettingsCard.module.scss';
@@ -42,128 +41,6 @@ function getSessionDisplayName(session: AuthManagedSessionItem, t: (key: string)
 
 function getSessionClientLabel(session: AuthManagedSessionItem, t: (key: string) => string) {
   return session.userAgent || t('usage_stats.session_settings_unknown_value');
-}
-
-interface AdminSessionAliasEditorProps {
-  session: AuthManagedSessionItem;
-  displayName: string;
-  saving: boolean;
-  disabled: boolean;
-  onSaveAlias: (id: string, alias: string) => Promise<void>;
-}
-
-function AdminSessionAliasEditor({ session, displayName, saving, disabled, onSaveAlias }: AdminSessionAliasEditorProps) {
-  const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
-  const [draftAlias, setDraftAlias] = useState(session.alias ?? '');
-  const editButtonRef = useRef<HTMLButtonElement | null>(null);
-  const restoreFocusRef = useRef(false);
-  const currentAlias = session.alias ?? '';
-  const canEdit = !disabled && session.id.trim() !== '';
-  const canSave = !saving && !disabled && draftAlias.trim() !== currentAlias.trim();
-
-  useEffect(() => {
-    if (!editing && restoreFocusRef.current) {
-      restoreFocusRef.current = false;
-      editButtonRef.current?.focus();
-    }
-  }, [editing]);
-
-  const finishEditing = () => {
-    restoreFocusRef.current = true;
-    setEditing(false);
-  };
-
-  const startEditing = () => {
-    if (!canEdit) return;
-    setDraftAlias(currentAlias);
-    setEditing(true);
-  };
-  const cancelEditing = () => {
-    if (saving || disabled) return;
-    setDraftAlias(currentAlias);
-    finishEditing();
-  };
-  const saveAlias = async () => {
-    if (!canSave) return;
-    try {
-      await onSaveAlias(session.id, draftAlias);
-      finishEditing();
-    } catch {
-      // 保存失败时保留输入内容，方便直接修正或重试。
-    }
-  };
-
-  if (editing) {
-    return (
-      <span className={`${styles.sessionSettingsAliasEditor} ${styles.sessionSettingsAliasEditorEditing}`}>
-        <span className={styles.sessionSettingsAliasEditLayout}>
-          <input
-            className={styles.sessionSettingsAliasInput}
-            value={draftAlias}
-            placeholder={t('usage_stats.session_settings_alias_placeholder')}
-            disabled={saving || disabled}
-            maxLength={50}
-            onChange={(event) => setDraftAlias(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                void saveAlias();
-              }
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                cancelEditing();
-              }
-            }}
-            aria-label={t('usage_stats.session_settings_alias_placeholder')}
-            autoFocus
-          />
-          <span className={styles.sessionSettingsAliasEditActions}>
-            <button
-              type="button"
-              className={styles.sessionSettingsAliasIconButton}
-              onClick={() => void saveAlias()}
-              disabled={!canSave}
-              title={saving ? t('usage_stats.session_settings_alias_saving') : t('usage_stats.session_settings_alias_save')}
-              aria-label={saving ? t('usage_stats.session_settings_alias_saving') : t('usage_stats.session_settings_alias_save')}
-              aria-busy={saving}
-            >
-              {saving ? <LoadingSpinner size={12} /> : <IconCheck size={13} />}
-            </button>
-            <button
-              type="button"
-              className={styles.sessionSettingsAliasIconButton}
-              onClick={cancelEditing}
-              disabled={saving || disabled}
-              title={t('usage_stats.session_settings_alias_cancel')}
-              aria-label={t('usage_stats.session_settings_alias_cancel')}
-            >
-              <IconX size={13} />
-            </button>
-          </span>
-        </span>
-      </span>
-    );
-  }
-
-  return (
-    <span className={styles.sessionSettingsAliasEditor}>
-      <span className={styles.sessionSettingsAliasDisplayLayout}>
-        <span className={styles.sessionSettingsName} title={displayName}>{displayName}</span>
-        <button
-          type="button"
-          className={styles.sessionSettingsAliasEditButton}
-          ref={editButtonRef}
-          onClick={startEditing}
-          disabled={!canEdit}
-          title={t('usage_stats.session_settings_alias_edit')}
-          aria-label={t('usage_stats.session_settings_alias_edit')}
-        >
-          <IconPencil size={12} />
-        </button>
-      </span>
-    </span>
-  );
 }
 
 export function SessionSettingsCard({ sessions, loading = false, revokingId = null, aliasSavingId = null, onLogout, onSaveAlias }: SessionSettingsCardProps) {
@@ -247,13 +124,10 @@ export function SessionSettingsCard({ sessions, loading = false, revokingId = nu
                     </div>
                     <div className={styles.sessionSettingsNameRow}>
                       {isAdmin && onSaveAlias ? (
-                        <AdminSessionAliasEditor
-                          session={session}
-                          displayName={displayName}
-                          saving={aliasSaving}
-                          disabled={aliasDisabled}
-                          onSaveAlias={onSaveAlias}
-                        />
+                        <InlineAliasEditor kind="session" alias={session.alias ?? ''} saving={aliasSaving}
+                          disabled={aliasDisabled || !session.id.trim()} onSave={alias => onSaveAlias(session.id, alias)}>
+                          <span className={styles.sessionSettingsName} title={displayName}>{displayName}</span>
+                        </InlineAliasEditor>
                       ) : (
                         <span className={styles.sessionSettingsName} title={displayName}>{displayName}</span>
                       )}

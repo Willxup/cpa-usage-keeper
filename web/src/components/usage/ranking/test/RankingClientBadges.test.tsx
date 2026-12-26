@@ -2,6 +2,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import easyCliProxyApiIcon from '@/assets/icons/easy-cliproxyapi.webp';
+import keeperIcon from '@/assets/icons/keeper.svg';
+import ohMyCpaDarkIcon from '@/assets/icons/oh-my-cpa-dark.svg';
+import ohMyCpaIcon from '@/assets/icons/oh-my-cpa.svg';
 import i18n from '@/i18n';
 import { RankingClientBadges, resolveRankingClients, type RankingTooltipController } from '../RankingClientBadges';
 
@@ -45,7 +49,7 @@ describe('RankingClientBadges', () => {
         '\nOH-MY-CPA ',
         'easy-cliproxyapi',
         'oh-my-cpa',
-      ]),
+      ]).map(({ id, name }) => ({ id, name })),
     ).toEqual([
       { id: 'keeper', name: 'Keeper' },
       { id: 'easy-cliproxyapi', name: 'EasyCLIProxyAPI' },
@@ -92,28 +96,22 @@ describe('RankingClientBadges', () => {
       'Oh-My-CPA',
     ]);
 
-    const keeperSvg = marks[0]!.querySelector('svg');
-    expect(keeperSvg?.getAttribute('viewBox')).toBe('13.5 -3.2 168 168');
-    expect(keeperSvg?.getAttribute('width')).toBe('12');
-    expect(keeperSvg?.getAttribute('height')).toBe('12');
-    expect(keeperSvg?.getAttribute('aria-hidden')).toBe('true');
-    expect(keeperSvg?.querySelector('g')?.getAttribute('transform')).toBe('translate(12 20)');
-    expect(keeperSvg?.querySelectorAll('rect')).toHaveLength(6);
+    // 标记走统一的品牌图标：12px 小方标、装饰性图片，无障碍名称只在外层锚点上。
+    const icons = marks.map((mark) => mark.querySelector<HTMLElement>('[data-provider-brand-icon]')!);
+    expect(icons.map((icon) => icon.getAttribute('data-provider-brand-icon'))).toEqual(['keeper', 'easy-cliproxyapi', 'oh-my-cpa']);
+    expect(icons.map((icon) => icon.getAttribute('data-provider-brand-icon-tone'))).toEqual(['mark', 'mark', 'mark']);
+    expect(icons.map((icon) => icon.getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true']);
+    expect(icons.map((icon) => [icon.style.width, icon.style.height])).toEqual([['12px', '12px'], ['12px', '12px'], ['12px', '12px']]);
+    expect(icons.map((icon) => icon.querySelectorAll('img[alt=""]').length)).toEqual([1, 1, 2]);
+    expect(icons[0].querySelector('img')?.getAttribute('src')).toBe(keeperIcon);
 
-    const ecpaImg = marks[1]!.querySelector('img');
-    expect(ecpaImg).not.toBeNull();
-    expect(ecpaImg?.getAttribute('width')).toBe('11');
-    expect(ecpaImg?.getAttribute('height')).toBe('11');
-    expect(ecpaImg?.getAttribute('alt')).toBe('');
-    expect(ecpaImg?.getAttribute('aria-hidden')).toBe('true');
-    expect(ecpaImg?.getAttribute('src')).toBeTruthy();
+    // EasyCLIProxyAPI 的栅格图标缩到 11px 并保留 2.5px 圆角。
+    expect(icons[1].style.getPropertyValue('--provider-brand-icon-scale')).toBe(String(11 / 12));
+    expect(icons[1].querySelector('img')?.getAttribute('src')).toBe(easyCliProxyApiIcon);
+    expect(icons[1].querySelector('img')?.style.borderRadius).toBe('2.5px');
 
-    const omcSvg = marks[2]!.querySelector('svg');
-    expect(omcSvg?.getAttribute('viewBox')).toBe('2 2 60 60');
-    expect(omcSvg?.getAttribute('width')).toBe('12');
-    expect(omcSvg?.getAttribute('height')).toBe('12');
-    expect(omcSvg?.getAttribute('aria-hidden')).toBe('true');
-    expect(omcSvg?.querySelectorAll('path')).toHaveLength(2);
+    // Oh-My-CPA 按主题切换浅色与深色两套配色。
+    expect([...icons[2].querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual([ohMyCpaIcon, ohMyCpaDarkIcon]);
   });
 
   it('localizes list label and tooltip reported_via_client copy in Simplified and Traditional Chinese without duplicating mark aria-label', async () => {
@@ -147,7 +145,7 @@ describe('RankingClientBadges', () => {
       await i18n.changeLanguage('zh-TW');
       root.render(
         <RankingClientBadges
-          resolvedClients={[{ id: 'oh-my-cpa', name: 'Oh-My-CPA' }]}
+          resolvedClients={resolveRankingClients(['oh-my-cpa'])}
           tooltip={twTooltip}
           scopeKey="podium:43"
         />,

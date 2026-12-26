@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
-import { Modal } from '@/components/ui/Modal';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
-import { IconCheck, IconCopy, IconEye, IconEyeOff } from '@/components/ui/icons';
-import { CredentialAliasEditor } from './credentials/CredentialAliasEditor';
-import { useCredentialEnterSave } from './credentials/useCredentialEnterSave';
+import { IconCheck, IconCopy, IconEye, IconEyeOff, IconShield } from '@/components/ui/icons';
+import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
+import { resolveCredentialBrand } from '@/lib/brands';
+import { CredentialAccessModal } from './CredentialAccessModal';
+import { PillSwitcher } from '@/components/ui/PillSwitcher';
+import { InlineAliasEditor } from './InlineAliasEditor';
 import { formatCredentialTimestamp } from './credentials/credentialViewModels';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { CpaApiKeySettingsItem } from '@/lib/types';
@@ -90,6 +92,8 @@ export async function copyApiKeyToClipboard(apiKey: string | undefined, context:
 }
 
 export interface ApiKeySettingsCardProps {
+  onAccessSaved?: () => void;
+  onAuthRequired?: () => void;
   apiKeys: CpaApiKeySettingsItem[];
   hideApiKeyPlaintext?: boolean;
   loading?: boolean;
@@ -98,60 +102,11 @@ export interface ApiKeySettingsCardProps {
   onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void;
 }
 
-function ApiKeyAliasModal({ item, displayName, onSaveAlias, onClose }: {
-  item: CpaApiKeySettingsItem;
-  displayName: string;
-  onSaveAlias: ApiKeySettingsCardProps['onSaveAlias'];
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [alias, setAlias] = useState(item.keyAlias);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const busy = useRef(false);
-  const dirty = alias.trim() !== item.keyAlias.trim();
-  useLayoutEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // 与 Auth Files 弹框一致：即使直接卸载也恢复到触发铅笔按钮。
-    return () => { if (opener?.isConnected) opener.focus(); };
-  }, []);
-  const save = async () => {
-    if (busy.current || !dirty) return;
-    busy.current = true;
-    setSaving(true);
-    setError('');
-    try {
-      await onSaveAlias(item.id, alias.trim());
-      onClose();
-    } catch {
-      setError(t('usage_stats.api_key_settings_alias_save_failed'));
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
-  };
-  const enterSave = useCredentialEnterSave(save);
-  return (
-    <Modal open title={t('usage_stats.api_key_settings_edit_alias')} width={480} closeDisabled={saving}
-      onClose={() => { if (!busy.current) onClose(); }}
-      footer={<>
-        <Button variant="secondary" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button loading={saving} disabled={!dirty || saving} onClick={() => void save()}>{t('common.save')}</Button>
-      </>}>
-      <form {...enterSave} className={styles.apiKeyAliasModalForm} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <p className={styles.apiKeyAliasModalName}>{displayName}</p>
-        <Input label={t('usage_stats.api_key_settings_alias')} variant="subtle" value={alias} maxLength={128} disabled={saving}
-          onChange={(event) => setAlias(event.target.value)} />
-        {error && <p className="error-box" role="alert">{error}</p>}
-      </form>
-    </Modal>
-  );
-}
-
-function ApiKeyIdentityCard({ item, hideApiKeyPlaintext, saving, copied, onCopy, onSaveAlias, renderSourceText }: {
+function ApiKeyRow({ item, hideApiKeyPlaintext, savingId, copied, onCopy, onSaveAlias, renderSourceText, onAccess }: {
+  onAccess: () => void;
   item: CpaApiKeySettingsItem;
   hideApiKeyPlaintext: boolean;
-  saving: boolean;
+  savingId: string | null;
   copied: boolean;
   onCopy: (id: string, apiKey: string) => Promise<void>;
   onSaveAlias: ApiKeySettingsCardProps['onSaveAlias'];
@@ -159,7 +114,6 @@ function ApiKeyIdentityCard({ item, hideApiKeyPlaintext, saving, copied, onCopy,
 }) {
   const { t } = useTranslation();
   const [revealed, setRevealed] = useState(false);
-  const [editing, setEditing] = useState(false);
   const plugin = item.sourceType === 'plugin';
   const identityName = plugin ? t('usage_stats.api_key_settings_plugin_identity', { id: item.id }) : item.displayKey;
   const name = item.keyAlias || identityName;
@@ -168,10 +122,19 @@ function ApiKeyIdentityCard({ item, hideApiKeyPlaintext, saving, copied, onCopy,
   const copyLabel = t(copied ? 'usage_stats.api_key_settings_copied' : 'usage_stats.api_key_settings_copy');
   const toggleLabel = t(revealedKey ? 'usage_stats.api_key_settings_hide_key' : 'usage_stats.api_key_settings_show_key');
   return (
-    <div className={styles.apiKeySettingsItem}>
-      <div className={styles.apiKeySettingsHeader}>
-        <span className={`${styles.sessionSettingsSource} ${plugin ? styles.apiKeySettingsPluginBadge : styles.sessionSettingsSourceStandard}`}>{t(plugin ? 'usage_stats.api_key_settings_plugin' : 'usage_stats.api_key_settings_native')}</span>
-        {plaintextKey && <div className={styles.apiKeySettingsKeyActions}>
+    <li className={styles.apiKeySettingsItem}>
+      <div className={styles.identity}>
+        <div className={styles.name}>
+          <InlineAliasEditor kind="apiKey" alias={item.keyAlias} saving={savingId === item.id}
+            disabled={Boolean(savingId && savingId !== item.id)} onSave={alias => onSaveAlias(item.id, alias)}>
+            <span className={styles.apiKeySettingsText} tabIndex={0}>{name}</span>
+          </InlineAliasEditor>
+          <span className={plugin ? styles.plugin : styles.native}>{t(plugin ? 'usage_stats.api_key_settings_plugin' : 'usage_stats.api_key_settings_native')}</span>
+        </div>
+        <div className={styles.key}>
+          {plugin ? <span className={styles.apiKeySettingsText} tabIndex={0}>{identityName}</span> :
+            <span className={revealedKey ? styles.revealed : styles.apiKeySettingsText} tabIndex={0}>{revealedKey || item.displayKey}</span>}
+          {plaintextKey && <div className={styles.apiKeySettingsKeyActions}>
           <IconButton size="xs" variant="ghost" ariaLabel={toggleLabel} aria-pressed={Boolean(revealedKey)}
             onClick={() => setRevealed((current) => !current)}>
             {revealedKey ? <IconEye size={14} /> : <IconEyeOff size={14} />}
@@ -181,33 +144,42 @@ function ApiKeyIdentityCard({ item, hideApiKeyPlaintext, saving, copied, onCopy,
             onClick={() => void onCopy(item.id, plaintextKey)} ariaLabel={copyLabel}>
             {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
           </IconButton>
-        </div>}
-      </div>
-      <div className={styles.apiKeySettingsName}>
-        {/* 保存期间保留编辑按钮节点供弹窗回焦，且不重复打开弹窗。 */}
-        <CredentialAliasEditor identityId={item.id} displayName={<span className={styles.apiKeySettingsText} tabIndex={0}>{name}</span>}
-          onEdit={() => { if (!saving) setEditing(true); }} />
-      </div>
-      <div className={styles.apiKeySettingsMeta}>
-        <div className={styles.apiKeySettingsKeySpace}>
-          {plugin ? <span className={styles.apiKeySettingsText} tabIndex={0}>{identityName}</span> : revealedKey
-            ? <span className={styles.apiKeySettingsRevealedKey} tabIndex={0}>{revealedKey}</span>
-            : <span className={`${styles.apiKeySettingsText} ${styles.apiKeySettingsKey}`} tabIndex={0}>{item.displayKey}</span>}
+          </div>}
         </div>
-        <div className={styles.apiKeySettingsFooter}>
-          {plugin ? <div className={styles.apiKeySettingsSource}>
-            <span>{t('usage_stats.api_key_settings_source')}</span>
-            {renderSourceText(item.accessProvider.replace(/^plugin:/, ''))}
-          </div> : item.lastSyncedAt && <span>{t('usage_stats.api_key_settings_last_synced')} <time dateTime={item.lastSyncedAt}>{(formatCredentialTimestamp(item.lastSyncedAt) ?? item.lastSyncedAt).replace(/ UTC(?:[+-]\d{2}:\d{2})?$/, '')}</time></span>}
-        </div>
+        {plugin && <div className={styles.source}>{t('usage_stats.api_key_settings_source')} · {renderSourceText(item.accessProvider.replace(/^plugin:/, ''))}</div>}
       </div>
-      {editing && <ApiKeyAliasModal item={item} displayName={name} onSaveAlias={onSaveAlias} onClose={() => setEditing(false)} />}
-    </div>
+      <div className={styles.grants}>
+        {plugin ? '—' : item.credentialCount ? <>
+          <div className={styles.summary}>
+            {item.credentialTypes?.slice(0, 3).map(type => <ProviderBrandIcon key={type} brand={resolveCredentialBrand(type)} size={22} />)}
+            <strong>{t('usage_stats.key_access_count', { count: item.credentialCount })}</strong>
+          </div>
+          <span className={styles.permissions}>
+            {item.canViewDetail || item.canRefreshQuota
+              ? [item.canViewDetail && t('usage_stats.key_access_detail'), item.canRefreshQuota && t('usage_stats.key_access_refresh')].filter(Boolean).join(' · ')
+              : t('usage_stats.key_access_list_only')}
+          </span>
+        </> : t('usage_stats.key_access_none')}
+      </div>
+      <div className={styles.sync}>
+        {!plugin && item.lastSyncedAt ? <time dateTime={item.lastSyncedAt}>{(formatCredentialTimestamp(item.lastSyncedAt) ?? item.lastSyncedAt).replace(/ UTC(?:[+-]\d{2}:\d{2})?$/, '')}</time> : '—'}
+      </div>
+      {!plugin && <Button className={styles.access} variant="secondary" aria-haspopup="dialog" onClick={onAccess}>
+        <IconShield size={15} />{t('usage_stats.key_access')}
+      </Button>}
+    </li>
   );
 }
 
-export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loading = false, savingId = null, onSaveAlias, onNotice }: ApiKeySettingsCardProps) {
+export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loading = false, savingId = null, onSaveAlias, onNotice, onAccessSaved, onAuthRequired }: ApiKeySettingsCardProps) {
+  const [target, setTarget] = useState<CpaApiKeySettingsItem | null>(null);
   const { t } = useTranslation();
+  const [source, setSource] = useState<'all' | 'native' | 'plugin'>('all');
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  // 搜索只匹配公开展示值，避免通过命中结果推测未显示的 Key 明文。
+  const visible = apiKeys.filter(item => (source === 'all' || source === item.sourceType) &&
+    [item.keyAlias, item.displayKey, item.accessProvider].some(value => value.toLowerCase().includes(query)));
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const apiKeySettingsBodyRef = useRef<HTMLDivElement | null>(null);
@@ -240,21 +212,39 @@ export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loadi
     </span>
   );
   return (
-    <Card title={t('usage_stats.api_key_settings_title')}
-      className={`${styles.detailsFixedCard} ${styles.apiKeySettingsCard}`}>
+    <Card title={t('usage_stats.api_key_settings_title')} titleMeta={<span className={styles.count}>{apiKeys.length}</span>}
+      variant="flush" className={styles.panel} extra={<div className={styles.filters}>
+        <PillSwitcher variant="compact" ariaLabel={t('usage_stats.api_key_settings_source')} value={source} onChange={setSource}
+          options={(['all', 'native', 'plugin'] as const).map(value => ({value, label: t(value === 'all' ? 'usage_stats.filter_all' : `usage_stats.api_key_settings_${value}`)}))} />
+        <Input type="search" variant="subtle" aria-label={t('usage_stats.api_key_settings_search')} placeholder={t('usage_stats.api_key_settings_search')}
+          value={search} onChange={event => setSearch(event.target.value)} />
+      </div>}>
       <div ref={apiKeySettingsBodyRef} className={styles.apiKeySettingsBody}>
         {loading && apiKeys.length === 0 ? (
           <div className={styles.hint}>{t('common.loading')}</div>
         ) : apiKeys.length === 0 ? (
           <div className={styles.hint}>{t('usage_stats.api_key_settings_empty')}</div>
         ) : (
-          <div className={styles.apiKeySettingsList}>
-            {apiKeys.map((item) => <ApiKeyIdentityCard key={item.id} item={item} hideApiKeyPlaintext={hideApiKeyPlaintext}
-              saving={savingId === item.id} copied={copiedId === item.id} onCopy={handleCopyApiKey} onSaveAlias={onSaveAlias} renderSourceText={renderSourceText} />)}
-          </div>
+          <>
+            <div className={styles.head}><span>{t('usage_stats.api_key_settings_name')}</span>
+              <span>{t('usage_stats.key_access_visible')}</span>
+              <span className={styles.sync}>{t('usage_stats.api_key_settings_last_synced')}</span>
+              <span>{t('usage_stats.key_access_actions')}</span>
+            </div>
+            {!visible.length && <div className={styles.hint}>{t('usage_stats.api_key_settings_no_results')}</div>}
+            <ul>
+            {visible.map((item) => <ApiKeyRow key={item.id} item={item} onAccess={() => setTarget(item)} hideApiKeyPlaintext={hideApiKeyPlaintext}
+              savingId={savingId} copied={copiedId === item.id} onCopy={handleCopyApiKey} onSaveAlias={onSaveAlias} renderSourceText={renderSourceText} />)}
+            </ul>
+          </>
         )}
       </div>
       <PortalTooltip tooltip={tooltip.tooltip} id={tooltipId} />
+      {target && <CredentialAccessModal key={target.id} id={target.id} name={target.keyAlias || target.displayKey}
+        onAuthRequired={onAuthRequired} onClose={() => setTarget(null)} onSaved={() => {
+          onAccessSaved?.();
+          onNotice?.('success', t('usage_stats.key_access_saved'));
+        }} />}
     </Card>
   );
 }

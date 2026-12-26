@@ -1,44 +1,14 @@
 import { useEffect, useRef } from 'react';
-import cindyIcon from '@/assets/icons/cindy.svg';
-import orcaIcon from '@/assets/icons/orca.svg';
-import t3CodeIcon from '@/assets/icons/t3-code.svg';
-import { ProviderBrandIcon, type ProviderBrandIconKey } from '@/components/ProviderBrandIcon';
+import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import type { usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { IconGitBranch } from '@/components/ui/icons';
+import { resolveSessionClientBrand } from '@/lib/brands';
 import type { UsageSession } from '@/lib/types';
 import brandStyles from '@/components/ProviderBrandIcon.module.scss';
 
-// 工作台使用独立头像，不把它们注册为模型或凭证的供应商品牌。
-const clientBrands: Readonly<Record<string, ProviderBrandIconKey | { src: string }>> = {
-  't3-code': { src: t3CodeIcon },
-  orca: { src: orcaIcon },
-  cindy: { src: cindyIcon },
-  antigravity: 'antigravity',
-  cdpa: 'cdpa',
-  'claude-code': 'claude',
-  codex: 'codex',
-  'codex-cli': 'codex',
-  codebuddy: 'codebuddy',
-  codegeex: 'zai',
-  'gemini-cli': 'gemini',
-  'grok-build': 'xai',
-  'qwen-code': 'qwen',
-  opencode: 'opencode',
-  cline: 'cline',
-  'roo-code': 'roocode',
-  'kimi-cli': 'kimi',
-  pi: 'pi',
-  'deepseek-harness': 'deepseek',
-  'github-copilot-chat': 'githubcopilot',
-  workbuddy: 'workbuddy',
-  zcode: 'zai',
-};
-
 function ClientAvatar({ id, size }: { id?: string; size: number }) {
-  const brand = id && Object.hasOwn(clientBrands, id) ? clientBrands[id] : undefined;
-  if (!brand) return <IconGitBranch size={size} />;
-  if (typeof brand === 'string') return <ProviderBrandIcon providerType={brand} size={size} />;
-  return <img className={brandStyles.providerBrandIconAvatar} src={brand.src} alt="" width={size} height={size} />;
+  const brand = resolveSessionClientBrand(id);
+  return brand ? <ProviderBrandIcon brand={brand} size={size} /> : <IconGitBranch size={size} />;
 }
 
 export type SessionTooltipActions = Pick<ReturnType<typeof usePortalTooltip>,

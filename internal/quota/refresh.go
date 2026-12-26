@@ -280,7 +280,7 @@ func (s *Service) validateRefreshAuthIndex(ctx context.Context, authIndex string
 	// 先按 credential 身份查找；查不到时再区分“非 credential”和“不存在”。
 	identity, err := repository.GetActiveCredentialUsageIdentityByAuthIndex(ctx, s.db, authIndex)
 	if err == nil {
-		if _, _, ok := s.resolveQuotaHandlerForIdentity(identity); !ok {
+		if !s.SupportsQuotaRefresh(identity) {
 			return identity, "unsupported", nil
 		}
 		return identity, "", nil

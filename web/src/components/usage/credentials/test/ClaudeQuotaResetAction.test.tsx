@@ -150,7 +150,7 @@ describe('Claude reset grants in the shared Keeper action', () => {
     expect(confirm).toHaveBeenCalledExactlyOnceWith({ grantId: 'spring', organizationId: '11111111-1111-1111-1111-111111111111' })
   })
   async function renderSection(count: number, identity = { provider: 'claude', type: 'claude' }, onConfirm = async () => undefined) {
-    const row = { identity: { id: 'identity-1', identity: 'claude', ...identity, disabled: false, is_deleted: false }, displayName: 'Claude', typeLabel: 'Claude', quotaLoading: false, displayQuotas: [], quota: [], totalRequests: 1, successCount: 1, failureCount: 0, successRate: 100, totalTokens: 1, cacheReadRate: 0, windowCacheReadRate: 0, quotaResetCreditsAvailableCount: 7, claudeResetGrants: { ...status().status!, availableCount: count } } as unknown as CredentialRow
+    const row = { identity: { id: 'identity-1', identity: 'claude', ...identity, disabled: false, is_deleted: false }, displayName: 'Claude', quotaLoading: false, displayQuotas: [], quota: [], totalRequests: 1, successCount: 1, failureCount: 0, successRate: 100, totalTokens: 1, cacheReadRate: 0, windowCacheReadRate: 0, quotaResetCreditsAvailableCount: 7, claudeResetGrants: { ...status().status!, availableCount: count } } as unknown as CredentialRow
     await act(async () => { root.render(<CredentialsSection {...createCredentialSectionProps({ rows: [row], total: 1, onResetQuotaForAuthIndex: onConfirm })} />) })
   }
   it('only shows the shared reset icon in the real section with a positive known count', async () => {

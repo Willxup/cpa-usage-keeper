@@ -1,53 +1,23 @@
-import { providerBrandIconKey, type ProviderBrandIconKey } from '@/components/ProviderBrandIcon'
+import type { TFunction } from 'i18next'
 import type { AvailableModel } from '@/lib/api'
+import { brandLabel, resolveModelBrand, type Brand } from '@/lib/brands'
 
 export const MODEL_CATALOG_PREFERENCES_KEY = 'cpa-usage-keeper-models-preferences-v1'
-export interface ModelProvider { key: string; label: string; icon?: ProviderBrandIconKey }
+// 识别出品牌时按品牌分组；否则保留 owned_by 原文作为名称。
+export interface ModelProvider { key: string; brand?: Brand; owner?: string }
 export interface CatalogModel extends AvailableModel { provider: ModelProvider }
 
-const aliases: Record<string, string> = { anthropic: 'claude', google: 'gemini', 'google-ai': 'gemini', 'x-ai': 'xai', 'x.ai': 'xai' }
-const labels: Readonly<Record<string, string>> = {
-  antigravity: 'Antigravity', claude: 'Claude', codex: 'Codex', devin: 'Devin', gemini: 'Gemini', kimi: 'Kimi', meta: 'Meta', openai: 'OpenAI', vertex: 'Vertex', xai: 'xAI',
-  deepseek: 'DeepSeek', muse: 'Muse', qwen: 'Qwen', mistral: 'Mistral', minimax: 'MiniMax', zai: 'Z.ai', 'z.ai': 'Z.ai',
-  cohere: 'Cohere', doubao: 'Doubao', hunyuan: 'Hunyuan', stepfun: 'StepFun', xiaomimimo: 'Xiaomi MiMo',
-}
-
-// 只识别明确的模型家族前缀；边界避免把 gptish、o365 等自定义别名误归类。
-const modelPrefixes: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^(?:(?:gpt|chatgpt|codex)(?:[-_.:]|\d|$)|o[134](?:[-_.:]|$))/, 'openai'],
-  [/^claude(?:[-_.:]|\d|$)/, 'claude'],
-  [/^gemini(?:[-_.:]|\d|$)/, 'gemini'],
-  [/^grok(?:[-_.:]|\d|$)/, 'xai'],
-  [/^(?:kimi|moonshot)(?:[-_.:]|\d|$)/, 'kimi'],
-  [/^(?:meta[-_])?llama(?:[-_.:]|\d|$)/, 'meta'],
-  [/^deepseek(?:[-_.:]|\d|$)/, 'deepseek'],
-  [/^muse(?:[-_.:]|\d|$)/, 'muse'],
-  [/^qwen(?:[-_.:]|\d|$)/, 'qwen'],
-  [/^(?:mistral|mixtral|codestral|ministral|devstral|pixtral|magistral|voxtral)(?:[-_.:]|\d|$)/, 'mistral'],
-  [/^minimax(?:[-_.:]|\d|$)/, 'minimax'],
-  [/^doubao(?:[-_.:]|\d|$)/, 'doubao'],
-  [/^(?:hunyuan(?:[-_.:]|\d|$)|hy4(?:[-_.:]|$))/, 'hunyuan'],
-  [/^mimo(?:[-_.:]|\d|$)/, 'xiaomimimo'],
-  [/^step-\d/, 'stepfun'],
-  [/^command-a(?:[-_.:]|$)/, 'cohere'],
-  [/^(?:chat)?glm(?:[-_.:]|\d|$)/, 'z.ai'],
-]
-
-function providerFromOwner(owner?: string): ModelProvider {
+function catalogProvider(brand: Brand | undefined, owner?: string): ModelProvider {
   const raw = owner?.trim() || ''
-  const normalized = raw.toLowerCase()
-  const alias = aliases[normalized]
-  const icon = providerBrandIconKey(typeof alias === 'string' ? alias : normalized)
-  const label = labels[normalized]
-  return typeof icon === 'string' ? { key: `provider:${icon}`, label: labels[icon] ?? raw, icon }
-    : { key: raw ? `owner:${normalized}` : 'unknown', label: typeof label === 'string' ? label : raw }
+  return brand ? { key: `provider:${brand.id}`, brand } : { key: raw ? `owner:${raw.toLowerCase()}` : 'unknown', owner: raw }
 }
 
 export function modelProvider(modelID: string, owner?: string): ModelProvider {
-  // xxx/gpt-* 中的 xxx 是路由命名空间；只用最后一段识别，展示和复制仍保留完整 ID。
-  const name = modelID.trim().split('/').pop()?.trim().toLowerCase() ?? ''
-  const matchedProvider = modelPrefixes.find(([pattern]) => pattern.test(name))?.[1]
-  return providerFromOwner(matchedProvider ?? owner)
+  return catalogProvider(resolveModelBrand(modelID, owner), owner)
+}
+
+export function modelProviderLabel(provider: ModelProvider, t: TFunction): string {
+  return provider.brand ? brandLabel(provider.brand, t) : provider.owner ?? ''
 }
 
 export function normalizeCatalog(models: AvailableModel[]): CatalogModel[] {
@@ -62,8 +32,9 @@ export function normalizeCatalog(models: AvailableModel[]): CatalogModel[] {
 export function modelProviderFromFilter(filter: string): ModelProvider | undefined {
   const match = /^(?:provider|owner):(.+)$/.exec(filter)
   if (!match) return undefined
-  const provider = providerFromOwner(match[1])
-  return provider.icon ? provider : undefined
+  // 筛选值只带 owner，不带模型 ID，按 owner 重新识别品牌。
+  const provider = catalogProvider(resolveModelBrand('', match[1]), match[1])
+  return provider.brand ? provider : undefined
 }
 
 export function loadModelProviderFilter(): string {

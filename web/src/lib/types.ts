@@ -1,6 +1,7 @@
 export type AuthRole = 'admin' | 'api_key_viewer'
 
 export interface AuthSessionAPIKeySummary {
+  has_credentials?: boolean
   id?: string
   display_key: string
   alias?: string
@@ -597,6 +598,7 @@ export interface UsageIdentity {
   disabled: boolean
   note?: string
   plugin_quota_supported?: boolean
+  quota_refresh_supported?: boolean
   siwc_bind_supported?: boolean | null
   siwc_bound?: boolean | null
   use_siwc?: boolean | null
@@ -614,7 +616,7 @@ export interface UsageIdentity {
 	reasoning_tokens: number
 	cache_read_tokens: number
 	total_tokens: number
-  last_aggregated_usage_event_id: string
+  last_aggregated_usage_event_id?: string
   first_used_at?: string
   last_used_at?: string
   stats_updated_at?: string
@@ -634,6 +636,10 @@ export interface UsageIdentitiesResponse {
 export interface UsageIdentityTypeCount {
   type: string
   count: number
+}
+
+export interface KeyCredentialsPageResponse extends UsageIdentitiesPageResponse, CredentialPermissions {
+  timezone: string
 }
 
 export interface UsageIdentitiesPageResponse {
@@ -1107,8 +1113,24 @@ export interface CpaApiKeyDisplayItem {
   lastSyncedAt: string | null
 }
 
-export interface CpaApiKeySettingsItem extends CpaApiKeyDisplayItem {
+export interface CredentialPermissions {
+  canViewDetail: boolean
+  canRefreshQuota: boolean
+}
+
+export interface CredentialAccess extends CredentialPermissions {
+  identityIds: string[]
+}
+
+export interface CredentialAccessResponse {
+  access: CredentialAccess
+  options: { id: string; name: string; accountHash?: string; displayName: string; fileName: string | null; type: string; disabled: boolean }[]
+}
+
+export interface CpaApiKeySettingsItem extends CpaApiKeyDisplayItem, Partial<CredentialPermissions> {
   apiKey?: string
+  credentialCount?: number
+  credentialTypes?: string[]
 }
 
 export interface CpaApiKeyOption {

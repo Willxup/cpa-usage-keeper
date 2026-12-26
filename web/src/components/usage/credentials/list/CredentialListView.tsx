@@ -1,11 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconRefreshCw } from '@/components/ui/icons'
-import { ProviderBrandIcon, providerBrandIconKey } from '@/components/ProviderBrandIcon'
+import { resolveCredentialBrand } from '@/lib/brands'
 import styles from '../CredentialSections.module.scss'
 import listStyles from './CredentialList.module.scss'
-import { credentialSIWCState, formatCredentialTimestamp } from '../credentialViewModels'
-import { credentialBrandOverride } from '../credentialBrand'
+import { credentialSIWCState, formatCredentialTimestamp, supportsQuotaRefresh } from '../credentialViewModels'
 import { CredentialSIWCStatus } from '../CredentialSIWCStatus'
 import { CredentialSubscriptionTimer } from '../CredentialSubscriptionTimer'
 import type { CredentialViewProps } from '../credentialViewProps'
@@ -20,7 +19,7 @@ import { QuotaResetAction } from '../quota/QuotaResetAction'
 import { credentialResetCapabilities, isRowRefreshing } from '../quota/credentialQuotaCapabilities'
 import { CredentialRowShell, CredentialTableHeader, ListMetric } from './CredentialListShell'
 
-export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps & { contentMode: CredentialListContentMode }) {
+export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps & { contentMode: CredentialListContentMode }) {
   const { t } = useTranslation()
   const { badges, portal } = useCredentialExpiryTooltip(rows)
   const showHealthMode = contentMode === 'health'
@@ -41,7 +40,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
         const { isClaude, resetCredits, canResetQuota } = credentialResetCapabilities(row)
         const rowKey = row.identity.id || row.identity.identity
         const siwcState = credentialSIWCState(row.identity)
-        const brandType = credentialBrandOverride(row.identity.type)?.iconType ?? row.identity.type
+        const brand = resolveCredentialBrand(row.identity.type)
         const subscriptionBilling = row.identity.subscription_billing
         return (
           <CredentialRowShell
@@ -49,17 +48,15 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
             icon={(
               // 凭证 type 直接来自 CPA，可能是不认识的类型；没有品牌图标的类型不给开关，
               // 否则左侧图标槽位会变成一个看不见却可点、可 Tab 的按钮。
-              providerBrandIconKey(brandType) ? (
+              brand && (
                 <CredentialStatusToggle
-                  providerType={brandType}
+                  brand={brand}
                   displayName={row.displayName}
                   disabled={row.identity.disabled}
                   pending={statusPendingIdentityIds?.has(row.identity.id || row.identity.identity) ?? false}
-                  readOnly={row.identity.is_deleted}
+                  readOnly={!onToggleStatus || row.identity.is_deleted}
                   onToggle={(disabled) => onToggleStatus?.(row.identity.id || row.identity.identity, row.identity.identity, disabled)}
                 />
-              ) : (
-                <ProviderBrandIcon providerType={brandType} size={30} ariaLabel={row.typeLabel} />
               )
             )}
             title={onEdit ? (
@@ -89,7 +86,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
                 <CredentialSubscriptionTimer
                   billing={subscriptionBilling}
                   displayName={row.displayName}
-                  readOnly={row.identity.is_deleted}
+                  readOnly={!onRenewSubscription || row.identity.is_deleted}
                   renewal={subscriptionRenewals?.[row.identity.id] ?? null}
                   onRenew={onRenewSubscription ? () => onRenewSubscription(row) : undefined}
                   onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(row, renewal) : undefined}
@@ -112,9 +109,9 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
             ) : row.identity.plugin_quota_supported === false ? null : (
               <div className={listStyles.credentialQuotaSideWithAction}>
                 <CredentialQuotaPanel row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />
-                <div className={listStyles.credentialQuotaActionStack}>
+                {onRefreshQuotaForAuthIndex && supportsQuotaRefresh(row.identity) && <div className={listStyles.credentialQuotaActionStack}>
                   {/* reset 按钮只在官方缓存给出可用次数时展示；refresh 始终保留在右侧列居中位置。 */}
-                  {resetCredits > 0 && (
+                  {onResetQuotaForAuthIndex && resetCredits > 0 && (
                     <QuotaResetAction
                       variant="list"
                       authIndex={row.identity.identity}
@@ -130,13 +127,13 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
                     type="button"
                     className={`${styles.credentialRowRefreshButton} ${rowRefreshing ? styles.credentialRowRefreshButtonLoading : ''}`.trim()}
                     onClick={() => void onRefreshQuotaForAuthIndex(row.identity.identity)}
-                    disabled={row.identity.is_deleted || rowRefreshing}
+                    disabled={quotaRefreshDisabled || row.identity.is_deleted || rowRefreshing}
                     aria-label={t('usage_stats.credentials_refresh_single', { name: row.displayName })}
                     aria-busy={rowRefreshing}
                   >
                     {rowRefreshing ? <LoadingSpinner size={13} /> : <IconRefreshCw size={13} />}
                   </button>
-                </div>
+                </div>}
               </div>
             )}
           />

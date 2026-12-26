@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, fetchUsageQuotaCache } from '@/lib/api'
-import type { UsageQuotaCheckResponse } from '@/lib/types'
+import type { UsageQuotaCacheItem, UsageQuotaCheckResponse } from '@/lib/types'
 import { quotaRefreshDisplayError, type QuotaState } from './useQuotaRefreshTasks'
 
 export const QUOTA_CACHE_REFRESH_INTERVAL_MS = 60 * 1000
@@ -95,24 +95,8 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
       if (controller.signal.aborted || requestControllerRef.current !== controller) {
         return
       }
-      const items = new Map(response.items.map((item) => [item.auth_index, item]))
-      const states: Record<string, QuotaState> = {}
-      const quotas: Record<string, UsageQuotaCheckResponse> = {}
-      for (const authIndex of stableAuthIndexes) {
-        if (workingAuthIndexes.current.has(authIndex) || revisions.get(authIndex) !== refreshRevisions.current[authIndex]) {
-          continue
-        }
-        const item = items.get(authIndex)
-        // 缓存成功和失败都更新同一份状态，巡检成功无需再压制另一份手动错误。
-        states[authIndex] = item ? {
-          refreshStatus: item.status,
-          error: item.status === 'failed' ? quotaRefreshDisplayError(item.error) : undefined,
-        } : {}
-        if (item?.status === 'completed' && item.quota) {
-          quotas[authIndex] = item.quota
-        }
-      }
-      setSnapshot((current) => applyQuotaUpdates(current, states, quotas, 'cache'))
+      const unchanged = stableAuthIndexes.filter(index => !workingAuthIndexes.current.has(index) && revisions.get(index) === refreshRevisions.current[index])
+      setSnapshot(cachedQuotaUpdates(unchanged, response.items))
     } catch (nextError) {
       if (controller.signal.aborted || requestControllerRef.current !== controller) {
         return
@@ -149,12 +133,27 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
   }
 }
 
-interface QuotaSnapshot {
+export interface QuotaSnapshot {
   quotas: Record<string, UsageQuotaCheckResponse>
   states: Record<string, QuotaState & { source: 'refresh' | 'cache' }>
 }
 
-function applyQuotaUpdates(current: QuotaSnapshot, states: Record<string, QuotaState>, quotas: Record<string, UsageQuotaCheckResponse>, source: 'refresh' | 'cache'): QuotaSnapshot {
+export function cachedQuotaUpdates(authIndexes: string[], items: UsageQuotaCacheItem[]) {
+  const byIndex = new Map(items.map(item => [item.auth_index, item]))
+  const states: Record<string, QuotaState> = {}
+  const quotas: Record<string, UsageQuotaCheckResponse> = {}
+  for (const authIndex of authIndexes) {
+    const item = byIndex.get(authIndex)
+    states[authIndex] = item ? {
+      refreshStatus: item.status,
+      error: item.status === 'failed' ? quotaRefreshDisplayError(item.error) : undefined,
+    } : {}
+    if (item?.status === 'completed' && item.quota) quotas[authIndex] = item.quota
+  }
+  return (current: QuotaSnapshot) => applyQuotaUpdates(current, states, quotas, 'cache')
+}
+
+export function applyQuotaUpdates(current: QuotaSnapshot, states: Record<string, QuotaState>, quotas: Record<string, UsageQuotaCheckResponse>, source: 'refresh' | 'cache'): QuotaSnapshot {
   let next = current
   for (const [authIndex, update] of Object.entries(states)) {
     const previous = current.states[authIndex]

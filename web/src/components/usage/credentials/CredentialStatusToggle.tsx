@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { IconInfo } from '@/components/ui/icons'
+import type { Brand } from '@/lib/brands'
 import styles from './CredentialSections.module.scss'
 
 // 只有这六类 AI 供应商能用 excluded-models 的精确 "*" 整条停用，OpenAI 兼容不支持。
@@ -21,7 +22,7 @@ export function isCredentialStatusToggleSupported(providerType: string | null | 
 }
 
 export interface CredentialStatusUnsupportedIconProps {
-  providerType: string
+  brand: Brand | undefined
   displayName: string
   variant?: 'brand' | 'info'
 }
@@ -30,7 +31,7 @@ export interface CredentialStatusUnsupportedIconProps {
  * 不支持整条启停的凭证（如 OpenAI 兼容类型）使用的静态图标。
  * 复用与开关相同的行内 tooltip 机制，让悬停、键盘聚焦和触摸都能读到同一句说明。
  */
-export function CredentialStatusUnsupportedIcon({ providerType, displayName, variant = 'brand' }: CredentialStatusUnsupportedIconProps) {
+export function CredentialStatusUnsupportedIcon({ brand, displayName, variant = 'brand' }: CredentialStatusUnsupportedIconProps) {
   const { t } = useTranslation()
   const tooltipId = useId()
 
@@ -46,7 +47,7 @@ export function CredentialStatusUnsupportedIcon({ providerType, displayName, var
         // 说明节点常驻 DOM，聚焦当刻即可被屏幕阅读器计算为可访问描述。
         aria-describedby={tooltipId}
       >
-        {variant === 'info' ? <IconInfo width={18} height={18} /> : <ProviderBrandIcon providerType={providerType} size={30} />}
+        {variant === 'info' ? <IconInfo width={18} height={18} /> : <ProviderBrandIcon brand={brand} size={30} />}
       </span>
       <span id={tooltipId} role="tooltip" data-credential-status-tooltip="true" className={styles.credentialStatusToggleTooltip}>
         {t('usage_stats.credentials_status_unsupported_tooltip')}
@@ -56,7 +57,7 @@ export function CredentialStatusUnsupportedIcon({ providerType, displayName, var
 }
 
 export interface CredentialStatusToggleProps {
-  providerType: string
+  brand: Brand | undefined
   displayName: string
   disabled: boolean
   pending?: boolean
@@ -69,7 +70,7 @@ export interface CredentialStatusToggleProps {
 /**
  * 卡片右上角的小开关复用既有请求、防重入和说明；品牌变体保留给原有调用方。
  */
-export function CredentialStatusToggle({ providerType, displayName, disabled, pending = false, readOnly = false, variant = 'brand', onToggle }: CredentialStatusToggleProps) {
+export function CredentialStatusToggle({ brand, displayName, disabled, pending = false, readOnly = false, variant = 'brand', onToggle }: CredentialStatusToggleProps) {
   const { t } = useTranslation()
   const tooltipId = useId()
 
@@ -81,7 +82,9 @@ export function CredentialStatusToggle({ providerType, displayName, disabled, pe
         </span>
       )
     }
-    return <ProviderBrandIcon providerType={providerType} size={30} ariaLabel={displayName} />
+    return <ProviderBrandIcon brand={brand} size={30}
+      className={disabled ? styles.credentialStatusToggleDisabled : undefined}
+      ariaLabel={`${displayName}: ${t(disabled ? 'usage_stats.credentials_detail_disabled' : 'usage_stats.credentials_detail_enabled')}`} />
   }
 
   // 提示语直接说明点击后的效果；无障碍名称使用凭证 displayName，状态由 aria-pressed 表达。
@@ -119,7 +122,7 @@ export function CredentialStatusToggle({ providerType, displayName, disabled, pe
       >
         {variant === 'switch' ? (
           <span className={`${styles.credentialStatusSwitchTrack} ${disabled ? styles.credentialStatusSwitchTrackDisabled : ''}`.trim()} aria-hidden="true"><span /></span>
-        ) : <ProviderBrandIcon providerType={providerType} size={30} />}
+        ) : <ProviderBrandIcon brand={brand} size={30} />}
         {pending && (
           <span className={styles.credentialStatusToggleSpinner} aria-hidden="true">
             <LoadingSpinner size={14} />

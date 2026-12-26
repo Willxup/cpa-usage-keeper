@@ -11,6 +11,7 @@ const statStyles = readSource(new URL('../../components/usage/StatCards.module.s
 const overviewActivityStyles = readSource(new URL('../../components/usage/OverviewActivity.module.scss', import.meta.url))
 const apiKeySettingsStyles = readSource(new URL('../../components/usage/ApiKeySettingsCard.module.scss', import.meta.url))
 const sessionSettingsStyles = readSource(new URL('../../components/usage/SessionSettingsCard.module.scss', import.meta.url))
+const aliasEditorStyles = readSource(new URL('../../components/usage/InlineAliasEditor.module.scss', import.meta.url))
 const credentialStyles = readSource(new URL('../../components/usage/credentials/CredentialSections.module.scss', import.meta.url))
 const analysisPanelStyles = readSource(new URL('../../components/usage/analysis/AnalysisPanel.module.scss', import.meta.url))
 const timeRangeControlStyles = readSource(new URL('../../components/usage/TimeRangeControl.module.scss', import.meta.url))
@@ -165,22 +166,20 @@ describe('UsagePage responsive layout and accessibility', () => {
     expect(styleRuleBlock(usagePageStyles, '.tabBarConnected .tabPill')).toContain('white-space: nowrap;')
   })
 
-  it('keeps API Key cards scrollable and uses the card container for one, two, or three columns', () => {
+  it('keeps the API Key list scrollable and responsive to its container', () => {
     const body = styleRuleBlock(apiKeySettingsStyles, '.apiKeySettingsBody {')
     expect(body).toContain('container: api-key-settings / inline-size;')
     expect(body).toContain('max-height: var(--settings-list-scroll-height);')
     expect(body).toContain('overflow-y: auto;')
     expect(body).toContain('overflow-x: hidden;')
-    expect(styleRuleBlock(apiKeySettingsStyles, '.apiKeySettingsList {')).toContain('grid-template-columns: minmax(0, 1fr);')
-    expect(apiKeySettingsStyles).toMatch(/@container api-key-settings \(min-width: 720px\)\s*\{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/)
-    expect(apiKeySettingsStyles).toMatch(/@container api-key-settings \(min-width: 1100px\)\s*\{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/)
-    expect(styleRuleBlock(apiKeySettingsStyles, '.apiKeySettingsItem {')).toContain('min-width: 0;')
+    expect(apiKeySettingsStyles).toMatch(/@container api-key-settings \(max-width: 590px\)[\s\S]*?\.head \{ display: none;/)
     expect(styleRuleBlock(apiKeySettingsStyles, '.apiKeySettingsText {')).toContain('text-overflow: ellipsis;')
   })
 
-  it('keeps session alias editing within the card and visibly focusable', () => {
-    expect(styleRuleBlock(sessionSettingsStyles, '.sessionSettingsAliasEditorEditing')).toContain('width: min(236px, 100%);')
-    expect(styleRuleBlock(sessionSettingsStyles, '.sessionSettingsAliasEditButton,')).toMatch(/&:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary-color\);/)
+  it('keeps both inline alias editors within the card and visibly focusable', () => {
+    expect(styleRuleBlock(aliasEditorStyles, '.editor {')).toContain('max-width: 100%;')
+    expect(styleRuleBlock(aliasEditorStyles, '.field {')).toContain('min-width: 0;')
+    expect(aliasEditorStyles).toMatch(/&:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary-color\);/)
   })
 
   it('disables the current-session pulse for reduced motion', () => {

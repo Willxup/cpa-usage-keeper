@@ -34,7 +34,11 @@ type cpaAPIKeyListResponse struct {
 
 type cpaAPIKeySettingsResponse struct {
 	cpaAPIKeyResponse
-	APIKey string `json:"apiKey,omitempty"`
+	APIKey          string   `json:"apiKey,omitempty"`
+	CredentialCount int      `json:"credentialCount,omitempty"`
+	CredentialTypes []string `json:"credentialTypes,omitempty"`
+	CanViewDetail   *bool    `json:"canViewDetail,omitempty"`
+	CanRefreshQuota *bool    `json:"canRefreshQuota,omitempty"`
 }
 
 type cpaAPIKeySettingsListResponse struct {
@@ -56,6 +60,9 @@ type updateCPAAPIKeyAliasRequest struct {
 }
 
 func registerCPAAPIKeyRoutes(router gin.IRoutes, provider service.CPAAPIKeyProvider, usageProvider service.UsageProvider, hideAPIKeyPlaintext bool) {
+	if access, ok := provider.(service.CredentialAccessProvider); ok {
+		registerCredentialAccessRoutes(router, access)
+	}
 	router.GET("/usage/api-keys", func(c *gin.Context) {
 		rows, err := listCPAAPIKeyRows(c, provider)
 		if err != nil {
@@ -148,9 +155,24 @@ func listCPAAPIKeySettingsRows(c *gin.Context, provider service.CPAAPIKeyProvide
 		writeInternalError(c, "list api key settings failed", err)
 		return nil, err
 	}
+	var summaries map[int64]service.CredentialAccessSummary
+	if access, ok := provider.(service.CredentialAccessProvider); ok {
+		summaries, err = access.CredentialSummaries(c.Request.Context())
+		if err != nil {
+			writeCredentialAccessError(c, err)
+			return nil, err
+		}
+	}
 	response := make([]cpaAPIKeySettingsResponse, 0, len(rows))
 	for _, row := range rows {
-		response = append(response, toCPAAPIKeySettingsResponse(row, hideAPIKeyPlaintext))
+		item := toCPAAPIKeySettingsResponse(row, hideAPIKeyPlaintext)
+		if item.SourceType == entities.CPAAPIKeySourceNative {
+			item.CredentialCount = summaries[row.ID].Count
+			item.CredentialTypes = summaries[row.ID].Types
+			item.CanViewDetail = &row.CanViewIdentityDetail
+			item.CanRefreshQuota = &row.CanRefreshQuota
+		}
+		response = append(response, item)
 	}
 	return response, nil
 }

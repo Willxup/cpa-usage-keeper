@@ -4,6 +4,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { resolveSourceBrand } from '@/lib/brands'
 import { CredentialStatusToggle } from '../CredentialStatusToggle'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -19,7 +20,7 @@ const renderToggle = async (props: Partial<Parameters<typeof CredentialStatusTog
   document.body.appendChild(container)
   const root = createRoot(container)
   const toggleProps = {
-    providerType: 'claude',
+    brand: resolveSourceBrand('claude'),
     displayName: 'Claude Team',
     disabled: false,
     onToggle,
@@ -62,7 +63,7 @@ describe('CredentialStatusToggle', () => {
   })
 
   it.each([undefined, 'switch'] as const)('keeps the %s toggle focusable while pending and blocks repeated activation', async (variant) => {
-    const view = await renderToggle({ providerType: 'gemini', displayName: 'Gemini Team', disabled: true, variant })
+    const view = await renderToggle({ brand: resolveSourceBrand('gemini'), displayName: 'Gemini Team', disabled: true, variant })
 
     await act(async () => view.button().focus())
     await view.rerender({ pending: true })
@@ -89,7 +90,7 @@ describe('CredentialStatusToggle', () => {
   })
 
   it('renders a static icon for read-only credentials', async () => {
-    const view = await renderToggle({ providerType: 'codex', displayName: 'Codex Team', readOnly: true })
+    const view = await renderToggle({ brand: resolveSourceBrand('codex'), displayName: 'Codex Team', readOnly: true })
 
     expect(view.button()).toBeNull()
     expect(view.container.querySelector('[data-provider-brand-icon="codex"]')).not.toBeNull()
@@ -98,7 +99,7 @@ describe('CredentialStatusToggle', () => {
   })
 
   it('does not expose an actionable switch for a read-only card', async () => {
-    const view = await renderToggle({ providerType: 'codex', displayName: 'Codex Team', readOnly: true, variant: 'switch' })
+    const view = await renderToggle({ brand: resolveSourceBrand('codex'), displayName: 'Codex Team', readOnly: true, variant: 'switch' })
 
     expect(view.button()).toBeNull()
     expect(view.container.querySelector('button[role="switch"]')).toBeNull()

@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/api'
 import type { CodexQuotaHistoryResponse } from '@/lib/types'
 import { useThemeStore } from '@/stores'
 import { CodexQuotaHistoryPanel } from '../CodexQuotaHistoryPanel'
+import { ViewerDetailReads, type CredentialDetailReads } from '../credentialDetailReads'
 
 const setQuotaCyclePlan = vi.fn()
 const fetchCodexQuotaHistory = vi.fn()
@@ -784,6 +785,20 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(labels[0]).not.toBe(labels[1])
     expect(labels[0]).toContain('Primary')
     expect(labels[1]).toContain('Secondary')
+  })
+
+  it('shows cycle plans to key viewers without plan edits or deletion', async () => {
+    const data = cloneResponse()
+    data.cycles.find(cycle => cycle.id === 1)!.subscription_plan = { plan: null, automatic: null, mixed: true, overridden: false }
+    const history = vi.fn().mockResolvedValue(data)
+    await act(async () => root.render(
+      <ViewerDetailReads.Provider value={{ history } as unknown as CredentialDetailReads}><CodexQuotaHistoryPanel authIndex="auth-1" /></ViewerDetailReads.Provider>,
+    ))
+    expect(history).toHaveBeenCalledOnce()
+    expect(cycleCard(2).textContent).toContain('subscription_codex_plus')
+    expect(cycleCard(1).textContent).toContain('usage_stats.credentials_quota_history_plan_mixed')
+    expect(container.querySelector('button[aria-haspopup="menu"]')).toBeNull()
+    expect(cycleCard(2).querySelector('button[aria-label="usage_stats.credentials_quota_history_delete_title"]')).toBeNull()
   })
 
   it('can cancel deletion of a completed cycle', async () => {

@@ -8,6 +8,7 @@ import quotaCostIcon from '@/assets/icons/quota-cost.svg'
 import quotaRequestIcon from '@/assets/icons/quota-request.svg'
 import quotaTokenIcon from '@/assets/icons/quota-token.svg'
 import quotaUnusedIcon from '@/assets/icons/quota-unused.svg'
+import { ViewerDetailReads } from './credentialDetailReads'
 import { ApiError, deleteCodexQuotaHistoryCycle, fetchCodexQuotaHistory, isCostsBusy, type FetchCodexQuotaHistoryOptions } from '@/lib/api'
 import { ChartSurface } from '@/components/ui/ChartSurface'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -100,6 +101,7 @@ export function CodexQuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuota
 }
 
 function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanelProps) {
+  const viewer = useContext(ViewerDetailReads)
   const { t, i18n } = useTranslation()
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const [history, setHistory] = useState<CodexQuotaHistoryResponse | null>(null)
@@ -167,12 +169,12 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
     setError('')
     try {
       // 窗口切换重新查询选中角色，但响应仍带回全部窗口选项；Token/Cost 指标切换不重新请求。
-      let response = await fetchCodexQuotaHistory(normalizedAuthIndex, requestOptions, controller.signal)
+      let response = await (viewer?.history ?? fetchCodexQuotaHistory)(normalizedAuthIndex, requestOptions, controller.signal)
       if (controllerRef.current !== controller) return
       // 删除某角色的最后一个周期后，原选择可能消失；回到剩余窗口的默认选择。
       if (requestOptions.windowRole && !response.selected_window && response.windows.length > 0) {
         lastRequestOptionsRef.current = {}
-        response = await fetchCodexQuotaHistory(normalizedAuthIndex, {}, controller.signal)
+        response = await (viewer?.history ?? fetchCodexQuotaHistory)(normalizedAuthIndex, {}, controller.signal)
       }
       if (controllerRef.current !== controller) return
       // 同一角色刷新保留有效周期；角色变化或选中周期被删除时，回到当前周期或最新历史周期。
@@ -201,7 +203,7 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
         setLoading(false)
       }
     }
-  }, [authIndex, onAuthRequired, t, markChartLoaded])
+  }, [authIndex, onAuthRequired, t, markChartLoaded, viewer])
 
   useEffect(() => {
     lastRequestOptionsRef.current = {}
@@ -335,14 +337,14 @@ function QuotaHistoryPanel({ authIndex, onAuthRequired }: CodexQuotaHistoryPanel
           />
           </ChartLifecycleProvider>
           <QuotaCyclePlanEditor key={history.selected_window?.window_role ?? 'empty'}
-            authIndex={authIndex.trim()} history={history} onAuthRequired={onAuthRequired} disabled={loading || deleting}>
+            authIndex={authIndex.trim()} history={history} onAuthRequired={onAuthRequired} disabled={loading || deleting} readOnly={!!viewer}>
             <CyclesList
               cycles={history.cycles} groupLabel={history.selected_window?.group_label} formatTime={formatTime} summaries={cycleSummaries}
               selectedCycleId={selectedCycle?.id ?? null}
               onSelect={selectCycle}
               onReturnToChart={returnToChart}
               deleteDisabled={loading || deleting}
-              onDelete={openDelete} />
+              onDelete={viewer ? undefined : openDelete} />
           </QuotaCyclePlanEditor>
         </>
       ) : !error ? (
@@ -794,7 +796,7 @@ function CyclesList({
   groupLabel?: string
   formatTime: QuotaHistoryTimeFormatter
   summaries: Map<number, QuotaCycleSummary>
-  onDelete: (cycle: CodexQuotaHistoryCycle) => void
+  onDelete?: (cycle: CodexQuotaHistoryCycle) => void
   deleteDisabled: boolean
   selectedCycleId: number | null
   onSelect: (cycleId: number) => void
@@ -833,7 +835,7 @@ const CycleCard = memo(function CycleCard({
   groupLabel?: string
   formatTime: QuotaHistoryTimeFormatter
   summary: QuotaCycleSummary | null
-  onDelete: (cycle: CodexQuotaHistoryCycle) => void
+  onDelete?: (cycle: CodexQuotaHistoryCycle) => void
   deleteDisabled: boolean
   selected: boolean
   onSelect: (cycleId: number) => void
@@ -908,7 +910,7 @@ const CycleCard = memo(function CycleCard({
         {selected ? <button type="button" className={styles.returnToChart} onClick={onReturnToChart}>
           {t('usage_stats.credentials_quota_history_return_to_chart')}
         </button> : null}
-        <IconButton
+        {onDelete && <IconButton
           variant="danger"
           size="sm"
           className={styles.deleteCycle}
@@ -921,7 +923,7 @@ const CycleCard = memo(function CycleCard({
           onBlur={(event) => tooltipCtx?.hideOnBlur(event.currentTarget)}
         >
           <IconTrash2 size={15} aria-hidden="true" />
-        </IconButton>
+        </IconButton>}
       </div>
       <div id={detailsId} hidden={!expanded} className={styles.transitionSection}>
         {expanded ? <>

@@ -138,9 +138,6 @@ const credentialRow = {
   },
   displayName: 'Credential Alias',
   maskedIdentity: 'credential-identity-1',
-  providerLabel: 'codex',
-  typeLabel: 'codex',
-  authTypeLabel: 'oauth',
   quota: [],
   quotaLoading: false,
   displayQuotas: [],
@@ -154,8 +151,6 @@ const claudeCredentialSelection: CredentialDetailSelection = {
     ...credentialRow,
     identity: { ...credentialRow.identity, id: 'claude-credential', identity: 'claude-auth', type: 'claude', provider: 'claude' },
     displayName: 'Claude Credential',
-    typeLabel: 'claude',
-    providerLabel: 'claude',
   },
 }
 
@@ -164,8 +159,6 @@ const unsupportedCredentialSelection: CredentialDetailSelection = {
   row: {
     ...credentialRow,
     identity: { ...credentialRow.identity, id: 'gemini-credential', identity: 'gemini-auth', type: 'gemini', provider: 'gemini' },
-    typeLabel: 'gemini',
-    providerLabel: 'gemini',
   },
 }
 
@@ -282,7 +275,7 @@ describe('CredentialDetailDrawer', () => {
   ])('shows the %s site in the Credential detail badges', async (type, site) => {
     await renderDrawer({ selection: {
       kind: 'credential',
-      row: { ...credentialRow, identity: { ...credentialRow.identity, type }, typeLabel: type },
+      row: { ...credentialRow, identity: { ...credentialRow.identity, type } },
     } })
 
     const badge = document.body.querySelector(`[data-kimi-site="${site}"]`)
@@ -308,7 +301,8 @@ describe('CredentialDetailDrawer', () => {
 
     const [metaProvider] = buildAiProviderCredentialRows([{ ...metaIdentity, auth_type: 2 }])
     await renderDrawer({ selection: { kind: 'ai-provider', row: metaProvider } })
-    expect(document.body.querySelector('[data-provider-brand-icon="meta"]')?.getAttribute('aria-label')).toBe('meta')
+    // 图标的无障碍名称用品牌名，副标题仍是原始字段。
+    expect(document.body.querySelector('[data-provider-brand-icon="meta"]')?.getAttribute('aria-label')).toBe('Meta')
     expect(document.body.querySelector('[data-provider-brand-icon="muse"]')).toBeNull()
     expect(document.body.querySelector('[data-credential-detail-subtitle]')?.textContent).toContain('Meta · meta')
     expect(document.body.textContent).toContain('My Meta account')
@@ -622,8 +616,6 @@ describe('CredentialDetailDrawer', () => {
       row: {
         ...credentialRow,
         identity: { ...credentialRow.identity, type: 'claude', provider: 'claude' },
-        typeLabel: 'claude',
-        providerLabel: 'claude',
       },
     }
     await renderDrawer({ selection: changedType })
@@ -1313,8 +1305,6 @@ describe('CredentialDetailDrawer', () => {
         ...credentialRow,
         identity: { ...credentialRow.identity, id: 'ag-cred', identity: 'ag-auth', type: 'antigravity', provider: 'antigravity' },
         displayName: 'Antigravity Credential',
-        typeLabel: 'antigravity',
-        providerLabel: 'antigravity',
       },
     }
     const xaiSelection: CredentialDetailSelection = {
@@ -1323,8 +1313,6 @@ describe('CredentialDetailDrawer', () => {
         ...credentialRow,
         identity: { ...credentialRow.identity, id: 'xai-cred', identity: 'xai-auth', type: 'xai', provider: 'xai' },
         displayName: 'xAI Credential',
-        typeLabel: 'xai',
-        providerLabel: 'xai',
       },
     }
     await renderDrawer({ selection: antigravitySelection })

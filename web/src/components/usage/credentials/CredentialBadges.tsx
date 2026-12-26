@@ -74,7 +74,7 @@ export function useCredentialExpiryTooltip(rows: CredentialRow[]) {
         <CredentialPriorityEditor
           priority={row.identity.priority}
           displayName={row.displayName}
-          readOnly={row.identity.is_deleted}
+          readOnly={!onSavePriority || row.identity.is_deleted}
           onSave={onSavePriority ? (priority) => onSavePriority(row.identity.id || row.identity.identity, row.identity.identity, priority) : undefined}
         />
       </span>
