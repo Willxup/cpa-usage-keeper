@@ -244,7 +244,7 @@ describe('UsagePage complete pricing integration', () => {
     await act(async () => { await refresh })
     expect(api.fetchUsageEvents).toHaveBeenCalledTimes(2)
     expect(container.textContent).toContain('historic-fee-model')
-    expect(container.textContent).toContain('Cost statistics are being updated')
+    expect(container.textContent).toContain('Costs are updating')
   })
 
   it('keeps same-range analysis cost through costs_busy while latency refreshes independently', async () => {

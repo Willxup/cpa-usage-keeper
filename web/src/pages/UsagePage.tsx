@@ -35,6 +35,7 @@ import { useModelCatalogData } from '@/components/usage/models/useModelCatalogDa
 import { buildCredentialProviderSearch } from '@/components/usage/credentials/credentialProviderFilters';
 import { persistCredentialListContentMode, readCredentialListContentMode, type CredentialListContentMode } from '@/components/usage/credentials/credentialListPreferences';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useScopedToast } from '@/hooks/useScopedToast';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { notify, useThemeStore } from '@/stores';
 import {
@@ -795,6 +796,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   }, [activeTab, realtimeWindow, usageRangeQuery]);
   const scopedApiKeys = useScopedAPIKeyOptions(apiKeyOptionsRequest, rememberScopedApiKeys, onAuthRequired, recoverRangeBoundsConflict);
   const { refresh: refreshScopedApiKeys, invalidate: invalidateScopedApiKeys } = scopedApiKeys;
+  useScopedToast(scopedApiKeys.failure?.source === 'menu' && t('usage_stats.api_key_options_failed'), { source: scopedApiKeys.failure });
 
   const {
     usage,
@@ -922,7 +924,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [eventsExportingFormat, setEventsExportingFormat] = useState<UsageEventsExportFormat | null>(null);
   const [eventsImportModalOpen, setEventsImportModalOpen] = useState(false);
   const eventsImportedInModalRef = useRef(false);
-  const [eventsFilterOptionsLoaded, setEventsFilterOptionsLoaded] = useState(false);
+  const [eventsFilterStatus, setEventsFilterStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [credentialDetailSelection, setCredentialDetailSelection] = useState<CredentialDetailSelection | null>(null);
   const credentialEditFallbackRef = useRef<HTMLInputElement | null>(null);
   const [credentialEditSelection, setCredentialEditSelection] = useState<CredentialDetailSelection | null>(null);
@@ -1005,7 +1007,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     () => [
       { value: '', label: t('usage_stats.api_key_filter_all') },
       ...scopedApiKeys.options.map((option) => ({ value: option.id, label: option.label })),
-      ...(scopedApiKeys.status === 'ready' ? [] : [{ value: '__status__', disabled: true, label: scopedApiKeys.status === 'error' ? t('usage_stats.api_key_options_failed') : t('common.loading') }]),
+      ...(scopedApiKeys.status === 'loading' ? [{ value: '__status__', disabled: true, label: t('common.loading') }] : []),
     ],
     [scopedApiKeys.options, scopedApiKeys.status, t],
   );
@@ -1441,7 +1443,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     eventsFilterOptionsRequestControllerRef.current?.abort();
     const controller = new AbortController();
     eventsFilterOptionsRequestControllerRef.current = controller;
-    setEventsFilterOptionsLoaded(false);
+    setEventsFilterStatus('loading');
 
     try {
       const [modelResponse, sourceResponse] = await Promise.all([
@@ -1453,19 +1455,18 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       }
       setEventsModelOptions(modelResponse.models ?? []);
       setEventsSourceOptions(sourceResponse.sources ?? []);
-      setEventsFilterOptionsLoaded(true);
+      setEventsFilterStatus('ready');
     } catch (error) {
       if (controller.signal.aborted) {
         return;
       }
-      if (eventsFilterOptionsRequestControllerRef.current === controller) {
-        setEventsModelOptions([]);
-        setEventsSourceOptions([]);
-        setEventsFilterOptionsLoaded(false);
-      }
+      if (eventsFilterOptionsRequestControllerRef.current !== controller) return;
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
+        return;
       }
+      // 使用上次的选项和筛选条件，工具栏报告本次读取不完整。
+      setEventsFilterStatus('failed');
     } finally {
       if (eventsFilterOptionsRequestControllerRef.current === controller) {
         eventsFilterOptionsRequestControllerRef.current = null;
@@ -1896,7 +1897,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         models: eventsModelOptions,
         sources: eventsSourceOptions,
       },
-      eventsFilterOptionsLoaded,
+      eventsFilterStatus === 'ready',
     );
 
     if (next.model !== eventsModelFilter) {
@@ -1908,7 +1909,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     if (next.result !== eventsResultFilter) {
       setEventsResultFilter(next.result);
     }
-  }, [eventsFilterOptionsLoaded, eventsModelFilter, eventsModelOptions, eventsResultFilter, eventsSourceFilter, eventsSourceOptions]);
+  }, [eventsFilterStatus, eventsModelFilter, eventsModelOptions, eventsResultFilter, eventsSourceFilter, eventsSourceOptions]);
 
   const displayRealtimeError = realtimeError && realtimeError !== 'COSTS_BUSY'
     ? t(realtimeError === 'AUTH_REQUIRED' ? 'auth.session_expired' : 'usage_stats.overview_realtime_load_failed')
@@ -1950,8 +1951,9 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const pageErrors = activeTab === 'overview' ? [error, comparisonsError, activityError]
     : activeTab === 'realtime' ? [realtimeError]
     : activeTab === 'analysis' ? [analysisError, analysisLatencyError, subscriptionQuotasError]
+    : activeTab === 'events' && eventsView === 'details' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
     : [];
-  const refreshStatus = resolveRefreshStatus(pageErrors);
+  const refreshStatus = resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
   const toolbarStatus = refreshStatus ? (
     <RefreshStatusChip status={refreshStatus} />
@@ -2300,10 +2302,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                     onLoadMore={() => void sessionsFeed.loadMore()} onRetry={() => void refreshSessions()} onCopyNotice={notify.show} />
                 </div>
                 <div hidden={eventsView !== 'details'}>
-                {eventsFeed.error && <div className={styles.errorBox}>{eventsFeed.error === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : eventsFeed.error}</div>}
                 <RequestEventsDetailsCard
                   events={eventsFeed.events}
-                  loading={eventsFeed.loading}
+                  loading={eventsFeed.loading || (eventsFeed.error === 'COSTS_BUSY' && eventsFeed.events.length === 0)}
+                  failed={Boolean(eventsFeed.error) && eventsFeed.error !== 'COSTS_BUSY'}
                   totalCount={eventsFeed.totalCount}
                   reading={eventsFeed.reading}
                   restoring={eventsFeed.restoring}
