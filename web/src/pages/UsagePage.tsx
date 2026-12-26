@@ -34,7 +34,7 @@ import { buildCredentialProviderSearch } from '@/components/usage/credentials/cr
 import { persistCredentialListContentMode, readCredentialListContentMode, type CredentialListContentMode } from '@/components/usage/credentials/credentialListPreferences';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
-import { useThemeStore } from '@/stores';
+import { notify, useThemeStore } from '@/stores';
 import {
   StatCards,
   RecentActivityPanel,
@@ -239,10 +239,6 @@ export const getBackToCPALinkURL = (
     return '';
   }
 };
-
-type TopNoticeKind = 'success' | 'info' | 'error';
-
-export const getUpdateCheckToastDuration = (kind: TopNoticeKind) => (kind === 'error' ? 6_000 : 4_000);
 
 export const shouldAutoRefreshUsageTab = ({ activeTab }: { activeTab: UsageTab }) => (
   activeTab === 'overview' || activeTab === 'realtime'
@@ -884,11 +880,9 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const authSessionsRequestControllerRef = useRef<AbortController | null>(null);
   const [statusError, setStatusError] = useState('');
   const [updateCheckLoading, setUpdateCheckLoading] = useState(false);
-  const [topNotice, setTopNotice] = useState<{ kind: TopNoticeKind; message: string } | null>(null);
   const [hasNewVersion, setHasNewVersion] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
-  const topNoticeTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const [eventsView, setEventsView] = useState<'details' | 'sessions'>('details');
   const [eventsImportVersion, setEventsImportVersion] = useState(0);
   const sessionsFeed = useRequestSessions({
@@ -949,21 +943,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [analysisModelSpeedRefresh, setAnalysisModelSpeedRefresh] = useState<ModelSpeedRefreshSignal>();
   const [realtimeChartRefresh, setRealtimeChartRefresh] = useState<ChartRefreshSignal>();
   const [pageVisible, setPageVisible] = useState(isUsagePageVisible);
-  const showTopNotice = useCallback((kind: TopNoticeKind, message: string) => {
-    if (topNoticeTimerRef.current !== null) {
-      window.clearTimeout(topNoticeTimerRef.current);
-    }
-    setTopNotice({ kind, message });
-    topNoticeTimerRef.current = window.setTimeout(() => {
-      setTopNotice(null);
-      topNoticeTimerRef.current = null;
-    }, getUpdateCheckToastDuration(kind));
-  }, []);
   const credentialsData = useCredentialsTabData({
     enabledCredentials: credentialSectionVisibility.showCredentials && pageVisible,
     enabledAiProviders: credentialSectionVisibility.showAiProvider && pageVisible,
     onAuthRequired,
-    onNotice: showTopNotice,
+    onNotice: notify.show,
     onPrioritySaved: () => setCredentialPriorityRevision((current) => current + 1),
   });
   const refreshCredentials = credentialsData.refresh;
@@ -1038,11 +1022,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       })),
     [t]
   );
-  const topNoticeToastClassName = topNotice ? (() => {
-    if (topNotice.kind === 'error') return styles.updateCheckToastError;
-    if (topNotice.kind === 'success') return styles.updateCheckToastSuccess;
-    return styles.updateCheckToastInfo;
-  })() : '';
   const cpaManagementURL = useMemo(() => getBackToCPALinkURL(status), [status]);
 
   const loadApiKeyOptions = useCallback(async () => {
@@ -1155,26 +1134,26 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         items: current.items.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
       });
       setApiKeyOptions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-      showTopNotice('success', t('usage_stats.api_key_settings_alias_save_success'));
+      notify.success(t('usage_stats.api_key_settings_alias_save_success'), { key: 'api-key-alias' });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         throw error;
       }
       setApiKeySettingsError(error instanceof Error ? error.message : 'Failed to update CPA API key alias');
-      showTopNotice('error', t('usage_stats.api_key_settings_alias_save_failed'));
+      notify.error(t('usage_stats.api_key_settings_alias_save_failed'), { key: 'api-key-alias' });
       throw error;
     } finally {
       setApiKeySettingsSavingId(null);
     }
-  }, [onAuthRequired, showTopNotice, t]);
+  }, [onAuthRequired, t]);
 
   const handleRevokeAuthSession = useCallback(async (session: AuthManagedSessionItem) => {
     setAuthSessionRevokingId(session.id);
     setAuthSessionsError('');
     try {
       await revokeAuthSession(session.id);
-      showTopNotice('success', t('usage_stats.session_settings_logout_success'));
+      notify.success(t('usage_stats.session_settings_logout_success'), { key: 'session-logout' });
       if (session.current) {
         onAuthRequired?.();
         return;
@@ -1186,11 +1165,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         return;
       }
       setAuthSessionsError(error instanceof Error ? error.message : 'Failed to revoke auth session');
-      showTopNotice('error', t('usage_stats.session_settings_logout_failed'));
+      notify.error(t('usage_stats.session_settings_logout_failed'), { key: 'session-logout' });
     } finally {
       setAuthSessionRevokingId(null);
     }
-  }, [loadAuthSessions, onAuthRequired, showTopNotice, t]);
+  }, [loadAuthSessions, onAuthRequired, t]);
 
   const handleSaveAuthSessionAlias = useCallback(async (id: string, alias: string) => {
     setAuthSessionAliasSavingId(id);
@@ -1198,19 +1177,19 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     try {
       const updated = await updateAuthSessionAlias(id, alias);
       setAuthSessions((current) => current.map((session) => (session.id === updated.id ? { ...session, ...updated } : session)));
-      showTopNotice('success', t('usage_stats.session_settings_alias_save_success'));
+      notify.success(t('usage_stats.session_settings_alias_save_success'), { key: 'session-alias' });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
       } else {
         setAuthSessionsError(error instanceof Error ? error.message : 'Failed to update auth session alias');
-        showTopNotice('error', t('usage_stats.session_settings_alias_save_failed'));
+        notify.error(t('usage_stats.session_settings_alias_save_failed'), { key: 'session-alias' });
       }
       throw error;
     } finally {
       setAuthSessionAliasSavingId((current) => (current === id ? null : current));
     }
-  }, [onAuthRequired, showTopNotice, t]);
+  }, [onAuthRequired, t]);
 
   const loadAnalysis = useCallback(async (replaySpeed = false) => {
     if (!usageRangeQuery.valid || !apiKeyFilterReady) return;
@@ -1448,13 +1427,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     }
   }, [versionInfo]);
 
-  useEffect(() => () => {
-    if (topNoticeTimerRef.current !== null) {
-      window.clearTimeout(topNoticeTimerRef.current);
-      topNoticeTimerRef.current = null;
-    }
-  }, []);
-
   const loadEventFilterOptions = useCallback(async () => {
     eventsFilterOptionsRequestControllerRef.current?.abort();
     const controller = new AbortController();
@@ -1532,22 +1504,26 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         apiKeyId: requestApiKeyId,
       });
       triggerBrowserFileDownload(file.blob, file.filename);
-      showTopNotice('success', t('usage_stats.export_success'));
+      notify.success(t('usage_stats.export_success'), { key: 'events-export' });
     } catch (error) {
       if (recoverRangeBoundsConflict(error)) return;
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
-      if (error instanceof ApiError && error.status === 429) {
-        showTopNotice('error', t('usage_stats.export_busy'));
+      if (isCostsBusy(error)) {
+        notify.info(t('notification.costs_updating'), { key: 'events-export' });
         return;
       }
-      showTopNotice('error', t('notification.download_failed'));
+      if (error instanceof ApiError && error.status === 429) {
+        notify.error(t('usage_stats.export_busy'), { key: 'events-export' });
+        return;
+      }
+      notify.error(t('notification.download_failed'), { key: 'events-export' });
     } finally {
       setEventsExportingFormat(null);
     }
-  }, [apiKeyFilterReady, eventsModelFilter, eventsResultFilter, eventsSourceFilter, onAuthRequired, recoverRangeBoundsConflict, requestApiKeyId, showTopNotice, t, usageRangeQuery]);
+  }, [apiKeyFilterReady, eventsModelFilter, eventsResultFilter, eventsSourceFilter, onAuthRequired, recoverRangeBoundsConflict, requestApiKeyId, t, usageRangeQuery]);
 
   const handleRequestLogOpen = useCallback(async (event: UsageEvent) => {
     if (!requestLogAccessEnabled) return;
@@ -1678,6 +1654,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const handleRequestLogDownload = useCallback(async (eventId: string) => {
     if (!requestLogAccessEnabled) return;
+    notify.dismiss('request-log');
     requestLogDownloadGenerationRef.current += 1;
     await runUsageEventRequestLogDownload({
       eventId,
@@ -1688,10 +1665,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        showTopNotice('error', t('notification.download_failed'));
+        notify.error(t('notification.download_failed'), { key: 'request-log' });
       },
     });
-  }, [onAuthRequired, requestLogAccessEnabled, showTopNotice, t]);
+  }, [onAuthRequired, requestLogAccessEnabled, t]);
 
   const refreshActiveTabData = useCallback(async () => {
     if (!apiKeyFilterReady && shouldShowApiKeyFilter(activeTab)) return;
@@ -1796,27 +1773,27 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       const result = await fetchUpdateCheck();
       if (!result.canCompare) {
         setHasNewVersion(false);
-        showTopNotice('info', t('usage_stats.update_check_dev_build'));
+        notify.info(t('usage_stats.update_check_dev_build'), { key: 'update-check' });
         return;
       }
       if (result.updateAvailable) {
         setHasNewVersion(true);
-        showTopNotice('success', t('usage_stats.update_check_new_version', { version: result.latestVersion }));
+        notify.success(t('usage_stats.update_check_new_version', { version: result.latestVersion }), { key: 'update-check' });
         return;
       }
       setHasNewVersion(false);
-      showTopNotice('info', t('usage_stats.update_check_latest'));
+      notify.info(t('usage_stats.update_check_latest'), { key: 'update-check' });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
       setHasNewVersion(false);
-      showTopNotice('error', t('usage_stats.update_check_failed'));
+      notify.error(t('usage_stats.update_check_failed'), { key: 'update-check' });
     } finally {
       setUpdateCheckLoading(false);
     }
-  }, [onAuthRequired, showTopNotice, t]);
+  }, [onAuthRequired, t]);
 
   useEffect(() => scheduleOverviewAutoRefresh({
     enabled: autoRefreshEnabled,
@@ -2096,29 +2073,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
     >
 
-            {topNotice && (
-              <div
-                className={`${styles.updateCheckToast} ${topNoticeToastClassName}`.trim()}
-                role="status"
-                aria-live="polite"
-              >
-                <span className={styles.updateCheckToastMessage}>{topNotice.message}</span>
-                <button
-                  type="button"
-                  className={styles.updateCheckToastClose}
-                  onClick={() => {
-                    if (topNoticeTimerRef.current !== null) {
-                      window.clearTimeout(topNoticeTimerRef.current);
-                      topNoticeTimerRef.current = null;
-                    }
-                    setTopNotice(null);
-                  }}
-                >
-                  {t('usage_stats.dismiss_notice')}
-                </button>
-              </div>
-            )}
-
             {isEmbeddedInCPAMC ? <div className={styles.toolbarRow}>
               <div
                 className={`${styles.tabBar} ${!isEmbeddedInCPAMC ? styles.tabBarConnected : ''}`.trim()}
@@ -2334,7 +2288,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   <RequestSessionsCard active={eventsView === 'sessions'} sessions={sessionsFeed.sessions} totalCount={sessionsFeed.totalCount}
                     loading={sessionsFeed.loading || (usageRangeQuery.valid && !apiKeyFilterReady)} loadingMore={sessionsFeed.loadingMore} hasMore={sessionsFeed.hasMore}
                     error={sessionsFeed.error} loadMoreError={sessionsFeed.loadMoreError}
-                    onLoadMore={() => void sessionsFeed.loadMore()} onRetry={() => void refreshSessions()} onCopyNotice={showTopNotice} />
+                    onLoadMore={() => void sessionsFeed.loadMore()} onRetry={() => void refreshSessions()} onCopyNotice={notify.show} />
                 </div>
                 <div hidden={eventsView !== 'details'}>
                 {eventsFeed.error && <div className={styles.errorBox}>{eventsFeed.error === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : eventsFeed.error}</div>}
@@ -2493,7 +2447,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onSaveAlias={handleSaveApiKeyAlias}
                   onAccessSaved={loadApiKeySettings}
                   onAuthRequired={onAuthRequired}
-                  onNotice={showTopNotice}
+                  onNotice={notify.show}
                 />
               </div>
             )}
@@ -2507,7 +2461,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onSaveField={(change) => credentialsData.saveCredentialField(credentialEditSelection.kind, credentialEditSelection.row.identity.id, credentialEditSelection.row.identity.identity, change)}
         onSaved={() => {
           setCredentialEditSelection(null);
-          showTopNotice('success', t('usage_stats.credentials_edit_saved'));
+          notify.success(t('usage_stats.credentials_edit_saved'), { key: 'credential-edit' });
         }}
       />}
       <CredentialDetailDrawer
