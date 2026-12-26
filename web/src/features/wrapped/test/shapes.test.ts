@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { dealCards } from '../player/cards';
+import { createShapes } from '../player/shapes';
+import { buildReview } from '../review';
+import { summary } from './fixtures';
+
+describe('models shape', () => {
+  // 只用一天、用量依次变小：最后一个模型的线整条藏在前面的山后。
+  it.each([
+    { width: 1280, height: 720, aspect: 1280 / 720, portrait: false, short: false, top: 0.775 },
+    { width: 390, height: 844, aspect: 390 / 844, portrait: true, short: false, top: 0.775 },
+  ])('places every card when the last model is hidden ($width×$height)', (view) => {
+    const tokens = [10_000, 9_000, 8_000, 3_000];
+    const review = buildReview(summary({
+      first_used: '2026-12-26', from: '2026-12-26', to: '2026-12-26', days: 1, active_days: 1, streak_days: 1,
+      totals: { ...summary().totals, total_tokens: 30_000 },
+      models: ['gpt-5.5', 'claude-opus-5-6', 'gemini-3-pro', 'grok-5'].map((id, index) => ({ id, total_tokens: tokens[index], cost_usd: 0, first_day: '2026-12-26' })),
+      months: [{ month: '2026-12', cost_usd: 0 }],
+      activity: tokens.map((value, index) => [10, index, value]),
+    }), null);
+    const cards = dealCards(review);
+    expect(createShapes(review, cards, view).models().rows).toHaveLength(4);
+  });
+});
