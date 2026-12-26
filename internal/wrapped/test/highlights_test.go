@@ -64,6 +64,9 @@ func TestHighlightsCombineHotAndArchivedRequests(t *testing.T) {
 		request{at: "2027-01-01 00:00", session: "b", agent: codex, latencyMS: 9_000_000},
 	)
 	got := highlightsOf(t, wrapped.NewService(db), 2026)
+	if got.LocalHours != nil {
+		t.Fatal("whole-hour time zone should use the summary's hourly buckets")
+	}
 	if got.Since != "2026-03-01" {
 		t.Fatalf("since = %s", got.Since)
 	}
@@ -79,6 +82,25 @@ func TestHighlightsCombineHotAndArchivedRequests(t *testing.T) {
 	want := &wrapped.Clients{Since: "2026-03-01", Items: []wrapped.ClientUsage{{ID: "codex-cli", Requests: 2}, {ID: "", Requests: 1}, {ID: "codex", Requests: 1}}}
 	if !reflect.DeepEqual(got.Clients, want) {
 		t.Fatalf("clients = %+v", got.Clients)
+	}
+}
+
+func TestLocalHoursIncludeArchivedAndFailedRequests(t *testing.T) {
+	db := openDatabase(t, "Asia/Kathmandu")
+	create(t, db, &entities.UsageEventArchive{ID: 1, EventKey: "archived", Model: "a", Timestamp: at("2026-01-02 09:05"), TotalTokens: 80})
+	create(t, db, &[]entities.UsageEvent{
+		{EventKey: "failed", Model: " a ", Timestamp: at("2026-01-02 09:15"), Failed: true, TotalTokens: 20},
+		{EventKey: "later", Model: "b", Timestamp: at("2026-01-02 09:56"), TotalTokens: 100},
+		{EventKey: "empty", Model: "a", Timestamp: at("2026-01-02 10:00")},
+		{EventKey: "outside", Model: "a", Timestamp: at("2027-01-01 00:01"), TotalTokens: 10},
+	})
+	hours := highlightsOf(t, wrapped.NewService(db), 2026).LocalHours
+	if hours == nil || hours.Requests != [24]int64{9: 3, 10: 1} {
+		t.Fatalf("unexpected local hours: %+v", hours)
+	}
+	want := map[string]map[int]int64{"a": {24 + 9: 100}, "b": {24 + 9: 100}}
+	if !reflect.DeepEqual(hours.Tokens, want) {
+		t.Fatalf("hourly tokens by model = %v", hours.Tokens)
 	}
 }
 

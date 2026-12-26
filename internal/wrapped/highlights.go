@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
@@ -22,6 +23,29 @@ type Highlights struct {
 	Longest     *Longest     `json:"longest"`
 	Session     *Session     `json:"session"`
 	Clients     *Clients     `json:"clients"`
+	LocalHours  *LocalHours  `json:"local_hours,omitempty"`
+}
+
+// LocalHours 只在整点与小时桶不对齐时返回。两个接口独立读取，
+// 因此按模型名和年内钟面小时（元旦零点为 0）传递用量，不借用汇总的下标。
+type LocalHours struct {
+	Requests [24]int64                `json:"requests"`
+	Tokens   map[string]map[int]int64 `json:"tokens"`
+}
+
+func (h *LocalHours) add(at time.Time, model string, tokens int64) {
+	h.Requests[at.Hour()]++
+	if tokens <= 0 {
+		return
+	}
+	// 和 Overview 汇总的模型维度一致。
+	if model = strings.TrimSpace(model); model == "" {
+		model = "unknown"
+	}
+	if h.Tokens[model] == nil {
+		h.Tokens[model] = make(map[int]int64)
+	}
+	h.Tokens[model][(at.YearDay()-1)*24+at.Hour()] += tokens
 }
 
 // Concurrency 是同时进行的成功请求数峰值。
@@ -61,6 +85,9 @@ const localClock = "2006-01-02T15:04:05"
 
 func loadHighlights(ctx context.Context, db *gorm.DB, year int) (Highlights, error) {
 	scan := rawScan{year: year, agents: map[string]int64{}}
+	if needsLocalHours(year) {
+		scan.hours = &LocalHours{Tokens: make(map[string]map[int]int64)}
+	}
 	for _, table := range rawTables {
 		if err := scan.read(ctx, db, table); err != nil {
 			return Highlights{}, err
@@ -69,13 +96,14 @@ func loadHighlights(ctx context.Context, db *gorm.DB, year int) (Highlights, err
 	highlights := Highlights{Concurrency: scan.concurrency(), Longest: scan.longest, Clients: scan.clients()}
 	if !scan.first.IsZero() {
 		highlights.Since = timeutil.DateOf(scan.first).String()
+		highlights.LocalHours = scan.hours
 	}
 	var err error
 	highlights.Session, err = loadLargestSession(ctx, db, year)
 	return highlights, err
 }
 
-// rawScan 逐行读取，内存只保留每个成功请求的起止毫秒。
+// rawScan 逐行读取，只有成功请求的起止毫秒需要按请求保留。
 type rawScan struct {
 	year         int
 	first        time.Time
@@ -83,22 +111,28 @@ type rawScan struct {
 	starts, ends []int64
 	longest      *Longest
 	agents       map[string]int64
+	hours        *LocalHours
 }
 
 func (s *rawScan) read(ctx context.Context, db *gorm.DB, table any) error {
+	var timestamp, model string
+	var latency, output, tokens int64
+	var failed bool
+	var agent sql.NullString
+	columns := "CAST(timestamp AS TEXT), latency_ms, failed, model, output_tokens, user_agent"
+	fields := []any{&timestamp, &latency, &failed, &model, &output, &agent}
+	if s.hours != nil {
+		columns += ", total_tokens"
+		fields = append(fields, &tokens)
+	}
 	// 不加时间条件：保留的请求大多属于这一年，走时间索引反而要逐行回表，比顺序读慢。
-	rows, err := db.WithContext(ctx).Model(table).
-		Select("CAST(timestamp AS TEXT), latency_ms, failed, model, output_tokens, user_agent").Rows()
+	rows, err := db.WithContext(ctx).Model(table).Select(columns).Rows()
 	if err != nil {
 		return fmt.Errorf("read wrapped requests: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var timestamp, model string
-		var latency, output int64
-		var failed bool
-		var agent sql.NullString
-		if err := rows.Scan(&timestamp, &latency, &failed, &model, &output, &agent); err != nil {
+		if err := rows.Scan(fields...); err != nil {
 			return fmt.Errorf("scan wrapped request: %w", err)
 		}
 		at, err := timeutil.ParseStorageTime(timestamp)
@@ -110,6 +144,9 @@ func (s *rawScan) read(ctx context.Context, db *gorm.DB, table any) error {
 		}
 		if s.first.IsZero() || at.Before(s.first) {
 			s.first = at
+		}
+		if s.hours != nil {
+			s.hours.add(at, model, tokens)
 		}
 		if agent.String != "" {
 			s.agents[agent.String]++

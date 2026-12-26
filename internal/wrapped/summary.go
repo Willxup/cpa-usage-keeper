@@ -1,4 +1,4 @@
-// Package wrapped 为年度回顾提供只读统计：全年汇总只读小时汇总表和额度历史，逐请求亮点才扫描原始请求。
+// Package wrapped 为年度回顾提供只读统计。只有逐请求亮点才扫描原始请求。
 package wrapped
 
 import (
@@ -25,9 +25,10 @@ type Summary struct {
 	StreakDays int    `json:"streak_days"`
 	Totals     Totals `json:"totals"`
 	// Models 按 Token 从多到少排列，Activity 用下标引用它。
-	Models          []Model    `json:"models"`
-	Months          []Month    `json:"months"`
-	HourlyRequests  [24]int64  `json:"hourly_requests"`
+	Models []Model `json:"models"`
+	Months []Month `json:"months"`
+	// 为 nil 时，Activity 只精确到日，本地小时分布由亮点接口补充。
+	HourlyRequests  *[24]int64 `json:"hourly_requests"`
 	WeekendRequests int64      `json:"weekend_requests"`
 	TopEffortTokens int64      `json:"top_effort_tokens"`
 	CacheSavingUSD  float64    `json:"cache_saving_usd"`
@@ -58,7 +59,7 @@ type Month struct {
 	CostUSD float64 `json:"cost_usd"`
 }
 
-type hourlyRow struct {
+type usageRow struct {
 	Bucket          string
 	Model           string
 	ReasoningEffort string
@@ -77,10 +78,32 @@ func yearBounds(year int) (string, string) {
 	return fmt.Sprintf("%04d-12-30", year-1), fmt.Sprintf("%04d-01-03", year+1)
 }
 
+// Overview 的小时桶按绝对时间截断。只要年内有一段偏移不是整小时，
+// 小时桶就可能跨本地日界，全年改用同一套自然日汇总。
+func needsLocalHours(year int) bool {
+	for at := time.Date(year, 1, 1, 0, 0, 0, 0, time.Local); at.Year() == year; {
+		if _, offset := at.Zone(); offset%3600 != 0 {
+			return true
+		}
+		next := timeutil.ZoneSegmentEnd(at)
+		if !next.After(at) {
+			break
+		}
+		at = next
+	}
+	return false
+}
+
 // loadSummary 汇总指定年份的全部用量，包括已删除的 API Key。
 func loadSummary(ctx context.Context, db *gorm.DB, year int) (Summary, error) {
 	summary := Summary{Year: year, Models: []Model{}, Months: []Month{}, Activity: [][3]int64{}}
-	rows, err := loadHourlyRows(ctx, db, year)
+	var table any = &entities.UsageOverviewHourlyStat{}
+	if needsLocalHours(year) {
+		table = &entities.UsageOverviewDailyStat{}
+	} else {
+		summary.HourlyRequests = new([24]int64)
+	}
+	rows, err := loadUsageRows(ctx, db, year, table)
 	if err != nil || len(rows) == 0 {
 		return summary, err
 	}
@@ -92,7 +115,9 @@ func loadSummary(ctx context.Context, db *gorm.DB, year int) (Summary, error) {
 	for _, row := range rows {
 		date := timeutil.DateOf(row.at)
 		dailyRequests[first.DaysUntil(date)] += row.Requests
-		summary.HourlyRequests[row.at.Hour()] += row.Requests
+		if summary.HourlyRequests != nil {
+			summary.HourlyRequests[row.at.Hour()] += row.Requests
+		}
 		if weekday := row.at.Weekday(); weekday == time.Saturday || weekday == time.Sunday {
 			summary.WeekendRequests += row.Requests
 		}
@@ -135,10 +160,10 @@ func loadSummary(ctx context.Context, db *gorm.DB, year int) (Summary, error) {
 	return summary, nil
 }
 
-func loadHourlyRows(ctx context.Context, db *gorm.DB, year int) ([]hourlyRow, error) {
+func loadUsageRows(ctx context.Context, db *gorm.DB, year int, table any) ([]usageRow, error) {
 	from, to := yearBounds(year)
-	var rows []hourlyRow
-	err := db.WithContext(ctx).Model(&entities.UsageOverviewHourlyStat{}).
+	var rows []usageRow
+	err := db.WithContext(ctx).Model(table).
 		Select(`CAST(bucket_start AS TEXT) AS bucket, model, reasoning_effort,
 			SUM(request_count) AS requests, SUM(total_tokens) AS total_tokens, SUM(input_tokens) AS input_tokens,
 			SUM(output_tokens) AS output_tokens, SUM(cache_read_tokens) AS cache_read_tokens,
@@ -146,13 +171,13 @@ func loadHourlyRows(ctx context.Context, db *gorm.DB, year int) ([]hourlyRow, er
 		Where("bucket_start >= ? AND bucket_start < ?", from, to).
 		Group("bucket_start, model, reasoning_effort").Find(&rows).Error
 	if err != nil {
-		return nil, fmt.Errorf("load wrapped hourly usage: %w", err)
+		return nil, fmt.Errorf("load wrapped usage: %w", err)
 	}
 	kept := rows[:0]
 	for _, row := range rows {
 		at, err := timeutil.ParseStorageTime(row.Bucket)
 		if err != nil {
-			return nil, fmt.Errorf("parse wrapped hourly bucket: %w", err)
+			return nil, fmt.Errorf("parse wrapped usage bucket: %w", err)
 		}
 		if row.at = timeutil.NormalizeStorageTime(at); row.at.Year() == year && row.Requests > 0 {
 			kept = append(kept, row)
@@ -162,7 +187,7 @@ func loadHourlyRows(ctx context.Context, db *gorm.DB, year int) ([]hourlyRow, er
 	return kept, nil
 }
 
-func addTotals(totals *Totals, row hourlyRow) {
+func addTotals(totals *Totals, row usageRow) {
 	totals.Requests += row.Requests
 	totals.TotalTokens += row.TotalTokens
 	totals.InputTokens += row.InputTokens
@@ -209,7 +234,7 @@ func sortModels(summary *Summary, models map[string]*Model) map[string]int64 {
 }
 
 // buildActivity 输出 [距 From 的小时数, 模型下标, Token]。小时取当地钟面，夏令时回拨的两个同名小时合并。
-func buildActivity(rows []hourlyRow, first timeutil.CivilDate, index map[string]int64) [][3]int64 {
+func buildActivity(rows []usageRow, first timeutil.CivilDate, index map[string]int64) [][3]int64 {
 	type cell struct{ hour, model int64 }
 	tokens := map[cell]int64{}
 	for _, row := range rows {

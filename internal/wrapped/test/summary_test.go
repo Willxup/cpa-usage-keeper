@@ -9,6 +9,7 @@ import (
 
 	"cpa-usage-keeper/internal/config"
 	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/overview"
 	"cpa-usage-keeper/internal/repository"
 	"cpa-usage-keeper/internal/wrapped"
 
@@ -113,6 +114,38 @@ func TestSummaryCountsOnlyTheRequestedLocalYear(t *testing.T) {
 		if got.Activity[i] != want[i] {
 			t.Fatalf("activity[%d] = %v, want %v", i, got.Activity[i], want[i])
 		}
+	}
+}
+
+func TestSummaryUsesLocalDaysWhenHourlyBucketsCrossMidnight(t *testing.T) {
+	// 豪勋爵岛元旦是整小时偏移，年中才有半小时偏移。
+	for _, zone := range []string{"Asia/Kolkata", "Asia/Kathmandu", "Australia/Lord_Howe"} {
+		t.Run(zone, func(t *testing.T) {
+			db := openDatabase(t, zone)
+			priced := true
+			var events []entities.UsageEvent
+			for i, stamp := range []string{"2026-01-01 00:05", "2026-08-01 00:10", "2027-01-01 00:05"} {
+				events = append(events, entities.UsageEvent{
+					Timestamp: at(stamp), Model: "a", TotalTokens: int64(i+1) * 100, CostUSD: usd(float64(i + 1)), CostAvailable: &priced,
+				})
+			}
+			hours, days, _, err := overview.BuildRows(events)
+			if err != nil {
+				t.Fatal(err)
+			}
+			create(t, db, &hours)
+			create(t, db, &days)
+
+			// 明细已清理，原有日汇总仍保留全年数值。8 月 1 日是周六。
+			got := summaryOf(t, db, 2026)
+			if got.From != "2026-01-01" || got.To != "2026-08-01" || got.ActiveDays != 2 || got.WeekendRequests != 1 ||
+				got.Totals.TotalTokens != 300 || got.Totals.CostUSD == nil || math.Abs(*got.Totals.CostUSD-3) > 1e-9 {
+				t.Fatalf("wrong local dates or totals: %+v", got)
+			}
+			if got.HourlyRequests != nil || len(got.Months) != 2 || got.Months[1].Month != "2026-08" || len(got.Activity) != 2 || got.Activity[1] != [3]int64{212 * 24, 0, 200} {
+				t.Fatalf("hours = %v, months = %v, activity = %v", got.HourlyRequests, got.Months, got.Activity)
+			}
+		})
 	}
 }
 
