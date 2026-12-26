@@ -80,3 +80,4 @@ export { SearchInput, type SearchInputProps, type SearchInputSize } from './Sear
 export { SectionToolbar, type SectionToolbarProps } from './SectionToolbar';
 export { Select, type SelectOption, type SelectProps, type SelectSize, type SelectVariant } from './Select';
 export { SwitchControl, type SwitchControlProps } from './SwitchControl';
+export { ToastViewport } from './ToastViewport';
