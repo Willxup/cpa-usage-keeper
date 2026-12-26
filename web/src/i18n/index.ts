@@ -39,6 +39,7 @@ const resources = {
         delete: 'Delete',
         close: 'Close',
         logout: 'Sign out',
+        data_unavailable: 'Data unavailable',
         retry: 'Retry'
       },
       notification: {
@@ -1325,6 +1326,7 @@ const resources = {
         delete: '删除',
         close: '关闭',
         logout: '退出登录',
+        data_unavailable: '数据暂不可用',
         retry: '重试'
       },
       notification: {
@@ -2611,6 +2613,7 @@ const resources = {
         delete: '刪除',
         close: '關閉',
         logout: '登出',
+        data_unavailable: '資料暫時無法使用',
         retry: '重試'
       },
       notification: {

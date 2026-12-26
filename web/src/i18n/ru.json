@@ -171,6 +171,7 @@
     "delete": "Удалить",
     "close": "Закрыть",
     "logout": "Выйти",
+    "data_unavailable": "Данные недоступны",
     "retry": "Повторить"
   },
   "notification": {

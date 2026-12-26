@@ -3,6 +3,7 @@
 import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LoadState } from '../LoadState'
 import { StatusChip } from '../StatusChip'
 
 vi.mock('react-i18next', () => {
@@ -13,7 +14,7 @@ vi.mock('react-i18next', () => {
   }
 })
 
-describe('StatusChip', () => {
+describe('LoadState and StatusChip', () => {
   let container: HTMLDivElement
   let root: ReturnType<typeof createRoot>
   const render = (node: ReactNode) => act(async () => root.render(node))
@@ -31,7 +32,21 @@ describe('StatusChip', () => {
     container.remove()
   })
 
-  it('announces status chips without adding inline actions', async () => {
+  it('uses the same row for the localized wait and the failure, without extra announcements or actions', async () => {
+    await render(<LoadState />)
+    const pending = container.querySelector('[data-load-pending]')!
+    expect(pending.textContent).toBe('common.loading')
+    expect(pending.querySelector('.loading-spinner')?.getAttribute('aria-hidden')).toBe('true')
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1)
+    expect(container.querySelector('[data-load-failure], button')).toBeNull()
+    await render(<LoadState failure="Could not load activity" />)
+    expect(container.querySelector('[data-load-pending], .loading-spinner, [role="status"]')).toBeNull()
+    const card = container.querySelector('[data-load-failure]')!
+    expect(card).toBe(pending)
+    expect(card.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(card.textContent).toBe('Could not load activity')
+    expect(card.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelector('button')).toBeNull()
     await render(<StatusChip tone="warning" label="Refresh failed" />)
     expect(container.querySelector('[role="status"]')?.textContent).toBe('Refresh failed')
     expect(container.querySelector('button')).toBeNull()
