@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/lib/api'
 import type { OverviewRealtimeBlock } from '@/lib/types'
 import { useUsageStatsStore } from '../useUsageStatsStore'
 
@@ -115,6 +116,51 @@ describe('useUsageStatsStore', () => {
     const state = useUsageStatsStore.getState()
     expect(state.realtime?.window).toBe('15m')
     expect(state.realtimeError).toBe('')
+  })
+
+  it('keeps the overview error while the same query refreshes and clears it on success or a new query', async () => {
+    const load = (range: '24h' | '7d') => useUsageStatsStore.getState().loadUsageStats({ force: true, range }).catch(() => undefined)
+    apiMocks.fetchUsageOverview.mockRejectedValueOnce(new Error('offline'))
+    await load('24h')
+    expect(useUsageStatsStore.getState().error).toBe('offline')
+
+    const retry = Promise.withResolvers<unknown>()
+    apiMocks.fetchUsageOverview.mockReturnValueOnce(retry.promise)
+    const retrying = load('24h')
+    expect(useUsageStatsStore.getState()).toMatchObject({ loading: true, error: 'offline' })
+    retry.resolve({ usage: { total_requests: 1, success_count: 1, failure_count: 0, total_tokens: 20 } })
+    await retrying
+    expect(useUsageStatsStore.getState().error).toBe('')
+
+    apiMocks.fetchUsageOverview.mockRejectedValueOnce(new Error('offline'))
+    await load('24h')
+    const otherRange = Promise.withResolvers<unknown>()
+    apiMocks.fetchUsageOverview.mockReturnValueOnce(otherRange.promise)
+    const switching = load('7d')
+    expect(useUsageStatsStore.getState().error).toBe('')
+    otherRange.resolve({ usage: { total_requests: 1, success_count: 1, failure_count: 0, total_tokens: 20 } })
+    await switching
+  })
+
+  it('keeps the realtime error while the same window refreshes', async () => {
+    apiMocks.fetchUsageOverviewRealtime.mockRejectedValueOnce(new Error('offline'))
+    await useUsageStatsStore.getState().loadUsageStatsRealtime({ force: true, realtimeWindow: '15m' })
+    const retry = Promise.withResolvers<unknown>()
+    apiMocks.fetchUsageOverviewRealtime.mockReturnValueOnce(retry.promise)
+    const retrying = useUsageStatsStore.getState().loadUsageStatsRealtime({ force: true, realtimeWindow: '15m' })
+    expect(useUsageStatsStore.getState()).toMatchObject({ realtimeLoading: true, realtimeError: 'offline' })
+    retry.resolve(realtime)
+    await retrying
+    expect(useUsageStatsStore.getState().realtimeError).toBe('')
+  })
+
+  it('reports temporary cost recalculation separately from real failures', async () => {
+    const busy = new ApiError('Cost statistics are being updated', 503, 'costs_busy')
+    apiMocks.fetchUsageOverview.mockRejectedValueOnce(busy)
+    apiMocks.fetchUsageOverviewRealtime.mockRejectedValueOnce(busy)
+    await useUsageStatsStore.getState().loadUsageStats({ force: true, range: '24h' }).catch(() => undefined)
+    await useUsageStatsStore.getState().loadUsageStatsRealtime({ force: true, realtimeWindow: '15m' })
+    expect(useUsageStatsStore.getState()).toMatchObject({ error: 'COSTS_BUSY', realtimeError: 'COSTS_BUSY' })
   })
 
   it('forces a new overview request and ignores the late pre-recalculation response', async () => {
