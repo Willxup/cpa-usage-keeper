@@ -93,6 +93,16 @@ describe('WrappedEntry', () => {
     expect(createPlayer).not.toHaveBeenCalled();
   });
 
+  it('closes when the backdrop is pressed but not when the content is', async () => {
+    await render();
+    await act(async () => entry().click());
+    const press = (target: Element) => act(async () => { target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    await press(dialog()!.firstElementChild!);
+    expect(dialog()).not.toBeNull();
+    await press(dialog()!);
+    expect(dialog()).toBeNull();
+  });
+
   it('releases the player and cancels loading when closed', async () => {
     await render();
     await act(async () => entry().click());

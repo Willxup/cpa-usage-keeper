@@ -15,7 +15,7 @@ interface WrappedReviewProps {
 
 type Status = 'loading' | 'failed' | 'empty' | 'ready';
 
-/** 全屏播放年度回顾。亮点要扫描原始请求，晚到时再补进播放器。 */
+/** 在弹窗里播放年度回顾。亮点要扫描原始请求，晚到时再补进播放器。 */
 export function WrappedReview({ year, onClose }: WrappedReviewProps) {
   const { i18n } = useTranslation();
   const copy = REVIEW_COPY[isSupportedLanguage(i18n.language) ? i18n.language : 'en'];
@@ -69,6 +69,11 @@ export function WrappedReview({ year, onClose }: WrappedReviewProps) {
     <dialog ref={dialogRef} className="kw-dialog" aria-label={copy.controls.open} onCancel={(event) => {
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
+      onClose();
+    }} onMouseDown={(event) => {
+      // 弹窗内都有子元素盖着，点到对话框本身就是点了背景；和 Keeper 其他弹窗一样按下即关。
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault(); // 否则焦点会落到页面上，回不到入口按钮
       onClose();
     }}>
       {status === 'ready' ? <div ref={rootRef} className="kw-root" /> : (

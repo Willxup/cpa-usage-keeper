@@ -32,7 +32,7 @@ beforeEach(async () => {
   Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } });
   vi.stubGlobal('ResizeObserver', class { constructor(private notify: () => void) {} observe() { this.notify(); } disconnect() {} });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ measureText: () => ({ width: 100 }) } as unknown as RenderingContext);
-  // 和真实页面一样放在全屏对话框里。
+  // 和真实页面一样放在弹窗里。
   document.body.innerHTML = '<dialog open><div></div></dialog>';
   root = document.querySelector('dialog > div')!;
   Object.defineProperties(root, { clientWidth: { value: 390 }, clientHeight: { value: 844 } });
@@ -46,7 +46,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('turns pages by swiping and tapping inside the full-screen dialog', () => {
+it('turns pages by swiping and tapping inside the dialog', () => {
   gesture(300, 60);
   expect(scene()).toBe('total');
   gesture(300, 300);

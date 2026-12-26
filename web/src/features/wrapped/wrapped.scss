@@ -4,24 +4,37 @@
 @font-face { font-family: KeeperReviewHant; font-weight: 900; font-display: block; src: url('./fonts/hant.woff2') format('woff2'); }
 @font-face { font-family: KeeperReviewHans; font-weight: 900; font-display: block; src: url('./fonts/cyrillic.woff2') format('woff2'); unicode-range: U+0400-04FF, U+2116; }
 
-// 页面平时给滚动条留了位置，打开时收起来，画面才能铺满。
-html:has(.kw-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
+html:has(.kw-dialog[open]) { overflow: hidden; }
+// 全屏时不留滚动条的位置，画面才能铺满。
+html:has(.kw-root:fullscreen) { scrollbar-gutter: auto; }
 
+// 弹窗浮在看板上面。电脑上居中，手机竖屏从底部升起，横过来的手机太矮，占满整屏。
 .kw-dialog {
+  --place: auto;
+
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: min(1200px, 100vw - 64px, (100dvh - 56px) * 16 / 9);
+  height: auto;
   max-width: none;
   max-height: none;
-  margin: 0;
+  aspect-ratio: 16 / 9;
+  margin: var(--place);
   padding: 0;
   border: 0;
-  background: #fff;
+  border-radius: var(--keeper-card-radius);
+  background: none;
   color: #14172a;
+  box-shadow: 0 30px 80px rgb(0 0 0 / 32%);
   overflow: hidden;
+  animation: kw-open 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 
-  &::backdrop { background: #fff; }
+  &::backdrop { background: rgb(0 0 0 / 45%); }
+
+  @media (max-aspect-ratio: 1/1) { width: min(560px, 100vw - 48px); height: min(960px, 100dvh - 64px); aspect-ratio: auto; }
+  @media (max-width: 560px) and (max-aspect-ratio: 1/1) { --place: auto 0 0; width: 100%; height: min(100dvh - 24px, 96dvh); border-radius: var(--keeper-card-radius) var(--keeper-card-radius) 0 0; }
+  @media (max-height: 480px) and (min-aspect-ratio: 1/1) { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  @media (prefers-reduced-motion: reduce) { animation: none; }
 }
 
 // 加载、失败和没有数据时的提示
@@ -33,6 +46,7 @@ html:has(.kw-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   justify-items: center;
   gap: 18px;
   padding: 24px;
+  background: #fff;
   font-size: 18px;
   font-weight: 700;
   text-align: center;
@@ -53,8 +67,9 @@ html:has(.kw-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   position: absolute;
   inset: 0;
   container-type: size;
+  border-radius: inherit;
   overflow: hidden;
-  background: #fff;
+  background: var(--paper);
   color: var(--ink);
   font: 900 16px/1.2 var(--text-font);
   transition: color 0.7s;
@@ -62,6 +77,7 @@ html:has(.kw-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
 
+  &:fullscreen { border-radius: 0; }
   &[data-script='hant'] { --text-font: KeeperReviewHant, "PingFang TC", "Microsoft JhengHei", "Noto Sans", system-ui, sans-serif; }
 
   * { box-sizing: border-box; margin: 0; }
@@ -163,9 +179,9 @@ html:has(.kw-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   .kw-tile-rings { b { font: 900 min(clamp(26px, 4.3cqw, 82px), calc(14.6cqw / var(--ems, 3)))/1.06 var(--text-font); letter-spacing: -0.045em; > span { display: block; } } em { max-width: 36%; margin-top: 0.7em; font-size: clamp(12px, 1.15cqw, 22px); font-style: normal; line-height: 1.3; opacity: 0.82; } > span { margin-top: auto; font-size: clamp(17px, 1.9cqw, 36px); } }
   .kw-tile-total { align-items: flex-end; justify-content: center; text-align: right; > span { margin: 0; font-size: clamp(20px, 2.2cqw, 42px); } em { display: block; margin-top: 0.5em; font-size: 0.56em; font-style: normal; opacity: 0.86; } }
 
-  // —— 分享图 ——
-  .kw-poster { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; background: none; color: #fff; overflow: hidden; &::backdrop { background: rgb(8 10 20 / 80%); backdrop-filter: blur(14px); } &[open] { display: grid; grid-template-rows: 1fr auto; place-items: center; } }
-  .kw-sheet { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; padding: 28px 24px 8px; canvas { display: block; max-width: min(100%, 1240px); max-height: calc(100dvh - 150px); border-radius: 14px; box-shadow: 0 30px 80px rgb(0 0 0 / 45%); animation: kw-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1); } }
+  // —— 分享图：正好盖住弹窗 ——
+  .kw-poster { position: fixed; inset: 0; width: 100cqw; height: 100cqh; max-width: none; max-height: none; margin: var(--place); padding: 0; border: 0; border-radius: inherit; background: rgb(8 10 20 / 84%); color: #fff; overflow: hidden; backdrop-filter: blur(14px); &::backdrop { background: none; } &[open] { display: grid; grid-template-rows: 1fr auto; place-items: center; } }
+  .kw-sheet { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; padding: 28px 24px 8px; canvas { display: block; max-width: min(100%, 1240px); max-height: calc(100cqh - 150px); border-radius: 14px; box-shadow: 0 30px 80px rgb(0 0 0 / 45%); animation: kw-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1); } }
   .kw-poster-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 12px 18px max(24px, env(safe-area-inset-bottom)); font: 900 15px/1.2 var(--text-font); button { height: 46px; padding: 0 20px; border-radius: 23px; background: rgb(255 255 255 / 14%); } button.kw-primary { background: #fff; color: #14172a; } }
   .kw-switch { display: flex; padding: 3px; border-radius: 23px; background: rgb(255 255 255 / 14%); button { height: 40px; padding: 0 16px; background: none; } button[aria-pressed='true'] { background: #fff; color: #14172a; } }
   .kw-check { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 6px; cursor: pointer; input { position: absolute; opacity: 0; } span { position: relative; width: 42px; height: 26px; border-radius: 13px; background: rgb(255 255 255 / 22%); transition: background 0.2s; &::after { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; content: ''; transition: transform 0.2s; } } input:checked + span { background: #10b981; &::after { transform: translateX(16px); } } }
@@ -228,13 +244,13 @@ html:has(.kw-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
     .kw-summary { .kw-actions { bottom: 9px; } .kw-button { height: 32px; padding: 0 16px; font-size: 13px; } }
   }
 
-  @media (max-height: 560px) {
-    .kw-sheet { padding: 12px 12px 4px; canvas { max-height: calc(100dvh - 84px); } }
+  @container (max-height: 560px) {
+    .kw-sheet { padding: 12px 12px 4px; canvas { max-height: calc(100cqh - 84px); } }
     .kw-poster-bar { padding: 4px 12px 14px; font-size: 13px; button { height: 38px; padding: 0 14px; } .kw-switch button { height: 32px; } }
     .kw-check { height: 38px; }
   }
-  @media (max-width: 560px) {
-    .kw-sheet { padding: 18px 16px 6px; canvas { max-height: calc(100dvh - 210px); } }
+  @container (max-width: 560px) {
+    .kw-sheet { padding: 18px 16px 6px; canvas { max-height: calc(100cqh - 210px); } }
   }
   @media (prefers-reduced-motion: reduce) {
     :is(.kw-reveal > span, .kw-rise, .kw-tile) { transition-delay: 0s; transition-duration: 0.01s; }
@@ -242,4 +258,5 @@ html:has(.kw-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   }
 }
 
+@keyframes kw-open { from { opacity: 0; transform: translateY(24px) scale(0.97); } }
 @keyframes kw-rise { from { opacity: 0; transform: translateY(40px) rotate(-1.2deg) scale(0.96); } }
