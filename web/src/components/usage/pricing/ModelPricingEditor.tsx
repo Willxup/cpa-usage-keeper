@@ -52,6 +52,8 @@ type BranchSession = { draft: PricingBranchDraft; originalId: string | null; mod
 export interface ModelPricingEditorProps {
   open: boolean
   initialConfig: ModelPricingConfig | null
+  // 复制新增的来源：带入全部配置，目标模型留空由用户选择。
+  copySource?: ModelPricingConfig | null
   modelOptions: string[]
   timezone?: string
   locked?: boolean
@@ -72,8 +74,8 @@ const newBranchId = (branches: PricingBranchDraft[]): string => {
 }
 
 // 将已保存数值转为编辑字符串，空白与合法零价分开；已有配置不被草稿修改。
-const makeDraft = (config: ModelPricingConfig | null, options: string[]): EditorDraft => ({
-  model: config?.model ?? options[0] ?? '',
+const makeDraft = (config: ModelPricingConfig | null, model: string): EditorDraft => ({
+  model,
   pricingStyle: config?.pricing_style ?? 'openai',
   tieredEnabled: Boolean(config?.cache_write_default_tier),
   prices: {
@@ -162,17 +164,19 @@ function validatedConfig(draft: EditorDraft, cacheWriteLongEdited: boolean): { c
 }
 
 // 单窗编辑默认价格、模型倍率与条件倍率，提交失败才展示字段错误；取消不保存。
-export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone, locked = false, onClose, onSave }: ModelPricingEditorProps) {
+export function ModelPricingEditor({ open, initialConfig, copySource = null, modelOptions, timezone, locked = false, onClose, onSave }: ModelPricingEditorProps) {
   const { t } = useTranslation()
   const formId = useId().replaceAll(':', '')
   const formRef = useRef<HTMLFormElement | null>(null)
   const previewInitialized = useRef(false)
   const conditionsRef = useRef<HTMLDetailsElement | null>(null)
-  const nextRuleId = useRef(initialConfig?.conditional_multipliers.length ?? 0)
+  const baseConfig = initialConfig ?? copySource
+  const nextRuleId = useRef(baseConfig?.conditional_multipliers.length ?? 0)
   const focusPath = useRef<string | null>(null)
-  const cacheWriteLongEdited = useRef(false)
+  // 新模型没有服务端原值可保留，复制时始终提交来源的长档价，关闭分层也不丢失。
+  const cacheWriteLongEdited = useRef(Boolean(copySource))
   const tierTouched = useRef(false)
-  const [draft, setDraft] = useState(() => makeDraft(initialConfig, modelOptions))
+  const [draft, setDraft] = useState(() => makeDraft(baseConfig, copySource ? '' : initialConfig?.model ?? modelOptions[0] ?? ''))
   const initialDraft = useRef(JSON.stringify(draft))
   const dirty = JSON.stringify(draft) !== initialDraft.current
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -181,8 +185,8 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
   const [shakeAttempt, setShakeAttempt] = useState(0)
   const [branchSession, setBranchSession] = useState<BranchSession | null>(null)
   // 空分支与空条件默认折叠降噪，已有配置时打开即见；校验出错时仍自动展开定位。
-  const [conditionsOpen, setConditionsOpen] = useState(() => Boolean(initialConfig?.conditional_multipliers.length))
-  const [branchesOpen, setBranchesOpen] = useState(() => Boolean(initialConfig?.branches.length))
+  const [conditionsOpen, setConditionsOpen] = useState(() => Boolean(baseConfig?.conditional_multipliers.length))
+  const [branchesOpen, setBranchesOpen] = useState(() => Boolean(baseConfig?.branches.length))
   const [previewOpen, setPreviewOpen] = useState(false)
 
   const attachForm = useCallback((node: HTMLFormElement | null) => {
@@ -224,8 +228,8 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
     setDraft((current) => ({
       ...current,
       pricingStyle: nextStyle,
-      // 仅新建且未手动操作过分层开关时按风格默认联动；手动拨过或编辑已有模型时保持开关状态不变。
-      tieredEnabled: !initialConfig && !tierTouched.current ? nextStyle === 'claude' : current.tieredEnabled,
+      // 仅空白新建且未手动操作过分层开关时按风格默认联动；手动拨过、复制或编辑已有模型时保持开关状态不变。
+      tieredEnabled: !baseConfig && !tierTouched.current ? nextStyle === 'claude' : current.tieredEnabled,
     }))
     clearError('pricing_style')
   }
@@ -415,7 +419,9 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
     />
   </div>
 
-  return <Modal open={open} title={<span className={styles.editorTitle}>{initialConfig ? <ModelNameTitle name={initialConfig.model} /> : t('usage_stats.pricing_settings_editor_title')}{dirty ? <span className={styles.dirtyBadge}>{t('usage_stats.pricing_settings_unsaved')}</span> : null}</span>}
+  return <Modal open={open} title={<span className={styles.editorTitle}>{initialConfig ? <ModelNameTitle name={initialConfig.model} />
+    : copySource ? <ModelNameTitle name={t('usage_stats.pricing_settings_copy_title', { model: copySource.model })} />
+      : t('usage_stats.pricing_settings_editor_title')}{dirty ? <span className={styles.dirtyBadge}>{t('usage_stats.pricing_settings_unsaved')}</span> : null}</span>}
     width={1120} bodyPadding="flush" bodyClassName={styles.editorModalBody} footerClassName={styles.editorModalFooter} closeDisabled={saving} onClose={onClose}
     footer={branchSession ? <div className={styles.editorFooter}>
       <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.editorFooterButton}`} onClick={() => setBranchSession(null)}>{t('common.cancel')}</Button>
@@ -454,6 +460,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
             ariaInvalid={Boolean(errors.model)}
             triggerClassName={errors.model && shakeAttempt ? (shakeAttempt % 2 ? styles.shakeOdd : styles.shakeEven) : undefined}
             options={modelOptions.map((model) => ({ value: model, label: model }))}
+            placeholder={t('usage_stats.pricing_settings_select_model')}
             search={{ placeholder: t('usage_stats.pricing_settings_search'), noResultsText: t('usage_stats.models_no_matches') }}
             onChange={(model) => {
               setDraft((current) => ({ ...current, model }))
@@ -522,7 +529,7 @@ export function ModelPricingEditor({ open, initialConfig, modelOptions, timezone
                 onClick={() => openBranch('edit', branch)}>{t('common.edit')}</Button>
               <Button type="button" variant="secondary" appearance="action" className={`${styles.actionButton} ${styles.branchActionButton}`} disabled={saving || locked} data-branch-action="copy"
                 aria-label={t('usage_stats.pricing_settings_copy_branch_named', { name: branch.name })}
-                onClick={() => openBranch('copy', branch)}>{t('usage_stats.pricing_settings_copy_branch')}</Button>
+                onClick={() => openBranch('copy', branch)}>{t('usage_stats.pricing_settings_copy')}</Button>
               <IconButton type="button" variant="danger" disabled={saving || locked} data-branch-action="delete" className={styles.iconDelete}
                 ariaLabel={t('usage_stats.pricing_settings_delete_branch_named', { name: branch.name })}
                 onClick={() => { setDraft((current) => ({ ...current, branches: current.branches.filter((item) => item.id !== branch.id) })); setRequestError('') }}>
