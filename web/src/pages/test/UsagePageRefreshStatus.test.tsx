@@ -81,6 +81,40 @@ describe('UsagePage refresh status', () => {
     expect(container.textContent).not.toContain('raw upstream text')
   })
 
+  it('notices a collector error and its recovery without reloading the page', async () => {
+    await act(async () => root.unmount())
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      root = createRoot(container)
+      await act(async () => root.render(<UsagePage />))
+      expect(status()).toBe('')
+      api.fetchStatus.mockResolvedValue({ timezone: 'UTC', last_error: 'redis: connection refused' })
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(status()).toBe('Data collection issue')
+      api.fetchStatus.mockResolvedValue({ timezone: 'UTC' })
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(status()).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('explains the collector error on demand and lets page failures take precedence', async () => {
+    api.fetchStatus.mockResolvedValue({ timezone: 'UTC', last_error: 'redis: connection refused' })
+    await refresh()
+    expect(status()).toBe('Data collection issue')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-dashboard-status] button')!.click())
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('redis: connection refused')
+
+    api.fetchUsageOverview.mockRejectedValueOnce(new ApiError('raw upstream text', 500))
+    await refresh()
+    expect(status()).toBe('Refresh failed')
+
+    api.fetchStatus.mockResolvedValue({ timezone: 'UTC' })
+    await refresh()
+    expect(status()).toBe('')
+  })
+
   it('uses one refresh failure label for any source and keeps cost recalculation distinct', async () => {
     api.fetchUsageOverviewComparisons.mockRejectedValueOnce(new ApiError('raw upstream text', 500))
     await refresh()

@@ -178,7 +178,8 @@
     "download_failed": "Не удалось скачать файл",
     "upload_failed": "Не удалось загрузить файл",
     "refresh_failed": "Не удалось обновить",
-    "costs_updating": "Идёт перерасчёт"
+    "costs_updating": "Идёт перерасчёт",
+    "ingest_issue": "Сбой сбора данных"
   },
   "status_bar": {
     "no_requests": "Нет запросов"

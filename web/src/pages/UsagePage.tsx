@@ -22,6 +22,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { PillSwitcher } from '@/components/ui/PillSwitcher';
+import { StatusChip } from '@/components/ui/StatusChip';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconRefreshCw } from '@/components/ui/icons';
@@ -105,6 +106,7 @@ const REQUEST_EVENTS_CUSTOM_DAY_RANGE_MAX_DAYS = 90;
 const REQUEST_EVENTS_PREFERENCES_VERSION = 9;
 const ALL_REQUEST_EVENTS_FILTER = '__all__';
 const OVERVIEW_AUTO_REFRESH_INTERVAL_MS = 10_000;
+const STATUS_REFRESH_INTERVAL_MS = 60_000;
 const CPA_MANAGEMENT_PAGE = 'management.html';
 const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\//i;
 const EXPLICIT_URL_SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;
@@ -879,7 +881,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [authSessionRevokingId, setAuthSessionRevokingId] = useState<string | null>(null);
   const [authSessionAliasSavingId, setAuthSessionAliasSavingId] = useState<string | null>(null);
   const authSessionsRequestControllerRef = useRef<AbortController | null>(null);
-  const [statusError, setStatusError] = useState('');
+  const [ingestError, setIngestError] = useState('');
   const [updateCheckLoading, setUpdateCheckLoading] = useState(false);
   const [hasNewVersion, setHasNewVersion] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -1376,24 +1378,32 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     };
   }, []);
 
-  useEffect(() => {
-    const requestController = new AbortController();
-    void fetchStatus(requestController.signal)
-      .then((nextStatus) => {
-        if (requestController.signal.aborted) return;
-        setStatus(nextStatus);
-        setStatusError(nextStatus.last_error || '');
-      })
-      .catch((error: unknown) => {
-        if (requestController.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 401) {
-          onAuthRequired?.();
-        }
-      });
-    return () => {
-      requestController.abort();
-    };
+  const statusRequestControllerRef = useRef<AbortController | null>(null);
+  const loadStatus = useCallback(async () => {
+    statusRequestControllerRef.current?.abort();
+    const controller = new AbortController();
+    statusRequestControllerRef.current = controller;
+    try {
+      const nextStatus = await fetchStatus(controller.signal);
+      if (controller.signal.aborted) return;
+      // 部署配置在进程内不变，只保留首次结果；反复变化的只有采集错误，避免轮询引起整页重算。
+      setStatus((current) => current ?? nextStatus);
+      setIngestError(nextStatus.last_error || '');
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) onAuthRequired?.();
+    }
   }, [onAuthRequired]);
+
+  useEffect(() => {
+    if (!pageVisible) return;
+    void loadStatus();
+    const interval = window.setInterval(() => { void loadStatus(); }, STATUS_REFRESH_INTERVAL_MS);
+    return () => {
+      window.clearInterval(interval);
+      statusRequestControllerRef.current?.abort();
+    };
+  }, [loadStatus, pageVisible]);
 
   useEffect(() => {
     const requestController = new AbortController();
@@ -1739,7 +1749,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const handleManualRefresh = useCallback(async () => {
     setManualRefreshLoading(true);
     try {
-      await refreshPageData({ refreshActiveTab });
+      await Promise.all([refreshPageData({ refreshActiveTab }), loadStatus()]);
     } catch (error) {
       if (recoverRangeBoundsConflict(error)) return;
       if (error instanceof ApiError && error.status === 401) {
@@ -1748,7 +1758,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     } finally {
       setManualRefreshLoading(false);
     }
-  }, [onAuthRequired, recoverRangeBoundsConflict, refreshActiveTab]);
+  }, [loadStatus, onAuthRequired, recoverRangeBoundsConflict, refreshActiveTab]);
 
   const handleRequestLogout = useCallback(() => {
     setLogoutConfirmOpen(true);
@@ -1901,7 +1911,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     }
   }, [eventsFilterOptionsLoaded, eventsModelFilter, eventsModelOptions, eventsResultFilter, eventsSourceFilter, eventsSourceOptions]);
 
-  const displayStatusError = statusError === 'REFRESH_FAILED' ? t('notification.refresh_failed') : statusError;
   const displayRealtimeError = realtimeError && realtimeError !== 'COSTS_BUSY'
     ? t(realtimeError === 'AUTH_REQUIRED' ? 'auth.session_expired' : 'usage_stats.overview_realtime_load_failed')
     : '';
@@ -1943,7 +1952,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     : activeTab === 'realtime' ? [realtimeError]
     : [];
   const refreshStatus = resolveRefreshStatus(pageErrors);
-  const toolbarStatus = refreshStatus ? <RefreshStatusChip status={refreshStatus} /> : null;
+  // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
+  const toolbarStatus = refreshStatus ? (
+    <RefreshStatusChip status={refreshStatus} />
+  ) : ingestError ? <StatusChip tone="warning" label={t('notification.ingest_issue')} detail={ingestError} /> : null;
   const [credentialListContentMode, setCredentialListContentModeState] = useState<CredentialListContentMode>(readCredentialListContentMode);
   const handleCredentialListContentModeChange = useCallback((mode: CredentialListContentMode) => {
     setCredentialListContentModeState(mode);
@@ -2192,7 +2204,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {activeTab === 'settings' && authSessionsError && <div className={styles.errorBox}>{authSessionsError}</div>}
             {activeTab === 'settings' && apiKeySettingsError && <div className={styles.errorBox}>{apiKeySettingsError}</div>}
-            {!(activeTab === 'overview' ? error : activeTab === 'settings' ? (authSessionsError || apiKeySettingsError) : '') && displayStatusError && <div className={styles.errorBox}>{displayStatusError}</div>}
 
             {activeTab === 'overview' && (
               <>
