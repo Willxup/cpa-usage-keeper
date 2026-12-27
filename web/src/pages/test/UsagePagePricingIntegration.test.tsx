@@ -214,6 +214,20 @@ describe('UsagePage complete pricing integration', () => {
     expect(api.fetchAvailableModels).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the catalog and flags the failed refresh in the toolbar', async () => {
+    await act(async () => root.render(<UsagePage />))
+    const catalog = () => container.querySelector('section[aria-label="Models"]')
+    api.fetchAvailableModels.mockRejectedValueOnce(new Error('upstream secret'))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    expect(catalog()?.textContent).toContain('model-a')
+    expect(catalog()?.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe(i18n.t('notification.refresh_failed'))
+    expect(container.textContent).not.toContain('upstream secret')
+
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    expect(container.textContent).not.toContain(i18n.t('notification.refresh_failed'))
+  })
+
   it('rereads complete model pricing through the existing page refresh action after returning to Models', async () => {
     await act(async () => root.render(<UsagePage />))
     await act(async () => container.querySelector<HTMLAnchorElement>('a[href^="/credentials"]')!.click())

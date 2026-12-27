@@ -1961,7 +1961,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     : activeTab === 'events' && eventsView === 'sessions' ? [sessionsFeed.error, sessionsFeed.loadMoreError]
     : activeTab === 'events' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
     : credentialSectionVisibility.enabled ? [credentialsData.error, credentialSectionVisibility.showCredentials ? credentialsData.quotaError : '']
-    : activeTab === 'models' ? [pricingWarning ? '' : modelPricing.error, recalculationStatus]
+    : activeTab === 'models' ? [modelCatalog.error, pricingWarning ? '' : modelPricing.error, recalculationStatus]
     : [];
   const refreshStatus = resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
