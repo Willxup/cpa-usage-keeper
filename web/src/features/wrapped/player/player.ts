@@ -283,7 +283,7 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
     find<HTMLButtonElement>('[data-action=next]').disabled = index === scenes.length - 1;
     if (item.lighting && !cut && !reducedMotion) {
       stage.scan = 0;
-      laterInScene(() => playYear(item.lighting!), landing + 100);
+      laterInScene(() => lightYear(item.lighting!), landing + 100);
     }
   }
 
@@ -369,11 +369,13 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
   }
 
   // —— 按天点亮 ——
-  function playYear(seconds: number) {
+  function lightYear(seconds: number) {
     stopYear();
     year = { start: performance.now(), seconds };
     stage!.scan = 0;
-    soundtrack.playYear(review.dailyTokens, seconds);
+    // 年轮沿用当前乐句，只有总结页的「听这一年」才切换到独立演奏。
+    if (scene().id === 'rings') soundtrack.swell(review.dailyTokens, seconds);
+    else soundtrack.playYear(review.dailyTokens, seconds);
   }
   function stopYear() {
     if (year) soundtrack.stopYear();
@@ -517,7 +519,7 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
     startWithSound: () => { void setSound(true); move(1); },
     listen: () => {
       const ticket = visit;
-      void setSound(true).then(() => { if (ticket === visit && !signal.aborted) playYear(Math.max(5, Math.min(14, review.days * 0.12))); });
+      void setSound(true).then(() => { if (ticket === visit && !signal.aborted) lightYear(Math.max(5, Math.min(14, review.days * 0.12))); });
     },
     replay: () => { setPlaying(true); show(1); },
     save: openPoster,

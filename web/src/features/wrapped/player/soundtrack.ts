@@ -58,6 +58,8 @@ export interface Soundtrack {
   disable: () => void;
   scene: (id: PageId | 'cover') => void;
   whoosh: (strength: number) => void;
+  /** 年轮点亮时，在主曲的节拍上渐强。 */
+  swell: (daily: readonly number[], seconds: number) => void;
   /** 用每天的用量演奏整年，seconds 秒内走完。 */
   playYear: (daily: readonly number[], seconds: number) => void;
   stopYear: () => void;
@@ -114,6 +116,7 @@ export function createSoundtrack(): Soundtrack {
       engine?.scene(id);
     },
     whoosh: (strength) => { if (enabled) engine?.whoosh(strength); },
+    swell: (daily, seconds) => { if (enabled) engine?.swell(daily, seconds); },
     playYear: (daily, seconds) => { if (enabled) engine?.playYear(daily, seconds); },
     stopYear: () => engine?.stopYear(),
     destroy() {
@@ -331,6 +334,18 @@ function createEngine(context: AudioContext, samples: Map<string, Sample>) {
     scene(id: PageId | 'cover') {
       current = MIXES[id];
       PARTS.forEach((part) => glide(parts[part].gain, current[part], 0.55));
+    },
+    swell(daily: readonly number[], seconds: number) {
+      // 弦乐渐强到下一幕，顿弓随每天的用量起伏。提前翻页时 scene 会取消余下的音量变化。
+      const start = context.currentTime;
+      const peak = Math.max(1, ...daily);
+      const lift = MIXES.title.spiccato - current.spiccato;
+      glide(parts.melody.gain, MIXES.title.melody, seconds / 3);
+      glide(parts.bass.gain, MIXES.title.bass, seconds / 3);
+      daily.forEach((tokens, day) => {
+        const volume = current.spiccato + lift * Math.sqrt(tokens / peak);
+        parts.spiccato.gain.setTargetAtTime(volume, start + seconds * day / daily.length, EIGHTH / 2);
+      });
     },
     /** 换幕：一阵很轻的纸声。 */
     whoosh(strength: number) {

@@ -228,8 +228,8 @@ export function buildScenes(context: SceneContext): Scene[] {
     });
   }
 
-  add('rings', ['#0b0e1c', '#ffffff', '#fbbf24'], 9.5, [2.6, 0.7, 0.9], {
-    lighting: 6,
+  add('rings', ['#0b0e1c', '#ffffff', '#fbbf24'], 8, [2.6, 0.7, 0.9], {
+    lighting: 4,
     content: () => html`<section class="kw-copy-block kw-side kw-rings"><h2><span class="kw-reveal"><span>${copy.rings.title(review.year)}</span></span></h2>${line(copy.rings.line)}</section>`,
     ...anchored((shapes) => shapes.rings(), ({ tick }) => hourTicks(tick)),
   });
