@@ -42,7 +42,6 @@ interface CredentialsSectionProps {
   onListContentModeChange?: (mode: CredentialListContentMode) => void
   quotaRefreshing: boolean
   quotaInspectionStatus?: UsageQuotaInspectionStatusResponse | null
-  quotaInspectionLoading?: boolean
   quotaInspectionStarting?: boolean
   quotaInspectionError?: string
   onPageChange: (page: number) => void
@@ -69,7 +68,7 @@ interface CredentialsSectionProps {
   onAfterInvalidAccountAction?: () => Promise<void>
 }
 
-export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, failed = false, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaInspectionStatus = null, quotaInspectionLoading = false, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
+export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, failed = false, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaInspectionStatus = null, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
   const { t } = useTranslation()
   const [inspectionOpen, setInspectionOpen] = useState(false)
   const [quotaUsageMode, setQuotaUsageMode] = useState<QuotaUsageMode>('current')
@@ -194,7 +193,6 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
       {onStartInspection && onRefreshInspectionStatus && <QuotaInspectionModal
         open={inspectionOpen}
         status={quotaInspectionStatus}
-        loading={quotaInspectionLoading}
         starting={quotaInspectionStarting}
         error={quotaInspectionError}
         onClose={() => setInspectionOpen(false)}

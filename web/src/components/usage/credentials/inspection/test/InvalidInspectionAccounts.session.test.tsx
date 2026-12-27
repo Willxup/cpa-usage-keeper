@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { act, useState } from 'react'
+import i18n from '@/i18n'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchUsageQuotaInspectionStatus, setCredentialsDisabled } from '@/lib/api'
 import type { UsageQuotaInspectionStatusResponse } from '@/lib/types'
 import { useQuotaInspection } from '../../useQuotaInspection'
 import { QuotaInspectionModal } from '../QuotaInspectionModal'
+import { useNotificationStore } from '@/stores'
 
 vi.mock('@/lib/api', async (original) => ({
   ...await original<typeof import('@/lib/api')>(),
@@ -43,7 +45,7 @@ describe('invalid inspection account session', () => {
     const onRefreshStatus = vi.fn(() => refresh.promise)
     const onAfterInvalidAccountAction = vi.fn(() => after.promise)
     const onClose = vi.fn()
-    const render = (files: string[]) => <QuotaInspectionModal open status={status(files)} loading={false} starting={false} error=""
+    const render = (files: string[]) => <QuotaInspectionModal open status={status(files)} starting={false} error=""
       onClose={onClose} onStart={async () => undefined} onRefreshStatus={onRefreshStatus} onAfterInvalidAccountAction={onAfterInvalidAccountAction} />
     await act(async () => root.render(render(['a.json', 'b.json'])))
     await act(async () => button('usage_stats.credentials_inspection_disable_invalid').click())
@@ -62,8 +64,10 @@ describe('invalid inspection account session', () => {
     expect(onAfterInvalidAccountAction).toHaveBeenCalledOnce()
     await act(async () => refresh.resolve())
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(2)
+    expect(useNotificationStore.getState().toasts).toEqual([])
     await act(async () => after.resolve())
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'success', message: 'usage_stats.credentials_inspection_accounts_disabled' }])
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -88,7 +92,7 @@ describe('invalid inspection account session', () => {
       vi.mocked(setCredentialsDisabled).mockResolvedValue({} as Awaited<ReturnType<typeof setCredentialsDisabled>>)
       function ConnectedInspection() {
         const inspection = useQuotaInspection({ enabled: true, onInspectionCompleted: onCompleted })
-        return <QuotaInspectionModal open status={inspection.quotaInspectionStatus} loading={inspection.quotaInspectionLoading}
+        return <QuotaInspectionModal open status={inspection.quotaInspectionStatus}
           starting={inspection.quotaInspectionStarting} error={inspection.quotaInspectionError} onClose={() => undefined}
           onStart={inspection.startQuotaInspection} onRefreshStatus={inspection.refreshQuotaInspectionStatus}
           onAfterInvalidAccountAction={() => after.promise} />
@@ -118,7 +122,8 @@ describe('invalid inspection account session', () => {
       })
       expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
       expect(button('usage_stats.credentials_inspection_disable_invalid').disabled).toBe(false)
-      if (outcome === 'failure') expect(document.body.textContent).toContain('temporary outage')
+      if (outcome === 'failure') expect(useNotificationStore.getState().toasts.some(toast =>
+        toast.message === i18n.t('usage_stats.credentials_inspection_failed'))).toBe(true)
       await act(async () => vi.advanceTimersByTimeAsync(3_000))
       expect(fetchUsageQuotaInspectionStatus).toHaveBeenCalledTimes(3)
       expect(document.body.textContent).not.toContain('temporary outage')
@@ -132,17 +137,18 @@ describe('invalid inspection account session', () => {
 
   it('retains selection and error when a write fails', async () => {
     vi.mocked(setCredentialsDisabled).mockRejectedValue(new Error('write failed'))
-    await act(async () => root.render(<QuotaInspectionModal open status={status(['a.json'])} loading={false} starting={false} error=""
+    await act(async () => root.render(<QuotaInspectionModal open status={status(['a.json'])} starting={false} error=""
       onClose={() => undefined} onStart={async () => undefined} onRefreshStatus={async () => undefined} />))
     await act(async () => button('usage_stats.credentials_inspection_disable_invalid').click())
     await act(async () => button('usage_stats.credentials_inspection_invalid_accounts_confirm').click())
-    expect(document.body.textContent).toContain('write failed')
+    expect(document.querySelector('[data-variant="danger"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]?.message).toBe('usage_stats.credentials_inspection_invalid_accounts_failed')
     expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true)
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(2)
   })
 
   it.each(['cancel', 'escape'] as const)('restores focus to the trigger button inside the inspection modal when closing via %s', async (closeWay) => {
-    await act(async () => root.render(<QuotaInspectionModal open status={status(['a.json', 'b.json'])} loading={false} starting={false} error=""
+    await act(async () => root.render(<QuotaInspectionModal open status={status(['a.json', 'b.json'])} starting={false} error=""
       onClose={() => undefined} onStart={async () => undefined} onRefreshStatus={async () => undefined} />))
     const parentDialog = document.querySelector<HTMLElement>('[role="dialog"]')!
     const triggerButton = button('usage_stats.credentials_inspection_disable_invalid')

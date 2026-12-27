@@ -66,7 +66,6 @@ export interface CredentialsTabData {
   quotaError: string
   quotaRefreshing: boolean
   quotaInspectionStatus: UsageQuotaInspectionStatusResponse | null
-  quotaInspectionLoading: boolean
   quotaInspectionStarting: boolean
   quotaInspectionError: string
   /** 正在写入上游状态的 Keeper identity id 集合，两个列表共用同一份进行中状态。 */
@@ -190,7 +189,6 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     quotaError: quotaRefreshTasks.pollCostsBusy ? 'COSTS_BUSY' : cacheError,
     quotaRefreshing: quotaRefreshTasks.quotaRefreshing,
     quotaInspectionStatus: quotaInspection.quotaInspectionStatus,
-    quotaInspectionLoading: quotaInspection.quotaInspectionLoading,
     quotaInspectionStarting: quotaInspection.quotaInspectionStarting,
     quotaInspectionError: quotaInspection.quotaInspectionError,
     credentialStatusPendingIdentityIds,

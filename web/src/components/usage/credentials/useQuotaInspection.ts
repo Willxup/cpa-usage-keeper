@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import i18n from '@/i18n'
 import { ApiError, fetchUsageQuotaInspectionStatus, startUsageQuotaInspection } from '@/lib/api'
 import type { UsageQuotaInspectionStatusResponse } from '@/lib/types'
 
@@ -12,7 +13,6 @@ interface UseQuotaInspectionOptions {
 
 export interface QuotaInspectionState {
   quotaInspectionStatus: UsageQuotaInspectionStatusResponse | null
-  quotaInspectionLoading: boolean
   quotaInspectionStarting: boolean
   quotaInspectionError: string
   refreshQuotaInspectionStatus: () => Promise<void>
@@ -30,7 +30,6 @@ export function shouldNotifyQuotaInspectionCompleted(status: Pick<UsageQuotaInsp
 
 export function useQuotaInspection({ enabled, onAuthRequired, onInspectionCompleted }: UseQuotaInspectionOptions): QuotaInspectionState {
   const [quotaInspectionStatus, setQuotaInspectionStatus] = useState<UsageQuotaInspectionStatusResponse | null>(null)
-  const [quotaInspectionLoading, setQuotaInspectionLoading] = useState(false)
   const [quotaInspectionStarting, setQuotaInspectionStarting] = useState(false)
   const [quotaInspectionError, setQuotaInspectionError] = useState('')
   const [inspectionPollingActive, setInspectionPollingActive] = useState(false)
@@ -56,7 +55,6 @@ export function useQuotaInspection({ enabled, onAuthRequired, onInspectionComple
     pendingManualRefreshRef.current = null
     retireStatusRequest()
     setQuotaInspectionStatus(null)
-    setQuotaInspectionLoading(false)
     setQuotaInspectionStarting(false)
     setQuotaInspectionError('')
     updateInspectionPollingActive(false)
@@ -89,7 +87,7 @@ export function useQuotaInspection({ enabled, onAuthRequired, onInspectionComple
       onAuthRequiredRef.current?.()
       return
     }
-    setQuotaInspectionError(error instanceof Error ? error.message : 'Failed to load quota inspection status')
+    setQuotaInspectionError(i18n.t('usage_stats.credentials_inspection_failed'))
   }, [])
 
   const loadQuotaInspectionStatus = useCallback(async (controller = new AbortController()): Promise<UsageQuotaInspectionStatusResponse | null> => {
@@ -97,12 +95,12 @@ export function useQuotaInspection({ enabled, onAuthRequired, onInspectionComple
     statusControllerRef.current = controller
     const generation = requestGenerationRef.current
     const isCurrent = () => !controller.signal.aborted && statusControllerRef.current === controller && requestGenerationRef.current === generation
-    setQuotaInspectionLoading(true)
-    setQuotaInspectionError('')
     try {
       const response = await fetchUsageQuotaInspectionStatus(controller.signal)
       if (!isCurrent()) return null
       setQuotaInspectionStatus(response)
+      // 轮询每 3 秒一次，错误保留到读取成功，避免提示反复闪动。
+      setQuotaInspectionError('')
       return response
     } catch (error) {
       if (!isCurrent()) {
@@ -112,7 +110,6 @@ export function useQuotaInspection({ enabled, onAuthRequired, onInspectionComple
       return null
     } finally {
       if (isCurrent()) {
-        setQuotaInspectionLoading(false)
         statusControllerRef.current = null
       }
     }
@@ -155,7 +152,8 @@ export function useQuotaInspection({ enabled, onAuthRequired, onInspectionComple
       if (cancelled || controller.signal.aborted || requestGenerationRef.current !== generation) {
         return
       }
-      if (!shouldContinueQuotaInspectionPolling(response)) {
+      // 单次读取失败不代表巡检结束，按原间隔继续查询。
+      if (response && !shouldContinueQuotaInspectionPolling(response)) {
         updateInspectionPollingActive(false)
         if (shouldNotifyQuotaInspectionCompleted(response)) {
           onInspectionCompletedRef.current?.()
@@ -246,7 +244,6 @@ export function useQuotaInspection({ enabled, onAuthRequired, onInspectionComple
 
   return {
     quotaInspectionStatus,
-    quotaInspectionLoading,
     quotaInspectionStarting,
     quotaInspectionError,
     refreshQuotaInspectionStatus,

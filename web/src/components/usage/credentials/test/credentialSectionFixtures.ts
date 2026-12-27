@@ -25,7 +25,6 @@ export const createCredentialSectionProps = (
   ...paginationDefaults,
   quotaRefreshing: false,
   quotaInspectionStatus: null,
-  quotaInspectionLoading: false,
   quotaInspectionStarting: false,
   quotaInspectionError: '',
   onToggleStatus: () => undefined,

@@ -632,8 +632,7 @@ describe('CredentialsSection inspection controls', () => {
   it('labels the auto refresh settings gear with an accessible title', () => {
     const html = renderToStaticMarkup(createElement(QuotaInspectionModal, {
       open: true,
-      status: null,
-      loading: false,
+      status: { total: 0, cached: 0, running: false, completed: false, normal: 0, limit_reached: 0, unauthorized_401: 0, payment_required_402: 0, unauthorized_401_402: 0, other_failed: 0, unknown: 0, results: [] },
       starting: false,
       error: '',
       onClose: () => undefined,
@@ -763,7 +762,7 @@ describe('CredentialsSection inspection results', () => {
     const html = renderToStaticMarkup(createElement(QuotaInspectionModal, {
       open: true,
       status: { total: 1, cached: 1, running: false, completed: true, normal: 1, limit_reached: 0, unauthorized_401: 0, payment_required_402: 0, unauthorized_401_402: 0, other_failed: 0, unknown: 0, results: [result] },
-      loading: false, starting: false, error: '',
+      starting: false, error: '',
       onClose: () => undefined, onStart: async () => undefined, onRefreshStatus: async () => undefined,
     }))
     expect(html).toContain('data-provider-brand-icon="muse"')
