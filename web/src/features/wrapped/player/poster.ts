@@ -23,8 +23,8 @@ const LANDSCAPE_ROWS: Record<number, number[][]> = {
   1: [[3]], 2: [[3], [3]], 3: [[3], [3], [3]], 4: [[2, 1], [3], [3]], 5: [[2, 1], [1, 2], [3]], 6: [[2, 1], [1, 2], [2, 1]], 7: [[2, 1], [1, 2], [1, 1, 1]], 8: [[2, 1], [1, 1, 1], [1, 1, 1]],
 };
 
-/** 横版右侧共九格、竖版年轮下最多七块，放不下的从后面舍去。 */
-export const fitTiles = ([rings, total, ...rest]: SummaryTile[], portrait: boolean) => [rings, total, ...rest.slice(0, portrait ? 7 : 9 - rest.filter(({ wide }) => wide).length)];
+/** 横版右侧共九格、竖版年轮下最多七块（矮屏手机五块），放不下的从后面舍去。 */
+export const fitTiles = ([rings, total, ...rest]: SummaryTile[], portrait: boolean, low = false) => [rings, total, ...rest.slice(0, portrait ? low ? 5 : 7 : 9 - rest.filter(({ wide }) => wide).length)];
 
 /** 年轮占大格，总量在它下面，其余按行填满。 */
 export function layoutTiles([rings, total, ...rest]: readonly SummaryTile[], area: Box, gap: number, portrait: boolean): PlacedTile[] {

@@ -189,7 +189,7 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
     const { width, height, portrait, top } = view;
     const areaWidth = portrait ? width * 0.92 : Math.min(width * 0.945, height * 1.8);
     const area = portrait ? { y: height * 0.115, height: height * 0.7725 } : { y: (1 - top) / 2 * height, height: Math.min(0.76, (top + 0.775) / 2) * height };
-    placedTiles = layoutTiles(fitTiles(summaryTiles(context, scenes, true), portrait), { x: (width - areaWidth) / 2, width: areaWidth, ...area }, height * (portrait ? 0.011 : 0.013), portrait);
+    placedTiles = layoutTiles(fitTiles(summaryTiles(context, scenes, true), portrait, height < 680), { x: (width - areaWidth) / 2, width: areaWidth, ...area }, height * (portrait ? 0.011 : 0.013), portrait);
     const scaled = (scale: number) => placedTiles.map((tile): SketchBox => ({ ...tile, x: tile.x * scale, y: tile.y * scale, width: tile.width * scale, height: tile.height * scale, room: portrait ? 'narrow' : undefined }));
     const paint = (scale: number, readable: boolean) => {
       const g = createCanvas(width * scale, height * scale, readable);

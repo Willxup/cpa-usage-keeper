@@ -162,8 +162,9 @@ export function buildScenes(context: SceneContext): Scene[] {
   if (ratio >= 10) {
     add('reading', ['#d8effb', '#0b2c4d', '#0a6fc0'], 6.5, [2.4, 0.7, 0.7], {
       content: () => hero('top', width(ratio, 1), html`${counter(ratio)}${unit(':1')}`, copy.reading.caption, copy.reading.line(compact(review.inputTokens / review.requests))),
-      ...anchored((shapes) => shapes.reading(), ({ tip, body }) => [
-        { kind: 'above pin', at: tip, content: html`${compactLabel(copy.compact(review.outputTokens))}${copy.reading.written}` },
+      ...anchored((shapes) => shapes.reading(), ({ tip, slope, body }) => [
+        // 手机上冰山尖紧挨着文字和按钮，标签放到旁边。
+        { ...(view().portrait || view().short ? { kind: 'beside', at: slope } : { kind: 'above pin', at: tip }), content: html`${compactLabel(copy.compact(review.outputTokens))}${copy.reading.written}` },
         { kind: 'deep', at: body, content: html`${compactLabel(copy.compact(review.inputTokens))}${copy.reading.read}` },
       ]),
     });
@@ -241,7 +242,9 @@ export function buildScenes(context: SceneContext): Scene[] {
     reveal: 0.72, shape: (shapes) => shapes.title(honor().id, context.titleGap()),
     content: () => {
       const { name, why } = honorCopy(copy, honor());
-      return html`<section class="kw-copy-block kw-side kw-title"><p class="kw-line kw-rise">${honor() === honors[0] ? copy.title.yours(review.year) : copy.title.also}</p><h2 data-fit="${titleLines(name).join('\n')}">${titleLines(name).map((part) => html`<span class="kw-reveal"><span>${part}</span></span>`)}</h2><p class="kw-line kw-rise">${why}</p>${honors.length > 1 && html`<div class="kw-chips kw-rise"><p>${copy.title.collected(HONOR_COUNT, honors.length)}</p>${honors.map((item) => html`<button type="button" data-honor="${item.id}" aria-pressed="${item === honor() ? 'true' : 'false'}">${copy.honors[item.id].name}</button>`)}</div>`}</section>`;
+      // 屏幕矮时排成一行，两行会挤掉图案或顶到上边。
+      const lines = view().height < (view().portrait ? 700 : 560) ? [name] : titleLines(name);
+      return html`<section class="kw-copy-block kw-side kw-title"><p class="kw-line kw-rise">${honor() === honors[0] ? copy.title.yours(review.year) : copy.title.also}</p><h2 data-fit="${lines.join('\n')}">${lines.map((part) => html`<span class="kw-reveal"><span>${part}</span></span>`)}</h2><p class="kw-line kw-rise">${why}</p>${honors.length > 1 && html`<div class="kw-chips kw-rise"><p>${copy.title.collected(HONOR_COUNT, honors.length)}</p>${honors.map((item) => html`<button type="button" data-honor="${item.id}" aria-pressed="${item === honor() ? 'true' : 'false'}">${copy.honors[item.id].name}</button>`)}</div>`}</section>`;
     },
   });
 

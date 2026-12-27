@@ -38,7 +38,7 @@ export interface Shapes {
   lead: () => Shape & { band: (day: number, color: number) => Vec3; edge: (day: number, side: 1 | -1) => Vec3 };
   models: () => Shape & { baseline: number; x: (day: number) => number; rows: RidgeRow[] };
   tools: () => Shape & { stickers: Array<Sticker & { at: Vec3; side: number }> };
-  reading: () => Shape & { tip: Vec3; body: Vec3 };
+  reading: () => Shape & { tip: Vec3; slope: Vec3; body: Vec3 };
   cache: () => Shape;
   cost: () => Shape & { coins: Array<ReviewCoin & { at: Vec3; radius: number }> };
   quota: () => Shape;
@@ -482,7 +482,7 @@ export function createShapes(review: Review, cards: Cards, view: View): Shapes {
       }
       shape.sea = level;
       shape.center = portrait ? [0, 0, 0] : [aspect * 0.34, 0, 0];
-      return Object.assign(shape, { tip: [half * 0.02 - tipSize * 0.08, level + tipSize + 0.02, 0] as Vec3, body: [half * 0.02, level - depth * 0.44, 0] as Vec3 });
+      return Object.assign(shape, { tip: [half * 0.02 - tipSize * 0.08, level + tipSize + 0.02, 0] as Vec3, slope: [half * 0.02 + tipSize * 0.42, level + tipSize * 0.5, 0] as Vec3, body: [half * 0.02, level - depth * 0.44, 0] as Vec3 });
     },
 
     // 缓存：万花筒。位置只存半径和扇区内的角度，花纹和转动由着色器完成
@@ -720,7 +720,8 @@ export function createShapes(review: Review, cards: Cards, view: View): Shapes {
       const center: Vec3 = portrait ? [0, 1 - (gap.top + gap.bottom) / view.height, 0] : [aspect * (art ? 0.44 : 0.43), 0, 0];
       shape.center = center;
       if (!art) {
-        const scale = portrait ? Math.min(aspect * 0.71, room) : Math.min(aspect * 0.4, 0.76);
+        // 连同色带宽度，图案总高约为 scale 的 1.24 倍。
+        const scale = portrait ? Math.min(aspect * 0.71, room * 0.8) : Math.min(aspect * 0.4, 0.76);
         const inks = ['#15172b', '#15172b', '#2563eb', '#ffffff', '#fb5a5a', '#db2777', '#15172b', '#0e9f6e'].map(rgb);
         const lines = 26;
         for (let i = 0; i < count; i++) {
