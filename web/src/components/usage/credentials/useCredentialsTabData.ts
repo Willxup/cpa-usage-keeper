@@ -63,6 +63,7 @@ export interface CredentialsTabData {
   setAiProviderSort: (sort: UsageIdentityPageSort) => void
   loading: boolean
   error: string
+  quotaError: string
   quotaRefreshing: boolean
   quotaRefreshError: string
   quotaInspectionStatus: UsageQuotaInspectionStatusResponse | null
@@ -96,7 +97,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     () => selectQuotaEligibleAuthIndexes(credentialPages.credentialIdentities),
     [credentialPages.credentialIdentities],
   )
-  const { quotaResponseByAuthIndex, quotaStateByAuthIndex, applyRefreshUpdates, refreshQuotaCache, resetQuotaCache } = useQuotaCache({
+  const { cacheError, quotaResponseByAuthIndex, quotaStateByAuthIndex, applyRefreshUpdates, refreshQuotaCache, resetQuotaCache } = useQuotaCache({
     enabled: enabledCredentials,
     authIndexes: currentAuthIndexes,
     onAuthRequired,
@@ -124,8 +125,8 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
   )
 
   const credentialRows = useMemo(
-    () => buildCredentialRows(credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates),
-    [credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates],
+    () => buildCredentialRows(credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates, Boolean(cacheError)),
+    [credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates, cacheError],
   )
   const aiProviderRows = useMemo(
     () => buildAiProviderCredentialRows(credentialPages.aiProviderIdentities),
@@ -187,6 +188,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     setAiProviderSort: credentialPages.setAiProviderSort,
     loading: credentialPages.loading,
     error: credentialPages.error,
+    quotaError: cacheError,
     quotaRefreshing: quotaRefreshTasks.quotaRefreshing,
     quotaRefreshError: quotaRefreshTasks.quotaRefreshError,
     quotaInspectionStatus: quotaInspection.quotaInspectionStatus,

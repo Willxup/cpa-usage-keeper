@@ -47,7 +47,7 @@ function ConnectedInspection({ onAuthRequired }: { onAuthRequired: () => void })
   return <>
     <output data-testid="list">{pages.credentialIdentities.map((identity) => `${identity.id}:${identity.disabled}`).join(',')}</output>
     <output data-testid="error">{pages.error}</output>
-    <QuotaInspectionModal open status={status.quotaInspectionStatus} loading={status.quotaInspectionLoading}
+    <QuotaInspectionModal open status={status.quotaInspectionStatus}
       starting={status.quotaInspectionStarting} error={status.quotaInspectionError} onClose={() => undefined}
       onStart={status.startQuotaInspection} onRefreshStatus={status.refreshQuotaInspectionStatus}
       onAfterInvalidAccountAction={pages.refresh} />
@@ -136,8 +136,8 @@ describe('credential list refresh handoff', () => {
       expect(button('usage_stats.credentials_inspection_disable_invalid').disabled).toBe(false)
       expect(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="common.close"]')[0].disabled).toBe(false)
       expect(onAuthRequired).toHaveBeenCalledTimes(outcome === 'unauthorized' ? 1 : 0)
-      expect(document.querySelector('[data-testid="error"]')?.textContent).toBe(outcome === 'failure' ? 'temporary outage' : '')
-      expect(document.querySelector('[data-testid="list"]')?.textContent).toBe(outcome === 'success' ? 'b:true' : outcome === 'failure' ? '' : 'b:false')
+      expect(document.querySelector('[data-testid="error"]')?.textContent).toBe(outcome === 'failure' ? 'CREDENTIALS_LOAD_FAILED' : '')
+      expect(document.querySelector('[data-testid="list"]')?.textContent).toBe(outcome === 'success' ? 'b:true' : 'b:false')
 
       await act(async () => vi.advanceTimersByTimeAsync(58_000))
       expect(requests).toHaveLength(3)
@@ -197,5 +197,32 @@ describe('credential list refresh handoff', () => {
     expect(requests).toHaveLength(3)
     await act(async () => { requests[2].resolve(page('new')); await Promise.all([first, second]) })
     expect(latest.credentialIdentities[0].id).toBe('new')
+  })
+
+  it.each([['credentials', true], ['AI providers', false]] as const)('keeps %s after a failed refresh and never shows them under another filter', async (_name, credentials) => {
+    const ids = () => (credentials ? latest.credentialIdentities : latest.aiProviderIdentities).map(({ id }) => id)
+    const fail = () => Response.json({ error: 'raw upstream text' }, { status: 500 })
+    await act(async () => root!.render(<PagesHarness credentials={credentials} providers={!credentials} />))
+    await act(async () => requests.at(-1)!.resolve(page('a')))
+    expect(ids()).toEqual(['a'])
+    expect(latest.error).toBe('')
+
+    // 定时刷新失败：保留列表，下一次刷新进行中也不清掉失败状态。
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    await act(async () => requests.at(-1)!.resolve(fail()))
+    expect(ids()).toEqual(['a'])
+    expect(latest.error).not.toBe('')
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    expect(latest).toMatchObject({ loading: true })
+    expect(latest.error).not.toBe('')
+    await act(async () => requests.at(-1)!.resolve(page('b')))
+    expect(ids()).toEqual(['b'])
+    expect(latest.error).toBe('')
+
+    // 换筛选后失败：旧筛选的结果不能冒充新筛选。
+    await act(async () => (credentials ? latest.setCredentialActiveOnly : latest.setAiProviderActiveOnly)(!(credentials ? latest.credentialActiveOnly : latest.aiProviderActiveOnly)))
+    await act(async () => requests.at(-1)!.resolve(fail()))
+    expect(ids()).toEqual([])
+    expect(latest.error).not.toBe('')
   })
 })

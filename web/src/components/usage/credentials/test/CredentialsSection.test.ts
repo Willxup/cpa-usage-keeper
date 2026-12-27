@@ -370,7 +370,9 @@ describe('CredentialsSection quota usage mode rendering', () => {
 
     const renderState = (overrides: Partial<CredentialRow>) => renderToStaticMarkup(createElement(CredentialQuotaPanel, { row: { ...metaRow, ...overrides }, quotaUsageMode: 'current' }))
     expect(renderState({ displayQuotas: [] })).toContain('usage_stats.credentials_quota_unavailable')
-    expect(renderState({ quotaLoading: true })).toContain('usage_stats.credentials_quota_loading')
+    const checking = renderState({ quotaLoading: true })
+    expect(checking).toContain('usage_stats.credentials_quota_loading')
+    expect(checking).toContain('loading-spinner')
     expect(renderState({ quotaError: 'HTTP 401' })).toContain('401')
   })
 

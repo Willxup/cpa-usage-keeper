@@ -65,7 +65,7 @@ describe('credential compact card data', () => {
     for (const [error, text] of [
       ['HTTP 403: CPA management access temporarily restricted', 'CPA management access temporarily restricted'],
       ['HTTP 502: Credential sign-in expired', 'Sign-in expired. Please sign in again.'],
-      ['HTTP 502: {"error":"private https://example.test/?token=secret"}', 'Quota refresh failed. Please try again later.'],
+      ['HTTP 502: {"error":"private https://example.test/?token=secret"}', 'Quota refresh failed'],
     ]) {
       await act(async () => root.render(<CredentialQuotaPanel row={{ ...row, quotaError: error }} quotaUsageMode="current" />))
       expect(container.textContent).toContain(text)
