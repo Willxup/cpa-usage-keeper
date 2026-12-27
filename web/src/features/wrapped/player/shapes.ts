@@ -1,7 +1,7 @@
 import type { CompactNumber, HonorId } from '../copy';
 import type { Review, ReviewCoin } from '../review';
 import { PALETTE, STACK_ORDER } from '../models';
-import { boundsOf, CUP, drawCup, hourColor, iceFaces, insideTriangle, LANE_COLORS, mirrorCount, packCircles, placeStickers, type Sticker } from './artwork';
+import { boundsOf, CUP, drawCup, drawIceberg, hourColor, ICE_PEAK, LANE_COLORS, mirrorCount, packCircles, placeStickers, type Sticker } from './artwork';
 import type { Cards } from './cards';
 import { clamp, createCanvas, hash, mix, NUMBER_FONT, rgb, sampleImage, TAU, WHITE, type Point, type Rgb } from './draw';
 import { HONOR_ART } from './honors';
@@ -462,27 +462,21 @@ export function createShapes(review: Review, cards: Cards, view: View): Shapes {
     // 冰山：水上是写出的，水下是读入的
     reading() {
       const shape = blankShape(count);
-      const above = Math.max(40, Math.round(count * review.outputTokens / review.tokens));
-      const [level, half, depth] = portrait ? [0.1, aspect * 0.9, 0.82] : [0.2, 0.8, 0.94];
-      const faces = iceFaces(([x, y]) => [x * half, level + y * depth]).map(({ corners, color }) => ({ corners, color: rgb(color) }));
-      const faceAt = (x: number, y: number) => faces.find(({ corners }) => insideTriangle(corners, x, y));
-      const body = fillRegion(count - above, -half, half, level - depth, level, (x, y) => faceAt(x, y) !== undefined);
-      const tipSize = half * 0.3;
-      const tip = fillRegion(above, -tipSize / 2, tipSize / 2, level, level + tipSize, (x, y) => { const rise = (y - level) / tipSize; return x >= tipSize * (0.42 * rise - 0.5) && x <= tipSize * (0.5 - 0.58 * rise); });
+      const [level, half, depth] = portrait ? [0.02, aspect * 0.92, 0.8] : [0.16, 0.82, 0.92];
+      const peak = depth * ICE_PEAK;
+      const scale = 440;
+      const g = createCanvas(half * 2 * scale, (depth + peak) * scale, true);
+      drawIceberg(g, (x, y) => [(x + 1) * half * scale, (peak - y * depth) * scale]);
+      const samples = sampleImage(g.getImageData(0, 0, g.canvas.width, g.canvas.height), count);
       for (let i = 0; i < count; i++) {
-        if (i < above) {
-          const [x, y] = tip.at(i);
-          put(shape, i, [x + half * 0.02, y, 0.001], tip.size * 1.06, x > -0.04 * tipSize ? [196, 226, 246] : WHITE);
-          shape.delay[i] = 0.85 + 0.15 * u[i];
-        } else {
-          const [x, y] = body.at(i - above);
-          put(shape, i, [x, y, 0], body.size * 1.03, faceAt(x, y)!.color);
-          shape.delay[i] = 0.75 * (level - y) / depth + 0.25 * u[i];
-        }
+        const point = samples.at(i, count);
+        put(shape, i, [point[0] / scale - half, level + peak - point[1] / scale, 0], samples.step / scale * 1.05, samples.color(point));
+        // 先露出水上的一角，水下的再慢慢现身。
+        shape.delay[i] = 0.8 * point[1] / g.canvas.height + 0.2 * u[i];
       }
       shape.sea = level;
       shape.center = portrait ? [0, 0, 0] : [aspect * 0.34, 0, 0];
-      return Object.assign(shape, { tip: [half * 0.02 - tipSize * 0.08, level + tipSize + 0.02, 0] as Vec3, slope: [half * 0.02 + tipSize * 0.42, level + tipSize * 0.5, 0] as Vec3, body: [half * 0.02, level - depth * 0.44, 0] as Vec3 });
+      return Object.assign(shape, { tip: [half * -0.12, level + peak + 0.02, 0] as Vec3, slope: [half * 0.36, level + depth * 0.37, 0] as Vec3, body: [half * -0.04, level - depth * 0.4, 0] as Vec3 });
     },
 
     // 缓存：万花筒。位置只存半径和扇区内的角度，花纹和转动由着色器完成

@@ -1,7 +1,7 @@
 import { PALETTE, STACK_ORDER } from '../models';
 import type { Review } from '../review';
 import type { CompactNumber, PageId } from '../copy';
-import { boundsOf, CUP, drawCup, hourColor, iceFaces, LANE_COLORS, mirrorCount, packCircles, placeStickers } from './artwork';
+import { boundsOf, CUP, drawCup, drawIceberg, hourColor, LANE_COLORS, mirrorCount, packCircles, placeStickers } from './artwork';
 import { createCanvas, css, disc, hash, mixCss, NUMBER_FONT, rgb, roundRect, TAU, type Context, type Point } from './draw';
 
 export interface Box {
@@ -382,28 +382,16 @@ const SKETCHES: Partial<Record<PageId, Sketch>> = {
 
   // 冰山
   reading(g, { x, y, width, height }) {
-    const level = y + height * 0.58;
-    const [half, depth] = [Math.min(height * 0.4, width * 0.27), height * 0.37];
+    const level = y + height * 0.52;
+    const [half, depth] = [Math.min(height * 0.42, width * 0.27), height * 0.42];
     const center = x + width - half - height * 0.09;
-    const polygon = (points: readonly Point[], color: string) => {
-      g.fillStyle = g.strokeStyle = color;
-      g.lineWidth = 1;
-      g.beginPath();
-      points.forEach((point) => g.lineTo(...point));
-      g.closePath();
-      g.fill();
-      g.stroke();
-    };
     g.fillStyle = '#1666b8';
-    g.fillRect(x, level + depth * 0.3, width, height);
+    g.fillRect(x, level + depth * 0.36, width, height);
     g.fillStyle = '#0c4a92';
     g.fillRect(x, level + depth * 0.78, width, height);
-    const place = ([px, py]: Point): Point => [center + px * half, level - py * depth];
-    iceFaces(place).forEach(({ corners, color }) => polygon(corners, color));
-    polygon(([[-0.2, -0.01], [0.02, 0.46], [0.22, -0.01]] as Point[]).map(place), '#ffffff');
-    polygon(([[0.02, 0.46], [0.22, -0.01], [0.05, -0.01]] as Point[]).map(place), '#c4e2f6');
     g.fillStyle = 'rgba(255,255,255,.55)';
-    g.fillRect(x, level - height * 0.01, width, height * 0.01);
+    g.fillRect(x, level - height * 0.005, width, height * 0.01);
+    drawIceberg(g, (across, up) => [center + across * half, level - up * depth]);
   },
 
   quota(g, { x, y, width, height }, { review: { quota } }) {

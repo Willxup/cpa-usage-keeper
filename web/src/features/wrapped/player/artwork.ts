@@ -1,6 +1,6 @@
 // 主画面和总结小图共用的图形：贴纸排布、硬币堆放、奶茶、冰山、时段配色。
 import type { Review, ReviewClient } from '../review';
-import { clamp, hash, mix, roundRect, disc, type Context, type Point, type Rgb } from './draw';
+import { clamp, css, disc, hash, mix, roundRect, WHITE, type Context, type Point, type Rgb } from './draw';
 
 export interface Placed {
   x: number;
@@ -106,20 +106,43 @@ export function hourColor(hour: number): Rgb {
   return mix(from, to, (hour - start) / (end - start));
 }
 
-// —— 冰山：水下的晶面，坐标以水线为 0、最深处为 -1 ——
-const ICE_POINTS: readonly Point[] = [
-  [-0.95, -0.13], [-0.42, -0.035], [0.1, 0], [0.55, -0.045], [0.98, -0.16], [-0.84, -0.3], [-0.34, -0.26], [0.22, -0.34], [0.9, -0.36], [-0.56, -0.66], [0.04, -0.72], [0.56, -0.68], [-0.12, -1], [0.26, -0.92],
+// —— 冰山：水上水下是同一块冰。[横, 纵, 凸出]，水线为 0，最深处为 -1 ——
+type IcePoint = readonly [x: number, y: number, rise: number];
+export const ICE_PEAK = 0.47;
+const ICE_POINTS: readonly IcePoint[] = [
+  [-0.66, 0, 0.02], [-0.55, 0.1, 0.03], [-0.4, 0.14, 0.07], [-0.27, 0.31, 0.05], [-0.12, ICE_PEAK, 0.06], [0.02, 0.33, 0.07], [0.12, 0.19, 0.12], [0.27, 0.29, 0.04], [0.41, 0.12, 0.07], [0.63, 0, 0.02],
+  [-0.31, 0.12, 0.24], [-0.06, 0.18, 0.3], [0.25, 0.11, 0.22], [-0.36, 0, 0.3], [0, 0, 0.4], [0.35, 0, 0.28],
+  [-0.86, -0.12, 0.03], [-0.98, -0.3, 0], [-0.84, -0.49, 0.03], [-0.66, -0.6, 0], [-0.44, -0.86, 0.02], [-0.16, -1, 0], [0.1, -0.84, 0.03], [0.34, -0.9, 0], [0.62, -0.62, 0.03], [0.93, -0.41, 0], [0.88, -0.15, 0.03],
+  [-0.55, -0.17, 0.38], [-0.05, -0.19, 0.52], [0.46, -0.2, 0.4], [-0.6, -0.39, 0.34], [-0.18, -0.42, 0.56], [0.26, -0.44, 0.48], [-0.32, -0.66, 0.36], [0.1, -0.63, 0.4],
 ];
-const ICE_FACES: ReadonlyArray<[number, number, number, number]> = [
-  [0, 1, 5, 0], [1, 6, 5, 2], [1, 2, 6, 0], [2, 7, 6, 1], [2, 3, 7, 0], [3, 8, 7, 2], [3, 4, 8, 1], [5, 6, 9, 3], [6, 10, 9, 2], [6, 7, 10, 3], [7, 11, 10, 4], [7, 8, 11, 3], [9, 10, 12, 5], [10, 13, 12, 4], [10, 11, 13, 5],
+const ICE_FACES: ReadonlyArray<readonly [number, number, number]> = [
+  [0, 1, 13], [1, 10, 13], [1, 2, 10], [2, 3, 10], [3, 11, 10], [3, 4, 11], [10, 11, 14], [10, 14, 13], [4, 5, 11], [5, 6, 11], [6, 12, 11], [11, 12, 14], [12, 15, 14], [6, 7, 12], [7, 8, 12], [8, 15, 12], [8, 9, 15],
+  [0, 16, 27], [0, 27, 13], [13, 27, 28], [13, 28, 14], [14, 28, 15], [15, 28, 29], [15, 29, 9], [9, 29, 26], [16, 17, 30], [16, 30, 27], [27, 30, 31], [27, 31, 28], [28, 31, 32], [28, 32, 29], [29, 32, 24], [29, 25, 26], [29, 24, 25],
+  [17, 18, 30], [18, 19, 30], [30, 19, 33], [30, 33, 31], [31, 33, 34], [31, 34, 32], [32, 34, 24], [19, 20, 33], [20, 21, 33], [33, 21, 22], [33, 22, 34], [34, 22, 23], [34, 23, 24],
 ];
-const ICE_TONES = ['#d3edfc', '#bfe2f8', '#a6d3f3', '#8cc3ec', '#70b0e3', '#569bd6'];
-export const iceFaces = (place: (point: Point) => Point) => ICE_FACES.map(([a, b, c, tone]) => ({ corners: [a, b, c].map((index) => place(ICE_POINTS[index])), color: ICE_TONES[tone] }));
 
-export function insideTriangle([a, b, c]: readonly Point[], x: number, y: number): boolean {
-  const side = (from: Point, to: Point) => (to[0] - from[0]) * (y - from[1]) - (to[1] - from[1]) * (x - from[0]);
-  const sides = [side(a, b), side(b, c), side(c, a)];
-  return sides.every((value) => value >= 0) || sides.every((value) => value <= 0);
+/** 光从左上方来，按每个面的朝向定明暗；水下的整体偏蓝，越深越暗。 */
+function iceColor(a: IcePoint, b: IcePoint, c: IcePoint): Rgb {
+  const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const [x, y, z] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  const light = Math.max(0, (-0.55 * x + 0.62 * y + 0.56 * z) * Math.sign(z) / Math.hypot(x, y, z));
+  const height = (a[1] + b[1] + c[1]) / 3;
+  if (height > 0) return mix([128, 178, 216], WHITE, Math.min(1, 0.08 + light * 0.96));
+  return mix(mix([76, 150, 212], [214, 240, 252], Math.min(1, 0.04 + light * 1.02)), [30, 96, 172], -height * 0.34);
+}
+
+export function drawIceberg(g: Context, place: (x: number, y: number) => Point) {
+  g.lineWidth = 1;
+  g.lineJoin = 'round';
+  ICE_FACES.forEach((face) => {
+    const [a, b, c] = face.map((index) => ICE_POINTS[index]);
+    g.fillStyle = g.strokeStyle = css(iceColor(a, b, c));
+    g.beginPath();
+    [a, b, c].forEach(([x, y]) => g.lineTo(...place(x, y)));
+    g.closePath();
+    g.fill();
+    g.stroke(); // 盖住相邻两面之间的细缝
+  });
 }
 
 export const LANE_COLORS = ['#ffffff', '#ffffff', '#aebcff', '#ffd84d', '#ff8fa8', '#6ff0e0'];
