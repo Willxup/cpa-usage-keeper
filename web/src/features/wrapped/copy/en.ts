@@ -54,7 +54,7 @@ export const en: ReviewCopy = {
   models: { caption: (count) => plural(count, 'model', 'models'), newest: (model) => `One line each. The newest is ${model}`, line: 'One line for each model' },
   tools: { caption: (tool) => `of requests came from ${tool}`, since: (date) => `recorded since ${date}` },
   reading: { caption: 'read : write', line: (count) => `${count} tokens read before every reply`, read: 'read', written: 'written' },
-  cache: { caption: 'of input came from cache', line: (parts) => `1 part new, ${parts} parts familiar`, saved: (amount) => `about ${amount} saved` },
+  cache: { caption: 'of input came from cache', saved: (amount) => `about ${amount} saved` },
   cost: { line: 'Estimated at API prices', topMonth: (value, amount) => `highest in ${value} at ${amount}`, unpriced: (requests) => `without ${integer(requests)} unpriced requests`, other: 'Other' },
   quota: { caption: (count) => plural(count, 'time the quota ran dry', 'times the quota ran dry'), pearl: 'One pearl for each time', fastest: (minutes) => `Fastest: a 5-hour quota gone in ${minutes} minutes` },
   parallel: { caption: () => 'requests at once', since: (since, at) => `Since ${since}, peaking on ${at}` },

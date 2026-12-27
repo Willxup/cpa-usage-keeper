@@ -61,7 +61,7 @@ export const ru: ReviewCopy = {
   models: { caption: (count) => plural(count, 'модель', 'модели', 'моделей'), newest: (model) => `Одна линия — одна модель. Новейшая — ${model}`, line: 'Одна линия — одна модель' },
   tools: { caption: (tool) => `запросов пришло из ${tool}`, since: (date) => `данные с ${date}` },
   reading: { caption: 'чтение : запись', line: (count) => `${count} токенов на каждый ответ`, read: 'прочитано', written: 'написано' },
-  cache: { caption: 'ввода взято из кэша', line: (parts) => `1 часть новая, ${parts} — уже знакомые`, saved: (amount) => `экономия около ${amount}` },
+  cache: { caption: 'ввода взято из кэша', saved: (amount) => `экономия около ${amount}` },
   cost: { line: 'Оценка по ценам API', topMonth: (value, amount) => `максимум — ${value}, ${amount}`, unpriced: (count) => `без цены: ${requests(count)}`, other: 'Другие' },
   quota: { caption: (count) => `${plural(count, 'раз', 'раза', 'раз')} лимит выпит до дна`, pearl: 'Одна жемчужина — один раз', fastest: (count) => `Рекорд: 5-часовой лимит за ${minutes(count)}` },
   parallel: { caption: (count) => `${plural(count, 'запрос', 'запроса', 'запросов')} одновременно`, since: (since, at) => `С ${since}, пик — ${at}` },

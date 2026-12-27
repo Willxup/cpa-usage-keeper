@@ -52,7 +52,7 @@ export const zhTW: ReviewCopy = {
   models: { caption: () => '個模型', newest: (model) => `一條線是一個，最新的是 ${model}`, line: '一條線是一個模型' },
   tools: { caption: (tool) => `的請求來自 ${tool}`, since: (date) => `${date}起有記錄` },
   reading: { caption: '讀 : 寫', line: (count) => `每次開口前，先讀 ${count} Token`, read: '讀', written: '寫' },
-  cache: { caption: '的輸入來自快取', line: (parts) => `1 份新內容，${parts} 份老面孔`, saved: (amount) => `省下約 ${amount}` },
+  cache: { caption: '的輸入來自快取', saved: (amount) => `省下約 ${amount}` },
   cost: { line: '按 API 價估算', topMonth: (month, amount) => `${month}最多，${amount}`, unpriced: (requests) => `不含 ${integer(requests)} 次未定價請求`, other: '其他' },
   quota: { caption: () => '次把額度喝到見底', pearl: '一顆珍珠是一次', fastest: (minutes) => `最快一次，5 小時額度只撐了 ${minutes} 分鐘` },
   parallel: { caption: () => '個請求同時跑', since: (since, at) => `${since}以來，最高在 ${at}` },

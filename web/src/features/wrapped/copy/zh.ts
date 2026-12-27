@@ -53,7 +53,7 @@ export const zh: ReviewCopy = {
   models: { caption: () => '个模型', newest: (model) => `一条线是一个，最新的是 ${model}`, line: '一条线是一个模型' },
   tools: { caption: (tool) => `的请求来自 ${tool}`, since: (date) => `${date}起有记录` },
   reading: { caption: '读 : 写', line: (count) => `每次开口前，先读 ${count} Token`, read: '读', written: '写' },
-  cache: { caption: '的输入来自缓存', line: (parts) => `1 份新内容，${parts} 份老面孔`, saved: (amount) => `省下约 ${amount}` },
+  cache: { caption: '的输入来自缓存', saved: (amount) => `省下约 ${amount}` },
   cost: { line: '按 API 价估算', topMonth: (month, amount) => `${month}最多，${amount}`, unpriced: (requests) => `不含 ${integer(requests)} 次未定价请求`, other: '其他' },
   quota: { caption: () => '次把额度喝到见底', pearl: '一颗珍珠是一次', fastest: (minutes) => `最快一次，5 小时额度只撑了 ${minutes} 分钟` },
   parallel: { caption: () => '个请求同时跑', since: (since, at) => `${since}以来，最高在 ${at}` },

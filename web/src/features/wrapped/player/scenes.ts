@@ -1,7 +1,7 @@
 import { dollars, integer, titleLines, type CompactNumber, type HonorId, type PageId, type ReviewCopy } from '../copy';
 import { PALETTE } from '../models';
 import type { Review } from '../review';
-import { MAX_PEARLS, mirrorCount } from './artwork';
+import { MAX_PEARLS } from './artwork';
 import { HONOR_COUNT, type Honor } from './honors';
 import { html, type Markup } from './markup';
 import type { SummaryTile } from './poster';
@@ -53,6 +53,14 @@ export interface SceneContext {
 }
 
 const percent = (share: number) => Math.round(share * 100);
+
+// 多个工具同屏时，不能把少量请求舍成 0%，或把主工具显示成独占。
+function toolShare(share: number) {
+  const prefix = share > 0 && share < 0.01 ? '<' : share > 0.99 && share < 1 ? '>' : '';
+  const value = prefix === '<' ? 1 : prefix === '>' ? 99 : share * 100;
+  return { prefix, value, text: `${prefix}${integer(value)}%` };
+}
+
 const honorCopy = (copy: ReviewCopy, { id, value, detail }: Honor) => ({ name: copy.honors[id].name, why: copy.honors[id].why(value, detail) });
 const FULL_ATTENDANCE: readonly HonorId[] = ['perpetual', 'rookie'];
 
@@ -148,8 +156,11 @@ export function buildScenes(context: SceneContext): Scene[] {
 
   if (review.clients && review.clients.items.length >= 2) {
     const { items, since } = review.clients;
+    const lead = toolShare(items[0].share);
+    const others = items.slice(1, 3).map(({ name, share }) => `${name} ${toolShare(share).text}`);
     add('tools', ['#ffe2d1', '#2a1710', '#14172a'], 6, [2.1, 0.6, 0.8], {
-      content: () => hero('side', width(items[0].share * 100, 0.6), html`${counter(items[0].share * 100)}${unit('%')}`, copy.tools.caption(items[0].name), join(...items.slice(1, 3).map(({ name, share }) => `${name} ${Math.max(1, percent(share))}%`), since > review.firstUsed && copy.tools.since(copy.date(since)))),
+      content: () => hero('side', width(lead.value, 0.6 + lead.prefix.length), html`${lead.prefix}${counter(lead.value)}${unit('%')}`,
+        copy.tools.caption(items[0].name), join(...others, since > review.firstUsed && copy.tools.since(copy.date(since)))),
       ...anchored((shapes) => shapes.tools(), ({ stickers }) => stickers.flatMap(({ client, at, side, tilt }): Label[] => {
         const size = side * view().height / 2;
         const url = context.iconUrl(client.brand!.logo.id);
@@ -171,10 +182,9 @@ export function buildScenes(context: SceneContext): Scene[] {
   }
 
   if (review.cacheHit >= 0.3) {
-    const parts = mirrorCount(review) - 1;
     const saving = review.cacheSaving > 1e4 ? Math.round(review.cacheSaving / 1e3) * 1e3 : review.cacheSaving;
     add('cache', ['#062a3a', '#eafffb', '#5eead4'], 6.5, [2.4, 0.6, 0.7], {
-      content: () => hero('side', width(review.cacheHit * 100, 0.6), html`${counter(review.cacheHit * 100)}${unit('%')}`, copy.cache.caption, join(parts >= 3 && copy.cache.line(parts), saving >= 1 && copy.cache.saved(dollars(saving)))),
+      content: () => hero('side', width(review.cacheHit * 100, 0.6), html`${counter(review.cacheHit * 100)}${unit('%')}`, copy.cache.caption, saving >= 1 && copy.cache.saved(dollars(saving))),
     });
   }
 
@@ -270,7 +280,7 @@ export function summaryTiles({ review, copy, honor }: SceneContext, scenes: read
   add('lead', review.models[0].name, summary.lead, { wide: true, background: '#eef1f8' });
   if (withCost) add('cost', dollars(review.cost), summary.cost);
   add('cache', `${percent(review.cacheHit)}%`, summary.cache);
-  if (review.clients?.items.length) add('tools', `${percent(review.clients.items[0].share)}%`, summary.tool(review.clients.items[0].name));
+  if (review.clients?.items.length) add('tools', toolShare(review.clients.items[0].share).text, summary.tool(review.clients.items[0].name));
   if (review.concurrency) add('parallel', integer(review.concurrency.peak), copy.parallel.caption(review.concurrency.peak));
   if (review.quota) add('quota', integer(review.quota.emptyCycles), summary.quota(review.quota.emptyCycles));
   add('models', integer(review.models.length), copy.models.caption(review.models.length));

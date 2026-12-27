@@ -41,7 +41,7 @@ export interface ReviewCopy {
   models: { caption: (count: number) => string; newest: (model: string) => string; line: string };
   tools: { caption: (tool: string) => string; since: (date: string) => string };
   reading: { caption: string; line: (tokens: string) => string; read: string; written: string };
-  cache: { caption: string; line: (parts: number) => string; saved: (amount: string) => string };
+  cache: { caption: string; saved: (amount: string) => string };
   cost: { line: string; topMonth: (month: string, amount: string) => string; unpriced: (requests: number) => string; other: string };
   quota: { caption: (count: number) => string; pearl: string; fastest: (minutes: number) => string };
   parallel: { caption: (count: number) => string; since: (since: string, at: string) => string };

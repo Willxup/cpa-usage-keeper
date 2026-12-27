@@ -38,6 +38,34 @@ describe('buildScenes', () => {
     expect(text('lead').textContent).toContain('<img');
   });
 
+  it.each(['en', 'zh', 'zh-TW', 'ru'] as const)('keeps the measured cache share and savings without a ratio from the artwork in %s', (language) => {
+    const copy = REVIEW_COPY[language];
+    const totals = { ...summary().totals, cache_read_tokens: 891 };
+    const { context, scenes, text } = setup({ totals }, null, copy);
+    const card = text('cache');
+    expect(card.querySelector('.kw-sr')?.textContent).toBe('99');
+    expect(card.querySelector('.kw-line')?.textContent).toBe(copy.cache.saved('$3'));
+    expect(summaryTiles(context, scenes, false).find(({ id }) => id === 'cache')?.value).toBe('99%');
+    expect(setup({ totals, cache_saving_usd: 0 }, null, copy).text('cache').querySelector('.kw-line')).toBeNull();
+  });
+
+  it.each([
+    [9980, 20, '>99%', '<1%'],
+    [9900, 100, '99%', '1%'],
+    [6230, 3770, '62%', '38%'],
+  ] as const)('shows consistent tool shares for %i and %i requests', (first, second, primary, other) => {
+    const clients = { since: '2026-04-20', items: [{ id: 'codex', requests: first }, { id: 'pi', requests: second }] };
+    const { context, scenes, text } = setup({}, highlights({ clients }));
+    const card = text('tools');
+    // 去掉动画中的中间数，保留最终读数和单位。
+    card.querySelector('[data-count]')!.remove();
+    expect(card.querySelector('.kw-number')?.textContent).toBe(primary);
+    expect(card.querySelector('.kw-line')?.textContent).toBe(`Pi ${other}`);
+    for (const withCost of [true, false]) {
+      expect(summaryTiles(context, scenes, withCost).find(({ id }) => id === 'tools')?.value).toBe(primary);
+    }
+  });
+
   it('says that costs are estimates and names what is missing', () => {
     expect(setup().text('cost').textContent).toContain('按 API 价估算，6 月最多，$7');
     const base = summary();
