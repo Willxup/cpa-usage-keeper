@@ -41,7 +41,6 @@ interface CredentialsSectionProps {
   listContentMode?: CredentialListContentMode
   onListContentModeChange?: (mode: CredentialListContentMode) => void
   quotaRefreshing: boolean
-  quotaRefreshError?: string
   quotaInspectionStatus?: UsageQuotaInspectionStatusResponse | null
   quotaInspectionLoading?: boolean
   quotaInspectionStarting?: boolean
@@ -70,7 +69,7 @@ interface CredentialsSectionProps {
   onAfterInvalidAccountAction?: () => Promise<void>
 }
 
-export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, failed = false, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus = null, quotaInspectionLoading = false, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
+export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, failed = false, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaInspectionStatus = null, quotaInspectionLoading = false, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
   const { t } = useTranslation()
   const [inspectionOpen, setInspectionOpen] = useState(false)
   const [quotaUsageMode, setQuotaUsageMode] = useState<QuotaUsageMode>('current')
@@ -154,8 +153,6 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
           </div>
         )}
       >
-      {/* 批量刷新失败显示在区块顶部，单行任务失败显示在对应限额位置。 */}
-      {quotaRefreshError && <div className={styles.credentialInlineError}>{quotaRefreshError}</div>}
       {rows.length === 0 && (failed || loading
         ? <LoadState failure={failed && t('usage_stats.credentials_load_failed')} />
         : <div className={styles.credentialEmptyState}>{t('usage_stats.credentials_empty')}</div>)}

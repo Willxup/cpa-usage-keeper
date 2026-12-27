@@ -65,7 +65,6 @@ export interface CredentialsTabData {
   error: string
   quotaError: string
   quotaRefreshing: boolean
-  quotaRefreshError: string
   quotaInspectionStatus: UsageQuotaInspectionStatusResponse | null
   quotaInspectionLoading: boolean
   quotaInspectionStarting: boolean
@@ -188,9 +187,8 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     setAiProviderSort: credentialPages.setAiProviderSort,
     loading: credentialPages.loading,
     error: credentialPages.error,
-    quotaError: cacheError,
+    quotaError: quotaRefreshTasks.pollCostsBusy ? 'COSTS_BUSY' : cacheError,
     quotaRefreshing: quotaRefreshTasks.quotaRefreshing,
-    quotaRefreshError: quotaRefreshTasks.quotaRefreshError,
     quotaInspectionStatus: quotaInspection.quotaInspectionStatus,
     quotaInspectionLoading: quotaInspection.quotaInspectionLoading,
     quotaInspectionStarting: quotaInspection.quotaInspectionStarting,

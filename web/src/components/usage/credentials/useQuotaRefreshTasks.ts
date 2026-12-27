@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, fetchUsageQuotaRefreshTask, refreshUsageQuotas } from '@/lib/api'
+import { ApiError, fetchUsageQuotaRefreshTask, isCostsBusy, refreshUsageQuotas } from '@/lib/api'
 import i18n from '@/i18n'
 import type { UsageQuotaCheckResponse, UsageQuotaRefreshResponse } from '@/lib/types'
+import { notify } from '@/stores'
 
 export interface QuotaState {
   loading?: boolean
@@ -26,7 +27,7 @@ interface UseQuotaRefreshTasksOptions {
 export interface QuotaRefreshTasksState {
   quotaStateByAuthIndex: Record<string, QuotaState>
   quotaRefreshing: boolean
-  quotaRefreshError: string
+  pollCostsBusy: boolean
   refreshQuotaForCurrentCredentialPage: () => Promise<void>
   refreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
   resetQuotaRefreshTasks: () => void
@@ -34,8 +35,8 @@ export interface QuotaRefreshTasksState {
 
 export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateByAuthIndex, applyRefreshUpdates, onAuthRequired, viewer }: UseQuotaRefreshTasksOptions): QuotaRefreshTasksState {
   const [pendingRefreshTasks, setPendingRefreshTasks] = useState<PendingRefreshTask[]>([])
+  const [pollCostsBusy, setPollCostsBusy] = useState(false)
   const [batchRefreshSubmitting, setBatchRefreshSubmitting] = useState(false)
-  const [quotaRefreshError, setQuotaRefreshError] = useState('')
   const requestGenerationRef = useRef(0)
   const pollControllerRef = useRef<AbortController | null>(null)
   const resetQuotaRefreshTasks = useCallback(() => {
@@ -43,9 +44,9 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
     requestGenerationRef.current += 1
     pollControllerRef.current?.abort()
     pollControllerRef.current = null
+    setPollCostsBusy(false)
     setPendingRefreshTasks([])
     setBatchRefreshSubmitting(false)
-    setQuotaRefreshError('')
   }, [])
   const quotaRefreshing = useMemo(
     // 右上角批量按钮只跟批量任务相关；单行刷新不占用全局刷新状态。
@@ -72,6 +73,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
     const isCurrent = () => !cancelled && !controller.signal.aborted && requestGenerationRef.current === generation
     const poll = async () => {
       // 一轮轮询内同时查询所有未完成 task，再统一合并状态和 quota 缓存。
+      let costsBusy = false
       const settledAuthIndexes = new Set<string>()
       const stateUpdates: Record<string, QuotaState> = {}
       const quotaResponseUpdates: Record<string, UsageQuotaCheckResponse> = {}
@@ -103,6 +105,11 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
             viewer.onAccessChange(nextError)
             return
           }
+          // 费用读取暂时被锁住，任务本身仍有效，沿用本轮之后的状态查询，不重新提交。
+          if (isCostsBusy(nextError)) {
+            costsBusy = true
+            return
+          }
           const errorUpdate = buildQuotaRefreshTaskErrorUpdate(task.authIndex, nextError, onAuthRequired)
           if (errorUpdate.settled) {
             settledAuthIndexes.add(task.authIndex)
@@ -119,6 +126,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
       if (!isCurrent()) {
         return
       }
+      setPollCostsBusy(costsBusy)
       applyRefreshUpdates(stateUpdates, quotaResponseUpdates)
       if (settledAuthIndexes.size > 0) {
         setPendingRefreshTasks((current) => current.filter((task) => !settledAuthIndexes.has(task.authIndex)))
@@ -148,7 +156,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
       return
     }
     const generation = requestGenerationRef.current
-    setQuotaRefreshError('')
+    notify.dismiss('quota-refresh')
     if (source === 'batch') {
       setBatchRefreshSubmitting(true)
     }
@@ -176,7 +184,9 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
         viewer.onAccessChange(nextError)
         return
       }
-      setQuotaRefreshError(quotaErrorMessage(nextError))
+      // 提交失败时没有任何凭证进入刷新，不属于某一行；已受理任务的失败仍显示在对应限额位置。
+      if (isCostsBusy(nextError)) notify.info(i18n.t('notification.costs_updating'), { key: 'quota-refresh' })
+      else notify.error(quotaRefreshDisplayError(), { key: 'quota-refresh' })
     } finally {
       if (source === 'batch' && requestGenerationRef.current === generation) {
         setBatchRefreshSubmitting(false)
@@ -201,7 +211,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
   return {
     quotaStateByAuthIndex,
     quotaRefreshing,
-    quotaRefreshError,
+    pollCostsBusy: enabled && pollCostsBusy,
     refreshQuotaForCurrentCredentialPage,
     refreshQuotaForAuthIndex,
     resetQuotaRefreshTasks,
@@ -283,7 +293,7 @@ export function quotaRefreshDisplayError(error?: string): string {
     case 'invalid':
       return i18n.t('usage_stats.credentials_refresh_error_invalid', { defaultValue: 'This credential cannot be refreshed.' })
   }
-  return error || i18n.t('usage_stats.credentials_refresh_error_failed', { defaultValue: 'Quota refresh failed. Please try again later.' })
+  return error || i18n.t('usage_stats.credentials_refresh_error_failed', { defaultValue: 'Quota refresh failed' })
 }
 
 function quotaErrorMessage(error: unknown): string {

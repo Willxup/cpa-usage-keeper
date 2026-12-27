@@ -2373,7 +2373,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       sort={credentialsData.credentialSort}
                       loading={credentialsData.loading}
                       quotaRefreshing={credentialsData.quotaRefreshing}
-                      quotaRefreshError={credentialsData.quotaRefreshError}
                       quotaInspectionStatus={credentialsData.quotaInspectionStatus}
                       quotaInspectionLoading={credentialsData.quotaInspectionLoading}
                       quotaInspectionStarting={credentialsData.quotaInspectionStarting}

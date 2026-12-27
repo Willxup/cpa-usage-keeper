@@ -24,7 +24,6 @@ export const createCredentialSectionProps = (
   timeZone: 'Asia/Shanghai',
   ...paginationDefaults,
   quotaRefreshing: false,
-  quotaRefreshError: '',
   quotaInspectionStatus: null,
   quotaInspectionLoading: false,
   quotaInspectionStarting: false,
