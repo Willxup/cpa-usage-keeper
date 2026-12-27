@@ -86,7 +86,7 @@ function roundSpot({ x, y, width, height }: Box) {
 
 const SKETCHES: Partial<Record<PageId, Sketch>> = {
   // 年轮：几天一圈，同色相连的钟点连成一段弧
-  rings(g, { x: left, y: top, width, height }, { review: { days }, hourly }) {
+  rings(g, { x: left, y: top, width, height }, { review: { days, dailyOnly }, daily, hourly }) {
     const outer = Math.min(height * 0.435, width * 0.33);
     const [x, y] = [left + width - outer - height * 0.055, top + height / 2];
     const group = Math.ceil(days / 46);
@@ -108,7 +108,11 @@ const SKETCHES: Partial<Record<PageId, Sketch>> = {
       if (ring >= rings) continue;
       const top24 = Array.from({ length: 24 }, (_, hour) => {
         const colors = new Float32Array(COLOR_COUNT);
-        for (let day = ring * group; day < Math.min(days, (ring + 1) * group); day++) hourly.get(day * 24 + hour)?.forEach((value, color) => { colors[color] += value; });
+        for (let day = ring * group; day < Math.min(days, (ring + 1) * group); day++) {
+          // 多天合成一圈时，只有日汇总的用量均分到整圈，总权重不变。
+          if (dailyOnly.has(day)) daily[day].forEach((value, color) => { colors[color] += value / 24; });
+          else hourly.get(day * 24 + hour)?.forEach((value, color) => { colors[color] += value; });
+        }
         const highest = Math.max(...colors);
         return highest > 0 ? colors.indexOf(highest) : -1;
       });

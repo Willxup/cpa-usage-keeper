@@ -2,12 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { dealCards } from '../player/cards';
 import { createShapes } from '../player/shapes';
 import { buildReview } from '../review';
-import { highlights, summary } from './fixtures';
+import { highlights, localWeek, summary } from './fixtures';
 
 const VIEWS = [
   { width: 1280, height: 720, aspect: 1280 / 720, portrait: false, short: false, top: 0.775 },
   { width: 390, height: 844, aspect: 390 / 844, portrait: true, short: false, top: 0.775 },
 ];
+
+it('spreads a daily ring around the circle instead of placing all usage at midnight', () => {
+  const { daily } = localWeek();
+  const review = buildReview(daily, null);
+  const { position } = createShapes(review, dealCards(review), VIEWS[0]).rings();
+  const quadrants = new Set<string>();
+  for (let i = 0; i < position.length; i += 4) quadrants.add(`${Math.sign(position[i])},${Math.sign(position[i + 1])}`);
+  expect(quadrants.size).toBe(4);
+});
 
 describe('models shape', () => {
   // 只用一天、用量依次变小：最后一个模型的线整条藏在前面的山后。

@@ -96,7 +96,7 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
   let stage: Stage | null = null;
   let shapes: Shapes | null = null;
   const built = new Map<string, Shape>();
-  const cards = dealCards(review);
+  let cards = dealCards(review);
   let view: View = { width: 0, height: 0, aspect: 1, portrait: false, short: false, top: 0.775 };
 
   let current = 0;
@@ -642,12 +642,13 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
     const shape = stage!.shape as ReturnType<Shapes['rings']>;
     const [dx, dy] = [stage!.pointer![0] - shape.center[0], stage!.pointer![1] - shape.center[1]];
     const day = Math.floor((Math.hypot(dx, dy) - shape.inner) / ((shape.outer - shape.inner) / review.days));
-    const hour = Math.floor((Math.atan2(dx, dy) / (Math.PI * 2) * 24 + 24) % 24);
+    const daily = review.dailyOnly.has(day);
+    const hour = daily ? 0 : Math.floor((Math.atan2(dx, dy) / (Math.PI * 2) * 24 + 24) % 24);
     const used = day >= 0 && day < review.days ? review.activity.filter(([at]) => at === day * 24 + hour) : [];
     tip.classList.toggle('kw-open', used.length > 0);
     if (!used.length) return;
     const [, model] = used.reduce((best, cell) => (cell[2] > best[2] ? cell : best));
-    tip.innerHTML = html`${copy.date(addDays(review.from, day))} ${hour}:00<b>${review.models[model].name}</b>`.text;
+    tip.innerHTML = html`${copy.date(addDays(review.from, day))}${daily ? '' : ` ${hour}:00`}<b>${review.models[model].name}</b>`.text;
     tip.style.transform = `translate(${Math.min(view.width - tip.offsetWidth - 10, x + 16)}px,${Math.max(8, y - 58)}px)`;
   }
 
@@ -689,10 +690,25 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
 
   return {
     update(next) {
+      const refined = next.dailyOnly.size < review.dailyOnly.size;
       load(next);
+      // 每天的卡片总数不变。小时补齐后只更新年轮，不重启点亮动画和配乐。
+      if (refined) cards = dealCards(review);
+      if (shapes) shapes = createShapes(review, cards, view);
+      if (refined) {
+        forget('rings');
+        const item = scene();
+        if (stage && item.id === 'rings') {
+          const shape = shapeOf(item);
+          stage.go(shape, unitColor(item.background));
+          tip.classList.remove('kw-open');
+          placeLabels(item, shape, 0);
+        }
+      }
       void loadBrandIcons().then(() => {
-        if (signal.aborted || !shapes) return;
-        shapes = createShapes(review, cards, view);
+        if (signal.aborted) return;
+        if (refined && poster.open) renderPoster();
+        if (!shapes || !stage) return;
         forget('summary');
         forget(`title:${honor.id}`);
         renderProgress();

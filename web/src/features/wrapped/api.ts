@@ -20,7 +20,8 @@ export interface ReviewSummary {
   };
   models: Array<{ id: string; total_tokens: number; cost_usd: number; first_day: string }>;
   months: Array<{ month: string; cost_usd: number }>;
-  hourly_requests: number[];
+  /** 为 null 时，activity 只精确到日，钟点由亮点接口补充。 */
+  hourly_requests: number[] | null;
   weekend_requests: number;
   top_effort_tokens: number;
   cache_saving_usd: number;
@@ -32,6 +33,8 @@ export interface ReviewSummary {
 /** 来自原始请求的亮点，字段含义见 internal/wrapped/highlights.go。 */
 export interface ReviewHighlights {
   since: string;
+  /** 非整小时时区。按原始模型名和年内小时（元旦零点为 0）记录 Token。 */
+  local_hours?: { requests: number[]; tokens: Record<string, Record<number, number>> };
   concurrency: { peak: number; peak_at: string } | null;
   longest: { seconds: number; at: string; model: string; output_tokens: number } | null;
   session: { requests: number; daily_requests: number[] } | null;

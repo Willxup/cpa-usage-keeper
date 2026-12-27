@@ -1,4 +1,4 @@
-import type { Review } from '../review';
+import { sum, type Review } from '../review';
 import type { HonorId } from '../copy';
 import { disc as drawDisc, roundRect, TAU, type Context } from './draw';
 
@@ -338,7 +338,8 @@ interface HonorRule {
 
 const percent = (share: number) => Math.round(share * 100);
 const when = (condition: boolean, value: number) => (condition ? value : null);
-const hoursShare = ({ hourlyRequests, requests }: Review, from: number, to: number) => hourlyRequests.slice(from, to).reduce((sum, value) => sum + value, 0) / Math.max(1, requests);
+/** 分母只算有钟点的请求，它可能比全年总数少最后一天的新请求。 */
+export const hoursShare = ({ hourlyRequests }: Review, from: number, to: number) => sum(hourlyRequests.slice(from, to)) / Math.max(1, sum(hourlyRequests));
 /** 时段和周末类至少要有一周的活跃日才算习惯。 */
 const habitual = ({ activeDays }: Review) => activeDays >= 7;
 const readRatio = ({ inputTokens, outputTokens }: Review) => (outputTokens > 0 ? inputTokens / outputTokens : 0);

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { REVIEW_COPY } from '../copy';
 import { createPlayer, type Player } from '../player/player';
 import { buildReview } from '../review';
-import { highlights, summary } from './fixtures';
+import { highlights, localWeek, summary } from './fixtures';
 
 // 用空壳替代显卡、图形和声音，保留真实的换幕和播放流程。
 const { go, swell, playYear } = vi.hoisted(() => ({ go: vi.fn(), swell: vi.fn(), playYear: vi.fn() }));
@@ -93,6 +93,26 @@ it('lights the rings in four seconds and holds the full picture before advancing
   await vi.advanceTimersByTimeAsync(1000);
   expect(scene()).toBe('rings');
   await vi.advanceTimersByTimeAsync(400);
+  expect(scene()).toBe('title');
+});
+
+it('refreshes the rings in place when local hours arrive during playback', async () => {
+  const { daily, local } = localWeek();
+  player.destroy();
+  go.mockClear();
+  player = createPlayer(root, { review: buildReview(daily, null), copy: REVIEW_COPY.zh, onClose: () => {} });
+  await vi.waitFor(() => expect(go).toHaveBeenCalled());
+  open('[data-jump=rings]');
+  open('[data-action=play]');
+  await vi.advanceTimersByTimeAsync(4700);
+  expect(root.querySelector('[data-jump=hours]')).toBeNull();
+  const original = go.mock.lastCall![0];
+  player.update(buildReview(daily, highlights({ local_hours: local })));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(root.querySelector('[data-jump=hours]')).not.toBeNull();
+  expect(go.mock.lastCall![0]).not.toBe(original);
+  expect(stage.scan).toBeCloseTo(0.525, 1);
+  await vi.advanceTimersByTimeAsync(3400);
   expect(scene()).toBe('title');
 });
 

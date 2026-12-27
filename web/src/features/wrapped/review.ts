@@ -47,6 +47,8 @@ export interface Review {
   /** 距 from 的小时数、models 下标、Token，按时间排列。 */
   activity: Array<[hour: number, model: number, tokens: number]>;
   dailyTokens: number[];
+  /** 仅有日汇总的日期下标。当天的 activity 用日首作标记，不代表零点。 */
+  dailyOnly: ReadonlySet<number>;
   hourlyRequests: number[];
   peakHour: number;
   weekendShare: number;
@@ -64,12 +66,13 @@ export interface Review {
   clients: { since: string; items: ReviewClient[] } | null;
 }
 
-const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+export const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 export const indexOfMax = (values: ArrayLike<number>) => Array.from(values).reduce((best, value, index, all) => (value > all[best] ? index : best), 0);
 
 export function buildReview(summary: ReviewSummary, highlights: ReviewHighlights | null): Review {
   const { totals, from, days } = summary;
-  const { models, activity } = mergeModels(summary);
+  const { cells, dailyOnly, hourlyRequests } = resolveHours(summary, highlights?.local_hours);
+  const { models, activity } = mergeModels(summary, cells);
   const dailyTokens = Array<number>(days).fill(0);
   activity.forEach(([hour, , tokens]) => { dailyTokens[Math.floor(hour / 24)] += tokens; });
   const months = summary.months.map(({ month, cost_usd: cost }) => ({ month, cost, start: Math.max(0, daysBetween(from, `${month}-01`)), top: -1 }));
@@ -94,8 +97,8 @@ export function buildReview(summary: ReviewSummary, highlights: ReviewHighlights
     requests: totals.requests, tokens: totals.total_tokens, inputTokens: totals.input_tokens, outputTokens: totals.output_tokens,
     cacheHit: totals.input_tokens > 0 ? totals.cache_read_tokens / totals.input_tokens : 0, cacheSaving: summary.cache_saving_usd,
     cost: totals.cost_usd ?? 0, unpricedRequests: totals.unpriced_requests,
-    models, activity, dailyTokens,
-    hourlyRequests: summary.hourly_requests, peakHour: indexOfMax(summary.hourly_requests),
+    models, activity, dailyTokens, dailyOnly,
+    hourlyRequests, peakHour: indexOfMax(hourlyRequests),
     weekendShare: summary.weekend_requests / Math.max(1, totals.requests),
     topEffortShare: summary.top_effort_tokens / Math.max(1, totals.total_tokens),
     months, reigns, coins: buildCoins(models),
@@ -104,7 +107,40 @@ export function buildReview(summary: ReviewSummary, highlights: ReviewHighlights
   };
 }
 
-function mergeModels({ models: rows, activity: cells }: ReviewSummary): Pick<Review, 'models' | 'activity'> {
+/** 明细可能已清理，或比实时汇总早。逐日核对各模型，整天对得上才展开到小时。 */
+function resolveHours(summary: ReviewSummary, local: ReviewHighlights['local_hours']) {
+  const dailyOnly = new Set<number>();
+  const { activity, hourly_requests: hourly } = summary;
+  if (hourly) return { cells: activity, dailyOnly, hourlyRequests: hourly };
+  if (!local) {
+    activity.forEach(([start]) => dailyOnly.add(start / 24));
+    return { cells: activity, dailyOnly, hourlyRequests: [] };
+  }
+
+  const base = daysBetween(`${summary.year}-01-01`, summary.from) * 24;
+  const detailed = activity.map(([start, model, tokens]) => {
+    const hours = local.tokens[summary.models[model].id];
+    const cells: ReviewSummary['activity'] = [];
+    let counted = 0;
+    if (hours) {
+      for (let i = 0; i < 24; i++) {
+        const value = hours[base + start + i];
+        if (!value) continue;
+        counted += value;
+        cells.push([start + i, model, value]);
+      }
+    }
+    if (counted !== tokens) dailyOnly.add(start / 24);
+    return cells;
+  });
+  const cells = activity.flatMap((cell, index) => dailyOnly.has(cell[0] / 24) ? [cell] : detailed[index]);
+  cells.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // 明细当天只扫描一次，之后的新请求只会落在最后一天；更早的日子有缺口才不给全年的钟点分布。
+  const scanned = [...dailyOnly].every((day) => day === summary.days - 1);
+  return { cells, dailyOnly, hourlyRequests: scanned ? local.requests : [] };
+}
+
+function mergeModels({ models: rows, activity: original }: ReviewSummary, cells: ReviewSummary['activity']): Pick<Review, 'models' | 'activity'> {
   const merged = new Map<string, ReviewModel>();
   const keys = rows.map(({ id, total_tokens: tokens, cost_usd: cost, first_day: firstDay }) => {
     const key = modelKey(id);
@@ -120,9 +156,11 @@ function mergeModels({ models: rows, activity: cells }: ReviewSummary): Pick<Rev
   const order = [...merged.entries()].sort(([, left], [, right]) => right.tokens - left.tokens);
   const position = new Map(order.map(([key], index) => [key, index]));
   const models = order.map(([, model]) => model);
-  const activity = cells.map(([hour, model, tokens]): [number, number, number] => [hour, position.get(keys[model])!, tokens]);
+  const indices = keys.map((key) => position.get(key)!);
+  const activity = cells.map(([hour, model, tokens]): [number, number, number] => [hour, indices[model], tokens]);
+  // 始终按汇总分配颜色，避免补齐小时后模型换色。
   const weight = models.map(() => 0);
-  activity.forEach(([hour, model, tokens]) => { weight[model] += hour * tokens; });
+  original.forEach(([hour, model, tokens]) => { weight[indices[model]] += hour * tokens; });
   const colors = assignColors(models, weight.map((value, index) => value / Math.max(1, models[index].tokens)));
   models.forEach((model, index) => { model.color = colors[index]; });
   return { models, activity };

@@ -2,7 +2,7 @@ import { dollars, integer, titleLines, type CompactNumber, type HonorId, type Pa
 import { PALETTE } from '../models';
 import type { Review } from '../review';
 import { MAX_PEARLS } from './artwork';
-import { HONOR_COUNT, type Honor } from './honors';
+import { HONOR_COUNT, hoursShare, type Honor } from './honors';
 import { html, type Markup } from './markup';
 import type { SummaryTile } from './poster';
 import type { Shapes, View } from './shapes';
@@ -111,8 +111,10 @@ export function buildScenes(context: SceneContext): Scene[] {
         return [...(daily ? [{ kind: 'above pin', at: [x(busiest), top(busiest) + 0.02, 0] as Vec3, content: html`${compactLabel(copy.compact(dailyTokens[busiest]))}${copy.date(date)}` }] : []), ...monthLabels(x, baseline - 0.03)];
       }),
     });
+  }
 
-    const night = review.hourlyRequests.slice(0, 6).reduce((sum, value) => sum + value, 0) / review.requests;
+  if (review.activeDays >= 7 && review.hourlyRequests.length) {
+    const night = hoursShare(review, 0, 6);
     add('hours', ['#1b1449', '#ffffff', '#ffd44a'], 6, [2.2, 0.7, 0.8], {
       content: () => hero('side', width(review.peakHour, 1.5), html`${counter(review.peakHour)}${unit(copy.hours.unit)}`, copy.hours.caption, night >= 0.05 ? copy.hours.night(percent(night)) : copy.hours.quiet),
       ...anchored((shapes) => shapes.hours(), ({ tick }) => hourTicks(tick)),
@@ -241,7 +243,7 @@ export function buildScenes(context: SceneContext): Scene[] {
   add('rings', ['#0b0e1c', '#ffffff', '#fbbf24'], 8, [2.6, 0.7, 0.9], {
     lighting: 4,
     content: () => html`<section class="kw-copy-block kw-side kw-rings"><h2><span class="kw-reveal"><span>${copy.rings.title(review.year)}</span></span></h2>${line(copy.rings.line)}</section>`,
-    ...anchored((shapes) => shapes.rings(), ({ tick }) => hourTicks(tick)),
+    ...anchored((shapes) => shapes.rings(), ({ tick }) => review.hourlyRequests.length ? hourTicks(tick) : []),
   });
 
   add('title', ['', '', ''], 8, [2.2, 0.6, 1], {

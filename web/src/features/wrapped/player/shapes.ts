@@ -704,7 +704,8 @@ export function createShapes(review: Review, cards: Cards, view: View): Shapes {
       for (let i = 0; i < count; i++) {
         const hour = cards.hour[i];
         const radius = inner + (cards.day[i] + 0.5 + (cards.v[i] - 0.5) * (days > 60 ? 1.5 : 0.8)) * thickness;
-        const angle = TAU / 4 - (hour % 24 + (seen[hour]++ + u[i]) / inHour[hour]) * wedge;
+        const sweep = review.dailyOnly.has(cards.day[i]) ? TAU : wedge;
+        const angle = TAU / 4 - (hour % 24 + (seen[hour]++ + u[i]) / inHour[hour]) * sweep;
         put(shape, i, [Math.cos(angle) * radius, Math.sin(angle) * radius, 0], outer * 0.012, COLORS[cards.color[i]], { alpha: 235, angle });
         shape.delay[i] = 0.85 * cards.dayRatio[i] + 0.15 * u[i];
       }

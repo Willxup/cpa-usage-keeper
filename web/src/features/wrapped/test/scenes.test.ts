@@ -9,7 +9,7 @@ import { fitTiles, layoutTiles } from '../player/poster';
 import { buildScenes, summaryTiles, type SceneContext } from '../player/scenes';
 import { paintSketches } from '../player/sketches';
 import { buildReview } from '../review';
-import { highlights, summary } from './fixtures';
+import { highlights, localWeek, summary } from './fixtures';
 
 function setup(overrides: Partial<ReviewSummary> = {}, extra: ReviewHighlights | null = highlights(), copy: ReviewCopy = REVIEW_COPY.zh) {
   const review = buildReview(summary(overrides), extra);
@@ -23,6 +23,19 @@ function setup(overrides: Partial<ReviewSummary> = {}, extra: ReviewHighlights |
 }
 
 describe('buildScenes', () => {
+  it('hides time-of-day scenes, tiles and honors when an earlier day lacks hourly detail', () => {
+    const { daily, local } = localWeek();
+    const complete = setup(daily, highlights({ local_hours: local, concurrency: null, session: null }));
+    expect(complete.ids).toContain('hours');
+    expect(complete.context.honors.map(({ id }) => id)).toContain('night');
+    local.tokens['my-model'][120 * 24] = 250;
+    const partial = setup(daily, highlights({ local_hours: local, concurrency: null, session: null }));
+    expect(partial.ids).toContain('rings');
+    expect(partial.ids).not.toContain('hours');
+    expect(summaryTiles(partial.context, partial.scenes, true).map(({ id }) => id)).not.toContain('hours');
+    expect(partial.context.honors.map(({ id }) => id)).not.toContain('night');
+  });
+
   it('shows only the pages that have data', () => {
     expect(setup({ quota: { empty_cycles: 4, fastest_empty_minutes: 13.4 } }).ids).toEqual(['cover', 'total', 'days', 'hours', 'lead', 'models', 'tools', 'cache', 'cost', 'quota', 'parallel', 'wait', 'session', 'rings', 'title', 'summary']);
     const base = summary();
@@ -85,6 +98,19 @@ describe('buildScenes', () => {
 });
 
 describe('summary tiles', () => {
+  it('draws a day without hourly detail as a full ring on a poster', () => {
+    const { context, scenes } = setup(localWeek().daily, null);
+    const ring = summaryTiles(context, scenes, false).find((tile) => tile.id === 'rings')!;
+    const arcs: number[] = [];
+    const canvas = {
+      save() {}, restore() {}, beginPath() {}, roundRect() {}, clip() {}, fill() {}, stroke() {},
+      arc(_x: number, _y: number, _r: number, start: number, end: number) { arcs.push(end - start); },
+    } as CanvasRenderingContext2D;
+    paintSketches(canvas, context.review, [{ ...ring, x: 0, y: 0, width: 240, height: 140 }], 12, new Map(), 'sans-serif', true);
+    expect(arcs.length).toBeGreaterThan(14);
+    expect(Math.min(...arcs)).toBeCloseTo(Math.PI * 2);
+  });
+
   it('draws the main coin even when the remaining cost is too small to draw', () => {
     const { models, totals } = summary();
     const { context, scenes } = setup({

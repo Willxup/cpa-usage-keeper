@@ -29,3 +29,26 @@ export const highlights = (overrides: Partial<ReviewHighlights> = {}): ReviewHig
   clients: { since: '2026-05-10', items: [{ id: 'codex', requests: 50 }, { id: 'pi', requests: 30 }, { id: 'codex-cli', requests: 10 }, { id: '', requests: 10 }] },
   ...overrides,
 });
+
+/** 非整小时时区。5 月 1 日是 2026 年的第 121 天，明细使用年内小时。 */
+export function localWeek() {
+  const first = 120 * 24;
+  const days = Array.from({ length: 7 }, (_, day) => day * 24);
+  const daily = summary({
+    to: '2026-05-07', days: 7, active_days: 7, streak_days: 7, hourly_requests: null,
+    models: [
+      { id: 'gpt-5.6-sol', total_tokens: 700, cost_usd: 9, first_day: '2026-05-01' },
+      { id: 'my-model', total_tokens: 300, cost_usd: 3, first_day: '2026-05-01' },
+    ],
+    months: [{ month: '2026-05', cost_usd: 12 }],
+    activity: [[0, 0, 100], [0, 1, 300], ...days.slice(1).map((at): [number, number, number] => [at, 0, 100])],
+  });
+  const requests = Array<number>(24).fill(0);
+  requests[0] = 20;
+  requests[9] = 43;
+  const tokens = {
+    'gpt-5.6-sol': Object.fromEntries(days.map((at) => [first + at + 9, 100])),
+    'my-model': { [first]: 300 },
+  };
+  return { daily, local: { requests, tokens } };
+}

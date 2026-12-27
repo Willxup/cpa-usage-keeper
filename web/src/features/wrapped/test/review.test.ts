@@ -1,9 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import { assignColors, modelLabel, OTHER_COLOR } from '../models';
+import { earnHonors } from '../player/honors';
 import { buildReview } from '../review';
-import { highlights, summary } from './fixtures';
+import { highlights, localWeek, summary } from './fixtures';
 
 describe('buildReview', () => {
+  it('matches local clock hours by date and model without moving daily totals', () => {
+    const { daily, local } = localWeek();
+    const before = buildReview(daily, null);
+    expect(before.hourlyRequests).toEqual([]);
+    expect(before.dailyOnly.size).toBe(7);
+    const after = buildReview(daily, highlights({ local_hours: local }));
+    expect(after.peakHour).toBe(9);
+    expect(after.hourlyRequests[0]).toBe(20);
+    expect(after.dailyOnly.size).toBe(0);
+    expect(after.activity.slice(0, 3)).toEqual([[0, 1, 300], [9, 0, 100], [33, 0, 100]]);
+    expect(after.dailyTokens).toEqual(before.dailyTokens);
+    expect(after.models).toEqual(before.models);
+  });
+
+  it('keeps incomplete days whole and omits annual hours when detail is missing', () => {
+    const { daily, local } = localWeek();
+    local.tokens['my-model'][120 * 24] = 250;
+    const review = buildReview(daily, highlights({ local_hours: local }));
+    expect([...review.dailyOnly]).toEqual([0]);
+    expect(review.activity.slice(0, 3)).toEqual([[0, 0, 100], [0, 1, 300], [33, 0, 100]]);
+    expect(review.dailyTokens).toEqual([400, 100, 100, 100, 100, 100, 100]);
+    expect(review.hourlyRequests).toEqual([]);
+  });
+
+  it('keeps the hour distribution when requests arrive after the daily scan', () => {
+    const { daily, local } = localWeek();
+    // 明细算完后，最后一天又多了 40 次请求。
+    daily.totals = { ...daily.totals, requests: 103, total_tokens: 1050 };
+    daily.models[0].total_tokens += 50;
+    daily.activity.at(-1)![2] += 50;
+    const review = buildReview(daily, highlights({ local_hours: local }));
+    expect([...review.dailyOnly]).toEqual([6]);
+    expect(review.hourlyRequests).toEqual(local.requests);
+    expect(review.dailyTokens.at(-1)).toBe(150);
+    // 占比只按数过钟点的 63 次算，不被新增的请求摊薄。
+    expect(earnHonors(review).find(({ id }) => id === 'night')?.value).toBe(32);
+  });
+
   it('merges reasoning effort variants of one model', () => {
     const { models, activity } = buildReview(summary(), null);
     expect(models.map(({ name, tokens, cost, firstDay }) => [name, tokens, cost, firstDay])).toEqual([
