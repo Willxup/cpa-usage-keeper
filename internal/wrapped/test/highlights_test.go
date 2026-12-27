@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"testing"
 
+	"cpa-usage-keeper/internal/config"
 	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/repository"
 	"cpa-usage-keeper/internal/wrapped"
 
 	"gorm.io/gorm"
@@ -30,14 +32,19 @@ func createRequests(t *testing.T, db *gorm.DB, requests ...request) {
 		}
 		create(t, db, &event)
 		if item.archived {
-			for _, statement := range []string{
-				"INSERT INTO usage_events_archive (id, event_key, api_group_key, model, timestamp, latency_ms, failed, output_tokens, created_at, session_id, user_agent) SELECT id, event_key, api_group_key, model, timestamp, latency_ms, failed, output_tokens, created_at, session_id, user_agent FROM usage_events WHERE event_key = ?",
-				"DELETE FROM usage_events WHERE event_key = ?",
-			} {
-				if err := db.Exec(statement, event.EventKey).Error; err != nil {
-					t.Fatal(err)
-				}
-			}
+			archive(t, db, event.EventKey)
+		}
+	}
+}
+
+func archive(t *testing.T, db *gorm.DB, eventKey string) {
+	t.Helper()
+	for _, statement := range []string{
+		"INSERT INTO usage_events_archive (id, event_key, api_group_key, model, timestamp, latency_ms, failed, output_tokens, created_at, session_id, user_agent) SELECT id, event_key, api_group_key, model, timestamp, latency_ms, failed, output_tokens, created_at, session_id, user_agent FROM usage_events WHERE event_key = ?",
+		"DELETE FROM usage_events WHERE event_key = ?",
+	} {
+		if err := db.Exec(statement, eventKey).Error; err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -101,6 +108,40 @@ func TestLocalHoursIncludeArchivedAndFailedRequests(t *testing.T) {
 	want := map[string]map[int]int64{"a": {24 + 9: 100}, "b": {24 + 9: 100}}
 	if !reflect.DeepEqual(hours.Tokens, want) {
 		t.Fatalf("hourly tokens by model = %v", hours.Tokens)
+	}
+}
+
+func TestHighlightsCountRequestsOnceWhileArchiving(t *testing.T) {
+	db := openDatabase(t, "UTC")
+	createRequests(t, db, request{at: "2026-03-01 10:00", agent: "codex_cli_rs/0.1.0", latencyMS: 1000}, request{at: "2026-06-01 10:00", agent: "codex_cli_rs/0.1.0", latencyMS: 1000})
+	var file string
+	if err := db.Raw("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file).Error; err != nil {
+		t.Fatal(err)
+	}
+	reader, err := repository.OpenReadDatabase(config.Config{SQLitePath: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := reader.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	// 热表读完、归档表开读之前，另一条连接恰好把第一条请求归档。
+	scans := 0
+	if err := reader.Callback().Row().Before("gorm:row").Register("test:archive_between_scans", func(*gorm.DB) {
+		if scans++; scans == 2 {
+			archive(t, db, "event-0")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := highlightsOf(t, wrapped.NewService(reader), 2026)
+	if scans != 2 {
+		t.Fatalf("scans = %d", scans)
+	}
+	if got.Concurrency == nil || got.Concurrency.Peak != 1 || got.Clients == nil || got.Clients.Items[0].Requests != 2 {
+		t.Fatalf("concurrency = %+v, clients = %+v", got.Concurrency, got.Clients)
 	}
 }
 

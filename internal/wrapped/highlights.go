@@ -14,6 +14,7 @@ import (
 	"cpa-usage-keeper/internal/timeutil"
 
 	"gorm.io/gorm"
+	"gorm.io/plugin/dbresolver"
 )
 
 // Highlights 来自仍保留的原始请求，Since 是其中最早的一天；没有对应记录的分项为空。
@@ -83,7 +84,16 @@ var rawTables = []any{&entities.UsageEvent{}, &entities.UsageEventArchive{}}
 
 const localClock = "2006-01-02T15:04:05"
 
-func loadHighlights(ctx context.Context, db *gorm.DB, year int) (Highlights, error) {
+// loadHighlights 在同一个只读快照里读完两张表，归档在中途搬走的请求才不会重复计数。
+func loadHighlights(ctx context.Context, db *gorm.DB, year int) (highlights Highlights, err error) {
+	err = db.WithContext(ctx).Clauses(dbresolver.Read).Transaction(func(tx *gorm.DB) error {
+		highlights, err = scanHighlights(ctx, tx, year)
+		return err
+	}, &sql.TxOptions{ReadOnly: true})
+	return highlights, err
+}
+
+func scanHighlights(ctx context.Context, db *gorm.DB, year int) (Highlights, error) {
 	scan := rawScan{year: year, agents: map[string]int64{}}
 	if needsLocalHours(year) {
 		scan.hours = &LocalHours{Tokens: make(map[string]map[int]int64)}
