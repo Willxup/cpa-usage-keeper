@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { ApiError } from '@/lib/api'
 import type { CpaApiKeyDisplayItem, UsageEventsImportResponse, UsageIdentity } from '@/lib/types'
 
@@ -95,6 +96,7 @@ describe('RequestEventsImportModal', () => {
   let onImported: ReturnType<typeof vi.fn<(result: UsageEventsImportResponse) => void>>
   let onAuthRequired: ReturnType<typeof vi.fn<() => void>>
 
+  const toasts = () => useNotificationStore.getState().toasts
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     await i18n.changeLanguage('zh')
@@ -103,6 +105,7 @@ describe('RequestEventsImportModal', () => {
     onAuthRequired = vi.fn()
     api.fetchUsageIdentities.mockReset().mockResolvedValue({ identities: identitiesFixture })
     api.fetchCpaApiKeys.mockReset().mockResolvedValue({ items: apiKeysFixture })
+    useNotificationStore.getState().clear()
     api.importUsageEvents.mockReset()
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     container = document.createElement('div')
@@ -141,6 +144,19 @@ describe('RequestEventsImportModal', () => {
     await selectOption('[data-import-api-key]', 'Production Key')
   }
 
+  it('retries failed options at the top without losing the selected file', async () => {
+    api.fetchCpaApiKeys.mockRejectedValueOnce(new Error('offline'))
+    await renderModal()
+    const file = new File(['row'], 'events.csv', { type: 'text/csv' })
+    await act(async () => selectInputFile(document.querySelector<HTMLInputElement>('[data-import-file-input]')!, file))
+    expect(toasts()).toMatchObject([{ kind: 'warning', action: { label: '重试' } }])
+    await act(async () => toasts()[0].action!.onClick())
+    expect(api.fetchCpaApiKeys).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-import-selected-file]')?.textContent).toContain('events.csv')
+    expect(toasts()).toHaveLength(0)
+    expect(api.importUsageEvents).not.toHaveBeenCalled()
+  })
+
   it('validates file extension, empty size and 32 MiB limit, and allows re-selecting the same filename after removal', async () => {
     await renderModal()
     const fileInput = document.querySelector<HTMLInputElement>('[data-import-file-input]')!
@@ -152,19 +168,24 @@ describe('RequestEventsImportModal', () => {
 
     // 不支持的扩展名被拦截并禁用确认按钮。
     await act(async () => selectInputFile(fileInput, new File(['hello'], 'notes.txt', { type: 'text/plain' })))
-    expect(document.querySelector('[data-import-file-error]')?.textContent).toContain('CSV')
+    expect(toasts()[0]?.message).toContain('CSV')
     expect(submitButton().disabled).toBe(true)
+
+    // 用户手动关闭后再次选择同类型的不支持文件，也应重新告知原因。
+    useNotificationStore.getState().dismiss(toasts()[0].id)
+    await act(async () => selectInputFile(fileInput, new File(['more'], 'other.txt', { type: 'text/plain' })))
+    expect(toasts()[0]?.message).toContain('CSV')
 
     // 空文件被拦截。
     await act(async () => selectInputFile(fileInput, new File([], 'empty.csv', { type: 'text/csv' })))
-    expect(document.querySelector('[data-import-file-error]')?.textContent).toContain('文件是空的')
+    expect(toasts()[0]?.message).toContain('文件是空的')
     expect(submitButton().disabled).toBe(true)
 
     // 超过 32 MiB 被拦截。
     const oversized = new File(['x'], 'huge.xlsx')
     Object.defineProperty(oversized, 'size', { value: USAGE_EVENT_IMPORT_MAX_FILE_SIZE_BYTES + 1 })
     await act(async () => selectInputFile(fileInput, oversized))
-    expect(document.querySelector('[data-import-file-error]')?.textContent).toContain('32 MB')
+    expect(toasts()[0]?.message).toContain('32 MB')
     expect(submitButton().disabled).toBe(true)
 
     // 合法 CSV 通过校验并展示文件名与大小；凭证与 API 密钥都选好后才可提交。
@@ -172,6 +193,7 @@ describe('RequestEventsImportModal', () => {
     await act(async () => selectInputFile(fileInput, validFile))
     expect(fileInput.value).toBe('')
     expect(document.querySelector('[data-import-file-error]')).toBeNull()
+    expect(toasts()).toHaveLength(0)
     expect(document.querySelector('[data-import-selected-file]')?.textContent).toContain('events.csv')
     expect(submitButton().disabled).toBe(true)
     await selectOption('[data-import-identity]', 'Codex Team (OAuth)')
@@ -341,12 +363,13 @@ describe('RequestEventsImportModal', () => {
       expect(dialog.querySelector('.modal-close-floating')).toBeNull()
       expect(dialog.querySelector<HTMLButtonElement>('[data-import-cancel]')?.disabled).toBe(true)
       expect(dialog.querySelector<HTMLButtonElement>('[data-import-submit]')?.disabled).toBe(true)
-      expect(dialog.querySelector('[data-import-submitting-notice]')).toBeNull()
+      expect(toasts()).toHaveLength(0)
 
       await act(async () => {
         vi.advanceTimersByTime(USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS)
       })
-      expect(dialog.querySelector('[data-import-submitting-notice]')).not.toBeNull()
+      expect(dialog.textContent).not.toContain('正在导入，请勿关闭窗口')
+      expect(toasts()).toMatchObject([{ kind: 'info', message: '正在导入，请勿关闭窗口。' }])
 
       await act(async () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
@@ -388,14 +411,12 @@ describe('RequestEventsImportModal', () => {
       expect(onImported).toHaveBeenCalledExactlyOnceWith(response)
       expect(dialog.querySelector<HTMLButtonElement>('.modal-close-floating')?.disabled).toBe(false)
       expect(dialog.querySelector('[data-import-viewport] [data-direction]')?.getAttribute('data-direction')).toBe('forward')
-      expect(dialog.querySelector('[data-import-result-summary]')?.getAttribute('data-variant')).toBe('success')
-      expect(dialog.querySelector('[data-import-result-summary]')?.textContent).toBe('导入完成')
+      expect(dialog.querySelector('[data-import-viewport]')?.textContent).not.toContain('导入完成')
+      expect(toasts()).toMatchObject([{ kind: 'success', message: '导入完成，统计稍后更新' }])
       expect(dialog.textContent).toContain('总条数100')
       expect(dialog.textContent).toContain('已导入96')
       expect(dialog.textContent).toContain('已跳过4')
 
-      const syncNotice = dialog.querySelector('[data-import-sync-notice]')
-      expect(syncNotice?.textContent).toContain('关闭后即可在列表中查看')
       for (const technicalTerm of ['水位', '游标', '聚合器', '热表', '归档表', '缓存', 'SSE', 'execution_id', 'api_key']) {
         expect(dialog.textContent).not.toContain(technicalTerm)
       }
@@ -458,7 +479,7 @@ describe('RequestEventsImportModal', () => {
     await act(async () => selectInputFile(document.querySelector<HTMLInputElement>('[data-import-file-input]')!, file))
     await act(async () => document.querySelector<HTMLButtonElement>('[data-import-submit]')!.click())
 
-    expect(document.querySelector('[data-import-result-summary]')?.getAttribute('data-variant')).toBe('info')
+    expect(toasts()).toMatchObject([{ kind: 'info', message: '导入完成' }])
     expect(document.querySelector('[data-import-sync-notice]')).toBeNull()
     expect(document.querySelectorAll('[data-import-skipped-rows] li')).toHaveLength(3)
   })
@@ -479,11 +500,9 @@ describe('RequestEventsImportModal', () => {
     await act(async () => selectInputFile(document.querySelector<HTMLInputElement>('[data-import-file-input]')!, file))
     await act(async () => document.querySelector<HTMLButtonElement>('[data-import-submit]')!.click())
 
-    const summary = document.querySelector('[data-import-result-summary]')
-    expect(summary?.getAttribute('data-variant')).toBe('warning')
-    expect(summary?.textContent).toContain('部分记录未导入，请稍后重新导入同一文件')
+    expect(toasts()).toMatchObject([{ kind: 'warning', message: '导入未完成，可重传原文件' }])
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('已导入1000')
-    expect(document.querySelector('[data-import-sync-notice]')).not.toBeNull()
+    expect(document.querySelector('[data-import-sync-notice]')).toBeNull()
     expect(document.querySelectorAll('[data-import-skipped-rows] li')).toHaveLength(100)
     expect(document.querySelector('[data-import-skipped-rows]')?.textContent).toContain('另有 2 行未列出')
     expect(onImported).toHaveBeenCalledExactlyOnceWith(response)
@@ -498,23 +517,28 @@ describe('RequestEventsImportModal', () => {
     // 未识别的错误不展示后端或浏览器原文，统一提示导入失败。
     const cases: Array<[Error, string]> = [
       [new ApiError('raw', 413, 'file_too_large'), '文件过大，请拆分后再导入'],
-      [new ApiError('internal server error', 500), '导入失败，请稍后重试'],
-      [new TypeError('Failed to fetch'), '导入失败，请稍后重试'],
+      [new ApiError('internal server error', 500), '导入失败'],
+      [new TypeError('Failed to fetch'), '导入失败'],
       [new ApiError('raw', 400, 'invalid_file'), 'UTF-8'],
       [new ApiError('raw', 400, 'missing_headers'), '缺少必填列'],
       [new ApiError('raw', 400, 'invalid_target'), '请重新选择'],
       [new ApiError('raw', 409, 'import_busy'), '已有导入正在进行'],
-      [new ApiError('raw', 503, 'costs_busy'), '重新计算费用'],
+      [new ApiError('raw', 503, 'costs_busy'), '费用重算中'],
     ]
 
     for (const [error, expectedText] of cases) {
       api.importUsageEvents.mockRejectedValueOnce(error)
       await act(async () => document.querySelector<HTMLButtonElement>('[data-import-submit]')!.click())
-      expect(document.querySelector('[data-import-submit-error]')?.textContent).toContain(expectedText)
+      expect(document.querySelector('[data-import-submit-error]')).toBeNull()
+      expect(toasts()).toMatchObject([{ message: expect.stringContaining(expectedText) }])
+      expect(toasts()[0].message).not.toMatch(/raw|internal server|Failed to fetch/)
+      if (error instanceof ApiError && error.code === 'costs_busy') expect(toasts()[0].kind).toBe('info')
     }
 
+    useNotificationStore.getState().clear()
     api.importUsageEvents.mockRejectedValueOnce(new ApiError('Unauthorized', 401))
     await act(async () => document.querySelector<HTMLButtonElement>('[data-import-submit]')!.click())
     expect(onAuthRequired).toHaveBeenCalledTimes(1)
+    expect(toasts()).toHaveLength(0)
   })
 })

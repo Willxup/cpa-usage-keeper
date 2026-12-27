@@ -35,6 +35,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchVersion: async () => ({ version: 'test', updateCheckEnabled: false }),
 }))
 
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { UsagePage } from '../UsagePage'
 
 const makeEventsPage = (totalCount: number, model: string, id: string): UsageEventsResponse => ({
@@ -156,7 +157,8 @@ describe('UsagePage request events import flow', () => {
     const file = new File(['timestamp,model,input_tokens,output_tokens\n'], 'events.csv', { type: 'text/csv' })
     await act(async () => selectInputFile(document.querySelector<HTMLInputElement>('[data-import-file-input]')!, file))
     await act(async () => document.querySelector<HTMLButtonElement>('[data-import-submit]')!.click())
-    expect(document.querySelector('[data-import-sync-notice]')).not.toBeNull()
+    expect(document.querySelector('[data-import-sync-notice]')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]?.message).toBe('Import complete. Stats will update shortly')
 
     await act(async () => document.querySelector<HTMLButtonElement>('[data-import-close]')!.click())
 
