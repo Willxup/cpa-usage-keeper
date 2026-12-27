@@ -40,14 +40,22 @@ describe('WrappedEntry', () => {
     document.body.replaceChildren();
   });
 
-  it('asks for nothing until opened and drops its dot after the first visit', async () => {
+  it('highlights the unopened gift without fetching and remembers the first visit', async () => {
     await render();
     expect(fetchReviewSummary).not.toHaveBeenCalled();
+    expect(fetchReviewHighlights).not.toHaveBeenCalled();
+    expect(entry().classList.contains('kw-gift-unseen')).toBe(true);
     expect(container.querySelector('.dot')).not.toBeNull();
     await act(async () => entry().click());
     expect(fetchReviewSummary).toHaveBeenCalledWith(2026, expect.any(AbortSignal));
+    expect(entry().classList.contains('kw-gift-unseen')).toBe(false);
     expect(container.querySelector('.dot')).toBeNull();
     expect(window.localStorage.getItem('cpa-usage-keeper-wrapped-2026-seen')).toBe('1');
+
+    await act(async () => root.render(null));
+    await render();
+    expect(entry().classList.contains('kw-gift-unseen')).toBe(false);
+    expect(container.querySelector('.dot')).toBeNull();
   });
 
   it('disappears after January', async () => {

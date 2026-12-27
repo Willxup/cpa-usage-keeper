@@ -13,17 +13,17 @@ function readSeen(): boolean {
   try {
     return window.localStorage.getItem(SEEN_KEY) === '1';
   } catch {
-    return true; // 存不下就不显示圆点，免得它一直都在
+    return true; // 存不下就不再提示，免得每次打开都打扰用户
   }
 }
 
 function markSeen() {
   try {
     window.localStorage.setItem(SEEN_KEY, '1');
-  } catch { /* 存储不可用时只影响圆点 */ }
+  } catch { /* 存储不可用时仍可打开回顾 */ }
 }
 
-/** 页头的礼物按钮；第一次打开前带一个圆点。 */
+/** 页头的礼物按钮，第一次打开前显示星光和红点。 */
 export function WrappedEntry({ className, dotClassName }: { className: string; dotClassName: string }) {
   const { i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -32,7 +32,7 @@ export function WrappedEntry({ className, dotClassName }: { className: string; d
   if (!visible) return null;
   const label = REVIEW_COPY[isSupportedLanguage(i18n.language) ? i18n.language : 'en'].controls.open;
   return <>
-    <button type="button" className={className} aria-label={label} title={label} onClick={() => {
+    <button type="button" className={seen ? className : `${className} kw-gift-unseen`} aria-label={label} title={label} onClick={() => {
       markSeen();
       setSeen(true);
       setOpen(true);

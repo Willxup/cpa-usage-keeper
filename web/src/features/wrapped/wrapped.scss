@@ -1,8 +1,32 @@
-// 年度回顾的全部样式，只作用于 .kw-dialog 和 .kw-root 之内。画面自带配色，不跟随主题。
+// 页头礼物跟随看板主题，弹窗内的画面自带配色。
 @font-face { font-family: KeeperReviewNumber; font-weight: 800; font-display: block; src: url('./fonts/number.woff2') format('woff2'); }
 @font-face { font-family: KeeperReviewHans; font-weight: 900; font-display: block; src: url('./fonts/hans.woff2') format('woff2'); }
 @font-face { font-family: KeeperReviewHant; font-weight: 900; font-display: block; src: url('./fonts/hant.woff2') format('woff2'); }
 @font-face { font-family: KeeperReviewHans; font-weight: 900; font-display: block; src: url('./fonts/cyrillic.woff2') format('woff2'); unicode-range: U+0400-04FF, U+2116; }
+
+// 两颗星错开闪两次，之后静止。打开回顾时与红点一起撤下。
+.kw-gift-unseen {
+  > svg { color: light-dark(#a65408, #ffcf69); fill: rgb(251 191 36 / 16%); }
+  &:not(:hover) { background: radial-gradient(circle, rgb(251 191 36 / 24%), transparent 72%); }
+  &::before, &::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    background: light-dark(#df8a06, #ffdb75);
+    clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+  }
+  &::before { left: 4px; top: 6px; width: 11px; height: 11px; }
+  &::after { right: 5px; bottom: 7px; width: 8px; height: 8px; }
+  @media (prefers-reduced-motion: no-preference) {
+    &::before, &::after { animation: kw-twinkle 1.7s ease-in-out 0.35s 2; }
+    &::after { animation-delay: 0.76s; }
+  }
+}
+@keyframes kw-twinkle {
+  18% { opacity: 0.25; transform: scale(0.45) rotate(-20deg); }
+  42% { opacity: 1; transform: scale(1.4) rotate(12deg); }
+  72% { transform: none; }
+}
 
 html:has(.kw-dialog[open]) { overflow: hidden; }
 // 全屏时不留滚动条的位置，画面才能铺满。
