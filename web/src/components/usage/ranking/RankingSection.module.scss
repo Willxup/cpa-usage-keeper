@@ -970,18 +970,8 @@ $ranking-list-height: 20 * $ranking-row-height;
   font-variant-numeric: tabular-nums;
 }
 
-.busy {
-  display: grid;
-  place-items: center;
-  padding: $spacing-xl;
-}
-
 .emptyState {
   margin: 8px var(--keeper-card-header-padding-x, 22px) 0;
-}
-
-.cardErrorNotice {
-  margin: 16px var(--keeper-card-header-padding-x, 22px);
 }
 
 .sourceFooter {
@@ -1101,6 +1091,12 @@ $ranking-list-height: 20 * $ranking-row-height;
   .card :global(.keeper-card-title) { font-size: 16px; white-space: normal; }
   .card :global(.keeper-card-title-track) { gap: 3px; flex-wrap: wrap; }
   .card :global(.keeper-card-title-meta) { flex: none; }
+  // 窄屏给参榜状态单独留一行，避免挤压标题。
+  .card:has([data-participation-failed]) {
+    > :global(.card-header) { flex-wrap: wrap; }
+    > :global(.card-header) > :global(.keeper-card-actions) { max-width: 100%; }
+    :global(.keeper-card-heading) { flex-basis: 100%; }
+  }
   .meta { gap: 3px; }
   .podiumStage { padding: 2px 14px 14px; }
   .podiumGrid { gap: 7px; }
@@ -1162,10 +1158,6 @@ $ranking-list-height: 20 * $ranking-row-height;
   .ttftRulerCompact {
     min-width: 76px;
     width: 76px;
-  }
-
-  .cardErrorNotice {
-    margin: 14px 16px;
   }
 
   .sourceFooter {

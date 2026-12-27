@@ -69,9 +69,10 @@ const snapshot = {
   ],
 };
 
+const onRefreshStatus = vi.fn();
 const render = async (onAuthRequired?: () => void, timezone?: string) => {
   const ref = createRef<RankingHandle>();
-  await act(async () => root.render(<RankingSection ref={ref} timezone={timezone} onAuthRequired={onAuthRequired} />));
+  await act(async () => root.render(<RankingSection ref={ref} timezone={timezone} onAuthRequired={onAuthRequired} onRefreshStatus={onRefreshStatus} />));
   return ref;
 };
 
@@ -80,6 +81,7 @@ beforeEach(() => {
   window.__APP_BASE_PATH__ = '/sub';
   state = 'active';
   completed = false;
+  onRefreshStatus.mockReset();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -174,6 +176,8 @@ describe('admin ranking', () => {
     expect(document.getElementById(rankingTipId!)?.textContent).toBe('Website · ranking.router-for.ai');
 
     await act(async () => {
+      // 只验证点击会关闭提示，避免测试环境真的访问外部排行站。
+      rankingSiteLink!.addEventListener('click', event => event.preventDefault(), { once: true });
       rankingSiteLink!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
     expect(rankingSiteLink?.getAttribute('aria-describedby')).toBeNull();
@@ -655,7 +659,7 @@ describe('admin ranking', () => {
     expect(calls()).toEqual(before);
   });
 
-  it('marks the daily overview as stale independently of a successful weekly refresh', async () => {
+  it('reports a stale daily overview independently of a successful weekly refresh', async () => {
     const respond = fetchMock.getMockImplementation()!;
     let dayFailed = false;
     fetchMock.mockImplementation(async (input, init) => {
@@ -672,12 +676,12 @@ describe('admin ranking', () => {
     dayFailed = true;
     await act(async () => ref.current!.refresh(true));
     expect(values()).toEqual(before);
-    expect(host.textContent).toContain('Refresh failed · Last snapshot');
-    expect(host.querySelector('[aria-label="Insights"]')?.textContent).not.toContain('Refresh failed');
+    expect(onRefreshStatus).toHaveBeenLastCalledWith('failed');
+    expect(host.querySelector('[data-load-failure]')).toBeNull();
     expect(host.querySelector('[aria-label="Time interval"] [aria-pressed=true]')?.textContent).toBe('Weekly');
     dayFailed = false;
     await act(async () => ref.current!.refresh(true));
-    expect(host.textContent).not.toContain('Refresh failed');
+    expect(onRefreshStatus).toHaveBeenLastCalledWith(null);
   });
 
   it('copies list granularity only on entry; late weekly data cannot change the list, search, focus or scroll on return', async () => {
@@ -730,7 +734,7 @@ describe('admin ranking', () => {
   });
 
   it('distinguishes cache generation, empty boards and retryable errors', async () => {
-    await render();
+    const ref = await render();
     fetchMock.mockResolvedValueOnce(json({ error: { code: 'leaderboard_unavailable' } }, 503));
     await click('Last Week');
     expect(host.querySelector('[data-variant="plain"]')?.textContent).toContain('being generated');
@@ -739,12 +743,56 @@ describe('admin ranking', () => {
     expect(host.querySelector('[data-variant="plain"]')?.textContent).toBe('No leaderboard entries');
     fetchMock.mockResolvedValueOnce(json({}, 502));
     await click('Yesterday');
-    const boardAlert = host.querySelector('[role="alert"]');
-    expect(boardAlert).not.toBeNull();
-    expect(boardAlert?.getAttribute('data-variant')).toBe('danger');
-    fetchMock.mockResolvedValueOnce(json({ ...snapshot, period: 'yesterday' }));
-    await click('Retry');
+    const failure = () => host.querySelector('[aria-label="Leaderboard"] [data-load-failure]');
+    expect(failure()?.textContent).toContain('Unable to load ranking data.');
+    expect(failure()?.querySelector('button')).toBeNull();
+    expect(onRefreshStatus).toHaveBeenLastCalledWith('failed');
+    expect(host.querySelector('tbody')).toBeNull();
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => String(input).includes('/leaderboards/usage/yesterday') ? json({ ...snapshot, period: 'yesterday' }) : respond(input, init));
+    await act(async () => ref.current!.refresh(true));
+    expect(failure()).toBeNull();
     expect(host.querySelector('tbody')).not.toBeNull();
+  });
+
+  it('keeps the leaderboard on a failed refresh but never shows it for another period', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    let failing = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/insights/models')) return json(insightsSample('day'));
+      return failing && url.includes('/leaderboards/') ? json({}, 502) : respond(input, init);
+    });
+    const ref = await render();
+    failing = true;
+    await act(async () => ref.current!.refresh(true));
+    expect(host.querySelector('tbody')?.textContent).toContain('Alice');
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')?.textContent).toContain('Alice');
+    expect(onRefreshStatus).toHaveBeenLastCalledWith('failed');
+
+    await click('Yesterday');
+    expect(host.querySelector('tbody')).toBeNull();
+    expect(host.querySelector('[data-ranking-podium-slot="1"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Leaderboard"] [data-load-failure]')).not.toBeNull();
+    expect(onRefreshStatus).toHaveBeenLastCalledWith('failed');
+  });
+
+  it('says what failed when the participation status cannot be loaded', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    let failing = true;
+    fetchMock.mockImplementation(async (input, init) => (
+      failing && String(input).endsWith('/status') ? json({}, 502) : respond(input, init)
+    ));
+    const ref = await render();
+    const status = host.querySelector<HTMLButtonElement>('[data-participation-failed] button');
+    expect(status?.disabled).toBe(true);
+    expect(status?.textContent).toBe('Participation status unavailable');
+    expect(status?.querySelector('svg')).toBeTruthy();
+    expect(onRefreshStatus).toHaveBeenLastCalledWith('failed');
+    failing = false;
+    await act(async () => ref.current!.refresh(true));
+    expect(host.querySelector('[data-participation-failed]')).toBeNull();
+    expect(host.querySelector('[aria-label="Alice · Participation"]')).not.toBeNull();
   });
 
   it('keeps fallback avatar collapsed and optional when joining, supports selecting a fallback avatar, polls on focus and confirms withdrawal', async () => {
@@ -1014,7 +1062,7 @@ describe('admin ranking', () => {
     const toggle = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
     await act(async () => toggle.click());
     const catalogAlert = document.querySelector('[role="dialog"] [role="alert"][data-variant="danger"]');
-    expect(catalogAlert?.textContent).toContain('Could not load ranking data.');
+    expect(catalogAlert?.textContent).toContain('Unable to load ranking data.');
     const retryCatalog = catalogAlert!.querySelector<HTMLButtonElement>('button')!;
     expect(retryCatalog.textContent).toContain('Retry');
     await act(async () => retryCatalog.click());

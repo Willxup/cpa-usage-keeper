@@ -1,14 +1,13 @@
 @use '@/styles/variables' as *;
 
 // 主卡内沿用 Keeper 表面与文字令牌，指标色只用在图形、图标和当前项。
-.cards, .overviewNotice, .pair, .podiumControls, .shortcuts {
+.cards, .pair, .podiumControls, .shortcuts {
   margin-inline: var(--keeper-card-header-padding-x, 22px);
   min-width: 0;
   font-size: 12px;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
-.overviewNotice { margin-bottom: 6px; color: var(--keeper-notice-warning-text); }
 .cards {
   position: relative;
   display: flex;
@@ -125,8 +124,7 @@
   b { color: var(--success-color); }
   &:hover { background: var(--bg-hover); }
 }
-.message { margin: auto; padding: 24px 0; text-align: center; color: var(--text-secondary); button { margin-left: 6px; text-decoration: underline; } }
-.message[role=status] { padding-block: 8px; margin: 0; }
+.message { margin: auto; padding: 24px 0; text-align: center; color: var(--text-secondary); }
 .readout {
   color: var(--text-secondary); justify-content: flex-start; align-items: baseline; min-height: 36px;
   > span { margin-left: auto; font-size: 11.5px; }
@@ -292,7 +290,7 @@
 }
 @media (max-width: 960px) {
   .updated { display: none; }
-  .cards, .overviewNotice, .pair, .podiumControls, .shortcuts { margin-inline: 14px; }
+  .cards, .pair, .podiumControls, .shortcuts { margin-inline: 14px; }
   .cards { overflow-x: auto; scroll-snap-type: x proximity; gap: 8px; scrollbar-width: none; padding-bottom: 12px; }
   .cards button { flex: 1 0 clamp(128px, 39vw, 170px); min-height: 94px; scroll-snap-align: center; padding-block: 10px; }
   .cards button strong small { font-size: 10px; }

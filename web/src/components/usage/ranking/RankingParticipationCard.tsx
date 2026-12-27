@@ -7,7 +7,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { Modal } from '@/components/ui/Modal';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
-import { IconChevronDown } from '@/components/ui/icons';
+import { IconChevronDown, IconCircleAlert } from '@/components/ui/icons';
 import { ApiError } from '@/lib/api';
 import { formatRankingTime } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
@@ -346,16 +346,17 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
 
   return (
     <>
-      <div className={styles.participationTriggerWrap}>
+      <div className={styles.participationTriggerWrap} data-participation-failed={status.error && !seat && !status.loading ? '' : undefined}>
         {!seat && status.loading ? (
           <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} disabled>
             <LoadingSpinner size={13} />
             <span>{t('ranking.join_action')}</span>
           </MainActionButton>
         ) : status.error && !seat ? (
-          <Button size="sm" variant="secondary" appearance="action" onClick={() => void status.refresh()}>
-            {t('common.retry')}
-          </Button>
+          <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} disabled>
+            <IconCircleAlert size={14} />
+            <span>{t('ranking.status_load_failed')}</span>
+          </MainActionButton>
         ) : bound && seat ? (
           <MainActionButton
             shellClassName={styles.profileShell}
