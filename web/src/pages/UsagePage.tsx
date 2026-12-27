@@ -2016,12 +2016,16 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     () => ({ healthFirstReveal: aiProviderHealthFirstReveal, quotaFirstReveal: false }),
     [aiProviderHealthFirstReveal],
   );
+  const renderWrappedEntry = import.meta.env.MODE === 'demo'
+    ? undefined
+    : (iconButton: string, dot: string) => <WrappedEntry className={iconButton} dotClassName={dot} />;
   const pageHeader = isEmbeddedInCPAMC ? (
     <header className={styles.topBar}>
       <div className={styles.brandBlock}>
         <BrandLink className={styles.eyebrow} />
       </div>
       <div className={styles.topBarActions}>
+        {renderWrappedEntry?.(styles.reviewEntry, styles.reviewEntryDot)}
         <LanguageSwitcher />
         <div className={styles.themeSwitcher} role="tablist" aria-label={t('usage_stats.theme_switch')}>
           {themeOptions.map((option) => {
@@ -2084,7 +2088,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
       checkingUpdates={updateCheckLoading}
       updateAvailable={hasNewVersion}
-      renderEntry={import.meta.env.MODE === 'demo' ? undefined : (iconButton, dot) => <WrappedEntry className={iconButton} dotClassName={dot} />}
+      renderEntry={renderWrappedEntry}
     />
   );
 
