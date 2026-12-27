@@ -104,6 +104,18 @@ func TestLocalHoursIncludeArchivedAndFailedRequests(t *testing.T) {
 	}
 }
 
+func TestLargestSessionIgnoresNeighboringYears(t *testing.T) {
+	db := openDatabase(t, "Asia/Shanghai")
+	createRequests(t, db,
+		request{at: "2025-12-31 22:00", session: "before", archived: true}, request{at: "2025-12-31 23:00", session: "before", archived: true}, request{at: "2025-12-31 23:59", session: "before", archived: true},
+		request{at: "2026-01-01 00:00", session: "year", archived: true}, request{at: "2026-12-31 23:59", session: "year"},
+		request{at: "2027-01-01 00:00", session: "after"}, request{at: "2027-01-01 09:00", session: "after"}, request{at: "2027-01-02 09:00", session: "after"},
+	)
+	if got, want := highlightsOf(t, wrapped.NewService(db), 2026).Session, (&wrapped.Session{Requests: 2, DailyRequests: []int64{1, 1}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("session = %+v", got)
+	}
+}
+
 func TestHighlightsLeaveOutWhatWasNotRecorded(t *testing.T) {
 	db := openDatabase(t, "UTC")
 	service := wrapped.NewService(db)

@@ -208,7 +208,8 @@ func (s *rawScan) clients() *Clients {
 }
 
 func loadLargestSession(ctx context.Context, db *gorm.DB, year int) (*Session, error) {
-	from, to := yearBounds(year)
+	// 先限定当年再选最大的会话，否则元旦前后的会话会占掉唯一的名额。
+	from, to := fmt.Sprintf("%04d-01-01", year), fmt.Sprintf("%04d-01-01", year+1)
 	sessions := func(table any) *gorm.DB {
 		return db.WithContext(ctx).Model(table).Where("session_id <> '' AND timestamp >= ? AND timestamp < ?", from, to)
 	}
