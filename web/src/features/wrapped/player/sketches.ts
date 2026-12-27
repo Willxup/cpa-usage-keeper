@@ -256,8 +256,9 @@ const SKETCHES: Partial<Record<PageId, Sketch>> = {
     const scale = Math.min(Math.min(width * 0.54, height) / (bounds.right - bounds.left), height * 0.56 / (bounds.top - bounds.bottom));
     const margin = height * 0.075;
     coins.forEach(({ color, brand }, index) => {
-      const [centerX, centerY] = [x + width - margin - (bounds.right - placed[index].x) * scale, y + height - margin - (bounds.top - placed[index].y) * scale];
       const radius = placed[index].radius * scale - height * 0.006;
+      if (radius <= 0) return; // 零头换算成的半径可能比硬币间距还小。
+      const [centerX, centerY] = [x + width - margin - (bounds.right - placed[index].x) * scale, y + height - margin - (bounds.top - placed[index].y) * scale];
       disc(g, centerX, centerY, radius, mixCss(PALETTE[color], '#ffffff', 0.45));
       disc(g, centerX, centerY, radius * 0.87, PALETTE[color]);
       const icon = brand && icons.get(brand.logo.id);

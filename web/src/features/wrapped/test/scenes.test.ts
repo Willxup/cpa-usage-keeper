@@ -7,6 +7,7 @@ import { earnHonors } from '../player/honors';
 import { html } from '../player/markup';
 import { fitTiles, layoutTiles } from '../player/poster';
 import { buildScenes, summaryTiles, type SceneContext } from '../player/scenes';
+import { paintSketches } from '../player/sketches';
 import { buildReview } from '../review';
 import { highlights, summary } from './fixtures';
 
@@ -56,6 +57,23 @@ describe('buildScenes', () => {
 });
 
 describe('summary tiles', () => {
+  it('draws the main coin even when the remaining cost is too small to draw', () => {
+    const { models, totals } = summary();
+    const { context, scenes } = setup({
+      models: models.map((model, index) => ({ ...model, cost_usd: [100, 0.01][index] ?? 0 })),
+      totals: { ...totals, cost_usd: 100.01 },
+    }, null);
+    const cost = summaryTiles(context, scenes, true).find((tile) => tile.id === 'cost')!;
+    const radii: number[] = [];
+    const canvas = {
+      save() {}, restore() {}, beginPath() {}, roundRect() {}, clip() {}, fill() {},
+      arc(_x: number, _y: number, radius: number) { radii.push(radius); },
+    } as CanvasRenderingContext2D;
+    paintSketches(canvas, context.review, [{ ...cost, x: 0, y: 0, width: 240, height: 140 }], 12, new Map(), 'sans-serif', true);
+    expect(radii.length).toBeGreaterThan(0);
+    expect(Math.min(...radii)).toBeGreaterThan(0);
+  });
+
   it('leaves every amount out unless asked', () => {
     const { context, scenes } = setup({ totals: { ...summary().totals, cost_usd: 20_000 } }, null);
     const patron = context.honors.find(({ id }) => id === 'patron')!;
