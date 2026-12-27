@@ -37,6 +37,8 @@ import { persistCredentialListContentMode, readCredentialListContentMode, type C
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useScopedToast } from '@/hooks/useScopedToast';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
+import { useNotificationStore } from '@/stores/useNotificationStore';
+import { pricingNotice } from '@/components/usage/pricing/reportPricingWrite';
 import { notify, useThemeStore } from '@/stores';
 import {
   StatCards,
@@ -719,6 +721,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   }, [selectedTab, rankingEnabled]);
   const modelCatalog = useModelCatalogData({ enabled: activeTab === 'models', onAuthRequired });
   const modelPricing = useModelPricingData({ enabled: activeTab === 'models', onAuthRequired });
+  // 写成功后只显示带重读操作的警告。提示消失而列表仍未恢复时，工具栏接续标记旧数据。
+  const pricingWarning = useNotificationStore(({ toasts }) => toasts.find((toast) =>
+    toast.key === pricingNotice.key && toast.kind === 'warning' && toast.action));
+  useEffect(() => {
+    if (pricingWarning && (activeTab !== 'models' || !modelPricing.error)) useNotificationStore.getState().dismiss(pricingWarning.id);
+  }, [activeTab, modelPricing.error, pricingWarning]);
   const pricingSettingsRef = useRef<PricingSettingsHandle | null>(null);
   const modelCatalogRef = useRef<ModelCatalogHandle | null>(null);
   const [loadedTimeRange] = useState(loadTimeRange);
@@ -1952,7 +1960,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     : activeTab === 'events' && eventsView === 'sessions' ? [sessionsFeed.error, sessionsFeed.loadMoreError]
     : activeTab === 'events' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
     : credentialSectionVisibility.enabled ? [credentialsData.error, credentialSectionVisibility.showCredentials ? credentialsData.quotaError : '']
-    : activeTab === 'models' ? [modelPricing.error]
+    : activeTab === 'models' ? [pricingWarning ? '' : modelPricing.error]
     : [];
   const refreshStatus = resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
