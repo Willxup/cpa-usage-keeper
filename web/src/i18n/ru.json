@@ -1070,6 +1070,7 @@
     "credentials_auto_refresh_validation_range": "Введите целое число от 1 до {{max}}.",
     "credentials_auto_refresh_load_failed": "Не удалось загрузить настройки запланированного обновления.",
     "credentials_auto_refresh_save_failed": "Не удалось сохранить настройки запланированного обновления.",
+    "credentials_auto_refresh_saved": "Настройки обновления по расписанию сохранены.",
     "credentials_inspection_normal": "Нормальный",
     "credentials_inspection_limit_reached": "Достигнут лимит",
     "credentials_inspection_401": "401",

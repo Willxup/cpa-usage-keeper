@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { FormField } from '@/components/ui/FormField'
+import { useScopedToast } from '@/hooks/useScopedToast'
+import { notify } from '@/stores'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Modal } from '@/components/ui/Modal'
 import { PillSwitcher } from '@/components/ui/PillSwitcher'
@@ -9,7 +12,6 @@ import { SwitchControl } from '@/components/ui/SwitchControl'
 import { fetchQuotaAutoRefreshSettings, updateQuotaAutoRefreshSettings } from '@/lib/api'
 import type { QuotaAutoRefreshScheduleUnit, QuotaAutoRefreshSettings } from '@/lib/types'
 import styles from './QuotaAutoRefreshSettings.module.scss'
-import shared from '../CredentialSections.module.scss'
 const AUTO_REFRESH_SCHEDULE_LIMITS: Record<QuotaAutoRefreshScheduleUnit, number> = { minute: 60, hour: 24, day: 30, week: 7 }
 const AUTO_REFRESH_SCHEDULE_UNITS: QuotaAutoRefreshScheduleUnit[] = ['minute', 'hour', 'day', 'week']
 const AUTO_REFRESH_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const
@@ -91,35 +93,27 @@ export function isAutoRefreshSettingsControlDisabled({
   return loading || saving || !loaded
 }
 
-export function resolveQuotaAutoRefreshSettingsLoadFailure(nextError: unknown, fallbackMessage: string): { settings: QuotaAutoRefreshSettings; error: string; loaded: true } {
-  return {
-    settings: { enabled: false, schedule: null },
-    error: nextError instanceof Error && nextError.message ? nextError.message : fallbackMessage,
-    loaded: true,
-  }
-}
-
 export function QuotaAutoRefreshSettingsModal({ open: settingsModalOpen, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const [settingsLoading, setSettingsLoading] = useState(false)
   const [settingsSaving, setSettingsSaving] = useState(false)
   const [settingsLoaded, setSettingsLoaded] = useState(false)
-  const [settingsError, setSettingsError] = useState('')
+  const [settingsLoadFailed, setSettingsLoadFailed] = useState(false)
   const [settingsEnabled, setSettingsEnabled] = useState(false)
   const [scheduleUnit, setScheduleUnit] = useState<QuotaAutoRefreshScheduleUnit>('minute')
   const [scheduleValue, setScheduleValue] = useState('')
   const scheduleMax = AUTO_REFRESH_SCHEDULE_LIMITS[scheduleUnit]
+  useScopedToast(settingsModalOpen && settingsLoadFailed && t('usage_stats.credentials_auto_refresh_load_failed'))
 
   useEffect(() => {
     if (!settingsModalOpen) {
-      setSettingsError('')
       setSettingsLoaded(false)
+      setSettingsLoadFailed(false)
       return
     }
     const controller = new AbortController()
     setSettingsLoading(true)
     setSettingsLoaded(false)
-    setSettingsError('')
     void fetchQuotaAutoRefreshSettings(controller.signal)
       .then((settings) => {
         if (controller.signal.aborted) return
@@ -130,16 +124,10 @@ export function QuotaAutoRefreshSettingsModal({ open: settingsModalOpen, onClose
         })
         setSettingsLoaded(true)
       })
-      .catch((nextError: unknown) => {
+      .catch(() => {
         if (controller.signal.aborted) return
-        const fallback = resolveQuotaAutoRefreshSettingsLoadFailure(nextError, t('usage_stats.credentials_auto_refresh_load_failed'))
-        applyQuotaAutoRefreshSettingsForm(fallback.settings, {
-          setEnabled: setSettingsEnabled,
-          setUnit: setScheduleUnit,
-          setValue: setScheduleValue,
-        })
-        setSettingsLoaded(fallback.loaded)
-        setSettingsError(fallback.error)
+        // 没读到真实设置时不提供默认值，避免保存后关掉原有计划。重新打开会再读一次。
+        setSettingsLoadFailed(true)
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -147,7 +135,7 @@ export function QuotaAutoRefreshSettingsModal({ open: settingsModalOpen, onClose
         }
       })
     return () => controller.abort()
-  }, [settingsModalOpen, t])
+  }, [settingsModalOpen])
 
   const handleSaveAutoRefreshSettings = async () => {
     if (isAutoRefreshSettingsSaveDisabled({ loading: settingsLoading, saving: settingsSaving, loaded: settingsLoaded })) {
@@ -160,7 +148,7 @@ export function QuotaAutoRefreshSettingsModal({ open: settingsModalOpen, onClose
     })
     const errorKey = 'errorKey' in nextSettings ? nextSettings.errorKey : ''
     if (errorKey) {
-      setSettingsError(t(errorKey, { max: String(scheduleMax) }))
+      notify.error(t(errorKey, { max: String(scheduleMax) }), { key: 'quota-auto-refresh' })
       return
     }
     const settingsToSave = nextSettings.settings
@@ -168,7 +156,6 @@ export function QuotaAutoRefreshSettingsModal({ open: settingsModalOpen, onClose
       return
     }
     setSettingsSaving(true)
-    setSettingsError('')
     try {
       const saved = await updateQuotaAutoRefreshSettings(settingsToSave)
       applyQuotaAutoRefreshSettingsForm(saved, {
@@ -176,15 +163,16 @@ export function QuotaAutoRefreshSettingsModal({ open: settingsModalOpen, onClose
         setUnit: setScheduleUnit,
         setValue: setScheduleValue,
       })
-    } catch (nextError) {
-      setSettingsError(nextError instanceof Error ? nextError.message : t('usage_stats.credentials_auto_refresh_save_failed'))
+      notify.success(t('usage_stats.credentials_auto_refresh_saved'), { key: 'quota-auto-refresh' })
+    } catch {
+      notify.error(t('usage_stats.credentials_auto_refresh_save_failed'), { key: 'quota-auto-refresh' })
     } finally {
       setSettingsSaving(false)
     }
   }
 
   return <QuotaAutoRefreshSettingsForm open={settingsModalOpen} enabled={settingsEnabled} unit={scheduleUnit} value={scheduleValue}
-    loading={settingsLoading} saving={settingsSaving} loaded={settingsLoaded} error={settingsError}
+    loading={settingsLoading} saving={settingsSaving} loaded={settingsLoaded} failed={settingsLoadFailed}
     onClose={() => { if (!settingsSaving) onClose() }} onEnabledChange={setSettingsEnabled}
     onUnitChange={(unit) => { setScheduleUnit(unit); setScheduleValue('') }} onValueChange={setScheduleValue}
     onSave={handleSaveAutoRefreshSettings} />
@@ -198,7 +186,7 @@ export function QuotaAutoRefreshSettingsForm({
   loading,
   saving,
   loaded,
-  error,
+  failed = false,
   onClose,
   onEnabledChange,
   onUnitChange,
@@ -212,7 +200,7 @@ export function QuotaAutoRefreshSettingsForm({
   loading: boolean
   saving: boolean
   loaded: boolean
-  error: string
+  failed?: boolean
   onClose: () => void
   onEnabledChange: (enabled: boolean) => void
   onUnitChange: (unit: QuotaAutoRefreshScheduleUnit) => void
@@ -236,83 +224,83 @@ export function QuotaAutoRefreshSettingsForm({
       closeDisabled={saving}
     >
       <div className={styles.credentialAutoRefreshSettingsPanel}>
-        <div className={styles.credentialAutoRefreshSettingsRow}>
-          <SwitchControl
-            checked={enabled}
-            disabled={controlsDisabled}
-            label={t('usage_stats.credentials_auto_refresh_enabled')}
-            variant="pill"
-            onChange={onEnabledChange}
-          />
-          <button
-            type="button"
-            className={styles.credentialAutoRefreshSaveButton}
-            onClick={() => void onSave()}
-            disabled={saveDisabled}
-            aria-busy={saving}
-            aria-label={saving ? t('usage_stats.credentials_auto_refresh_saving') : t('usage_stats.credentials_auto_refresh_save')}
-            title={saving ? t('usage_stats.credentials_auto_refresh_saving') : t('usage_stats.credentials_auto_refresh_save')}
-          >
-            {saving ? <LoadingSpinner size={12} /> : t('usage_stats.credentials_auto_refresh_save')}
-          </button>
-        </div>
-        <div className={scheduleAreaClassName} aria-hidden={!enabled}>
-          <div className={styles.credentialAutoRefreshScheduleGrid}>
-            <PillSwitcher
-              variant="text"
-              ariaLabel={t('usage_stats.credentials_auto_refresh_unit')}
-              className={styles.credentialAutoRefreshUnitSwitcher}
-              optionClassName={styles.credentialAutoRefreshUnitButton}
-              activeOptionClassName={styles.credentialAutoRefreshUnitButtonActive}
-              value={unit}
-              onChange={onUnitChange}
-              options={AUTO_REFRESH_SCHEDULE_UNITS.map((nextUnit) => ({
-                value: nextUnit,
-                label: t(`usage_stats.credentials_auto_refresh_unit_${nextUnit}`),
-                disabled: scheduleControlsDisabled,
-              }))}
+        {!loaded ? <LoadState failure={failed && t('common.data_unavailable')} /> : <>
+          <div className={styles.credentialAutoRefreshSettingsRow}>
+            <SwitchControl
+              checked={enabled}
+              disabled={controlsDisabled}
+              label={t('usage_stats.credentials_auto_refresh_enabled')}
+              variant="pill"
+              onChange={onEnabledChange}
             />
-            {unit === 'week' ? (
-              <FormField
-                as="div"
-                className={styles.credentialAutoRefreshIntervalField}
-                label={t('usage_stats.credentials_auto_refresh_weekday')}
-                labelClassName={styles.credentialAutoRefreshIntervalLabel}
-              >
-                <Select
-                  value={value}
-                  options={[
-                    { value: '', label: t('usage_stats.credentials_auto_refresh_select') },
-                    ...AUTO_REFRESH_WEEKDAYS.map((weekday) => ({ value: String(weekday), label: t(`usage_stats.credentials_auto_refresh_weekday_${weekday}`) })),
-                  ]}
-                  onChange={onValueChange}
-                  disabled={scheduleControlsDisabled}
-                  ariaLabel={`${t('usage_stats.credentials_auto_refresh_weekday')}: ${t(value ? `usage_stats.credentials_auto_refresh_weekday_${value}` : 'usage_stats.credentials_auto_refresh_select')}`}
-                  className={styles.credentialAutoRefreshWeekdaySelect}
-                />
-              </FormField>
-            ) : (
-              <label className={styles.credentialAutoRefreshIntervalField}>
-                <span className={styles.credentialAutoRefreshIntervalLabel}>{t('usage_stats.credentials_auto_refresh_value')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={scheduleMax}
-                  step={1}
-                  value={value}
-                  onChange={(event) => onValueChange(event.target.value)}
-                  disabled={scheduleControlsDisabled}
-                />
-                <span className={styles.credentialAutoRefreshUnitSuffix}>{t(`usage_stats.credentials_auto_refresh_unit_${unit}`)}</span>
-              </label>
-            )}
+            <button
+              type="button"
+              className={styles.credentialAutoRefreshSaveButton}
+              onClick={() => void onSave()}
+              disabled={saveDisabled}
+              aria-busy={saving}
+              aria-label={saving ? t('usage_stats.credentials_auto_refresh_saving') : t('usage_stats.credentials_auto_refresh_save')}
+              title={saving ? t('usage_stats.credentials_auto_refresh_saving') : t('usage_stats.credentials_auto_refresh_save')}
+            >
+              {saving ? <LoadingSpinner size={12} /> : t('usage_stats.credentials_auto_refresh_save')}
+            </button>
           </div>
-          <div className={styles.credentialAutoRefreshScheduleTip}>
-            {t(`usage_stats.credentials_auto_refresh_tip_${unit}`)}
+          <div className={scheduleAreaClassName} aria-hidden={!enabled}>
+            <div className={styles.credentialAutoRefreshScheduleGrid}>
+              <PillSwitcher
+                variant="text"
+                ariaLabel={t('usage_stats.credentials_auto_refresh_unit')}
+                className={styles.credentialAutoRefreshUnitSwitcher}
+                optionClassName={styles.credentialAutoRefreshUnitButton}
+                activeOptionClassName={styles.credentialAutoRefreshUnitButtonActive}
+                value={unit}
+                onChange={onUnitChange}
+                options={AUTO_REFRESH_SCHEDULE_UNITS.map((nextUnit) => ({
+                  value: nextUnit,
+                  label: t(`usage_stats.credentials_auto_refresh_unit_${nextUnit}`),
+                  disabled: scheduleControlsDisabled,
+                }))}
+              />
+              {unit === 'week' ? (
+                <FormField
+                  as="div"
+                  className={styles.credentialAutoRefreshIntervalField}
+                  label={t('usage_stats.credentials_auto_refresh_weekday')}
+                  labelClassName={styles.credentialAutoRefreshIntervalLabel}
+                >
+                  <Select
+                    value={value}
+                    options={[
+                      { value: '', label: t('usage_stats.credentials_auto_refresh_select') },
+                      ...AUTO_REFRESH_WEEKDAYS.map((weekday) => ({ value: String(weekday), label: t(`usage_stats.credentials_auto_refresh_weekday_${weekday}`) })),
+                    ]}
+                    onChange={onValueChange}
+                    disabled={scheduleControlsDisabled}
+                    ariaLabel={`${t('usage_stats.credentials_auto_refresh_weekday')}: ${t(value ? `usage_stats.credentials_auto_refresh_weekday_${value}` : 'usage_stats.credentials_auto_refresh_select')}`}
+                    className={styles.credentialAutoRefreshWeekdaySelect}
+                  />
+                </FormField>
+              ) : (
+                <label className={styles.credentialAutoRefreshIntervalField}>
+                  <span className={styles.credentialAutoRefreshIntervalLabel}>{t('usage_stats.credentials_auto_refresh_value')}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={scheduleMax}
+                    step={1}
+                    value={value}
+                    onChange={(event) => onValueChange(event.target.value)}
+                    disabled={scheduleControlsDisabled}
+                  />
+                  <span className={styles.credentialAutoRefreshUnitSuffix}>{t(`usage_stats.credentials_auto_refresh_unit_${unit}`)}</span>
+                </label>
+              )}
+            </div>
+            <div className={styles.credentialAutoRefreshScheduleTip}>
+              {t(`usage_stats.credentials_auto_refresh_tip_${unit}`)}
+            </div>
           </div>
-        </div>
-        {loading && <div className={shared.credentialEmptyState}>{t('common.loading')}</div>}
-        {error && <div className={shared.credentialInlineError} role="alert">{error}</div>}
+        </>}
       </div>
     </Modal>
   )

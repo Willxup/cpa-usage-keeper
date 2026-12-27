@@ -6,7 +6,7 @@ import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
 import { formatQuotaErrorDisplay, formatQuotaResetDuration, formatQuotaResetLabel, formatQuotaWindowUsageAriaLabel } from '../quota/quotaPresentation'
 import { QuotaInspectionModal } from '../inspection/QuotaInspectionModal'
 import { INSPECTION_RESULT_PAGE_SIZE_OPTIONS, buildInspectionResultsPage, buildInvalidInspectionAccountFileNames, formatInspectionCompletedAt, formatInspectionProgressPercent, inspectionIndicatorTone, invertInvalidInspectionAccountFileNames, isInspectionStartDisabled, isQuotaInspectionCloseDisabled, isSelectableInspectionStatusFilter, nextInspectionResultStatusFilter, selectAllInvalidInspectionAccountFileNames } from '../inspection/quotaInspectionModel'
-import { QuotaAutoRefreshSettingsForm, buildQuotaAutoRefreshSettings, isAutoRefreshSettingsControlDisabled, isAutoRefreshSettingsSaveDisabled, resolveQuotaAutoRefreshSettingsLoadFailure } from '../inspection/QuotaAutoRefreshSettingsModal'
+import { QuotaAutoRefreshSettingsForm, buildQuotaAutoRefreshSettings, isAutoRefreshSettingsControlDisabled, isAutoRefreshSettingsSaveDisabled } from '../inspection/QuotaAutoRefreshSettingsModal'
 import { createCredentialSectionProps } from './credentialSectionFixtures'
 import type { CredentialRow, DisplayQuota } from '../credentialViewModels'
 import type { UsageQuotaInspectionResult, UsageQuotaInspectionResultStatus } from '@/lib/types'
@@ -683,15 +683,6 @@ describe('CredentialsSection inspection controls', () => {
     expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: true, loaded: true })).toBe(true)
     expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: false, loaded: false })).toBe(true)
     expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: false, loaded: true })).toBe(false)
-  })
-
-  it('allows fallback auto refresh settings to be saved after a load failure', () => {
-    const fallback = resolveQuotaAutoRefreshSettingsLoadFailure(new Error('settings table missing'), 'load failed')
-
-    expect(fallback.settings).toEqual({ enabled: false, schedule: null })
-    expect(fallback.error).toBe('settings table missing')
-    expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: false, loaded: fallback.loaded })).toBe(false)
-    expect(isAutoRefreshSettingsSaveDisabled({ loading: false, saving: false, loaded: fallback.loaded })).toBe(false)
   })
 
   it('renders the enabled auto refresh frequency form', () => {
