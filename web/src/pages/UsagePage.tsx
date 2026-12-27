@@ -721,6 +721,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   }, [selectedTab, rankingEnabled]);
   const modelCatalog = useModelCatalogData({ enabled: activeTab === 'models', onAuthRequired });
   const modelPricing = useModelPricingData({ enabled: activeTab === 'models', onAuthRequired });
+  const [recalculationStatus, setRecalculationStatus] = useState<'COSTS_BUSY' | 'LOAD_FAILED' | ''>('');
   // 写成功后只显示带重读操作的警告。提示消失而列表仍未恢复时，工具栏接续标记旧数据。
   const pricingWarning = useNotificationStore(({ toasts }) => toasts.find((toast) =>
     toast.key === pricingNotice.key && toast.kind === 'warning' && toast.action));
@@ -1960,7 +1961,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     : activeTab === 'events' && eventsView === 'sessions' ? [sessionsFeed.error, sessionsFeed.loadMoreError]
     : activeTab === 'events' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
     : credentialSectionVisibility.enabled ? [credentialsData.error, credentialSectionVisibility.showCredentials ? credentialsData.quotaError : '']
-    : activeTab === 'models' ? [pricingWarning ? '' : modelPricing.error]
+    : activeTab === 'models' ? [pricingWarning ? '' : modelPricing.error, recalculationStatus]
     : [];
   const refreshStatus = resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
@@ -2443,6 +2444,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               <div className={styles.settingsSections}>
                 <ModelCatalog ref={modelCatalogRef} catalog={modelCatalog} />
                 <PricingSettings ref={pricingSettingsRef} pricing={modelPricing} timezone={status?.timezone} onAuthRequired={onAuthRequired}
+                  onRecalculationStatus={setRecalculationStatus}
                   onRecalculationSettled={() => { void credentialsData.refreshAfterRecalculation() }} />
               </div>
             )}

@@ -4,9 +4,10 @@ import i18n, { SUPPORTED_LANGUAGES } from '../index'
 describe('complete pricing translations', () => {
   it('explains recalculation, partial failure and busy statistics in every supported language', () => {
     for (const language of SUPPORTED_LANGUAGES) {
-      const usage = i18n.getResourceBundle(language, 'translation').usage_stats
+      const { usage_stats: usage, notification } = i18n.getResourceBundle(language, 'translation')
+      expect(notification.costs_updating.trim()).not.toBe('')
       for (const key of ['pricing_recalculation_title', 'pricing_recalculation_impact',
-        'pricing_recalculation_partial_kept', 'costs_busy']) {
+        'pricing_recalculation_failed', 'pricing_settings_saved_refresh_failed']) {
         expect(usage[key].trim()).not.toBe('')
       }
     }

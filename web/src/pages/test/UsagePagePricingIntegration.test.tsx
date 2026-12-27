@@ -47,6 +47,7 @@ vi.mock('@/lib/api', async (original) => ({
   fetchUsageQuotaResetCredits: async () => ({}),
 }))
 
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { UsagePage } from '../UsagePage'
 
 const pricingConfig: ModelPricingConfig = {
@@ -65,6 +66,7 @@ describe('UsagePage complete pricing integration', () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     await i18n.changeLanguage('en')
+    useNotificationStore.getState().clear()
     localStorage.clear()
     window.history.replaceState(null, '', '/models')
     api.fetchAvailableModels.mockReset().mockResolvedValue({ object: 'list', data: [{ id: 'model-a', owned_by: 'openai' }] })
@@ -161,6 +163,19 @@ describe('UsagePage complete pricing integration', () => {
     expect(api.fetchPricingModels).toHaveBeenCalledTimes(2)
   })
 
+  it('uses the page status while a running task locks pricing and reports completion once', async () => {
+    api.fetchCurrentPricingRecalculation.mockResolvedValueOnce({ task_id: 'task', status: 'running', stage: 'events', processed_count: 5, total_count: 10 })
+    await act(async () => root.render(<UsagePage />))
+    expect(container.textContent).toContain(i18n.t('notification.costs_updating'))
+    const section = container.querySelector('section[aria-label="Model Pricing Settings"]')!
+    expect(section.textContent).toContain('50%')
+    expect(section.textContent).not.toContain(i18n.t('notification.costs_updating'))
+    api.fetchCurrentPricingRecalculation.mockResolvedValue({ task_id: 'task', status: 'completed' })
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    expect(container.textContent).not.toContain(i18n.t('notification.costs_updating'))
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'success', message: i18n.t('usage_stats.pricing_recalculation_done') }])
+  })
+
   it('recovers synced prices on returning to Models when the post-sync read failed', async () => {
     const updated = { ...pricingConfig, base_prices: { ...pricingConfig.base_prices, input: 4.5 } }
     api.fetchPricingSync.mockResolvedValue({
@@ -183,6 +198,10 @@ describe('UsagePage complete pricing integration', () => {
     const pricing = () => container.querySelector('section[aria-label="Model Pricing Settings"]')
     expect(pricing()?.textContent).toContain('$1')
     const refreshFailed = () => container.textContent!.includes(i18n.t('notification.refresh_failed'))
+    const [warning] = useNotificationStore.getState().toasts
+    expect(warning).toMatchObject({ kind: 'warning', message: 'Saved. Refresh failed', action: { label: i18n.t('common.retry') } })
+    expect(refreshFailed()).toBe(false)
+    await act(async () => useNotificationStore.getState().dismiss(warning.id))
     expect(refreshFailed()).toBe(true)
     expect(container.textContent).not.toContain('list unavailable')
 

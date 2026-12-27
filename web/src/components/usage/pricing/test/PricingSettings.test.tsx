@@ -1239,11 +1239,16 @@ describe('PricingSettings', () => {
 
   it('recovers via toolbar refresh without claiming no saved prices when the first load fails', async () => {
     failReads = true
+    const respond = vi.mocked(globalThis.fetch).getMockImplementation()!
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => (
+      failReads && String(input).includes('/recalculations/current') ? Response.json({}, { status: 500 }) : respond(input, init)
+    ))
     const ref = createRef<PricingSettingsHandle>()
     await act(async () => root.render(<PricingSettings ref={ref} />))
     expect(container.querySelector('[data-load-failure]')?.textContent).toBe('usage_stats.pricing_settings_load_failed')
     expect(container.querySelector('h2')?.parentElement?.textContent).toBe('usage_stats.model_price_settings_title')
     expect(container.textContent).not.toContain('common.retry')
+    expect(container.textContent).not.toContain('usage_stats.pricing_recalculation_connection_lost')
     expect(container.textContent).not.toContain('usage_stats.model_price_empty')
     expect(container.textContent).not.toContain('raw upstream text')
 
@@ -1333,12 +1338,15 @@ describe('PricingSettings', () => {
     await renderSettings()
     expect(button('usage_stats.pricing_settings_add').disabled).toBe(true)
     expect(button('usage_stats.pricing_settings_sync_title').disabled).toBe(true)
-    expect(button('usage_stats.pricing_recalculation_title').disabled).toBe(true)
+    expect(container.textContent).not.toContain('usage_stats.pricing_recalculation_title')
     expect(button('common.edit').disabled).toBe(true)
     expect(button('usage_stats.pricing_settings_copy').disabled).toBe(true)
     expect(document.querySelector<HTMLButtonElement>('[aria-label="common.delete provider/claude-sonnet"]')!.disabled).toBe(true)
     expect(document.body.textContent).toContain('50%')
-    expect(button('usage_stats.pricing_recalculation_view_progress').disabled).toBe(false)
+    const progress = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(item => item.textContent?.includes('usage_stats.pricing_recalculation_view_progress'))!
+    expect(progress.disabled).toBe(false)
+    expect(progress.textContent).toContain('50%')
     expect(writes).toHaveLength(0)
   })
 
