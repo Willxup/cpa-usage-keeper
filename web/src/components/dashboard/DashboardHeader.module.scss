@@ -24,7 +24,7 @@
 .backShort { display: none; }
 .identity { max-width: 220px; min-width: 0; margin-right: 8px; color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iconSelect { flex: 0 0 44px; width: 44px; height: 44px; }
-.iconSelect .iconSelectTrigger, .themeToggle, .more {
+.iconSelect .iconSelectTrigger, .themeToggle, .entry, .more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -48,9 +48,9 @@
 }
 .iconSelect .iconSelectTrigger > span, .themeToggle > span { display: inline-flex; align-items: center; justify-content: center; }
 .iconSelect svg, .themeToggle svg { display: block; }
-.more { position: relative; }
+.entry, .more { position: relative; }
 .updateDot { display: inline-block; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--danger-color); }
-.more > .updateDot { position: absolute; right: 8px; top: 8px; }
+.entry > .updateDot, .more > .updateDot { position: absolute; right: 8px; top: 8px; }
 .menu {
   @include menu.surface;
   position: absolute;
@@ -75,3 +75,5 @@
   .brand { gap: 4px; letter-spacing: .03em; }
   .brand img { width: 26px; height: 24px; }
 }
+// 再窄就放不下了，先保证“更多”菜单还在屏幕里。
+@media (max-width: 350px) { .entry { display: none; } }

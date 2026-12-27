@@ -144,6 +144,18 @@ describe('UsagePage runtime behavior', () => {
     expect(Boolean(container.querySelector('a[href="https://cpa.example.test/management.html"]'))).toBe(standalone);
   });
 
+  it.each(['/request-events', '/request-events?embed=cpamc'])('offers the yearly review in the header at %s', async (path) => {
+    // 入口只开放到 2027 年 1 月底，固定日期。
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 28), toFake: ['Date'] });
+    try {
+      window.history.replaceState(null, '', path);
+      await render();
+      expect(container.querySelectorAll('header button[aria-label="Year in review"]')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('aborts the active request when the log modal closes and ignores its late response', async () => {
     const { pending, signal } = await openPendingRequestLog();
     const closeButton = document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]');

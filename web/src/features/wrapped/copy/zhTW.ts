@@ -1,0 +1,67 @@
+import { compactHan, dollars, integer, type ReviewCopy } from './types';
+import { zh } from './zh';
+
+const compact = compactHan('億', '萬');
+const tokens = (value: number) => { const { value: number, unit } = compact(value); return unit ? `${number} ${unit}` : number; };
+
+export const zhTW: ReviewCopy = {
+  ...zh,
+  script: 'hant',
+  compact,
+  pages: {
+    total: '總量', days: '天數', hours: '時段', lead: '主力模型', models: '所有模型', tools: '工具', reading: '讀與寫', cache: '快取', cost: '費用', quota: '額度',
+    parallel: '並行', wait: '等待', session: '最長工作階段', rings: '年輪', title: '稱號', summary: '總結',
+  },
+  honors: {
+    perpetual: { name: '永動機', why: (days) => `連續 ${days} 天沒停` },
+    rookie: { name: '全勤新人', why: (days) => `來了 ${days} 天，一天沒落` },
+    night: { name: '夜航員', why: (percent) => `${percent}% 的請求在凌晨` },
+    early: { name: '早鳥', why: (percent) => `${percent}% 的請求在早上 5 點到 9 點` },
+    weekend: { name: '週末戰士', why: (percent) => `${percent}% 的請求在週末` },
+    office: { name: '朝九晚六', why: (percent) => `${percent}% 的請求在上班時間` },
+    devoted: { name: '專一派', why: (percent, model) => `${percent}% 都給了 ${model}` },
+    balanced: { name: '端水大師', why: (percent) => `三家模型，最少的也占 ${percent}%` },
+    volcano: { name: '火山', why: (times) => `最猛的一天是平時的 ${Math.round(times)} 倍` },
+    rocket: { name: '火箭', why: (times) => `最近 30 天，用量是平時的 ${times.toFixed(1)} 倍` },
+    octopus: { name: '八爪魚', why: (count) => `同時跑過 ${count} 個請求` },
+    crusher: { name: '額度粉碎機', why: (count) => `${count} 次把額度用光` },
+    marathon: { name: '馬拉松', why: (count) => `一個工作階段發了 ${integer(count)} 次請求` },
+    patient: { name: '耐心王', why: (minutes) => `一次請求等了 ${Math.floor(minutes)} 分鐘` },
+    throttle: { name: '滿檔選手', why: (percent) => `${percent}% 的用量開著最高兩檔` },
+    recycler: { name: '回收大師', why: (percent) => `${percent}% 來自快取` },
+    thrifty: { name: '精打細算', why: (price) => `每百萬 Token 只花 $${price.toFixed(2)}` },
+    bookworm: { name: '閱讀狂', why: (ratio) => `每寫 1 個 Token，先讀 ${integer(ratio)} 個` },
+    chatterbox: { name: '話癆', why: (count) => `模型寫了 ${tokens(count)} Token` },
+    toolsmith: { name: '工具控', why: (count) => `用 ${count} 種工具接入` },
+    collector: { name: '收藏家', why: (count) => `用過 ${count} 個模型` },
+    patron: { name: '金主', why: (amount) => `按 API 價約合 ${dollars(amount)}` },
+    whale: { name: '巨鯨', why: (count) => `吞下 ${tokens(count)} Token` },
+    chronicler: { name: '記錄者', why: (days) => `陪你走過 ${days} 天` },
+  },
+  controls: {
+    open: '年度回顧', close: '關閉', loading: '正在整理這一年…', failed: '年度回顧載入失敗', retry: '重試', empty: '這一年還沒有用量',
+    start: '開始', startWithSound: '有聲播放', previous: '上一頁', next: '下一頁', play: '播放', pause: '暫停', soundOn: '開啟聲音', soundOff: '關閉聲音',
+    fullscreen: '全螢幕', pages: '選擇頁面', page: (index, name) => `第 ${index} 頁，${name}`,
+    save: '儲存圖片', listen: '聽這一年', replay: '重看', landscape: '橫版', portrait: '直版', showCost: '顯示金額', download: '下載 PNG', back: '返回',
+  },
+  cover: (from, to) => `年度回顧 · ${from} – ${to}`,
+  total: (requests) => `來自 ${integer(requests)} 次請求`,
+  days: { caption: () => '天相伴', everyDay: '一天都沒落下', streak: (days) => `最長連著 ${days} 天沒停` },
+  hours: { unit: '點', caption: '是你一天裡最忙的時候', night: (percent) => `凌晨 0 點到 6 點，還有 ${percent}% 的請求`, quiet: '凌晨幾乎不開工' },
+  lead: { caption: () => '次換主力', line: (model, percent) => `用得最多的是 ${model}，占 ${percent}%` },
+  models: { caption: () => '個模型', newest: (model) => `一條線是一個，最新的是 ${model}`, line: '一條線是一個模型' },
+  tools: { caption: (tool) => `的請求來自 ${tool}`, since: (date) => `${date}起有記錄` },
+  reading: { caption: '讀 : 寫', line: (count) => `每次開口前，先讀 ${count} Token`, read: '讀', written: '寫' },
+  cache: { caption: '的輸入來自快取', saved: (amount) => `省下約 ${amount}` },
+  cost: { line: '按 API 價估算', topMonth: (month, amount) => `${month}最多，${amount}`, unpriced: (requests) => `不含 ${integer(requests)} 次未定價請求`, other: '其他' },
+  quota: { caption: () => '次把額度喝到見底', pearl: '一顆珍珠是一次', fastest: (minutes) => `最快一次，5 小時額度只撐了 ${minutes} 分鐘` },
+  parallel: { caption: () => '個請求同時跑', since: (since, at) => `${since}以來，最高在 ${at}` },
+  wait: { minutes: '分', seconds: '秒', minutesOnly: '分鐘', caption: '最久的一次回覆', line: (date, model) => `${date}，${model}`, wrote: (count) => `寫了 ${count} Token`, since: (date) => `${date}以來` },
+  session: { caption: () => '次請求，都在同一個工作階段', line: (days) => `斷斷續續聊了 ${days} 天，一層是一天` },
+  rings: { title: (year) => `${year} 年輪`, line: '一圈是一天，顏色是當時在用的模型' },
+  title: { yours: (year) => `你的 ${year} 稱號`, also: '你還拿到了', collected: (total, count) => `${total} 個稱號，拿到 ${count} 個` },
+  summary: {
+    poster: (year) => `${year} 年度回顧`, days: (days) => `${days} 天`, requests: (requests) => `${integer(requests)} 次請求`,
+    active: () => '天在用', streak: () => '天沒停過', hour: String, busiest: '點最忙', lead: '年度主力', cost: '約合費用', cache: '來自快取', tool: (name) => `來自 ${name}`, quota: () => '次見底',
+  },
+};

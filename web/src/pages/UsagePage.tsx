@@ -70,6 +70,7 @@ import { BrandLink } from '@/components/BrandLink';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { DashboardToolbar, DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS } from '@/components/dashboard/DashboardToolbar';
 import { PageShell } from '@/components/dashboard/PageShell';
+import { WrappedEntry } from '@/features/wrapped';
 import { cpamcEmbedSearch, isCPAMCEmbed } from '@/embed/cpamcEmbed';
 import styles from './UsagePage.module.scss';
 
@@ -2015,12 +2016,16 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     () => ({ healthFirstReveal: aiProviderHealthFirstReveal, quotaFirstReveal: false }),
     [aiProviderHealthFirstReveal],
   );
+  const renderWrappedEntry = import.meta.env.MODE === 'demo'
+    ? undefined
+    : (iconButton: string, dot: string) => <WrappedEntry className={iconButton} dotClassName={dot} />;
   const pageHeader = isEmbeddedInCPAMC ? (
     <header className={styles.topBar}>
       <div className={styles.brandBlock}>
         <BrandLink className={styles.eyebrow} />
       </div>
       <div className={styles.topBarActions}>
+        {renderWrappedEntry?.(styles.reviewEntry, styles.reviewEntryDot)}
         <LanguageSwitcher />
         <div className={styles.themeSwitcher} role="tablist" aria-label={t('usage_stats.theme_switch')}>
           {themeOptions.map((option) => {
@@ -2083,6 +2088,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
       checkingUpdates={updateCheckLoading}
       updateAvailable={hasNewVersion}
+      renderEntry={renderWrappedEntry}
     />
   );
 
