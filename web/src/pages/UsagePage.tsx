@@ -951,7 +951,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     enabledCredentials: credentialSectionVisibility.showCredentials && pageVisible,
     enabledAiProviders: credentialSectionVisibility.showAiProvider && pageVisible,
     onAuthRequired,
-    onNotice: notify.show,
     onPrioritySaved: () => setCredentialPriorityRevision((current) => current + 1),
   });
   const refreshCredentials = credentialsData.refresh;

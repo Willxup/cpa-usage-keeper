@@ -25,7 +25,6 @@ interface UseCredentialsTabDataOptions {
   enabledCredentials: boolean
   enabledAiProviders: boolean
   onAuthRequired?: () => void
-  onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void
   onPrioritySaved?: () => void
 }
 
@@ -91,7 +90,7 @@ export interface CredentialsTabData {
   startQuotaInspection: () => Promise<void>
 }
 
-export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, onAuthRequired, onNotice, onPrioritySaved }: UseCredentialsTabDataOptions): CredentialsTabData {
+export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, onAuthRequired, onPrioritySaved }: UseCredentialsTabDataOptions): CredentialsTabData {
   const credentialPages = useCredentialPages({ enabledCredentials, enabledAiProviders, onAuthRequired })
   const currentAuthIndexes = useMemo(
     () => selectQuotaEligibleAuthIndexes(credentialPages.credentialIdentities),
@@ -110,7 +109,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     onAuthRequired,
   })
   const { refreshQuotaForAuthIndex, resetQuotaRefreshTasks } = quotaRefreshTasks
-  const { quotaResetStateByAuthIndex, resetQuotaForAuthIndex } = useQuotaReset({ refreshQuotaForAuthIndex, onNotice })
+  const { quotaResetStateByAuthIndex, resetQuotaForAuthIndex } = useQuotaReset({ refreshQuotaForAuthIndex })
   const quotaInspection = useQuotaInspection({
     enabled: enabledCredentials,
     onAuthRequired,
@@ -150,7 +149,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
   const { credentialStatusPendingIdentityIds, toggleCredentialStatus, toggleAiProviderStatus,
     saveCredentialPriority, saveAiProviderPriority, saveCredentialField,
     subscriptionRenewals, renewCredentialSubscription, undoCredentialSubscriptionRenewal } = useCredentialMutations({
-    refreshCredentialPages, replaceUsageIdentity: credentialPages.replaceUsageIdentity, onAuthRequired, onNotice, onPrioritySaved,
+    refreshCredentialPages, replaceUsageIdentity: credentialPages.replaceUsageIdentity, onAuthRequired, onPrioritySaved,
   })
 
   return {
