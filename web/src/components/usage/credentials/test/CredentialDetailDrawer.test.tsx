@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -528,6 +529,8 @@ describe('CredentialDetailDrawer', () => {
     })
     expect(fetchCodexQuotaHistory).toHaveBeenCalledWith('credential-identity-1', {}, expect.any(AbortSignal))
     expect(document.body.querySelector('[data-codex-quota-history-panel="true"]')).not.toBeNull()
+    // 历史面板“返回图表”靠这个标记扣除粘性标签栏的高度。
+    expect(document.body.querySelector('[data-credential-detail-tab-bar] [role="tablist"]')).not.toBeNull()
     expect(document.body.textContent).toContain('usage_stats.credentials_quota_history_empty')
     expect(document.body.textContent).not.toContain('usage_stats.credentials_quota_history_window_selector')
 
@@ -1146,7 +1149,28 @@ describe('CredentialDetailDrawer', () => {
     await act(async () => document.body.querySelector<HTMLButtonElement>('[data-credential-detail-tab="requests"]')!.click())
     expect(fetchUsageEvents).toHaveBeenCalledTimes(2)
     expect(document.body.textContent).toContain('model-1')
-    expect(document.body.textContent).toContain('usage_stats.costs_busy')
+    expect(document.body.textContent).not.toContain('notification.costs_updating')
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'info', message: 'notification.costs_updating' })
+  })
+
+  it.each(['requests', 'errors'] as const)('keeps loaded %s when reopening the tab fails', async (tab) => {
+    const open = (name: string) => act(async () => document.body.querySelector<HTMLButtonElement>(`[data-credential-detail-tab="${name}"]`)!.click())
+    const loader = tab === 'requests' ? fetchUsageEvents : fetchErrorEvents
+    loader.mockReset().mockResolvedValueOnce(tab === 'requests' ? response('1') : errorResponse('1')).mockRejectedValueOnce(new ApiError('raw upstream text', 500))
+    await renderDrawer()
+    await open(tab)
+    const rows = () => document.body.querySelector('[role="tabpanel"]')!.textContent
+    const loaded = tab === 'requests' ? 'model-1' : 'error-model-1'
+    expect(rows()).toContain(loaded)
+    await open('overview')
+    await open(tab)
+    expect(loader).toHaveBeenCalledTimes(2)
+    expect(rows()).toContain(loaded)
+    expect(document.body.querySelector('[data-variant="danger"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'error', message: 'usage_stats.credentials_detail_' + tab + '_load_failed' })
+    await open('overview')
+    expect(useNotificationStore.getState().toasts).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('raw upstream text')
   })
 
   it('clears the previous credential request state before the drawer reopens', async () => {
@@ -1254,10 +1278,12 @@ describe('CredentialDetailDrawer', () => {
     })
 
     expect(fetchUsageEvents).toHaveBeenCalledTimes(2)
-    expect(document.body.textContent).toContain('load more failed')
+    expect(document.body.textContent).toContain('model-1')
+    expect(document.body.textContent).not.toContain('usage_stats.credentials_detail_requests_load_failed')
+    expect(useNotificationStore.getState().toasts[0]?.message).toBe('usage_stats.credentials_detail_requests_load_failed')
   })
 
-  it('offers an initial-load retry at the right side of the tab row', async () => {
+  it('explains a failed initial load with a retry at the top', async () => {
     fetchUsageEvents.mockReset()
     fetchUsageEvents.mockRejectedValueOnce(new Error('initial load failed')).mockResolvedValueOnce(response('1'))
     await renderDrawer()
@@ -1265,22 +1291,20 @@ describe('CredentialDetailDrawer', () => {
       document.body.querySelector<HTMLButtonElement>('[data-credential-detail-tab="requests"]')!.click()
     })
 
-    const tabBar = document.body.querySelector('[data-credential-detail-tab-bar]')
-    const tabList = document.body.querySelector('[role="tablist"]')
-    const retryButton = document.body.querySelector<HTMLButtonElement>('[data-credential-detail-retry]')!
-    expect(tabBar?.contains(retryButton)).toBe(true)
-    expect(tabList?.contains(retryButton)).toBe(false)
-    expect(retryButton.getAttribute('aria-label')).toBe('common.retry')
-    expect(document.body.textContent).toContain('initial load failed')
+    expect(document.body.querySelector('[role="tabpanel"] [data-load-failure] button')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]?.action?.label).toBe('common.retry')
+    expect(document.body.textContent).not.toContain('usage_stats.credentials_detail_requests_load_failed')
+    expect(useNotificationStore.getState().toasts[0]?.message).toBe('usage_stats.credentials_detail_requests_load_failed')
+    expect(document.body.textContent).not.toContain('initial load failed')
     expect(document.body.textContent).not.toContain('usage_stats.request_events_empty_title')
 
     await act(async () => {
-      retryButton.click()
+      useNotificationStore.getState().toasts[0].action!.onClick()
     })
 
     expect(fetchUsageEvents).toHaveBeenCalledTimes(2)
     expect(document.body.textContent).toContain('model-1')
-    expect(document.body.querySelector('[data-credential-detail-retry]')).toBeNull()
+    expect(document.body.querySelector('[data-load-failure]')).toBeNull()
   })
 
   it('does not keep the request-log modal mounted after the drawer closes', async () => {

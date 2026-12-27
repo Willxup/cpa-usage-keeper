@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { RequestEventRequestCell, RequestEventRequestType } from '../RequestEventRequestCell'
@@ -591,7 +592,7 @@ export function CredentialRequestEventsList({
   }, [rows.length, tryLoadMore])
 
   if (loading && rows.length === 0) {
-    return <div className={styles.state} role="status">{t('common.loading')}</div>
+    return <LoadState compact className={styles.state} />
   }
 
   if (rows.length === 0) {
@@ -882,11 +883,11 @@ export function CredentialRequestEventsList({
             </>
           ) : rows.map((row) => renderRow(row))}
         </table>
-        {loadingMore ? <div className={styles.loadState} role="status">{t('common.loading')}</div> : null}
-        {!autoLoadMore && hasMore ? (
+        {loadingMore ? <LoadState compact className={styles.loadState} /> : null}
+        {!autoLoadMore && hasMore && !loadingMore ? (
           <div className={styles.loadState}>
             <button type="button" className={styles.retryButton} onClick={onLoadMore}>
-              {t('common.retry')}
+              {t('usage_stats.request_events_load_more')}
             </button>
           </div>
         ) : null}
