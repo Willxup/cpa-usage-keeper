@@ -216,7 +216,7 @@ export function buildScenes(context: SceneContext): Scene[] {
     const { at, model, outputTokens } = review.longest;
     const total = Math.round(review.longest.seconds);
     const [minutes, seconds] = [Math.floor(total / 60), total % 60];
-    add('wait', ['#4d1d88', '#ffffff', '#ffd678'], 6, [2.3, 0.7, 0.8], {
+    add('wait', ['#4d1d88', '#ffffff', '#ffd678'], 7.5, [2.3, 0.7, 0.8], {
       content: () => hero('side', width(minutes, seconds ? width(seconds) + 1.2 : 1.6), seconds ? html`${counter(minutes)}${unit(copy.wait.minutes)}${counter(seconds)}${unit(copy.wait.seconds)}` : html`${counter(minutes)}${unit(copy.wait.minutesOnly)}`, copy.wait.caption, join(review.partialSince && copy.wait.since(copy.date(review.partialSince)), copy.wait.line(copy.date(at), model), outputTokens >= 1000 && copy.wait.wrote(compact(outputTokens)))),
     });
   }

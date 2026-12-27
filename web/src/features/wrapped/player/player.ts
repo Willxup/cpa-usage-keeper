@@ -270,8 +270,8 @@ export function createPlayer(root: HTMLElement, { review: initialReview, copy, o
     applyColors(item);
     artwork.style.opacity = '0';
     artworkOpacity = 0;
-    // 奶茶从落定后开始喝。
-    if (shape.motion[0] === Motion.drink) shape.motion[3] = clock + landing / 1000 * 0.75;
+    // 奶茶和沙漏从快落定时开始动。
+    if (shape.motion[0] === Motion.drink || shape.motion[0] === Motion.sand) shape.motion[3] = clock + landing / 1000 * 0.75;
     const flight = reducedMotion ? { duration: 0.5, spread: 0, chaos: 0 } : item.flight;
     stage.go(shape, unitColor(item.background), cut ? undefined : flight);
     if (!cut) soundtrack.whoosh(item.flight.chaos);

@@ -15,7 +15,8 @@ void place(inout vec3 p, inout float rz, float k, vec4 m, out vec3 X, out vec3 Y
   else if(m.x==2.){ float u=p.x+uTime*m.y,s=sin(u),c=cos(u),d=1.+s*s; vec2 q=vec2(c/d,s*c/d*1.25),t=normalize(vec2(s*(s*s-3.),(1.-3.*s*s)*1.25)); p=vec3(q*m.z+vec2(-t.y,t.x)*p.y,.012*s); rz=atan(t.y,t.x); }
   else if(m.x==3.){ if(k<.5){ float a=p.x+uTime*m.y,c=cos(a),s=sin(a); vec3 q=vec3(c*p.z,p.y,s*p.z); X=vec3(-s,0.,c); Y=vec3(0.,1.,0.); float ct=cos(m.z),st=sin(m.z),cl=cos(m.w),sl=sin(m.w);
       mat3 R=mat3(cl,sl,0.,-sl,cl,0.,0.,0.,1.)*mat3(1.,0.,0.,0.,ct,st,0.,-st,ct); p=R*q; X=R*X; Y=R*Y; lum=s>0.?.90+.14*s:.60-.10*s; solid=true; } }
-  else if(m.x==4.){ if(k>.5){ float q=fract(rz+uTime*m.y); p.y=mix(m.z,m.w,q*q*.7+q*.3); rz=0.; } }
+  else if(m.x==4.){ if(k>1.5){ float s=smoothstep(0.,.012,(uTime-m.w)/m.y-(k-2.)*.985); p=vec3(s<.5?p.xy:vec2(p.z,rz),0.); al=abs(s*2.-1.); rz=0.; }
+    else if(k>.5){ float q=fract(rz+uTime*1.7),t=uTime-q/1.7; p=vec3(p.x,mix(.02,m.z,q*q*.7+q*.3),-.001); al=step(m.w,t)*step(t,m.w+m.y); rz=0.; } }
   else if(m.x==5.){ float w=TAU/m.z,a=(k+(mod(k,2.)<.5?p.y:1.-p.y))*w+uTime*m.y,l=p.x*m.w; p=vec3(cos(a)*l,sin(a)*l,0.); rz=a; }
   else if(m.x==6.){ p.y+=rz*.07*sin(uTime*1.1+p.x*2.2+p.y*3.); lum=1.+.55*exp(-pow((fract(uTime*.11)*1.5-.25-k)*13.,2.)); rz=0.; }
   else if(m.x==7.){ if(k>.5){ float q=mod(uTime-m.w,8.)/8.,L=q<.68?1.-smoothstep(.10,.60,q):smoothstep(.72,.92,q),h=m.z-m.y,t0=(p.y-m.y)/h,t1=t0-(1.-L); al=smoothstep(-.004,.004,t1); p.x*=(26.2+9.*max(t1,0.))/(26.2+9.*t0); p.y=m.y+h*t1+.006*sin(p.x*12.+uTime*2.8)*smoothstep(.3,1.,t0)*step(.03,L); } rz=0.; }

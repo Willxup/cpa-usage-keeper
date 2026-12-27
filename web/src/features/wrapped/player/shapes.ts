@@ -601,18 +601,23 @@ export function createShapes(review: Review, cards: Cards, view: View): Shapes {
       return shape;
     },
 
-    // 沙漏
+    // 沙漏：每张沙子卡片先在上面，轮到它就落进下面的沙丘，直到漏完
     wait() {
       const shape = blankShape(count);
       const [half, wide] = portrait ? [0.48, aspect * 0.66] : [0.72, 0.5];
       const wall = (y: number) => 0.02 + (wide - 0.02) * Math.pow(Math.sin(Math.min(1, Math.abs(y) / half) * Math.PI / 2), 1.5);
       const sands = (['#ffcd60', '#ffb248', '#ffe096'] as const).map(rgb);
-      const layerColor = (y: number) => sands[((Math.floor((y + half) * 13 + Math.sin(y * 9) * 0.5) % 3) + 3) % 3];
-      const [frame, stream, upper] = [Math.round(count * 0.1), Math.round(count * 0.012), Math.round(count * 0.29)];
-      const lower = count - frame - stream - upper;
+      const [frame, stream] = [Math.round(count * 0.1), Math.round(count * 0.012)];
+      const sand = count - frame - stream;
       const caps = Math.round(frame * 0.42);
-      const top = fillRegion(upper, -wide, wide, 0, half * 0.58, (x, y) => Math.abs(x) < wall(y) - 0.022);
-      const bottom = fillRegion(lower, -wide, wide, 0.012 - half, -half * 0.38, (x, y) => Math.abs(x) < wall(y) - 0.022 && y < -half * 0.4 - Math.abs(x) * 0.62);
+      // 上面装到 0.74 高时，下面坡度 0.46、顶在 0.463 处的沙丘正好一样多。
+      const slant = (x: number) => (Math.hypot(x / wide, 0.11) - 0.11) * half;
+      const top = fillRegion(sand, -wide, wide, 0, half * 0.74, (x, y) => Math.abs(x) < wall(y) - 0.022);
+      const bottom = fillRegion(sand, -wide, wide, 0.012 - half, -half * 0.46, (x, y) => Math.abs(x) < wall(y) - 0.022 && y < -half * 0.463 - slant(x) * 0.46);
+      // 上面从中间先塌成小坑，下面从底部一层层堆成尖；按先后上色，两边都有沙纹。
+      const inOrder = ({ at }: typeof top, early: (point: Point) => number) => Array.from({ length: sand }, (_, index) => at(index)).map((point) => ({ point, early: early(point) })).sort((left, right) => left.early - right.early).map(({ point }) => point);
+      const leaving = inOrder(top, ([x, y]) => slant(x) * 0.28 - y);
+      const landing = inOrder(bottom, ([x, y]) => y + slant(x) * 0.46);
       const capWidth = 2 * (wide + 0.07);
       const capSize = Math.sqrt(capWidth * 0.036 / (caps / 2));
       const capColumns = Math.round(capWidth / capSize);
@@ -627,16 +632,17 @@ export function createShapes(review: Review, cards: Cards, view: View): Shapes {
           put(shape, i, [(i % 2 ? 1 : -1) * (wall(y) + (i >> 1) % 4 * 0.0042), y, 0.002], 0.0074, WHITE);
           shape.delay[i] = 0.3 * u[i];
         } else if (i < frame + stream) {
-          put(shape, i, [(u[i] - 0.5) * 0.012, 0, 0.001], 0.0085, sands[2], { angle: cards.v[i], tag: 1, raw: true });
+          put(shape, i, [(u[i] - 0.5) * 0.012, 0, 0], 0.0085, sands[2], { angle: cards.v[i], tag: 1, raw: true });
           shape.delay[i] = 0.8;
         } else {
-          const falling = i < frame + stream + upper;
-          const [x, y] = falling ? top.at(i - frame - stream) : bottom.at(i - frame - stream - upper);
-          put(shape, i, [x, y, 0], (falling ? top : bottom).size * 1.03, layerColor(y));
-          shape.delay[i] = falling ? 0.3 + 0.5 * u[i] : 0.2 + 0.8 * (y + half) / half;
+          const order = i - frame - stream;
+          const [[x, y], [landingX, landingY]] = [leaving[order], landing[order]];
+          // 沙子不转也不前后错开，这两个参数用来存落点；标记里存第几个落下。
+          put(shape, i, [x, y, landingX], top.size * 1.03, sands[Math.floor(order / sand * 9) % 3], { angle: landingY, tag: 2 + order / sand, raw: true });
+          shape.delay[i] = 0.2 + 0.6 * y / half + 0.2 * u[i];
         }
       }
-      shape.motion = [Motion.sand, 0.55, 0.02, -half * 0.44];
+      shape.motion = [Motion.sand, 3.8, 0.012 - half, 0];
       shape.center = portrait ? [0, -0.24, 0] : beside();
       return shape;
     },
