@@ -17,15 +17,13 @@ export interface UseModelPricingDataReturn {
   modelOptions: string[];
   configRevision: number | null;
   loading: boolean;
-  error: string;
+  // 只作状态码：AUTH_REQUIRED 由登录跳转处理，LOAD_FAILED 由界面给出文案。
+  error: '' | 'AUTH_REQUIRED' | 'LOAD_FAILED';
   loadPricing: () => Promise<boolean>;
   refreshAfterMutation: () => Promise<boolean>;
   saveModel: (config: ModelPricingConfig) => Promise<ModelPricingMutationResult<SavePricingModelResponse>>;
   deleteModel: (model: string) => Promise<ModelPricingMutationResult<DeletePricingModelResponse>>;
 }
-
-const readErrorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : 'Failed to load pricing models';
 
 // 管理员价格编辑页读取完整配置与候选模型，并把写入结果同随后列表刷新分开报告。
 export function useModelPricingData(options: UseModelPricingDataOptions = {}): UseModelPricingDataReturn {
@@ -34,7 +32,7 @@ export function useModelPricingData(options: UseModelPricingDataOptions = {}): U
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [configRevision, setConfigRevision] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<UseModelPricingDataReturn['error']>('');
   const loadedRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(false);
@@ -51,7 +49,6 @@ export function useModelPricingData(options: UseModelPricingDataOptions = {}): U
     const controller = new AbortController();
     requestRef.current = controller;
     setLoading(true);
-    setError('');
 
     try {
       const [modelResponse, optionsResponse] = await Promise.all([
@@ -62,12 +59,15 @@ export function useModelPricingData(options: UseModelPricingDataOptions = {}): U
       setModels(modelResponse.models);
       setConfigRevision(modelResponse.config_revision);
       setModelOptions(optionsResponse.models);
+      // 失败保留到下一次读取成功，刷新期间不闪动。
+      setError('');
       loadedRef.current = true;
       return true;
     } catch (readError) {
       if (requestRef.current !== controller || controller.signal.aborted || !mountedRef.current) return false;
-      if (readError instanceof ApiError && readError.status === 401) onAuthRequiredRef.current?.();
-      setError(readErrorMessage(readError));
+      const unauthorized = readError instanceof ApiError && readError.status === 401;
+      if (unauthorized) onAuthRequiredRef.current?.();
+      setError(unauthorized ? 'AUTH_REQUIRED' : 'LOAD_FAILED');
       controller.abort();
       return false;
     } finally {

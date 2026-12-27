@@ -7,6 +7,7 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { InlineNotice } from '@/components/ui/InlineNotice'
+import { LoadState } from '@/components/ui/LoadState'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { IconHistory, IconPlus, IconRefreshCw, IconTrash2 } from '@/components/ui/icons'
 import type { UseModelPricingDataReturn } from '@/components/usage/hooks/useModelPricingData'
@@ -57,6 +58,8 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
   const recalculationRunning = recalculation.task?.status === 'running'
   const pricingLocked = !enabled || recalculationRunning || Boolean(recalculation.connectionError) ||
     (recalculation.loading && !recalculation.task)
+  // 同范围已有价格时继续展示，首次读取失败时隐藏未确认的数量。
+  const showLoadState = !pricing.models.length && (pricing.loading || !!pricing.error)
   const [editorConfig, setEditorConfig] = useState<ModelPricingConfig | null>(null)
   const [copySource, setCopySource] = useState<ModelPricingConfig | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
@@ -137,7 +140,7 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
     <div className={styles.listHeader}>
       <div className={styles.titleGroup}>
         <h2>{t('usage_stats.model_price_settings_title')}</h2>
-        <CountBadge>{pricing.models.length}</CountBadge>
+        {!showLoadState && <CountBadge>{pricing.models.length}</CountBadge>}
       </div>
       <div className={styles.headerActions}>
         <Button type="button" variant="secondary" appearance="action" className={styles.actionButton} disabled={pricingLocked || pricing.loading || Boolean(pricing.error)}
@@ -171,15 +174,8 @@ export const PricingSettings = forwardRef<PricingSettingsHandle, PricingSettings
       <SearchInput ref={searchInput} value={search} placeholder={t('usage_stats.pricing_settings_search')} onChange={updateSearch} />
       <span className={styles.priceUnit}>{t('usage_stats.pricing_settings_price_unit')}</span>
     </div>
-    {pricing.error ? <InlineNotice
-      variant="danger"
-      role="status"
-      className={styles.listNotice}
-      action={<Button type="button" variant="secondary" appearance="action" className={styles.actionButton} onClick={() => void pricing.loadPricing()}>{t('common.retry')}</Button>}
-    >
-      {pricing.error}
-    </InlineNotice> : null}
-    {pricing.loading && !pricing.models.length ? <EmptyState variant="plain" compact className={styles.emptyState} title={t('common.loading')} />
+    {showLoadState
+      ? <LoadState failure={!!pricing.error && t('usage_stats.pricing_settings_load_failed')} />
       : filteredModels.length ? <div ref={listViewport} className={styles.modelList}>
         {filteredModels.map((config) => <article className={styles.modelCard} key={config.model}>
           <div className={styles.modelName}>

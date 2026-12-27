@@ -86,6 +86,7 @@ describe('PricingSettings', () => {
   let revision: number
   let currentTask: PricingRecalculationTask | null
   let writes: Array<{ method: string; url: URL; body?: ModelPricingConfig }>
+  let failReads: boolean
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -94,6 +95,7 @@ describe('PricingSettings', () => {
     revision = 7
     currentTask = null
     writes = []
+    failReads = false
     vi.stubGlobal('window', window)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
@@ -118,6 +120,7 @@ describe('PricingSettings', () => {
         revision++
         return Response.json({ config_revision: revision })
       }
+      if (failReads) return Response.json({ error: 'raw upstream text' }, { status: 500 })
       return Response.json({ models: configs, config_revision: revision })
     })
     container = document.createElement('div')
@@ -397,6 +400,7 @@ describe('PricingSettings', () => {
     await act(async () => button('common.save').click())
     expect(writes).toHaveLength(0)
     expect(select.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(select.getAttribute('aria-describedby')!)?.textContent).toBe('usage_stats.pricing_settings_error_model_required')
 
     // 同一模型的其他渠道排在最前，已配置的来源不会出现。
     await act(async () => select.click())
@@ -1226,6 +1230,24 @@ describe('PricingSettings', () => {
     await renderSettings()
     expect(document.querySelector('section[aria-label="usage_stats.model_price_settings_title"] > p[role="status"]')).toBeNull()
     expect(document.body.textContent).not.toContain('usage_stats.pricing_recalculation_view_progress')
+  })
+
+  it('recovers via toolbar refresh without claiming no saved prices when the first load fails', async () => {
+    failReads = true
+    const ref = createRef<PricingSettingsHandle>()
+    await act(async () => root.render(<PricingSettings ref={ref} />))
+    expect(container.querySelector('[data-load-failure]')?.textContent).toBe('usage_stats.pricing_settings_load_failed')
+    expect(container.querySelector('h2')?.parentElement?.textContent).toBe('usage_stats.model_price_settings_title')
+    expect(container.textContent).not.toContain('common.retry')
+    expect(container.textContent).not.toContain('usage_stats.model_price_empty')
+    expect(container.textContent).not.toContain('raw upstream text')
+
+    failReads = false
+    await act(async () => ref.current!.refresh())
+    expect(container.querySelector('[data-load-failure]')).toBeNull()
+    expect(container.querySelector('h2')?.parentElement?.textContent).toBe('usage_stats.model_price_settings_title1')
+    expect(container.querySelectorAll('article')).toHaveLength(1)
+    expect(button('common.edit').disabled).toBe(false)
   })
 
   it('requires confirmation before deleting configuration and keeps the model query intact', async () => {

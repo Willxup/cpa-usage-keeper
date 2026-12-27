@@ -448,7 +448,7 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
           className={styles.modelField}
           label={t('usage_stats.pricing_settings_model')}
           labelClassName={styles.fieldLabel}
-          error={errors.model ? t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'required' : 'invalid'}`) : undefined}
+          error={errors.model ? t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'model_required' : 'invalid'}`) : undefined}
           srOnlyError
           data-shake={errors.model && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
         >
