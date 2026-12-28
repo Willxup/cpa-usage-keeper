@@ -46,7 +46,6 @@ export {
   type IconButtonSize,
   type IconButtonVariant,
 } from './IconButton';
-export { InlineNotice, type InlineNoticeProps, type InlineNoticeVariant } from './InlineNotice';
 export { Input, type InputProps, type InputSize, type InputVariant } from './Input';
 export { LanguageSwitcher } from './LanguageSwitcher';
 export { LoadingSpinner } from './LoadingSpinner';

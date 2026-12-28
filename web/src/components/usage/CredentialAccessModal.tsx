@@ -1,7 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { Button } from '@/components/ui/Button'
+import { useScopedToast } from '@/hooks/useScopedToast'
+import { notify } from '@/stores'
 import { Input } from '@/components/ui/Input'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
 import { SwitchControl } from '@/components/ui/SwitchControl'
 import { IconCheck } from '@/components/ui/icons'
@@ -28,6 +32,7 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const loading = !data && !error
+  useScopedToast(error, { retry: () => { setError(''); setAttempt(n => n + 1) } })
   const list = useRef<HTMLDivElement>(null)
   const loadFailed = useEffectEvent((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) onAuthRequired?.()
@@ -76,14 +81,13 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
   async function save() {
     if (!data || !draft || saving) return
     setSaving(true)
-    setError('')
     try {
       await saveCredentialAccess(id, data, draft)
       onSaved()
       onClose()
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onAuthRequired?.()
-      else setError(t(err instanceof ApiError && err.status === 409 ? 'usage_stats.key_access_conflict' : 'usage_stats.key_access_failed'))
+      else notify.error(t(err instanceof ApiError && err.status === 409 ? 'usage_stats.key_access_conflict' : 'usage_stats.key_access_failed'), { key: 'key-access' })
     } finally {
       setSaving(false)
     }
@@ -92,9 +96,11 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
     headerClassName={styles.header} bodyClassName={styles.body} footerClassName={styles.footer}
     title={<span className={styles.title}>{t('usage_stats.key_access_title')}<small>{name}</small></span>}
     footer={<>
-      <span className={styles.count} role="status">
-        {data ? t('usage_stats.key_access_selected', { count: selected.size, total: data.options.length }) : loading && t('common.loading')}
-      </span>
+      {loading ? <LoadState compact className={styles.count} /> : (
+        <span className={styles.count} role="status">
+          {data && t('usage_stats.key_access_selected', { count: selected.size, total: data.options.length })}
+        </span>
+      )}
       <Button variant="secondary" onClick={onClose} disabled={saving}>{t('common.cancel')}</Button>
       <Button onClick={() => void save()} loading={saving} disabled={!dirty}>{t('common.save')}</Button>
     </>}>
@@ -111,10 +117,7 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
         {loading && <div className={styles.skeleton} aria-hidden="true">
           {Array.from({ length: 5 }, (_, i) => <span key={i} />)}
         </div>}
-        {!data && error && <div className={styles.retry}>
-          <span role="alert">{error}</span>
-          <Button variant="secondary" onClick={() => { setError(''); setAttempt(n => n + 1) }}>{t('common.retry')}</Button>
-        </div>}
+        {!data && error && <EmptyState variant="plain" className={styles.failure} title={t('common.data_unavailable')} />}
         {data && !results.length && <p>{t('usage_stats.key_access_empty')}</p>}
         {results.map(item => <label key={item.id}>
           <input type="checkbox" checked={selected.has(item.id)} onChange={e => change([item.id], e.target.checked)} />
@@ -129,6 +132,5 @@ export function CredentialAccessModal({ id, name, onClose, onSaved, onAuthRequir
         {permission('canRefreshQuota', t('usage_stats.key_access_allow_refresh'), t('usage_stats.key_access_refresh_hint'))}
       </div>
     </fieldset>
-    {data && error && <div className={styles.error} role="alert">{error}</div>}
   </Modal>
 }
