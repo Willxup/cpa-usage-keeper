@@ -20,7 +20,7 @@ import {
   formatFixedTwoDecimals,
   formatPerMinuteValue,
 } from '@/utils/usage';
-import { LoadingSpinner, PillSwitcher, SectionToolbar } from '@/components/ui';
+import { LoadState, PillSwitcher, SectionToolbar } from '@/components/ui';
 import styles from './OverviewRealtime.module.scss';
 
 type RealtimeDimensionKey = 'models' | 'api_keys' | 'credentials' | 'ai_providers';
@@ -567,10 +567,7 @@ function RealtimeChartFrame({ loading, emptyLabel, children }: { loading: boolea
 export function OverviewRealtimePanel({ realtime, loading, error, window, onWindowChange, isDark, isMobile, timezone, visibleDimensions = DEFAULT_VISIBLE_DIMENSIONS, modelSpeedPreferenceScope = 'admin', modelSpeedQueryKey = window, chartRefreshSignal, firstReveal = false }: OverviewRealtimePanelProps) {
   const { t } = useTranslation();
   const data = realtime ?? emptyRealtime(window);
-  const initialLoading = loading && !realtime;
-  const hasRealtimeData = realtime !== undefined && realtime !== null;
-  const showInlineError = Boolean(error && hasRealtimeData);
-  const showErrorOnly = Boolean(error && !hasRealtimeData);
+  const showLoadState = !realtime && (loading || error);
   const [activeDimension, setActiveDimension] = useState<RealtimeDimensionKey>('models');
   const throughputPoints = useMemo(() => buildRealtimeThroughputPoints(data), [data]);
   const labels = useMemo(() => disambiguateTimeLabels(throughputPoints.map((point) => point.bucket), data.timezone ?? timezone, (bucket) => formatBucketLabel(bucket, data.timezone ?? timezone), 'seconds'), [data.timezone, throughputPoints, timezone]);
@@ -660,16 +657,10 @@ export function OverviewRealtimePanel({ realtime, loading, error, window, onWind
         )}
       />
 
-      {showErrorOnly ? (
-        <div className={styles.errorBox}>{error}</div>
-      ) : initialLoading ? (
-        <div className={styles.overviewRealtimeLoading} aria-busy="true">
-          <LoadingSpinner size={18} />
-          <span>{t('common.loading')}</span>
-        </div>
+      {showLoadState ? (
+        <LoadState className={`keeper-card-surface ${styles.overviewRealtimeLoadState}`} failure={error} />
       ) : (
         <>
-          {showInlineError && <div className={styles.errorBox}>{error}</div>}
           {data.insights && <RealtimeWindowCards summary={data.insights.summary} window={data.window} firstReveal={firstReveal} />}
           <div className={styles.overviewRealtimeGrid}>
           <RealtimeCard

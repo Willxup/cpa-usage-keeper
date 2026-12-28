@@ -64,18 +64,6 @@
   }
 }
 
-.inlineNotice {
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--keeper-notice-warning-border);
-  border-radius: 10px;
-  background: var(--keeper-notice-warning-bg);
-  color: var(--keeper-notice-warning-text);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.45;
-}
-
 .summary {
   display: flex;
   flex-wrap: wrap;

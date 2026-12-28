@@ -2,6 +2,7 @@ import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from
 import { CredentialFirstRevealContext, useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { CredentialEditModal } from '@/components/usage/credentials/CredentialEditModal';
 import type { SubscriptionRenewal } from '@/components/usage/credentials/CredentialSubscriptionTimer';
+import { RefreshStatusChip, resolveRefreshStatus } from '@/components/usage/RefreshStatusChip';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
 import { useState, useMemo, useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
@@ -21,6 +22,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { PillSwitcher } from '@/components/ui/PillSwitcher';
+import { StatusChip } from '@/components/ui/StatusChip';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconRefreshCw } from '@/components/ui/icons';
@@ -105,6 +107,7 @@ const REQUEST_EVENTS_CUSTOM_DAY_RANGE_MAX_DAYS = 90;
 const REQUEST_EVENTS_PREFERENCES_VERSION = 9;
 const ALL_REQUEST_EVENTS_FILTER = '__all__';
 const OVERVIEW_AUTO_REFRESH_INTERVAL_MS = 10_000;
+const STATUS_REFRESH_INTERVAL_MS = 60_000;
 const CPA_MANAGEMENT_PAGE = 'management.html';
 const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\//i;
 const EXPLICIT_URL_SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;
@@ -879,7 +882,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [authSessionRevokingId, setAuthSessionRevokingId] = useState<string | null>(null);
   const [authSessionAliasSavingId, setAuthSessionAliasSavingId] = useState<string | null>(null);
   const authSessionsRequestControllerRef = useRef<AbortController | null>(null);
-  const [statusError, setStatusError] = useState('');
+  const [ingestError, setIngestError] = useState('');
   const [updateCheckLoading, setUpdateCheckLoading] = useState(false);
   const [hasNewVersion, setHasNewVersion] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -988,6 +991,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [analysisLatencyLoading, setAnalysisLatencyLoading] = useState(false);
   const [analysisLatencyError, setAnalysisLatencyError] = useState('');
   const [analysisLatencyData, setAnalysisLatencyData] = useState<AnalysisLatencyDiagnostics | null>(null);
+  const visibleAnalysisLatency = loadedLatencyScopeRef.current === analysisQueryKey ? analysisLatencyData : null;
   const analysisRequestControllerRef = useRef<AbortController | null>(null);
   const [subscriptionQuotasLoading, setSubscriptionQuotasLoading] = useState(false);
   const [subscriptionQuotasError, setSubscriptionQuotasError] = useState('');
@@ -1202,10 +1206,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     analysisRequestControllerRef.current = controller;
 
     setAnalysisLoading(true);
-    setAnalysisError('');
+    // 用户重试时保留上次错误直到成功；切换范围触发的加载不带走旧错误。
+    if (!replaySpeed) setAnalysisError('');
     if (!sameScope) setAnalysisData(null);
     setAnalysisLatencyLoading(true);
-    setAnalysisLatencyError('');
+    if (!replaySpeed) setAnalysisLatencyError('');
     if (!sameLatencyScope) setAnalysisLatencyData(null);
 
     await loadAnalysisSections({
@@ -1215,6 +1220,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         if (analysisRequestControllerRef.current !== controller) return;
         analysisLoadedScopeRef.current = scope;
         setAnalysisData(response);
+        setAnalysisError('');
         if (replaySpeed) markChartLoaded(response);
         const speed = response.model_speed;
         if (replaySpeed && speed) setAnalysisModelSpeedRefresh((previous) => ({ source: speed, revision: (previous?.revision ?? 0) + 1 }));
@@ -1230,13 +1236,13 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        setAnalysisError(isCostsBusy(error) ? 'COSTS_BUSY'
-          : error instanceof Error ? error.message : 'Failed to load usage analysis');
+        setAnalysisError(isCostsBusy(error) ? 'COSTS_BUSY' : 'ANALYSIS_LOAD_FAILED');
       },
       onLatencyLoaded: (response) => {
         if (analysisRequestControllerRef.current !== controller) return;
         loadedLatencyScopeRef.current = scope;
         setAnalysisLatencyData(response);
+        setAnalysisLatencyError('');
         if (replaySpeed) markLatencyLoaded(response);
         setAnalysisLatencyLoading(false);
       },
@@ -1249,7 +1255,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        setAnalysisLatencyError(error instanceof Error ? error.message : 'Failed to load analysis latency');
+        setAnalysisLatencyError(isCostsBusy(error) ? 'COSTS_BUSY' : 'ANALYSIS_LATENCY_LOAD_FAILED');
       },
     });
 
@@ -1277,11 +1283,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onAuthRequired?.();
         return;
       }
-      setSubscriptionQuotasError(
-        isCostsBusy(error)
-          ? 'COSTS_BUSY'
-          : error instanceof Error ? error.message : 'SUBSCRIPTION_QUOTAS_LOAD_FAILED',
-      );
+      setSubscriptionQuotasError(isCostsBusy(error) ? 'COSTS_BUSY' : 'SUBSCRIPTION_QUOTAS_LOAD_FAILED');
     } finally {
       if (subscriptionQuotasRequestControllerRef.current === controller) {
         subscriptionQuotasRequestControllerRef.current = null;
@@ -1376,24 +1378,32 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     };
   }, []);
 
-  useEffect(() => {
-    const requestController = new AbortController();
-    void fetchStatus(requestController.signal)
-      .then((nextStatus) => {
-        if (requestController.signal.aborted) return;
-        setStatus(nextStatus);
-        setStatusError(nextStatus.last_error || '');
-      })
-      .catch((error: unknown) => {
-        if (requestController.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 401) {
-          onAuthRequired?.();
-        }
-      });
-    return () => {
-      requestController.abort();
-    };
+  const statusRequestControllerRef = useRef<AbortController | null>(null);
+  const loadStatus = useCallback(async () => {
+    statusRequestControllerRef.current?.abort();
+    const controller = new AbortController();
+    statusRequestControllerRef.current = controller;
+    try {
+      const nextStatus = await fetchStatus(controller.signal);
+      if (controller.signal.aborted) return;
+      // 部署配置在进程内不变，只保留首次结果；反复变化的只有采集错误，避免轮询引起整页重算。
+      setStatus((current) => current ?? nextStatus);
+      setIngestError(nextStatus.last_error || '');
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) onAuthRequired?.();
+    }
   }, [onAuthRequired]);
+
+  useEffect(() => {
+    if (!pageVisible) return;
+    void loadStatus();
+    const interval = window.setInterval(() => { void loadStatus(); }, STATUS_REFRESH_INTERVAL_MS);
+    return () => {
+      window.clearInterval(interval);
+      statusRequestControllerRef.current?.abort();
+    };
+  }, [loadStatus, pageVisible]);
 
   useEffect(() => {
     const requestController = new AbortController();
@@ -1730,9 +1740,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     if (recoverRangeBoundsConflict(error)) return;
     if (error instanceof ApiError && error.status === 401) {
       onAuthRequired?.();
-      return;
     }
-    setStatusError(error instanceof Error ? error.message : 'REFRESH_FAILED');
+    // 其余失败已记录在各数据源的 error 中，交给工具栏统一呈现。
   }, [onAuthRequired, recoverRangeBoundsConflict]);
 
   const autoRefreshEnabled = shouldAutoRefreshUsageTab({ activeTab });
@@ -1740,18 +1749,16 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const handleManualRefresh = useCallback(async () => {
     setManualRefreshLoading(true);
     try {
-      await refreshPageData({ refreshActiveTab });
+      await Promise.all([refreshPageData({ refreshActiveTab }), loadStatus()]);
     } catch (error) {
       if (recoverRangeBoundsConflict(error)) return;
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
-        return;
       }
-      setStatusError(error instanceof Error ? error.message : 'REFRESH_FAILED');
     } finally {
       setManualRefreshLoading(false);
     }
-  }, [onAuthRequired, recoverRangeBoundsConflict, refreshActiveTab]);
+  }, [loadStatus, onAuthRequired, recoverRangeBoundsConflict, refreshActiveTab]);
 
   const handleRequestLogout = useCallback(() => {
     setLogoutConfirmOpen(true);
@@ -1904,11 +1911,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     }
   }, [eventsFilterOptionsLoaded, eventsModelFilter, eventsModelOptions, eventsResultFilter, eventsSourceFilter, eventsSourceOptions]);
 
-  const displayStatusError = statusError === 'REFRESH_FAILED' ? t('notification.refresh_failed') : statusError;
-  const displayRealtimeError = realtimeError
-    ? realtimeError === 'AUTH_REQUIRED'
-      ? t('auth.session_expired')
-      : t('usage_stats.overview_realtime_load_failed')
+  const displayRealtimeError = realtimeError && realtimeError !== 'COSTS_BUSY'
+    ? t(realtimeError === 'AUTH_REQUIRED' ? 'auth.session_expired' : 'usage_stats.overview_realtime_load_failed')
     : '';
   // 只有需要时间范围的 tab 才渲染 Range 控件，避免 Credentials/Pricing 产生空白占位。
   const showRangeControls = shouldShowRangeControls(activeTab);
@@ -1922,7 +1926,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const overviewPending = loading
     || !apiKeyFilterReady
     || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
+  // 首次加载失败后由工具栏统一说明；自动重试不再盖遮罩，也不重播入场。
+  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending && !error, hasUsage: Boolean(usage) });
   const overviewEnterReady = !overviewDisplayLoading;
   const firstRevealRegistry = useFirstRevealRegistry();
   const overviewFirstReveal = useFirstRevealGate({
@@ -1943,6 +1948,15 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     ready: !(realtimePending && !visibleRealtime) && Boolean(visibleRealtime?.insights),
     lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
   });
+  const pageErrors = activeTab === 'overview' ? [error, comparisonsError, activityError]
+    : activeTab === 'realtime' ? [realtimeError]
+    : activeTab === 'analysis' ? [analysisError, analysisLatencyError, subscriptionQuotasError]
+    : [];
+  const refreshStatus = resolveRefreshStatus(pageErrors);
+  // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
+  const toolbarStatus = refreshStatus ? (
+    <RefreshStatusChip status={refreshStatus} />
+  ) : ingestError ? <StatusChip tone="warning" label={t('notification.ingest_issue')} detail={ingestError} /> : null;
   const [credentialListContentMode, setCredentialListContentModeState] = useState<CredentialListContentMode>(readCredentialListContentMode);
   const handleCredentialListContentModeChange = useCallback((mode: CredentialListContentMode) => {
     setCredentialListContentModeState(mode);
@@ -2165,6 +2179,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   </div>
                 </div>
               </div>
+              {toolbarStatus && <div className={styles.embedStatus} data-dashboard-status>{toolbarStatus}</div>}
             </div>
 
             : <DashboardToolbar
@@ -2190,12 +2205,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               ] : []}
               onRefresh={() => void handleManualRefresh().catch(() => {})}
               refreshing={manualRefreshLoading}
+              status={toolbarStatus}
             />}
 
-            {activeTab === 'overview' && (error || comparisonsError) && <div className={styles.errorBox}>{(error || comparisonsError) === 'AUTH_REQUIRED' ? t('auth.session_expired') : (error || comparisonsError)}</div>}
             {activeTab === 'settings' && authSessionsError && <div className={styles.errorBox}>{authSessionsError}</div>}
             {activeTab === 'settings' && apiKeySettingsError && <div className={styles.errorBox}>{apiKeySettingsError}</div>}
-            {!(activeTab === 'overview' ? error : activeTab === 'settings' ? (authSessionsError || apiKeySettingsError) : '') && displayStatusError && <div className={styles.errorBox}>{displayStatusError}</div>}
 
             {activeTab === 'overview' && (
               <>
@@ -2203,7 +2217,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   usage={apiKeyFilterReady ? currentOverviewUsage : null}
                   range={usageRangeQuery}
                   receivedAt={lastRefreshedAt}
-                  loading={overviewPending || (!currentOverviewUsage && !error)}
+                  loading={!error || error === 'COSTS_BUSY'}
                   enterReady={overviewEnterReady}
                   firstReveal={overviewFirstReveal}
                   refreshRevision={overviewChartRefresh?.revision}
@@ -2220,7 +2234,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={overviewEnterReady} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)}
+                    failed={Boolean(comparisonsError) && comparisonsError !== 'COSTS_BUSY'} enterReady={overviewEnterReady} />
                 </ChartLifecycleProvider>
               </>
             )}
@@ -2244,7 +2259,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {activeTab === 'analysis' && (
               <>
-                {analysisError && <div className={styles.errorBox}>{analysisError === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : analysisError}</div>}
                 <AnalysisPanel
                   analysis={visibleAnalysis}
                   modelSpeedPreferenceScope={isEmbeddedInCPAMC ? 'admin:embed' : 'admin'}
@@ -2253,18 +2267,13 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   chartRefreshSignal={chartRefresh}
                   latencyRefreshSignal={latencyRefresh}
                   loading={(analysisLoading || analysisError === 'COSTS_BUSY') && !visibleAnalysis}
-                  latencyDiagnostics={loadedLatencyScopeRef.current === JSON.stringify([usageRangeQuery, requestApiKeyId]) ? analysisLatencyData : null}
-                  latencyLoading={analysisLatencyLoading}
-                  latencyError={analysisLatencyError}
+                  failed={Boolean(analysisError) && analysisError !== 'COSTS_BUSY'}
+                  latencyDiagnostics={visibleAnalysisLatency}
+                  latencyLoading={analysisLatencyLoading || (analysisLatencyError === 'COSTS_BUSY' && !visibleAnalysisLatency)}
+                  latencyFailed={Boolean(analysisLatencyError) && analysisLatencyError !== 'COSTS_BUSY'}
                   subscriptionQuotas={subscriptionQuotasData}
-                  subscriptionQuotasLoading={subscriptionQuotasLoading}
-                  subscriptionQuotasError={
-                    subscriptionQuotasError === 'COSTS_BUSY'
-                      ? t('usage_stats.costs_busy')
-                      : subscriptionQuotasError === 'SUBSCRIPTION_QUOTAS_LOAD_FAILED'
-                        ? t('usage_stats.analysis_subscription_quota_load_failed')
-                        : subscriptionQuotasError
-                  }
+                  subscriptionQuotasLoading={subscriptionQuotasLoading || (subscriptionQuotasError === 'COSTS_BUSY' && !subscriptionQuotasData)}
+                  subscriptionQuotasFailed={Boolean(subscriptionQuotasError) && subscriptionQuotasError !== 'COSTS_BUSY'}
                   isDark={isDark}
                   isMobile={isMobile}
                 />

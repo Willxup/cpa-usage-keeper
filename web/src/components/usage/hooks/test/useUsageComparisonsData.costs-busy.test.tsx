@@ -28,7 +28,7 @@ function Probe({ viewerIdentity, range = 'today', keyViewer = true }: { viewerId
   </div>;
 }
 
-describe('Key Viewer comparison cost reads', () => {
+describe('comparison cost reads', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -69,9 +69,31 @@ describe('Key Viewer comparison cost reads', () => {
     expect(container.querySelector('[data-testid="error"]')?.textContent).toBe('COSTS_BUSY');
   });
 
-  it('does not expose the Viewer-only busy marker through the admin hook', async () => {
+  it('marks temporary cost recalculation for the admin hook as well', async () => {
     apiMocks.fetchUsageOverviewComparisons.mockRejectedValue(new ApiError('busy', 503, 'costs_busy'));
     await act(async () => root.render(<Probe viewerIdentity={{}} keyViewer={false} />));
-    expect(container.querySelector('[data-testid="error"]')?.textContent).toBe('busy');
+    expect(container.querySelector('[data-testid="error"]')?.textContent).toBe('COSTS_BUSY');
+  });
+
+  it('keeps the error during a retry and drops it when the range changes', async () => {
+    const error = () => container.querySelector('[data-testid="error"]')?.textContent;
+    apiMocks.fetchUsageOverviewComparisons.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => root.render(<Probe viewerIdentity={{}} keyViewer={false} />));
+    expect(error()).toBe('offline');
+
+    const retry = Promise.withResolvers<unknown>();
+    apiMocks.fetchUsageOverviewComparisons.mockReturnValueOnce(retry.promise);
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+    expect(container.querySelector('[data-testid="loading"]')?.textContent).toBe('true');
+    expect(error()).toBe('offline');
+    await act(async () => retry.resolve(response(1)));
+    expect(error()).toBe('');
+
+    apiMocks.fetchUsageOverviewComparisons.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+    expect(error()).toBe('offline');
+    apiMocks.fetchUsageOverviewComparisons.mockReturnValueOnce(new Promise(() => undefined));
+    await act(async () => root.render(<Probe viewerIdentity={{}} keyViewer={false} range="8h" />));
+    expect(error()).toBe('');
   });
 });

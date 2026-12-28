@@ -47,6 +47,7 @@ const resources = {
         upload_failed: 'Upload failed',
         refresh_failed: 'Refresh failed',
         costs_updating: 'Costs are updating',
+        ingest_issue: 'Data collection issue'
       },
       status_bar: {
         no_requests: 'No requests'
@@ -113,13 +114,6 @@ const resources = {
         tabs_aria_label: 'API Key viewer sections',
         identity_unknown: 'Current API Key',
         logout: 'Sign out',
-        load_failed: 'Unable to load API Key overview',
-        costs_busy: 'Cost statistics are being updated. Please refresh shortly.'
-      },
-      key_analysis: {
-        load_failed: 'Unable to load API Key analysis',
-        latency_load_failed: 'Unable to load API Key latency diagnostics',
-        costs_busy: 'Cost statistics are being updated. Please refresh shortly.'
       },
       usage_stats: {
         title: 'Usage',
@@ -168,6 +162,7 @@ const resources = {
         comparison_requests: "Requests",
         comparison_failures: "Failed",
         comparison_empty: "No usage for this metric",
+        comparison_load_failed: 'Unable to load the usage distribution.',
         comparison_cache: "Cache rate",
         comparison_output: "Output",
         comparison_cache_read: "Cache read",
@@ -262,7 +257,7 @@ const resources = {
         overview_realtime_dimension_api_keys: 'API Key',
         overview_realtime_dimension_credentials: 'Credentials',
         overview_realtime_dimension_ai_providers: 'AI Providers',
-        overview_realtime_load_failed: 'Failed to load realtime overview',
+        overview_realtime_load_failed: 'Unable to load realtime data.',
         stats_daily: 'Daily avg',
         stats_now: 'Now',
         stats_projection: 'Projected day',
@@ -279,6 +274,7 @@ const resources = {
         stats_per_million: '/ 1M tokens',
         stats_need_price: 'Pricing needed',
         stats_price_hint: 'Set model prices to see costs',
+        stats_load_failed: 'Unable to load usage statistics.',
         stats_empty: 'No usage in this range',
         total_requests: 'Total Requests',
         success_requests: 'Success',
@@ -1303,7 +1299,9 @@ const resources = {
         analysis_subscription_quota_tooltip_calculating: 'Calculating initial cycle usage',
         analysis_subscription_quota_tooltip_no_drops: 'No quota drop samples yet',
         analysis_subscription_quota_tooltip_no_completed_weeks: 'Average appears after at least 1 completed weekly cycle',
-        analysis_subscription_quota_load_failed: 'Failed to load subscription quota value',
+        analysis_subscription_quota_load_failed: 'Unable to load subscription quotas.',
+        analysis_load_failed: 'Unable to load the analysis.',
+        analysis_latency_load_failed: 'Unable to load latency diagnostics.',
         analysis_others: 'Others'
       }
     }
@@ -1334,6 +1332,7 @@ const resources = {
         upload_failed: '上传失败',
         refresh_failed: '刷新失败',
         costs_updating: '费用重算中',
+        ingest_issue: '采集异常'
       },
       status_bar: {
         no_requests: '暂无请求'
@@ -1400,13 +1399,6 @@ const resources = {
         tabs_aria_label: 'API Key 查看页面分区',
         identity_unknown: '当前 API Key',
         logout: '退出登录',
-        load_failed: '无法加载 API Key 概览',
-        costs_busy: '费用统计正在更新，请稍后刷新。'
-      },
-      key_analysis: {
-        load_failed: '无法加载 API Key 分析',
-        latency_load_failed: '无法加载 API Key 延迟诊断',
-        costs_busy: '费用统计正在更新，请稍后刷新。'
       },
       usage_stats: {
         title: '用量',
@@ -1455,6 +1447,7 @@ const resources = {
         comparison_requests: "请求",
         comparison_failures: "失败",
         comparison_empty: "当前指标暂无用量",
+        comparison_load_failed: '无法加载用量分布。',
         comparison_cache: "缓存率",
         comparison_output: "输出",
         comparison_cache_read: "缓存读取",
@@ -1549,7 +1542,7 @@ const resources = {
         overview_realtime_dimension_api_keys: 'API Key',
         overview_realtime_dimension_credentials: '认证文件',
         overview_realtime_dimension_ai_providers: 'AI 提供商',
-        overview_realtime_load_failed: '实时概览加载失败',
+        overview_realtime_load_failed: '无法加载实时数据。',
         stats_daily: '日均',
         stats_now: '现在',
         stats_projection: '预计全天',
@@ -1566,6 +1559,7 @@ const resources = {
         stats_per_million: '/ 1M Token',
         stats_need_price: '需配置价格',
         stats_price_hint: '配置模型价格后显示成本',
+        stats_load_failed: '无法加载用量统计。',
         stats_empty: '当前范围暂无用量',
         total_requests: '请求总数',
         success_requests: '成功',
@@ -2590,7 +2584,9 @@ const resources = {
         analysis_subscription_quota_tooltip_calculating: '首算中，等待周期用量统计就绪',
         analysis_subscription_quota_tooltip_no_drops: '暂无跨百分点下降样本',
         analysis_subscription_quota_tooltip_no_completed_weeks: '至少完成 1 个周周期后计算平均周用量',
-        analysis_subscription_quota_load_failed: '加载订阅限额等效价值失败',
+        analysis_subscription_quota_load_failed: '无法加载订阅限额。',
+        analysis_load_failed: '无法加载分析数据。',
+        analysis_latency_load_failed: '无法加载延迟诊断。',
         analysis_others: '其他'
       }
     }
@@ -2621,6 +2617,7 @@ const resources = {
         upload_failed: '上傳失敗',
         refresh_failed: '重新整理失敗',
         costs_updating: '費用重算中',
+        ingest_issue: '採集異常'
       },
       status_bar: {
         no_requests: '尚無請求'
@@ -2687,13 +2684,6 @@ const resources = {
         tabs_aria_label: 'API Key 查看頁面分區',
         identity_unknown: '目前 API Key',
         logout: '登出',
-        load_failed: '無法載入 API Key 總覽',
-        costs_busy: '費用統計正在更新，請稍後重新整理。'
-      },
-      key_analysis: {
-        load_failed: '無法載入 API Key 分析',
-        latency_load_failed: '無法載入 API Key 延遲診斷',
-        costs_busy: '費用統計正在更新，請稍後重新整理。'
       },
       usage_stats: {
         title: '用量',
@@ -2742,6 +2732,7 @@ const resources = {
         comparison_requests: "請求",
         comparison_failures: "失敗",
         comparison_empty: "目前指標暫無用量",
+        comparison_load_failed: '無法載入用量分布。',
         comparison_cache: "快取率",
         comparison_output: "輸出",
         comparison_cache_read: "快取讀取",
@@ -2836,7 +2827,7 @@ const resources = {
         overview_realtime_dimension_api_keys: 'API Key',
         overview_realtime_dimension_credentials: '認證檔案',
         overview_realtime_dimension_ai_providers: 'AI 供應商',
-        overview_realtime_load_failed: '即時概覽載入失敗',
+        overview_realtime_load_failed: '無法載入即時資料。',
         stats_daily: '日均',
         stats_now: '現在',
         stats_projection: '預計全天',
@@ -2853,6 +2844,7 @@ const resources = {
         stats_per_million: '/ 1M Token',
         stats_need_price: '需設定價格',
         stats_price_hint: '設定模型價格後顯示成本',
+        stats_load_failed: '無法載入用量統計。',
         stats_empty: '目前範圍暫無用量',
         total_requests: '請求總數',
         success_requests: '成功',
@@ -3877,7 +3869,9 @@ const resources = {
         analysis_subscription_quota_tooltip_calculating: '首算中，等待週期用量統計就緒',
         analysis_subscription_quota_tooltip_no_drops: '暫無跨百分點下降樣本',
         analysis_subscription_quota_tooltip_no_completed_weeks: '至少完成 1 個週週期後計算平均週用量',
-        analysis_subscription_quota_load_failed: '載入訂閱限額等效價值失敗',
+        analysis_subscription_quota_load_failed: '無法載入訂閱限額。',
+        analysis_load_failed: '無法載入分析資料。',
+        analysis_latency_load_failed: '無法載入延遲診斷。',
         analysis_others: '其他'
       }
     }

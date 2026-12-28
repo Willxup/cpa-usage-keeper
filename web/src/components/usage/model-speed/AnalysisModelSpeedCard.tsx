@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LoadState } from '@/components/ui/LoadState';
 import '@/lib/chartjs';
 import type { Chart, ChartData, ChartOptions, Plugin, PointElement } from 'chart.js';
 import { color } from 'chart.js/helpers';
@@ -215,7 +216,7 @@ export function AnalysisModelSpeedCard({ speed: response, granularity = 'hourly'
       <ModelSpeedPicker candidates={candidates} selected={selected} onChange={choose} onReset={reset} disabled={initialLoading} onOpenChange={changePickerOpen} />
     </div>
     <div className={styles.body}>
-      {initialLoading ? <div className={styles.emptyState}>{t('common.loading')}</div>
+      {initialLoading ? <LoadState className={styles.emptyState} />
         : selected.length === 0 ? <div className={styles.emptyState}>{t(candidates.length === 0 ? 'usage_stats.no_data' : 'usage_stats.model_speed_empty_selection')}</div>
         : speed.buckets.length === 0 ? <div className={styles.emptyState}>{t('usage_stats.no_data')}</div>
         : <div className={styles.chart} onPointerDown={(event) => { touchInput.current = event.pointerType === 'touch'; }}

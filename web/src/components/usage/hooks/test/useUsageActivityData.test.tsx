@@ -231,6 +231,16 @@ describe('useUsageActivityData', () => {
     expect(latest?.error).toBe('AUTH_REQUIRED');
   });
 
+  it('keeps the error during a retry and clears it once data arrives', async () => {
+    const retry = Promise.withResolvers<UsageActivityResponse>();
+    apiMocks.fetchUsageActivity.mockRejectedValueOnce(new ApiError('failed', 500)).mockReturnValueOnce(retry.promise);
+    await renderOptions({ viewer: 'admin', request: { range: '8h' } });
+    await act(async () => { void latest!.loadActivity(); });
+    expect(latest).toMatchObject({ loading: true, error: 'ACTIVITY_LOAD_FAILED' });
+    await act(async () => retry.resolve(activityFor('day')));
+    expect(latest).toMatchObject({ loading: false, error: '' });
+  });
+
   it('normalizes backend failures to the Activity-specific error state', async () => {
     apiMocks.fetchUsageActivity.mockRejectedValue(new ApiError('internal details', 500));
 

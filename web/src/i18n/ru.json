@@ -178,7 +178,8 @@
     "download_failed": "Не удалось скачать файл",
     "upload_failed": "Не удалось загрузить файл",
     "refresh_failed": "Не удалось обновить",
-    "costs_updating": "Идёт перерасчёт"
+    "costs_updating": "Идёт перерасчёт",
+    "ingest_issue": "Сбой сбора данных"
   },
   "status_bar": {
     "no_requests": "Нет запросов"
@@ -244,14 +245,7 @@
     "subtitle": "Доступная только для чтения аналитика использования CPA, привязанная к этому ключу, включая объем запросов, набор токенов, тенденции затрат и сроки надежности.",
     "tabs_aria_label": "Разделы статистики ключа API",
     "identity_unknown": "Текущий ключ API",
-    "logout": "Выйти",
-    "load_failed": "Невозможно загрузить обзор ключей API.",
-    "costs_busy": "Статистика затрат обновляется. Пожалуйста, обновите данные в ближайшее время."
-  },
-  "key_analysis": {
-    "load_failed": "Невозможно загрузить анализ ключа API.",
-    "latency_load_failed": "Невозможно загрузить диагностику задержки ключа API.",
-    "costs_busy": "Статистика затрат обновляется. Пожалуйста, обновите данные в ближайшее время."
+    "logout": "Выйти"
   },
   "usage_stats": {
     "title": "Статистика",
@@ -300,6 +294,7 @@
     "comparison_requests": "Запросы",
     "comparison_failures": "Ошибки",
     "comparison_empty": "По этой метрике данных нет.",
+    "comparison_load_failed": "Не удалось загрузить распределение использования.",
     "comparison_cache": "Доля попаданий в кэш",
     "comparison_output": "Вывод",
     "comparison_cache_read": "Чтение кэша",
@@ -406,7 +401,7 @@
     "overview_realtime_dimension_api_keys": "Ключи API",
     "overview_realtime_dimension_credentials": "Учётные данные",
     "overview_realtime_dimension_ai_providers": "Провайдеры ИИ",
-    "overview_realtime_load_failed": "Не удалось загрузить обзор в реальном времени.",
+    "overview_realtime_load_failed": "Не удалось загрузить данные в реальном времени.",
     "stats_daily": "В среднем за день",
     "stats_now": "Сейчас",
     "stats_projection": "Прогноз на день",
@@ -423,6 +418,7 @@
     "stats_per_million": "/ 1 млн токенов",
     "stats_need_price": "Нужны цены",
     "stats_price_hint": "Укажите цены моделей, чтобы увидеть расходы",
+    "stats_load_failed": "Не удалось загрузить статистику использования.",
     "stats_empty": "За этот период расхода нет",
     "total_requests": "Всего запросов",
     "success_requests": "Успешные запросы",
@@ -1380,7 +1376,7 @@
     "recent_activity_window_week": "Неделя",
     "recent_activity_window_month": "Месяц",
     "recent_activity_window_year": "Год",
-    "recent_activity_load_failed": "Невозможно загрузить последние действия.",
+    "recent_activity_load_failed": "Не удалось загрузить последние действия.",
     "recent_activity_empty": "Нет данных о деятельности.",
     "recent_activity_view": "Вид журнала активности",
     "recent_activity_matrix": "Матрица",
@@ -1473,7 +1469,9 @@
     "analysis_subscription_quota_tooltip_calculating": "Идёт первый расчёт расхода за цикл",
     "analysis_subscription_quota_tooltip_no_drops": "Пока нет данных о снижении лимита",
     "analysis_subscription_quota_tooltip_no_completed_weeks": "Среднее появится после завершения хотя бы одного недельного цикла",
-    "analysis_subscription_quota_load_failed": "Не удалось загрузить стоимость лимитов подписки",
+    "analysis_subscription_quota_load_failed": "Не удалось загрузить лимиты подписки.",
+    "analysis_load_failed": "Не удалось загрузить анализ.",
+    "analysis_latency_load_failed": "Не удалось загрузить диагностику задержек.",
     "analysis_others": "Другие"
   }
 }

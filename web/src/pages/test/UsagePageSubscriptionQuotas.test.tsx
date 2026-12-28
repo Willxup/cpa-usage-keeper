@@ -142,6 +142,8 @@ describe('UsagePage subscription quota analysis lifecycle', () => {
     await act(async () => modeButton!.click())
   }
 
+  const toolbarStatus = () => container.querySelector('[data-dashboard-status]')?.textContent ?? ''
+
   const switchTab = async (tabPath: '/overview' | '/analysis') => {
     const navTrigger = container.querySelector<HTMLButtonElement>('[data-dashboard-page-trigger]')!
     await act(async () => navTrigger.click())
@@ -149,6 +151,36 @@ describe('UsagePage subscription quota analysis lifecycle', () => {
     expect(tabLink, `tab link "${tabPath}" not found`).not.toBeNull()
     await act(async () => tabLink.click())
   }
+
+  it('shows one toolbar failure and labels the unavailable sections without repeating actions', async () => {
+    const failure = new ApiError('raw failure', 500)
+    for (const request of [api.fetchAnalysis, api.fetchAnalysisLatency, api.fetchAnalysisSubscriptionQuotas]) request.mockRejectedValueOnce(failure)
+    await act(async () => root.render(<UsagePage />))
+    expect(toolbarStatus()).toBe('Refresh failed')
+    expect(container.querySelectorAll('[data-dashboard-status]')).toHaveLength(1)
+    const unavailable = [...container.querySelectorAll('[data-load-failure]')]
+    expect(unavailable.map((card) => card.textContent)).toEqual([
+      'Unable to load the analysis.', 'Unable to load latency diagnostics.', 'Unable to load subscription quotas.',
+    ])
+    expect(unavailable.every((card) => card.querySelector('svg') && !card.querySelector('button'))).toBe(true)
+    expect(container.textContent).not.toMatch(/Retry|raw failure/i)
+    await act(async () => { await triggerHeaderRefresh() })
+    expect(toolbarStatus()).toBe('')
+    expect(container.querySelector('[data-load-failure]')).toBeNull()
+    for (const request of [api.fetchAnalysis, api.fetchAnalysisLatency, api.fetchAnalysisSubscriptionQuotas]) expect(request).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain('codex-pro-main')
+  })
+
+  it('recognizes recalculation even if the latency response is the last to fail', async () => {
+    await act(async () => root.render(<UsagePage />))
+    const busy = new ApiError('busy', 503, 'costs_busy')
+    for (const request of [api.fetchAnalysis, api.fetchAnalysisLatency, api.fetchAnalysisSubscriptionQuotas]) request.mockRejectedValueOnce(busy)
+    await act(async () => { await triggerHeaderRefresh() })
+    expect(toolbarStatus()).toBe('Costs are updating')
+    expect(container.textContent).toContain('codex-pro-main')
+    await act(async () => { await triggerHeaderRefresh() })
+    expect(toolbarStatus()).toBe('')
+  })
 
   it('loads subscription quotas concurrently on Analysis entry, ignores time-range and API Key filter changes, and reloads on manual refresh', async () => {
     await act(async () => root.render(<UsagePage />))
@@ -194,7 +226,7 @@ describe('UsagePage subscription quota analysis lifecycle', () => {
     expect(api.fetchAnalysisSubscriptionQuotas).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-subscription-quota-card="true"]')?.textContent).toContain('codex-pro-main')
 
-    // 先触发一次 503 costs_busy，保留既有数据并展示报错横幅
+    // 先触发一次 503 costs_busy，保留既有数据，由工具栏说明
     api.fetchAnalysisSubscriptionQuotas.mockRejectedValueOnce(new ApiError('busy', 503, 'costs_busy'))
     let refreshPromise!: Promise<void>
     await act(async () => {
@@ -204,7 +236,7 @@ describe('UsagePage subscription quota analysis lifecycle', () => {
       await refreshPromise
     })
     expect(api.fetchAnalysisSubscriptionQuotas).toHaveBeenCalledTimes(2)
-    expect(container.querySelector('[data-subscription-quota-card="true"]')?.textContent).toContain('Cost statistics are being updated')
+    expect(toolbarStatus()).toBe('Costs are updating')
 
     // 切到 Overview 再切回 Analysis：应重新请求，在途期间保留旧数据不闪白且先清除旧报错
     await switchTab('/overview')
@@ -216,7 +248,7 @@ describe('UsagePage subscription quota analysis lifecycle', () => {
     const cardDuringReload = container.querySelector('[data-subscription-quota-card="true"]')!
     expect(cardDuringReload.textContent).toContain('codex-pro-main')
     expect(cardDuringReload.textContent).not.toContain('Loading...')
-    expect(cardDuringReload.textContent).not.toContain('Cost statistics are being updated')
+    expect(toolbarStatus()).toBe('')
 
     await act(async () => {
       returnRequest.resolve(quotaPayload('codex-returned'))
@@ -224,7 +256,7 @@ describe('UsagePage subscription quota analysis lifecycle', () => {
     })
     const cardAfterReload = container.querySelector('[data-subscription-quota-card="true"]')!
     expect(cardAfterReload.textContent).toContain('codex-returned')
-    expect(cardAfterReload.textContent).not.toContain('Cost statistics are being updated')
+    expect(toolbarStatus()).toBe('')
 
     // 切回后在 Analysis 内调整顶栏时间范围与 API Key 筛选，仍不触发重拉
     await switchTimeRangeMode('day')
@@ -249,7 +281,7 @@ describe('UsagePage subscription quota analysis lifecycle', () => {
 
     const card = container.querySelector('[data-subscription-quota-card="true"]')!
     expect(card.textContent).toContain('codex-pro-main')
-    expect(card.textContent).toContain('Cost statistics are being updated')
+    expect(toolbarStatus()).toBe('Costs are updating')
     expect(onAuthRequired).not.toHaveBeenCalled()
 
     api.fetchAnalysisSubscriptionQuotas.mockRejectedValueOnce(new ApiError('unauthorized', 401))
