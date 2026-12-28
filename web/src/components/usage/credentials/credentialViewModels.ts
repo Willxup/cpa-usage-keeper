@@ -69,6 +69,7 @@ export interface CredentialRow {
   claudeResetGrants?: ClaudeResetGrantStatus
   quotaLoading: boolean
   quotaError?: string
+  quotaCacheFailed?: boolean
   refreshStatus?: 'queued' | 'running' | 'completed' | 'failed'
   quotaResetting?: boolean
   displayQuotas: DisplayQuota[]
@@ -158,10 +159,12 @@ export function supportsQuotaRefresh(identity: UsageIdentity) {
   return identity.quota_refresh_supported ?? (identity.plugin_quota_supported !== false)
 }
 
+function readsQuotaCache(identity: UsageIdentity) {
+  return identity.auth_type === 1 && !identity.is_deleted && supportsQuotaRefresh(identity)
+}
+
 export function selectQuotaEligibleAuthIndexes(identities: UsageIdentity[]): string[] {
-  return identities
-    .filter((identity) => identity.auth_type === 1 && !identity.is_deleted && supportsQuotaRefresh(identity))
-    .map((identity) => identity.identity)
+  return identities.filter(readsQuotaCache).map((identity) => identity.identity)
 }
 
 export function paginateCredentials<T>(items: T[], page: number, pageSize = CREDENTIALS_PAGE_SIZE): CredentialsPage<T> {
@@ -184,6 +187,7 @@ export function buildCredentialRows(
   identities: UsageIdentity[],
   quotas: Map<string, UsageQuotaCheckResponse> = new Map(),
   quotaStates: Map<string, Pick<CredentialRow, 'quotaLoading' | 'quotaError' | 'refreshStatus' | 'quotaResetting'>> = new Map(),
+  cacheFailed = false,
 ): CredentialRow[] {
   return identities.map((identity) => {
     // 元数据刷新可能先于缓存清理到达，失去能力时不再读取旧额度和错误。
@@ -210,6 +214,7 @@ export function buildCredentialRows(
       claudeResetGrants: quotaResponse?.claudeResetGrants,
       quotaLoading: state?.quotaLoading ?? false,
       quotaError: state?.quotaError,
+      quotaCacheFailed: cacheFailed && !quotaResponse && readsQuotaCache(identity),
       refreshStatus: state?.refreshStatus,
       quotaResetting: state?.quotaResetting ?? false,
       displayQuotas,

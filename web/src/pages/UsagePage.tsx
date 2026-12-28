@@ -952,7 +952,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     enabledCredentials: credentialSectionVisibility.showCredentials && pageVisible,
     enabledAiProviders: credentialSectionVisibility.showAiProvider && pageVisible,
     onAuthRequired,
-    onNotice: notify.show,
     onPrioritySaved: () => setCredentialPriorityRevision((current) => current + 1),
   });
   const refreshCredentials = credentialsData.refresh;
@@ -1953,6 +1952,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     : activeTab === 'analysis' ? [analysisError, analysisLatencyError, subscriptionQuotasError]
     : activeTab === 'events' && eventsView === 'sessions' ? [sessionsFeed.error, sessionsFeed.loadMoreError]
     : activeTab === 'events' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
+    : credentialSectionVisibility.enabled ? [credentialsData.error, credentialSectionVisibility.showCredentials ? credentialsData.quotaError : '']
     : [];
   const refreshStatus = resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
@@ -2353,7 +2353,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {credentialSectionVisibility.enabled && (
               <>
-                {credentialsData.error && <div className={styles.errorBox}>{credentialsData.error}</div>}
                 <CredentialProviderFilterBar
                   key={activeCredentialProviderFilterScope}
                   scope={activeCredentialProviderFilterScope}
@@ -2372,6 +2371,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       totalPages={credentialsData.credentialTotalPages}
                       pageSize={credentialsData.credentialPageSize}
                       activeOnly={credentialsData.credentialActiveOnly}
+                      failed={Boolean(credentialsData.error)}
                       viewMode={credentialsData.credentialViewMode}
                       onViewModeChange={credentialsData.setCredentialViewMode}
                       listContentMode={credentialListContentMode}
@@ -2379,9 +2379,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       sort={credentialsData.credentialSort}
                       loading={credentialsData.loading}
                       quotaRefreshing={credentialsData.quotaRefreshing}
-                      quotaRefreshError={credentialsData.quotaRefreshError}
                       quotaInspectionStatus={credentialsData.quotaInspectionStatus}
-                      quotaInspectionLoading={credentialsData.quotaInspectionLoading}
                       quotaInspectionStarting={credentialsData.quotaInspectionStarting}
                       quotaInspectionError={credentialsData.quotaInspectionError}
                       onPageChange={credentialsData.setCredentialPage}
@@ -2415,6 +2413,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       totalPages={credentialsData.aiProviderTotalPages}
                       pageSize={credentialsData.aiProviderPageSize}
                       activeOnly={credentialsData.aiProviderActiveOnly}
+                      failed={Boolean(credentialsData.error)}
                       viewMode={credentialsData.aiProviderViewMode}
                       onViewModeChange={credentialsData.setAiProviderViewMode}
                       sort={credentialsData.aiProviderSort}

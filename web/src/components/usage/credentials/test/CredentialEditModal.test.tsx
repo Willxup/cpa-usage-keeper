@@ -6,6 +6,7 @@ import { CredentialEditModal } from '../CredentialEditModal'
 import { AiProviderCredentialsSection } from '../AiProviderCredentialsSection'
 import { CredentialsSection } from '../CredentialsSection'
 import { createAiProviderSectionProps, createCredentialSectionProps } from './credentialSectionFixtures'
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { ApiError } from '@/lib/api'
 import type { CredentialDetailSelection, CredentialEditChange } from '../credentialViewModels'
 
@@ -33,6 +34,7 @@ describe('credential unified editor', () => {
   const onClose = vi.fn()
   const onSaved = vi.fn()
   beforeEach(() => {
+    useNotificationStore.getState().clear()
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     onClose.mockClear(); onSaved.mockClear()
   })
@@ -67,7 +69,8 @@ describe('credential unified editor', () => {
     expect(save.mock.calls.map(([change]) => change.field)).toEqual(['alias', 'priority'])
     expect(onSaved).not.toHaveBeenCalled()
     expect(field('alias').value).toBe('Home')
-    expect(document.querySelector('[role="status"]')?.textContent).toContain('credentials_edit_partial')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: 'usage_stats.credentials_edit_partial' }])
     await act(async () => button('save').click())
     expect(save.mock.calls.map(([change]) => change)).toEqual([
       { field: 'alias', value: 'Home' }, { field: 'priority', value: -2 },
@@ -81,7 +84,7 @@ describe('credential unified editor', () => {
     await render(save)
     await change(field('priority'), '6')
     await act(async () => button('save').click())
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('usage_stats.credentials_edit_failed')
+    expect(useNotificationStore.getState().toasts[0]?.message).toContain('usage_stats.credentials_edit_failed')
   })
 
   it('keeps a conflicting provider draft open and asks the user to refresh', async () => {
@@ -89,7 +92,7 @@ describe('credential unified editor', () => {
     await render(save, 'openai')
     await change(field('priority'), '6')
     await act(async () => button('save').click())
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('usage_stats.credentials_config_changed')
+    expect(useNotificationStore.getState().toasts[0]?.message).toContain('usage_stats.credentials_config_changed')
     expect(field('priority').value).toBe('6')
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     expect(save).toHaveBeenCalledTimes(1)
@@ -103,7 +106,7 @@ describe('credential unified editor', () => {
     await change(field('priority'), '1.5')
     await act(async () => button('save').click())
     expect(save).not.toHaveBeenCalled()
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('credentials_priority_invalid')
+    expect(useNotificationStore.getState().toasts[0]?.message).toContain('credentials_priority_invalid')
     await change(field('priority'), '0')
     await act(async () => button('save').click())
     expect(save.mock.calls).toEqual([[{ field: 'alias', value: '' }], [{ field: 'priority', value: 0 }]])
@@ -232,6 +235,7 @@ describe('credential subscription editor', () => {
   } as CredentialDetailSelection)
 
   beforeEach(() => {
+    useNotificationStore.getState().clear()
     // 只固定 Date，弹框和月历的其余定时器照常运行。
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-05T10:20:00Z'))
@@ -293,7 +297,6 @@ describe('credential subscription editor', () => {
 
   it('rejects invalid custom days, then saves a custom cycle and auto-renew', async () => {
     const save = vi.fn(async () => undefined)
-    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined)
     await render(billedSelection(), save)
     await act(async () => pill('usage_stats.credentials_subscription_billing_cycle_custom').click())
     const days = document.querySelector<HTMLInputElement>('input[aria-label="usage_stats.credentials_subscription_billing_custom_days_label"]')!
@@ -302,11 +305,9 @@ describe('credential subscription editor', () => {
     await act(async () => button('save').click())
     expect(save).not.toHaveBeenCalled()
     expect(days.getAttribute('aria-invalid')).toBe('true')
-    const alert = document.querySelector('[role="alert"]')!
-    expect(alert.textContent).toContain('credentials_subscription_billing_invalid_cycle')
-    // 提示在表单底部，出现时滚进可视区。
-    expect(scrollIntoView.mock.contexts.some((element) => (element as Element).contains(alert))).toBe(true)
-    scrollIntoView.mockRestore()
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]?.message).toContain('credentials_subscription_billing_invalid_cycle')
+    expect(document.activeElement).toBe(days)
 
     // 改动草稿后天数报错随之清除。
     await change(days, '0')
@@ -327,7 +328,7 @@ describe('credential subscription editor', () => {
     await act(async () => document.querySelector<HTMLButtonElement>('[data-credential-subscription-clear]')!.click())
     await act(async () => button('save').click())
     expect(save.mock.calls).toEqual([[{ field: 'subscription_billing', value: null }]])
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('credentials_subscription_billing_conflict')
+    expect(useNotificationStore.getState().toasts[0]?.message).toContain('credentials_subscription_billing_conflict')
   })
 
   it('keeps deleted credentials read-only', async () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, fetchUsageQuotaCache } from '@/lib/api'
+import { ApiError, fetchUsageQuotaCache, isCostsBusy } from '@/lib/api'
 import type { UsageQuotaCacheItem, UsageQuotaCheckResponse } from '@/lib/types'
 import { quotaRefreshDisplayError, type QuotaState } from './useQuotaRefreshTasks'
 
@@ -14,6 +14,7 @@ interface UseQuotaCacheOptions {
 }
 
 export interface QuotaCacheState {
+  cacheError: '' | 'COSTS_BUSY' | 'LOAD_FAILED'
   quotaResponseByAuthIndex: Record<string, UsageQuotaCheckResponse>
   quotaStateByAuthIndex: Record<string, QuotaState>
   applyRefreshUpdates: (states: Record<string, QuotaState>, quotas?: Record<string, UsageQuotaCheckResponse>) => void
@@ -22,6 +23,7 @@ export interface QuotaCacheState {
 }
 
 export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuotaCacheOptions): QuotaCacheState {
+  const [cacheError, setCacheError] = useState<QuotaCacheState['cacheError']>('')
   const [snapshot, setSnapshot] = useState<QuotaSnapshot>({ quotas: {}, states: {} })
   // 每个凭证单独记录手动任务更新；缓存请求只可写回读取期间未变化且未在刷新中的条目。
   const refreshRevisions = useRef<Record<string, number>>({})
@@ -49,11 +51,13 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
     requestControllerRef.current = null
     refreshRevisions.current = {}
     workingAuthIndexes.current.clear()
+    setCacheError('')
     setSnapshot({ quotas: {}, states: {} })
   }, [])
 
   const refreshQuotaCache = useCallback(async () => {
     if (previousAuthIndexesRef.current !== stableAuthIndexes) {
+      setCacheError('')
       const activeAuthIndexes = new Set(stableAuthIndexes)
       const departedAuthIndexes = previousAuthIndexesRef.current.filter((authIndex) => !activeAuthIndexes.has(authIndex))
       previousAuthIndexesRef.current = stableAuthIndexes
@@ -75,6 +79,7 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
       }
     }
     if (!enabled) {
+      setCacheError('')
       requestControllerRef.current?.abort()
       requestControllerRef.current = null
       return
@@ -96,6 +101,7 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
         return
       }
       const unchanged = stableAuthIndexes.filter(index => !workingAuthIndexes.current.has(index) && revisions.get(index) === refreshRevisions.current[index])
+      setCacheError('')
       setSnapshot(cachedQuotaUpdates(unchanged, response.items))
     } catch (nextError) {
       if (controller.signal.aborted || requestControllerRef.current !== controller) {
@@ -103,7 +109,9 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
       }
       if (nextError instanceof ApiError && nextError.status === 401) {
         onAuthRequired?.()
+        return
       }
+      setCacheError(isCostsBusy(nextError) ? 'COSTS_BUSY' : 'LOAD_FAILED')
     } finally {
       if (requestControllerRef.current === controller) {
         requestControllerRef.current = null
@@ -114,6 +122,7 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
   useEffect(() => {
     void refreshQuotaCache()
     if (!enabled) {
+      setCacheError('')
       return
     }
     const intervalID = window.setInterval(refreshQuotaCache, QUOTA_CACHE_REFRESH_INTERVAL_MS)
@@ -125,6 +134,7 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
   }, [enabled, refreshQuotaCache])
 
   return {
+    cacheError,
     quotaResponseByAuthIndex: snapshot.quotas,
     quotaStateByAuthIndex: snapshot.states,
     applyRefreshUpdates,

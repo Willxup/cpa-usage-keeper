@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { useCredentialEnterSave } from './useCredentialEnterSave'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconPencil } from '@/components/ui/icons'
+import { ApiError } from '@/lib/api'
+import { notify } from '@/stores'
 import styles from './CredentialSections.module.scss'
 
 interface CredentialPriorityEditorProps {
@@ -32,7 +34,7 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(String(currentPriority))
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [invalid, setInvalid] = useState(false)
   const [position, setPosition] = useState<PopoverPosition | null>(null)
   const busyRef = useRef(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
@@ -43,7 +45,6 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
   const popoverId = useId()
   const hintId = useId()
   const noteId = useId()
-  const errorId = useId()
 
   useEffect(() => {
     if (!editing && restoreFocusRef.current) {
@@ -76,7 +77,7 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
   useLayoutEffect(() => {
     if (!editing) return
     updatePosition()
-  }, [editing, error, openAIShared, updatePosition])
+  }, [editing, openAIShared, updatePosition])
 
   useLayoutEffect(() => {
     if (!editing) {
@@ -105,7 +106,7 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
     if (busyRef.current) return
     restoreFocusRef.current = restoreFocus
     setEditing(false)
-    setError('')
+    setInvalid(false)
     setPosition(null)
   }
 
@@ -113,10 +114,11 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
     if (!editing || typeof document === 'undefined') return
     const handlePointerDown = (event: PointerEvent) => {
       if (busyRef.current || !(event.target instanceof Node)) return
+      if (event.target instanceof Element && event.target.closest('[data-toast-viewport]')) return
       if (triggerRef.current?.contains(event.target) || popoverRef.current?.contains(event.target)) return
       // 点击其它控件时让焦点自然落在被点位置，键盘关闭时才还给标签。
       setEditing(false)
-      setError('')
+      setInvalid(false)
       setPosition(null)
     }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -125,7 +127,7 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
       setDraft(String(currentPriority))
       restoreFocusRef.current = true
       setEditing(false)
-      setError('')
+      setInvalid(false)
       setPosition(null)
     }
     document.addEventListener('pointerdown', handlePointerDown)
@@ -140,19 +142,22 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
     if (busyRef.current || !onSave) return
     const parsed = parseCredentialPriority(draft)
     if (parsed === null) {
-      setError(t('usage_stats.credentials_priority_invalid'))
+      setInvalid(true)
+      inputRef.current?.focus()
+      notify.error(t('usage_stats.credentials_priority_invalid'), { key: 'credential-priority' })
       return
     }
     busyRef.current = true
     setSaving(true)
-    setError('')
+    setInvalid(false)
     try {
       await onSave(parsed)
       busyRef.current = false
       close(true)
-    } catch {
-      // API 层给出全局提示；浮层保留草稿和行内错误以便重试。
-      setError(t('usage_stats.credentials_priority_save_failed'))
+    } catch (saveError) {
+      if (saveError instanceof Error && saveError.cause instanceof ApiError && saveError.cause.status === 401) return
+      const message = saveError instanceof Error ? saveError.message : t('usage_stats.credentials_priority_save_failed')
+      notify.error(message, { key: 'credential-priority' })
     } finally {
       busyRef.current = false
       setSaving(false)
@@ -176,7 +181,7 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
           if (busyRef.current) return
           if (editing) { close(true); return }
           setDraft(String(currentPriority))
-          setError('')
+          setInvalid(false)
           setPosition(null)
           setEditing(true)
         }}
@@ -208,9 +213,9 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
               value={draft}
               disabled={saving}
               aria-label={t('usage_stats.credentials_priority_input', { name: displayName })}
-              aria-invalid={Boolean(error) || undefined}
-              aria-describedby={[hintId, openAIShared ? noteId : '', error ? errorId : ''].filter(Boolean).join(' ')}
-              onChange={(event) => { setDraft(event.target.value); setError('') }}
+              aria-invalid={invalid || undefined}
+              aria-describedby={[hintId, openAIShared ? noteId : ''].filter(Boolean).join(' ')}
+              onChange={(event) => { setDraft(event.target.value); setInvalid(false) }}
               {...enterSave}
             />
             <button type="button" className={styles.credentialPriorityAction} onClick={() => void save()} disabled={saving}
@@ -221,7 +226,6 @@ export function CredentialPriorityEditor({ priority, displayName, readOnly = fal
           </div>
           <span id={hintId} className={styles.credentialPriorityScope}>{t('usage_stats.credentials_priority_order_hint')}</span>
           {openAIShared && <span id={noteId} className={styles.credentialPriorityScope}>{t('usage_stats.credentials_priority_openai_scope')}</span>}
-          {error && <span id={errorId} className={styles.credentialPriorityError} role="alert">{error}</span>}
         </div>,
         document.body,
       )}

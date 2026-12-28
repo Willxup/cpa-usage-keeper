@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
+import { useScopedToast } from '@/hooks/useScopedToast'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Modal } from '@/components/ui/Modal'
 import { PaginationBar } from '@/components/ui/PaginationBar'
@@ -27,7 +29,6 @@ const INSPECTION_MODAL_FOCUSABLE_SELECTOR = [
 export function QuotaInspectionModal({
   open,
   status,
-  loading,
   starting,
   error,
   onClose,
@@ -37,7 +38,6 @@ export function QuotaInspectionModal({
 }: {
   open: boolean
   status: UsageQuotaInspectionStatusResponse | null
-  loading: boolean
   starting: boolean
   error: string
   onClose: () => void
@@ -46,6 +46,7 @@ export function QuotaInspectionModal({
   onAfterInvalidAccountAction?: () => Promise<void>
 }) {
   const { t } = useTranslation()
+  useScopedToast(open && error, { retry: onRefreshStatus })
   const [resultStatusFilter, setResultStatusFilter] = useState<InspectionResultStatusFilterState>(null)
   const [resultPage, setResultPage] = useState(1)
   const [resultPageSize, setResultPageSize] = useState<number>(DEFAULT_INSPECTION_RESULT_PAGE_SIZE)
@@ -146,108 +147,108 @@ export function QuotaInspectionModal({
             <IconSettings size={15} />
           </button>
         </div>
-        <div className={styles.credentialInspectionSummary}>
-          <div className={styles.credentialInspectionMetric}>
-            <span>{t('usage_stats.credentials_inspection_total')}</span>
-            <strong>{total}</strong>
-          </div>
-          <div className={styles.credentialInspectionProgressBlock}>
-            <div className={styles.credentialInspectionProgressHeader}>
-              <span>{t('usage_stats.credentials_inspection_progress')}</span>
-              <strong>{cached} / {progressTotal} ({progress}%)</strong>
+        {/* 读到快照之前数量和结果都未确认，只显示加载或失败，不能显示成 0 个账号。 */}
+        {!status ? <LoadState className={shared.credentialEmptyState} failure={!!error && t('common.data_unavailable')} /> : <>
+          <div className={styles.credentialInspectionSummary}>
+            <div className={styles.credentialInspectionMetric}>
+              <span>{t('usage_stats.credentials_inspection_total')}</span>
+              <strong>{total}</strong>
             </div>
-            <div
-              className={styles.credentialInspectionProgressTrack}
-              role="progressbar"
-              aria-label={t('usage_stats.credentials_inspection_progress_aria', { progress: String(progress) })}
-              aria-valuenow={progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <span className={styles.credentialInspectionProgressFill} style={{ width: `${progress}%` }} />
-            </div>
-            <div className={styles.credentialInspectionCompletedAt}>
-              <span>{t('usage_stats.credentials_inspection_completed_at')}</span>
-              <strong>{formatInspectionCompletedAt(status?.completed_at) || t('usage_stats.credentials_inspection_not_completed')}</strong>
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`${shared.credentialActionButton} ${styles.credentialInspectionStartButton}`.trim()}
-            onClick={() => void onStart()}
-            disabled={startDisabled}
-            aria-busy={starting}
-          >
-            {starting ? <LoadingSpinner size={13} /> : <IconSearch size={13} />}
-            <span>{startLabel}</span>
-          </button>
-        </div>
-
-        {error && <div className={shared.credentialInlineError}>{error}</div>}
-        {loading && !status && <div className={shared.credentialEmptyState}>{t('common.loading')}</div>}
-
-        <div className={styles.credentialInspectionStatsGrid}>
-          <InspectionStatCard tone="normal" label={t('usage_stats.credentials_inspection_normal')} value={status?.normal ?? 0} total={total} filterStatus="normal" active={resultStatusFilter === 'normal'} onSelect={handleSelectResultStatus} />
-          <InspectionStatCard tone="limitReached" label={t('usage_stats.credentials_inspection_limit_reached')} value={status?.limit_reached ?? 0} total={total} filterStatus="limit_reached" active={resultStatusFilter === 'limit_reached'} onSelect={handleSelectResultStatus} />
-          <InspectionStatCard tone="unauthorized" label={t('usage_stats.credentials_inspection_401_402')} value={status?.unauthorized_401_402 ?? 0} total={total} filterStatus="unauthorized_401_402" active={resultStatusFilter === 'unauthorized_401_402'} onSelect={handleSelectResultStatus} />
-          <InspectionStatCard tone="failed" label={t('usage_stats.credentials_inspection_other_failed')} value={status?.other_failed ?? 0} total={total} filterStatus="other_failed" active={resultStatusFilter === 'other_failed'} onSelect={handleSelectResultStatus} />
-          <InspectionStatCard tone="unknown" label={t('usage_stats.credentials_inspection_unknown')} value={status?.unknown ?? 0} total={total} />
-        </div>
-
-        <div className={styles.credentialInspectionResultsBlock}>
-          <div className={styles.credentialInspectionResultsHeader}>
-            <div className={styles.credentialInspectionResultsTitle}>{t('usage_stats.credentials_inspection_recent_results')}</div>
-            {results.length > 0 && (
-              <div className={styles.credentialInspectionResultControls}>
-                <div className={styles.credentialInspectionInvalidActions}>
-                  <button
-                    ref={disableInvalidButtonRef}
-                    type="button"
-                    className={styles.credentialInspectionInvalidActionButton}
-                    onClick={() => openInvalidAccountAction('disable')}
-                    disabled={invalidFileNames.length === 0 || invalidSession !== null}
-                  >
-                    <IconShield size={13} />
-                    <span>{t('usage_stats.credentials_inspection_disable_invalid')}</span>
-                  </button>
-                  <button
-                    ref={deleteInvalidButtonRef}
-                    type="button"
-                    className={`${styles.credentialInspectionInvalidActionButton} ${styles.credentialInspectionInvalidActionButtonDanger}`.trim()}
-                    onClick={() => openInvalidAccountAction('delete')}
-                    disabled={invalidFileNames.length === 0 || invalidSession !== null}
-                  >
-                    <IconTrash2 size={13} />
-                    <span>{t('usage_stats.credentials_inspection_delete_invalid')}</span>
-                  </button>
-                </div>
+            <div className={styles.credentialInspectionProgressBlock}>
+              <div className={styles.credentialInspectionProgressHeader}>
+                <span>{t('usage_stats.credentials_inspection_progress')}</span>
+                <strong>{cached} / {progressTotal} ({progress}%)</strong>
               </div>
+              <div
+                className={styles.credentialInspectionProgressTrack}
+                role="progressbar"
+                aria-label={t('usage_stats.credentials_inspection_progress_aria', { progress: String(progress) })}
+                aria-valuenow={progress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <span className={styles.credentialInspectionProgressFill} style={{ width: `${progress}%` }} />
+              </div>
+              <div className={styles.credentialInspectionCompletedAt}>
+                <span>{t('usage_stats.credentials_inspection_completed_at')}</span>
+                <strong>{formatInspectionCompletedAt(status.completed_at) || t('usage_stats.credentials_inspection_not_completed')}</strong>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`${shared.credentialActionButton} ${styles.credentialInspectionStartButton}`.trim()}
+              onClick={() => void onStart()}
+              disabled={startDisabled}
+              aria-busy={starting}
+            >
+              {starting ? <LoadingSpinner size={13} /> : <IconSearch size={13} />}
+              <span>{startLabel}</span>
+            </button>
+          </div>
+
+          <div className={styles.credentialInspectionStatsGrid}>
+            <InspectionStatCard tone="normal" label={t('usage_stats.credentials_inspection_normal')} value={status.normal} total={total} filterStatus="normal" active={resultStatusFilter === 'normal'} onSelect={handleSelectResultStatus} />
+            <InspectionStatCard tone="limitReached" label={t('usage_stats.credentials_inspection_limit_reached')} value={status.limit_reached} total={total} filterStatus="limit_reached" active={resultStatusFilter === 'limit_reached'} onSelect={handleSelectResultStatus} />
+            <InspectionStatCard tone="unauthorized" label={t('usage_stats.credentials_inspection_401_402')} value={status.unauthorized_401_402} total={total} filterStatus="unauthorized_401_402" active={resultStatusFilter === 'unauthorized_401_402'} onSelect={handleSelectResultStatus} />
+            <InspectionStatCard tone="failed" label={t('usage_stats.credentials_inspection_other_failed')} value={status.other_failed} total={total} filterStatus="other_failed" active={resultStatusFilter === 'other_failed'} onSelect={handleSelectResultStatus} />
+            <InspectionStatCard tone="unknown" label={t('usage_stats.credentials_inspection_unknown')} value={status.unknown} total={total} />
+          </div>
+
+          <div className={styles.credentialInspectionResultsBlock}>
+            <div className={styles.credentialInspectionResultsHeader}>
+              <div className={styles.credentialInspectionResultsTitle}>{t('usage_stats.credentials_inspection_recent_results')}</div>
+              {results.length > 0 && (
+                <div className={styles.credentialInspectionResultControls}>
+                  <div className={styles.credentialInspectionInvalidActions}>
+                    <button
+                      ref={disableInvalidButtonRef}
+                      type="button"
+                      className={styles.credentialInspectionInvalidActionButton}
+                      onClick={() => openInvalidAccountAction('disable')}
+                      disabled={invalidFileNames.length === 0 || invalidSession !== null}
+                    >
+                      <IconShield size={13} />
+                      <span>{t('usage_stats.credentials_inspection_disable_invalid')}</span>
+                    </button>
+                    <button
+                      ref={deleteInvalidButtonRef}
+                      type="button"
+                      className={`${styles.credentialInspectionInvalidActionButton} ${styles.credentialInspectionInvalidActionButtonDanger}`.trim()}
+                      onClick={() => openInvalidAccountAction('delete')}
+                      disabled={invalidFileNames.length === 0 || invalidSession !== null}
+                    >
+                      <IconTrash2 size={13} />
+                      <span>{t('usage_stats.credentials_inspection_delete_invalid')}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {resultPageData.total === 0 ? (
+              <div className={shared.credentialEmptyState}>{t('usage_stats.credentials_inspection_empty_results')}</div>
+            ) : (
+              <>
+                <div ref={resultsRef} className={styles.credentialInspectionResultsTable}>
+                  {resultPageData.results.map((result) => <InspectionResultRow key={result.auth_index} result={result} />)}
+                </div>
+                <PaginationBar
+                  variant="inline"
+                  className={styles.credentialInspectionResultsFooter}
+                  page={resultPageData.page}
+                  total={resultPageData.total}
+                  totalPages={resultPageData.totalPages}
+                  pageSize={resultPageData.pageSize}
+                  pageSizeOptions={INSPECTION_RESULT_PAGE_SIZE_OPTIONS}
+                  previousLabel={t('usage_stats.previous_page')}
+                  nextLabel={t('usage_stats.next_page')}
+                  rowsPerPageLabel={t('usage_stats.rows_per_page')}
+                  onPageChange={setResultPage}
+                  onPageSizeChange={handleResultPageSizeChange}
+                />
+              </>
             )}
           </div>
-          {resultPageData.total === 0 ? (
-            <div className={shared.credentialEmptyState}>{t('usage_stats.credentials_inspection_empty_results')}</div>
-          ) : (
-            <>
-              <div ref={resultsRef} className={styles.credentialInspectionResultsTable}>
-                {resultPageData.results.map((result) => <InspectionResultRow key={result.auth_index} result={result} />)}
-              </div>
-              <PaginationBar
-                variant="inline"
-                className={styles.credentialInspectionResultsFooter}
-                page={resultPageData.page}
-                total={resultPageData.total}
-                totalPages={resultPageData.totalPages}
-                pageSize={resultPageData.pageSize}
-                pageSizeOptions={INSPECTION_RESULT_PAGE_SIZE_OPTIONS}
-                previousLabel={t('usage_stats.previous_page')}
-                nextLabel={t('usage_stats.next_page')}
-                rowsPerPageLabel={t('usage_stats.rows_per_page')}
-                onPageChange={setResultPage}
-                onPageSizeChange={handleResultPageSizeChange}
-              />
-            </>
-          )}
-        </div>
+        </>}
       </div>
       {invalidSession && (
         <InvalidInspectionAccountsModal
