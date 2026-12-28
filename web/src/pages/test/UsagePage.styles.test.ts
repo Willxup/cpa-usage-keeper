@@ -113,6 +113,10 @@ describe('UsagePage responsive layout and accessibility', () => {
     expect(reduced).toContain('.skeleton, .trace { animation: none; }')
   })
 
+  it('disables text halo stroke on CacheBand right-side labels to prevent glyph clipping', () => {
+    expect(statStyles).toMatch(/\.band\s*\{[\s\S]*?text\s*\{[^}]*stroke:\s*none;/)
+  })
+
   it('keeps both activity views on the same fixed rows and moves the summaries above narrow charts', () => {
     const grid = styleRuleBlock(overviewActivityStyles, '.activityGrid')
     expect(grid).toContain('--token-row: 62px;')
