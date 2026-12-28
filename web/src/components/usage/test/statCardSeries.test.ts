@@ -179,4 +179,30 @@ describe('overview card time axes', () => {
     expect(yesterday.isToday).toBe(false);
     expect(yesterday.projection).toBeNull();
   });
+
+  it('tracks contiguous slot indices on cache points so idle gaps split into separate segments', () => {
+    const gapped: UsageOverviewSeries = {
+      buckets: [
+        '2026-11-24T16:00:00Z',
+        '2026-11-24T17:00:00Z',
+        '2026-11-25T01:00:00Z',
+        '2026-11-25T03:00:00Z',
+        '2026-11-25T04:00:00Z',
+      ],
+      tokens: [100, 120, 80, 90, 110],
+      requests: [1, 1, 1, 1, 1],
+      rpm: [1, 1, 1, 1, 1],
+      tpm: [10, 10, 10, 10, 10],
+      cost: [1, 1, 1, 1, 1],
+      cache_read_rate: [95, 99, 79, 88, 92],
+    };
+    const data = buildStatSeries(gapped, { range: 'yesterday' }, Date.parse('2026-11-26T12:00:00+08:00'), 'Asia/Shanghai');
+    expect(data.cache.map(p => [p.label, p.slotIndex])).toEqual([
+      ['00:00', 0],
+      ['01:00', 1],
+      ['09:00', 9],
+      ['11:00', 11],
+      ['12:00', 12],
+    ]);
+  });
 });

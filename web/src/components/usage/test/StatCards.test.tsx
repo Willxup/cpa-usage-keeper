@@ -187,6 +187,51 @@ describe('overview statistic cards', () => {
     expect(y).toBeLessThan(100);
   });
 
+  it('breaks the cache rate polyline across idle gaps, marks isolated hours with dots, and keeps contiguous hours in one line', () => {
+    const gapped: UsageOverviewResponse = {
+      ...snapshot,
+      series: {
+        buckets: [
+          '2026-06-02T16:00:00Z',
+          '2026-06-02T17:00:00Z',
+          '2026-06-03T01:00:00Z',
+          '2026-06-03T03:00:00Z',
+          '2026-06-03T04:00:00Z',
+        ],
+        requests: [1, 1, 1, 1, 1],
+        tokens: [100, 120, 80, 90, 110],
+        rpm: [1, 1, 1, 1, 1],
+        tpm: [10, 10, 10, 10, 10],
+        cost: [1, 1, 1, 1, 1],
+        cache_read_rate: [95, 99, 79, 88, 92],
+      },
+    };
+    render(gapped, { range: 'yesterday' }, false, Date.parse('2026-06-04T12:00:00+08:00'));
+    const cacheChart = slider('Cache Rate');
+    expect(cacheChart.querySelectorAll('polyline')).toHaveLength(2);
+    // 09:00 为孤立单点（r=2.2，不在非等比缩放子 SVG 中），加上末点/当前点高亮圆（r=3）。
+    const isolatedDots = cacheChart.querySelectorAll('svg > circle[r="2.2"]');
+    expect(isolatedDots).toHaveLength(1);
+    expect(cacheChart.querySelectorAll('svg svg circle')).toHaveLength(0);
+
+    const contiguous: UsageOverviewResponse = {
+      ...snapshot,
+      series: {
+        buckets: ['2026-06-02T16:00:00Z', '2026-06-02T17:00:00Z', '2026-06-02T18:00:00Z'],
+        requests: [1, 1, 1],
+        tokens: [100, 120, 80],
+        rpm: [1, 1, 1],
+        tpm: [10, 10, 10],
+        cost: [1, 1, 1],
+        cache_read_rate: [80, 85, 90],
+      },
+    };
+    render(contiguous, { range: 'yesterday' }, false, Date.parse('2026-06-04T12:00:00+08:00'));
+    const contiguousChart = slider('Cache Rate');
+    expect(contiguousChart.querySelectorAll('polyline')).toHaveLength(1);
+    expect(contiguousChart.querySelectorAll('svg > circle[r="2.2"]')).toHaveLength(0);
+  });
+
   it('shows loading shells before the response, retains the matching snapshot on refresh and distinguishes empty data', () => {
     render(null, { range: '7d' }, true);
     expect(container.querySelectorAll('article')).toHaveLength(5);

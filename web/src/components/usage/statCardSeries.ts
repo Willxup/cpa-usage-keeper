@@ -14,6 +14,7 @@ export interface StatPoint {
   right: number;
   x: number;
   value: number;
+  slotIndex?: number;
 }
 
 export function tokenStep(max: number) {
@@ -181,7 +182,7 @@ export function buildStatSeries(sparse: UsageOverviewSeries, range: UsageRangeRe
   };
   const cache = slots.flatMap((slot, i) => {
     const value = series.cache_read_rate[i];
-    return value === null ? [] : [{ ...slot, label: labels[i], value }];
+    return value === null ? [] : [{ ...slot, label: labels[i], value, slotIndex: i }];
   });
   const peak = (values: number[]) => {
     if (!values.length) return;
