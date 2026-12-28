@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { ApiError } from '@/lib/api';
 import { completeRegistration } from './rankingApi';
 
-export function useRegistrationPolling(pending: boolean, refresh: (force?: boolean) => Promise<void>, onError: (err: unknown) => void) {
+export function useRegistrationPolling(pending: boolean, refresh: (force?: boolean) => Promise<void>, onError: (err: unknown, finished: boolean) => void) {
   useEffect(() => {
     if (!pending) return;
     const controller = new AbortController();
@@ -22,11 +22,9 @@ export function useRegistrationPolling(pending: boolean, refresh: (force?: boole
         else delay = result.retry_after_seconds || 3;
       } catch (err) {
         if (controller.signal.aborted) return;
-        onError(err);
-        if (err instanceof ApiError && ([401, 403, 409, 410].includes(err.status) || (err.status === 503 && err.code === 'registration_closed'))) {
-          finished = true;
-          await refresh(false);
-        }
+        finished = err instanceof ApiError && ([401, 403, 409, 410].includes(err.status) || (err.status === 503 && err.code === 'registration_closed'));
+        onError(err, finished);
+        if (finished) await refresh(false);
       } finally {
         busy = false;
         if (!controller.signal.aborted && !finished) {

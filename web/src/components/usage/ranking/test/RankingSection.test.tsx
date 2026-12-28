@@ -6,6 +6,7 @@ import '@/i18n';
 import { RankingSection, type RankingHandle } from '../RankingSection';
 import type { Participation } from '../rankingApi';
 import { insightsSample } from './insightsSample';
+import { useNotificationStore } from '@/stores';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const fetchMock = vi.fn<typeof fetch>();
@@ -70,6 +71,7 @@ const snapshot = {
 };
 
 const onRefreshStatus = vi.fn();
+const toasts = () => useNotificationStore.getState().toasts.map(({ kind, message }) => `${kind}: ${message}`);
 const render = async (onAuthRequired?: () => void, timezone?: string) => {
   const ref = createRef<RankingHandle>();
   await act(async () => root.render(<RankingSection ref={ref} timezone={timezone} onAuthRequired={onAuthRequired} onRefreshStatus={onRefreshStatus} />));
@@ -82,6 +84,7 @@ beforeEach(() => {
   state = 'active';
   completed = false;
   onRefreshStatus.mockReset();
+  useNotificationStore.getState().clear();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -803,9 +806,8 @@ describe('admin ranking', () => {
 
     expect(document.body.textContent).toContain('No data manipulation');
     expect(document.body.textContent).toContain('No advertising or spam');
-    const banNotice = document.querySelector('[role="dialog"] [data-variant="warning"]');
-    expect(banNotice?.getAttribute('role')).toBe('status');
-    expect(banNotice?.textContent).toContain('permanently banned');
+    expect(document.querySelector('[role="dialog"] ul')?.textContent).toContain('permanently banned');
+    expect(document.querySelector('[role="dialog"] [data-variant="warning"]')).toBeNull();
 
     const fallbackToggle = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
     expect(fallbackToggle).not.toBeNull();
@@ -863,6 +865,7 @@ describe('admin ranking', () => {
     await click('Leave');
     expect(calls().filter((path) => path.endsWith('/withdraw'))).toHaveLength(0);
     await click('Confirm withdrawal');
+    expect(toasts()).toEqual(['success: Left the leaderboard', 'success: Joined the leaderboard', 'success: Authorization cancelled']);
     expect(host.textContent).toContain('Join Leaderboard');
     expect(host.querySelector('[data-ranking-podium-rank="1"]')?.textContent).not.toContain('My Rank');
   });
@@ -936,7 +939,8 @@ describe('admin ranking', () => {
       oldComplete.resolve(json({ error: { code: 'registration_request_expired' } }, 410));
     });
     expect(calls().filter((path) => path.endsWith('/status'))).toHaveLength(2);
-    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('The ranking action failed. Try again.');
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+    expect(toasts()).toEqual(['error: GitHub authorization was not completed. Join again to retry.']);
 
     fetchMock.mockReturnValueOnce(newStart.promise);
     await click('Open authorization page');
@@ -988,7 +992,7 @@ describe('admin ranking', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('stops polling and shows an error in the join dialog when the GitHub account reaches its seat limit', async () => {
+  it('stops polling and shows one authorization toast when the GitHub account reaches its seat limit', async () => {
     vi.useFakeTimers();
     state = 'unregistered';
     mockPopup();
@@ -1006,7 +1010,8 @@ describe('admin ranking', () => {
     expect(host.textContent).toContain('Join Leaderboard');
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('Agree & authorize');
-    expect(dialog?.querySelector('[role="alert"]')?.textContent).toBe('The ranking action failed. Try again.');
+    expect(dialog?.querySelector('[role="alert"]')).toBeNull();
+    expect(toasts()).toEqual(['error: GitHub authorization was not completed. Join again to retry.']);
     expect(calls()).not.toContain('/sub/api/v1/ranking/leaderboards/usage/today?refresh=1');
 
     await act(async () => {
@@ -1014,6 +1019,51 @@ describe('admin ranking', () => {
       await vi.advanceTimersByTimeAsync(9000);
     });
     expect(completeCalls()).toHaveLength(2);
+  });
+
+  it('reports a finished authorization failure after the dialog was closed, but not a temporary one', async () => {
+    vi.useFakeTimers();
+    state = 'pending_oauth';
+    await render();
+    expect(completeCalls()).toHaveLength(1);
+
+    await click('Pending authorization');
+    fetchMock.mockResolvedValueOnce(json({}, 502));
+    await act(async () => vi.advanceTimersByTimeAsync(9000));
+    expect(completeCalls()).toHaveLength(2);
+    expect(toasts()).toEqual([]);
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+
+    // 开关弹窗不会额外触发一次授权检查。
+    await act(async () => document.querySelector<HTMLButtonElement>('.modal-close-floating')!.click());
+    expect(completeCalls()).toHaveLength(2);
+
+    fetchMock.mockImplementationOnce(async () => {
+      state = 'unregistered';
+      return json({ error: { code: 'registration_request_expired' } }, 410);
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(toasts()).toEqual(['error: GitHub authorization was not completed. Join again to retry.']);
+    expect(host.textContent).toContain('Join Leaderboard');
+  });
+
+  it('confirms a manual sync while the participation dialog stays open', async () => {
+    const respond = fetchMock.getMockImplementation()!;
+    let synced = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/sync')) return respond(input, init);
+      return synced ? new Response(null, { status: 204 }) : json({}, 502);
+    });
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    await click('Sync now');
+    expect(dialog.querySelector('[role="alert"]')).toBeNull();
+    expect(toasts()).toEqual(['error: The ranking action failed. Try again.']);
+    synced = true;
+    await click('Sync now');
+    expect(dialog.querySelector('[role="alert"]')).toBeNull();
+    expect(toasts()).toEqual(['success: Sync requested']);
   });
 
   it('stops polling and refreshes status when registration_closed is returned on completion', async () => {
@@ -1035,7 +1085,7 @@ describe('admin ranking', () => {
     expect(completeCalls()).toHaveLength(1);
   });
 
-  it('uses shared danger Badge for restricted seats and danger InlineNotice for modal retryable errors', async () => {
+  it('keeps the restricted seat badge and retries avatar loading at the top', async () => {
     state = 'disabled';
     await render();
     const manageTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Alice · Participation"]')!;
@@ -1061,11 +1111,10 @@ describe('admin ranking', () => {
     await click('Join Leaderboard');
     const toggle = document.querySelector<HTMLButtonElement>('[data-ranking-fallback-avatar] button[aria-expanded]')!;
     await act(async () => toggle.click());
-    const catalogAlert = document.querySelector('[role="dialog"] [role="alert"][data-variant="danger"]');
-    expect(catalogAlert?.textContent).toContain('Unable to load ranking data.');
-    const retryCatalog = catalogAlert!.querySelector<HTMLButtonElement>('button')!;
-    expect(retryCatalog.textContent).toContain('Retry');
-    await act(async () => retryCatalog.click());
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'error', message: 'Unable to load ranking data.', action: { label: 'Retry' } });
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick());
+    expect(toasts()).toEqual([]);
     expect(document.querySelector('[aria-label="Avatar 3"]')).not.toBeNull();
   });
 
