@@ -1078,25 +1078,22 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     apiKeySettingsRequestControllerRef.current = controller;
 
     setApiKeySettingsLoading(true);
-    setApiKeySettingsError('');
     try {
       const response = await fetchCpaApiKeySettings(controller.signal);
       if (apiKeySettingsRequestControllerRef.current !== controller) {
         return;
       }
       setApiKeySettings({ ...response, items: response.items ?? [] });
+      setApiKeySettingsError('');
     } catch (error) {
       if (controller.signal.aborted) {
         return;
-      }
-      if (apiKeySettingsRequestControllerRef.current === controller) {
-        setApiKeySettings(null);
       }
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
-      setApiKeySettingsError(error instanceof Error ? error.message : 'Failed to load CPA API keys');
+      setApiKeySettingsError('API_KEYS_LOAD_FAILED');
     } finally {
       if (apiKeySettingsRequestControllerRef.current === controller) {
         setApiKeySettingsLoading(false);
@@ -1111,25 +1108,22 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     authSessionsRequestControllerRef.current = controller;
 
     setAuthSessionsLoading(true);
-    setAuthSessionsError('');
     try {
       const response = await fetchAuthSessions(controller.signal);
       if (authSessionsRequestControllerRef.current !== controller) {
         return;
       }
       setAuthSessions(response.items ?? []);
+      setAuthSessionsError('');
     } catch (error) {
       if (controller.signal.aborted) {
         return;
-      }
-      if (authSessionsRequestControllerRef.current === controller) {
-        setAuthSessions([]);
       }
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
-      setAuthSessionsError(error instanceof Error ? error.message : 'Failed to load auth sessions');
+      setAuthSessionsError('SESSIONS_LOAD_FAILED');
     } finally {
       if (authSessionsRequestControllerRef.current === controller) {
         setAuthSessionsLoading(false);
@@ -1140,7 +1134,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const handleSaveApiKeyAlias = useCallback(async (id: string, keyAlias: string) => {
     setApiKeySettingsSavingId(id);
-    setApiKeySettingsError('');
     try {
       const updated = await updateCpaApiKeyAlias(id, keyAlias);
       setApiKeySettings((current) => current && {
@@ -1150,12 +1143,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       setApiKeyOptions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       notify.success(t('usage_stats.api_key_settings_alias_save_success'), { key: 'api-key-alias' });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        onAuthRequired?.();
-        throw error;
-      }
-      setApiKeySettingsError(error instanceof Error ? error.message : 'Failed to update CPA API key alias');
-      notify.error(t('usage_stats.api_key_settings_alias_save_failed'), { key: 'api-key-alias' });
+      if (error instanceof ApiError && error.status === 401) onAuthRequired?.();
       throw error;
     } finally {
       setApiKeySettingsSavingId(null);
@@ -1164,7 +1152,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const handleRevokeAuthSession = useCallback(async (session: AuthManagedSessionItem) => {
     setAuthSessionRevokingId(session.id);
-    setAuthSessionsError('');
     try {
       await revokeAuthSession(session.id);
       notify.success(t('usage_stats.session_settings_logout_success'), { key: 'session-logout' });
@@ -1178,8 +1165,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onAuthRequired?.();
         return;
       }
-      setAuthSessionsError(error instanceof Error ? error.message : 'Failed to revoke auth session');
-      notify.error(t('usage_stats.session_settings_logout_failed'), { key: 'session-logout' });
+      // 保持确认框打开，交给提交入口报告失败。
+      throw error;
     } finally {
       setAuthSessionRevokingId(null);
     }
@@ -1187,18 +1174,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const handleSaveAuthSessionAlias = useCallback(async (id: string, alias: string) => {
     setAuthSessionAliasSavingId(id);
-    setAuthSessionsError('');
     try {
       const updated = await updateAuthSessionAlias(id, alias);
       setAuthSessions((current) => current.map((session) => (session.id === updated.id ? { ...session, ...updated } : session)));
       notify.success(t('usage_stats.session_settings_alias_save_success'), { key: 'session-alias' });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        onAuthRequired?.();
-      } else {
-        setAuthSessionsError(error instanceof Error ? error.message : 'Failed to update auth session alias');
-        notify.error(t('usage_stats.session_settings_alias_save_failed'), { key: 'session-alias' });
-      }
+      if (error instanceof ApiError && error.status === 401) onAuthRequired?.();
       throw error;
     } finally {
       setAuthSessionAliasSavingId((current) => (current === id ? null : current));
@@ -1963,6 +1944,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     : activeTab === 'events' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
     : credentialSectionVisibility.enabled ? [credentialsData.error, credentialSectionVisibility.showCredentials ? credentialsData.quotaError : '']
     : activeTab === 'models' ? [modelCatalog.error, pricingWarning ? '' : modelPricing.error, recalculationStatus]
+    : activeTab === 'settings' ? [authSessionsError, apiKeySettingsError]
     : [];
   const refreshStatus = activeTab === 'ranking' ? rankingRefreshStatus
     : resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
@@ -2216,8 +2198,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               status={toolbarStatus}
             />}
 
-            {activeTab === 'settings' && authSessionsError && <div className={styles.errorBox}>{authSessionsError}</div>}
-            {activeTab === 'settings' && apiKeySettingsError && <div className={styles.errorBox}>{apiKeySettingsError}</div>}
 
             {activeTab === 'overview' && (
               <>
@@ -2456,6 +2436,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                 <SessionSettingsCard
                   sessions={authSessions}
                   loading={authSessionsLoading}
+                  failed={Boolean(authSessionsError)}
                   revokingId={authSessionRevokingId}
                   aliasSavingId={authSessionAliasSavingId}
                   onLogout={handleRevokeAuthSession}
@@ -2465,11 +2446,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   apiKeys={apiKeySettings?.items ?? []}
                   hideApiKeyPlaintext={apiKeySettings?.hideApiKeyPlaintext}
                   loading={apiKeySettingsLoading}
+                  failed={Boolean(apiKeySettingsError)}
                   savingId={apiKeySettingsSavingId}
                   onSaveAlias={handleSaveApiKeyAlias}
                   onAccessSaved={loadApiKeySettings}
                   onAuthRequired={onAuthRequired}
-                  onNotice={notify.show}
                 />
               </div>
             )}

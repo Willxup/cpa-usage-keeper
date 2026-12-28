@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
+import { LoadState } from '@/components/ui/LoadState';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { IconCheck, IconCopy, IconEye, IconEyeOff, IconShield } from '@/components/ui/icons';
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
@@ -14,6 +15,7 @@ import { InlineAliasEditor } from './InlineAliasEditor';
 import { formatCredentialTimestamp } from './credentials/credentialViewModels';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { CpaApiKeySettingsItem } from '@/lib/types';
+import { notify } from '@/stores';
 import styles from './ApiKeySettingsCard.module.scss';
 
 type ClipboardWriter = Pick<Clipboard, 'writeText'>;
@@ -97,9 +99,10 @@ export interface ApiKeySettingsCardProps {
   apiKeys: CpaApiKeySettingsItem[];
   hideApiKeyPlaintext?: boolean;
   loading?: boolean;
+  failed?: boolean;
+
   savingId?: string | null;
   onSaveAlias: (id: string, keyAlias: string) => void | Promise<void>;
-  onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void;
 }
 
 function ApiKeyRow({ item, hideApiKeyPlaintext, savingId, copied, onCopy, onSaveAlias, renderSourceText, onAccess }: {
@@ -171,7 +174,7 @@ function ApiKeyRow({ item, hideApiKeyPlaintext, savingId, copied, onCopy, onSave
   );
 }
 
-export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loading = false, savingId = null, onSaveAlias, onNotice, onAccessSaved, onAuthRequired }: ApiKeySettingsCardProps) {
+export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loading = false, failed = false, savingId = null, onSaveAlias, onAccessSaved, onAuthRequired }: ApiKeySettingsCardProps) {
   const [target, setTarget] = useState<CpaApiKeySettingsItem | null>(null);
   const { t } = useTranslation();
   const [source, setSource] = useState<'all' | 'native' | 'plugin'>('all');
@@ -193,14 +196,14 @@ export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loadi
     try {
       await copyApiKeyToClipboard(apiKey);
       setCopiedId(id);
-      onNotice?.('success', t('usage_stats.api_key_settings_copy_success'));
       if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
       copyResetTimerRef.current = setTimeout(() => setCopiedId(null), 1600);
     } catch {
       setCopiedId(null);
-      onNotice?.('error', t('usage_stats.api_key_settings_copy_failed'));
+      notify.error(t('usage_stats.api_key_settings_copy_failed'));
     }
-  }, [onNotice, t]);
+  }, [t]);
+  const showLoadState = apiKeys.length === 0 && (failed || loading);
   const renderSourceText = (value: string) => (
     <span className={styles.apiKeySettingsText} tabIndex={0}
       aria-describedby={tooltip.tooltip?.lines[0] === value ? tooltipId : undefined}
@@ -212,7 +215,7 @@ export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loadi
     </span>
   );
   return (
-    <Card title={t('usage_stats.api_key_settings_title')} titleMeta={<span className={styles.count}>{apiKeys.length}</span>}
+    <Card title={t('usage_stats.api_key_settings_title')} titleMeta={!showLoadState && <span className={styles.count}>{apiKeys.length}</span>}
       variant="flush" className={styles.panel} extra={<div className={styles.filters}>
         <PillSwitcher variant="compact" ariaLabel={t('usage_stats.api_key_settings_source')} value={source} onChange={setSource}
           options={(['all', 'native', 'plugin'] as const).map(value => ({value, label: t(value === 'all' ? 'usage_stats.filter_all' : `usage_stats.api_key_settings_${value}`)}))} />
@@ -220,8 +223,8 @@ export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loadi
           value={search} onChange={event => setSearch(event.target.value)} />
       </div>}>
       <div ref={apiKeySettingsBodyRef} className={styles.apiKeySettingsBody}>
-        {loading && apiKeys.length === 0 ? (
-          <div className={styles.hint}>{t('common.loading')}</div>
+        {showLoadState ? (
+          <LoadState failure={failed && t('usage_stats.api_key_settings_load_failed')} />
         ) : apiKeys.length === 0 ? (
           <div className={styles.hint}>{t('usage_stats.api_key_settings_empty')}</div>
         ) : (
@@ -243,7 +246,7 @@ export function ApiKeySettingsCard({ apiKeys, hideApiKeyPlaintext = false, loadi
       {target && <CredentialAccessModal key={target.id} id={target.id} name={target.keyAlias || target.displayKey}
         onAuthRequired={onAuthRequired} onClose={() => setTarget(null)} onSaved={() => {
           onAccessSaved?.();
-          onNotice?.('success', t('usage_stats.key_access_saved'));
+          notify.success(t('usage_stats.key_access_saved'), { key: 'key-access' });
         }} />}
     </Card>
   );

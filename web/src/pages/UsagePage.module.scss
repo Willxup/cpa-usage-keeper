@@ -603,15 +603,6 @@
   }
 }
 
-.errorBox {
-  padding: 10px;
-  background-color: rgba($error-color, 0.1);
-  border: 1px solid var(--error-color);
-  border-radius: $radius-sm;
-  color: var(--error-color);
-  font-size: 12px;
-}
-
 .credentialsSections,
 .settingsSections {
   display: flex;

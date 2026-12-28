@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CpaApiKeySettingsItem } from '@/lib/types'
 import { ApiKeySettingsCard } from '../ApiKeySettingsCard'
+import { useNotificationStore } from '@/stores'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -25,7 +26,6 @@ const translations: Record<string, string> = {
   'usage_stats.api_key_settings_show_key': 'Show API key',
   'usage_stats.api_key_settings_copy': 'Copy',
   'usage_stats.api_key_settings_copied': 'Copied',
-  'usage_stats.api_key_settings_copy_success': 'API Key copied.',
   'usage_stats.api_key_settings_copy_failed': 'Unable to copy API Key.',
   'usage_stats.api_key_settings_alias_save_failed': 'Unable to save alias.',
 }
@@ -90,6 +90,7 @@ describe('ApiKeySettingsCard interactions', () => {
   let execCommandDescriptor: PropertyDescriptor | undefined
 
   beforeEach(() => {
+    useNotificationStore.getState().clear()
     clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
     execCommandDescriptor = Object.getOwnPropertyDescriptor(document, 'execCommand')
     container = document.createElement('div')
@@ -114,13 +115,12 @@ describe('ApiKeySettingsCard interactions', () => {
     vi.restoreAllMocks()
   })
 
-  const renderCard = async (onNotice: ReturnType<typeof vi.fn>, items = [apiKey], onSaveAlias: (id: string, alias: string) => void | Promise<void> = () => undefined) => {
+  const renderCard = async (items = [apiKey], onSaveAlias: (id: string, alias: string) => void | Promise<void> = () => undefined) => {
     await act(async () => {
       root.render(
         <ApiKeySettingsCard
           apiKeys={items}
           onSaveAlias={onSaveAlias}
-          onNotice={onNotice}
         />,
       )
     })
@@ -165,9 +165,8 @@ describe('ApiKeySettingsCard interactions', () => {
   it('copies the raw key and resets the accessible success label', async () => {
     vi.useFakeTimers()
     const writeText = vi.fn(async () => undefined)
-    const onNotice = vi.fn()
     mockClipboard(writeText)
-    await renderCard(onNotice)
+    await renderCard()
 
     const copyButton = button('Copy')
     expect(container.textContent).toContain(apiKey.displayKey)
@@ -176,7 +175,8 @@ describe('ApiKeySettingsCard interactions', () => {
     await click(copyButton)
 
     expect(writeText).toHaveBeenCalledWith(apiKey.apiKey)
-    expect(onNotice).toHaveBeenCalledWith('success', 'API Key copied.')
+    // 图标已变为对勾，不再另弹提示。
+    expect(useNotificationStore.getState().toasts).toEqual([])
     button('Copied')
 
     await act(async () => vi.advanceTimersByTime(1600))
@@ -187,7 +187,7 @@ describe('ApiKeySettingsCard interactions', () => {
   it.each([true, false])('restores the current control after legacy copy, success: %s', async (success) => {
     mockClipboard(async () => { throw new Error('blocked') })
     mockLegacyCopy(() => success)
-    await renderCard(vi.fn())
+    await renderCard()
     const copyButton = button('Copy')
     await act(async () => { copyButton.focus(); copyButton.click(); await Promise.resolve() })
     expect(document.activeElement).toBe(copyButton)
@@ -197,10 +197,9 @@ describe('ApiKeySettingsCard interactions', () => {
   it('keeps the copy action available when both copy paths fail', async () => {
     const writeText = vi.fn(async () => { throw new Error('blocked') })
     const execCommand = vi.fn(() => false)
-    const onNotice = vi.fn()
     mockClipboard(writeText)
     mockLegacyCopy(execCommand)
-    await renderCard(onNotice)
+    await renderCard()
 
     const copyButton = button('Copy')
 
@@ -208,7 +207,7 @@ describe('ApiKeySettingsCard interactions', () => {
 
     expect(writeText).toHaveBeenCalledWith(apiKey.apiKey)
     expect(execCommand).toHaveBeenCalledWith('copy')
-    expect(onNotice).toHaveBeenCalledWith('error', 'Unable to copy API Key.')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Unable to copy API Key.' }])
     expect(container.querySelector('button[aria-label="Copy"]')).not.toBeNull()
     expect(container.querySelector('button[aria-label="Copied"]')).toBeNull()
   })
@@ -228,7 +227,7 @@ describe('ApiKeySettingsCard interactions', () => {
     const first = deferred<Response>()
     const retry = deferred<Response>()
     const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise)
-    await renderCard(vi.fn())
+    await renderCard()
     const action = (label: string) => [...document.querySelectorAll('button')].find(el => el.textContent === label)!
     await click(action('usage_stats.key_access'))
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
@@ -244,10 +243,13 @@ describe('ApiKeySettingsCard interactions', () => {
     expect(dialog.querySelector('[aria-busy="true"]')).not.toBeNull()
     expect(dialog.textContent).not.toContain('usage_stats.key_access_empty')
     await act(async () => first.resolve(Response.json({}, { status: 500 })))
-    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('usage_stats.key_access_load_failed')
+    expect(dialog.textContent).not.toContain('usage_stats.key_access_load_failed')
+    expect(dialog.textContent).toContain('common.data_unavailable')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'usage_stats.key_access_load_failed', action: { label: 'common.retry' } }])
     expect(search.isConnected).toBe(true)
-    await click(action('common.retry'))
-    expect(dialog.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
+    expect(useNotificationStore.getState().toasts).toHaveLength(0)
+    expect(dialog.querySelector('[data-load-failure]')).toBeNull()
     expect(search.disabled).toBe(true)
     const access = { identityIds: [], canViewDetail: false, canRefreshQuota: false }
     await act(async () => retry.resolve(Response.json({ access, options: [] })))
@@ -262,7 +264,7 @@ describe('ApiKeySettingsCard interactions', () => {
   it('keeps the permission draft when Escape dismisses an IME candidate in search', async () => {
     const options = [{ id: '1', name: 'one', displayName: 'one', type: 'codex' }]
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access: { identityIds: [], canViewDetail: false, canRefreshQuota: false }, options }))
-    await renderCard(vi.fn())
+    await renderCard()
     await click([...container.querySelectorAll('button')].find(button => button.textContent === 'usage_stats.key_access')!)
     const input = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]')!
     const choice = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!
@@ -280,7 +282,7 @@ describe('ApiKeySettingsCard interactions', () => {
     const access = { identityIds: ['1'], canViewDetail: false, canRefreshQuota: false }
     const options = ['one', 'two', 'three'].map((name, i) => ({ id: String(i + 1), name, displayName: name, accountHash: `hash-${name}`, type: 'codex', disabled: i === 1 }))
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access, options })).mockResolvedValueOnce(new Response(null, { status: 204 }))
-    await renderCard(vi.fn(), [apiKey, pluginKey])
+    await renderCard([apiKey, pluginKey])
     const controls = (text: string) => [...document.querySelectorAll('button')].filter(el => el.textContent === text)
     const open = controls('usage_stats.key_access')
     expect(open).toHaveLength(1)
@@ -314,7 +316,7 @@ describe('ApiKeySettingsCard interactions', () => {
     const access = { identityIds: ['1'], canViewDetail: true, canRefreshQuota: true }
     const options = [{ id: '1', name: 'main', displayName: 'primary', type: 'codex', disabled: false }]
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ access, options })).mockResolvedValueOnce(Response.json({}, { status: 409 }))
-    await renderCard(vi.fn())
+    await renderCard()
     const action = (text: string) => [...document.querySelectorAll('button')].find(el => el.textContent === text)!
     await click(action('usage_stats.key_access'))
     const switches = [...document.querySelectorAll<HTMLInputElement>('input[aria-label^="usage_stats.key_access_allow_"]')]
@@ -325,7 +327,8 @@ describe('ApiKeySettingsCard interactions', () => {
     expect(switches.every(el => !el.checked && el.disabled)).toBe(true)
     await click(action('Save'))
     expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ expected: access, access: { identityIds: [], canViewDetail: false, canRefreshQuota: false }, expectedAccounts: {} })
-    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain('usage_stats.key_access_conflict')
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'usage_stats.key_access_conflict' }])
     expect(switches.every(el => !el.checked && el.disabled)).toBe(true)
     fetch.mockRestore()
   })
@@ -339,7 +342,7 @@ describe('ApiKeySettingsCard interactions', () => {
 
   it('does not show a tooltip for a long native alias and still allows renaming', async () => {
     const save = vi.fn(async () => undefined)
-    await renderCard(vi.fn(), [longApiKey], save)
+    await renderCard([longApiKey], save)
 
     await expectNoTextTooltip(textElement(longAlias))
     const editButton = button('Edit alias')
@@ -359,15 +362,13 @@ describe('ApiKeySettingsCard interactions', () => {
 
   it('does not show a tooltip for a masked or revealed long key and still toggles and copies it', async () => {
     const writeText = vi.fn(async () => undefined)
-    const onNotice = vi.fn()
     mockClipboard(writeText)
-    await renderCard(onNotice, [longApiKey])
+    await renderCard([longApiKey])
 
     expect(container.textContent).not.toContain(longApiKey.apiKey)
     await expectNoTextTooltip(textElement(longApiKey.displayKey))
     await click(button('Copy'))
     expect(writeText).toHaveBeenNthCalledWith(1, longApiKey.apiKey)
-    expect(onNotice).toHaveBeenCalledWith('success', 'API Key copied.')
 
     await click(button('Show API key'))
     expect(button('Hide API key').getAttribute('aria-pressed')).toBe('true')
@@ -387,7 +388,7 @@ describe('ApiKeySettingsCard interactions', () => {
 
   it('masks a revealed key and removes reveal and copy when plaintext is hidden', async () => {
     const save = vi.fn(async () => undefined)
-    await renderCard(vi.fn(), [apiKey], save)
+    await renderCard([apiKey], save)
     await click(button('Show API key'))
     expect(container.textContent).toContain(apiKey.apiKey)
 
@@ -401,14 +402,14 @@ describe('ApiKeySettingsCard interactions', () => {
   })
 
   it('does not show a tooltip when the masked key is also used as the native name', async () => {
-    await renderCard(vi.fn(), [{ ...longApiKey, keyAlias: '', label: longApiKey.displayKey }])
+    await renderCard([{ ...longApiKey, keyAlias: '', label: longApiKey.displayKey }])
     const maskedTexts = textElements(longApiKey.displayKey)
     expect(maskedTexts).toHaveLength(2)
     for (const text of maskedTexts) await expectNoTextTooltip(text)
   })
 
   it('does not show a tooltip for a third-party name or identity while keeping the source tooltip', async () => {
-    await renderCard(vi.fn(), [{ ...pluginKey, keyAlias: longAlias, label: longAlias }])
+    await renderCard([{ ...pluginKey, keyAlias: longAlias, label: longAlias }])
     await expectNoTextTooltip(textElement(longAlias))
     await expectNoTextTooltip(textElement('Third-party Identity #7'))
 
@@ -420,7 +421,7 @@ describe('ApiKeySettingsCard interactions', () => {
   })
 
   it('keeps third-party cards limited to alias editing and shows the complete safe source in a portal tooltip', async () => {
-    await renderCard(vi.fn(), [pluginKey])
+    await renderCard([pluginKey])
     expect(container.querySelectorAll('li button')).toHaveLength(1)
     expect(container.querySelector('li input')).toBeNull()
     expect(container.textContent).toContain('Third-party Identity #7')
@@ -433,7 +434,7 @@ describe('ApiKeySettingsCard interactions', () => {
   })
 
   it('combines source and alias search without matching raw secrets', async () => {
-    await renderCard(vi.fn(), [apiKey, pluginKey])
+    await renderCard([apiKey, pluginKey])
     const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
     await changeAlias(input, apiKey.apiKey!)
     expect(container.querySelectorAll('li')).toHaveLength(0)
@@ -447,7 +448,7 @@ describe('ApiKeySettingsCard interactions', () => {
 
   it('reveals native keys independently and never places a revealed raw key in a tooltip', async () => {
     const second = { ...apiKey, id: 'second', apiKey: 'sk-second654321' }
-    await renderCard(vi.fn(), [apiKey, second, pluginKey])
+    await renderCard([apiKey, second, pluginKey])
     const toggles = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Show API key"]')
     expect(toggles).toHaveLength(2)
     await act(async () => toggles[0].click())
@@ -463,7 +464,7 @@ describe('ApiKeySettingsCard interactions', () => {
 
   it('opens the shared pencil editor with only alias, ignores IME Enter, and saves a trimmed alias on Enter', async () => {
     const save = vi.fn(async () => undefined)
-    await renderCard(vi.fn(), [pluginKey], save)
+    await renderCard([pluginKey], save)
     const { opener, input } = await openPluginEditor()
     expect(input.maxLength).toBe(128)
     expect(container.querySelectorAll('li input')).toHaveLength(1)
@@ -540,7 +541,8 @@ describe('ApiKeySettingsCard interactions', () => {
       await pending.promise.catch(() => undefined)
     })
 
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('Unable to save alias.')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Unable to save alias.' }])
     expect(input.disabled).toBe(false)
     expect(input.value).toBe('Draft alias')
     expect(input.isConnected).toBe(true)
