@@ -5,17 +5,16 @@ import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Badge, CountBadge, EmptyState, InlineNotice } from '..';
+import { Badge, CountBadge, EmptyState } from '..';
 import badgeStyles from '../Badge.module.scss';
 import emptyStyles from '../EmptyState.module.scss';
-import noticeStyles from '../InlineNotice.module.scss';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const readUiStyle = (fileName: string) =>
   readFileSync(resolve(process.cwd(), 'src/components/ui', fileName), 'utf8');
 
-describe('Badge, CountBadge, InlineNotice, and EmptyState', () => {
+describe('Badge, CountBadge, and EmptyState', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -77,39 +76,6 @@ describe('Badge, CountBadge, InlineNotice, and EmptyState', () => {
     expect(badgeSource).toMatch(/\.countBadge\s*\{[\s\S]*border-radius:\s*var\(--keeper-radius-pill\);/);
     expect(badgeSource).toMatch(/\.countBadge\s*\{[\s\S]*background:\s*var\(--count-badge-bg\);/);
     expect(badgeSource).toMatch(/\.countBadge\s*\{[\s\S]*color:\s*var\(--count-badge-text\);/);
-  });
-
-  it('renders InlineNotice variants with distinct amber warning tokens and optional action', async () => {
-    await act(async () => {
-      root.render(
-        <div>
-          <InlineNotice variant="info">Informational copy</InlineNotice>
-          <InlineNotice variant="warning" action={<button type="button">Retry</button>}>
-            Warning copy
-          </InlineNotice>
-          <InlineNotice variant="danger">Error copy</InlineNotice>
-          <InlineNotice variant="success" role="region">
-            Success copy
-          </InlineNotice>
-        </div>,
-      );
-    });
-
-    const notices = container.querySelectorAll<HTMLDivElement>(`.${noticeStyles.notice}`);
-    expect(notices).toHaveLength(4);
-    expect(notices[0].getAttribute('role')).toBe('status');
-    expect(notices[1].getAttribute('role')).toBe('status');
-    expect(notices[1].classList.contains(noticeStyles.warning)).toBe(true);
-    expect(notices[1].querySelector('button')?.textContent).toBe('Retry');
-    expect(notices[2].getAttribute('role')).toBe('alert');
-    expect(notices[2].classList.contains(noticeStyles.danger)).toBe(true);
-    expect(notices[3].getAttribute('role')).toBe('region');
-
-    const noticeSource = readUiStyle('InlineNotice.module.scss');
-    expect(noticeSource).toMatch(/\.warning\s*\{[\s\S]*var\(--keeper-notice-warning-bg\)/);
-    expect(noticeSource).toMatch(/\.warning\s*\{[\s\S]*var\(--keeper-notice-warning-border\)/);
-    expect(noticeSource).toMatch(/\.warning\s*\{[\s\S]*var\(--keeper-notice-warning-text\)/);
-    expect(noticeSource).toMatch(/\.danger\s*\{[\s\S]*var\(--failure-badge-bg\)/);
   });
 
   it('preserves default card EmptyState and supports borderless plain and compact variants', async () => {
