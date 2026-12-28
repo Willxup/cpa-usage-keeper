@@ -87,7 +87,7 @@
 
 .skeleton {
   border-radius: 12px;
-  background: var(--keeper-surface-subtle);
+  @include skeleton-shimmer;
 }
 
 // 两种视图共用同一组行轨道。时间线跨过柱和健康格两行，摘要与刻度留在原位。

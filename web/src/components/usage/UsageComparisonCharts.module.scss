@@ -1,3 +1,5 @@
+@use '../../styles/mixins' as *;
+
 .panel {
   container: usage-comparison / inline-size;
   min-width: 0;
@@ -66,7 +68,7 @@
 
 .skeleton {
   border-radius: 12px;
-  background: var(--keeper-surface-subtle);
+  @include skeleton-shimmer;
 }
 
 // 与统计卡、近期活动的图表一致，悬停读数时使用十字光标。

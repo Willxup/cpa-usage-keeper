@@ -514,3 +514,12 @@ textarea {
     transform: translate3d(0, 0, 0);
   }
 }
+
+@keyframes keeper-skeleton-shimmer {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
