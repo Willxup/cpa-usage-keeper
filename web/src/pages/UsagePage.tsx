@@ -1941,12 +1941,15 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   if (loading && !overviewLoadStarted) {
     setOverviewLoadStarted(true);
   }
-  // 持久化 API Key 筛选解析前及首轮总览请求启动前，保持总览处于 pending 遮罩态，避免空卡片提前入场并二次重播。
+  // 持久化 API Key 筛选解析前及首轮总览请求启动前保持 pending，让骨架屏在首帧即呈现而不会闪出 0 值或空占位。
   const overviewPending = loading
     || !apiKeyFilterReady
     || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
   const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
-  const overviewEnterReady = !overviewDisplayLoading;
+  const activityDisplayLoading = activityLoading
+    || (activeTab === 'overview' && usageRangeQuery.valid && (!apiKeyFilterReady || (!activity && !activityError)));
+  const comparisonsDisplayLoading = comparisonsLoading
+    || (activeTab === 'overview' && usageRangeQuery.valid && (!apiKeyFilterReady || (!overviewComparisons && !comparisonsError)));
   const firstRevealRegistry = useFirstRevealRegistry();
   const overviewFirstReveal = useFirstRevealGate({
     registry: firstRevealRegistry,
@@ -2098,7 +2101,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       page="usage"
       mode={isEmbeddedInCPAMC ? 'embedded' : 'standalone'}
       header={pageHeader}
-      loading={overviewDisplayLoading && activeTab === 'overview'}
       containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
     >
 
@@ -2250,23 +2252,21 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   range={usageRangeQuery}
                   receivedAt={lastRefreshedAt}
                   loading={overviewPending || (!currentOverviewUsage && !error)}
-                  enterReady={overviewEnterReady}
                   firstReveal={overviewFirstReveal}
                   refreshRevision={overviewChartRefresh?.revision}
                 />
 
                 <RecentActivityPanel
-                  activity={activity}
-                  loading={activityLoading}
+                  activity={apiKeyFilterReady ? activity : null}
+                  loading={activityDisplayLoading}
                   error={activityError}
                   window={activityWindow}
                   windowIsCurrent={activityWindowIsCurrent}
                   requestIdentity={activityRequestIdentity}
-                  enterReady={overviewEnterReady}
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={overviewEnterReady} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={apiKeyFilterReady ? (overviewComparisons ?? undefined) : undefined} loading={comparisonsDisplayLoading} />
                 </ChartLifecycleProvider>
               </>
             )}

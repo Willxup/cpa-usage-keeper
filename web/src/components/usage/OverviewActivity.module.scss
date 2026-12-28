@@ -1,14 +1,5 @@
 @use '../../styles/mixins' as *;
 
-// 首屏遮罩覆盖期间先维持透明占位，待遮罩揭开后再统一触发错峰入场。
-.overviewEnterPending {
-  opacity: 0;
-
-  @media (prefers-reduced-motion: reduce) {
-    opacity: 1;
-  }
-}
-
 .overviewEnterStep0 {
   @include section-enter(0);
 }

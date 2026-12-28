@@ -134,9 +134,9 @@ describe('shared section-enter motion tokens and safety rules', () => {
     expect(startupCard).toContain('animation-delay: 45ms;');
 
     const overviewCss = compileScssFile('src/components/usage/OverviewActivity.module.scss');
-    expect(extractRuleBlock(overviewCss, '.overviewEnterPending')).toContain('opacity: 0;');
-    expect(overviewCss).toMatch(
-      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.overviewEnterPending\s*\{[\s\S]*?opacity:\s*1;/,
-    );
+    expect(overviewCss).not.toContain('.overviewEnterPending');
+    expect(extractRuleBlock(overviewCss, '.overviewEnterStep0')).toMatch(/keeper-section-rise.*backwards/);
+    expect(extractRuleBlock(overviewCss, '.overviewEnterStep1')).toContain('animation-delay: 45ms;');
+    expect(extractRuleBlock(overviewCss, '.overviewEnterStep2')).toContain('animation-delay: 90ms;');
   });
 });

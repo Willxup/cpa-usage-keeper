@@ -15,7 +15,6 @@ interface StatCardsProps {
   range: UsageRangeRequest;
   receivedAt: number | null;
   loading: boolean;
-  enterReady: boolean;
   firstReveal: boolean;
   refreshRevision?: number;
 }
@@ -100,7 +99,7 @@ function CacheBand({ points, active, min, max }: { points: StatPoint[]; active?:
   );
 }
 
-export function StatCards({ usage, range, receivedAt, loading, enterReady, firstReveal, refreshRevision }: StatCardsProps) {
+export function StatCards({ usage, range, receivedAt, loading, firstReveal, refreshRevision }: StatCardsProps) {
   const { t } = useTranslation();
   const [reading, setReading] = useState<{ metric: Metric; time: number } | null>(null);
   const series = useMemo(() => usage?.series && receivedAt !== null
@@ -340,8 +339,8 @@ export function StatCards({ usage, range, receivedAt, loading, enterReady, first
   }
 
   return (
-    <div className={`${styles.container} ${enterReady ? enterStyles.overviewEnterStep0 : enterStyles.overviewEnterPending}`}
-      data-section-enter={enterReady ? 'ready' : 'pending'} aria-busy={pending}>
+    <div className={`${styles.container} ${enterStyles.overviewEnterStep0}`}
+      data-section-enter="ready" aria-busy={pending}>
       <div className={styles.grid}>{content()}</div>
     </div>
   );

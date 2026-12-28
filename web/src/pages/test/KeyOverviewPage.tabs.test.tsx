@@ -5,11 +5,13 @@ import { expect, it, vi } from 'vitest';
 import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
 import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
 import realtimeStyles from '@/components/usage/OverviewRealtime.module.scss';
+import statStyles from '@/components/usage/StatCards.module.scss';
+import comparisonStyles from '@/components/usage/UsageComparisonCharts.module.scss';
 import { buildUsageActivityFixture } from '@/components/usage/test/activityFixtures';
 import i18n from '@/i18n';
 import { isKeyViewerPath, KEY_VIEWER_PAGE_PATHS } from '@/features/key-viewer/navigation';
 import { ApiError } from '@/lib/api';
-import type { OverviewRealtimeBlock, UsageOverviewResponse } from '@/lib/types';
+import type { OverviewRealtimeBlock, UsageActivityResponse, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types';
 
 const api = vi.hoisted(() => ({ fetchKeyOverview: vi.fn(), fetchKeyOverviewRealtime: vi.fn(), fetchKeyActivity: vi.fn(), fetchUsageOverviewComparisons: vi.fn() }));
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), ...api }));
@@ -76,26 +78,37 @@ it('routes and loads only the selected Key Viewer tab and cancels inactive reque
   } finally { await act(async () => root.unmount()); container.remove(); localStorage.clear(); }
 });
 
-it('holds Key Viewer overview pending behind the loading overlay before fetch settles, keeps enterReady stable on range switches, and reveals COSTS_BUSY without deadlocking', async () => {
+it('shows Key Viewer overview skeletons immediately without a loading overlay across initial load, range switches, and COSTS_BUSY without deadlocking', async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   await i18n.changeLanguage('en');
   localStorage.clear();
   api.fetchKeyOverview.mockReset();
   api.fetchKeyOverviewRealtime.mockReset();
-  api.fetchKeyActivity.mockReset().mockResolvedValue(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
-  api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({ models: [], api_keys: [], credentials: [], ai_providers: [] });
+  api.fetchKeyActivity.mockReset();
+  api.fetchUsageOverviewComparisons.mockReset();
 
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
   const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
+  const initialActivity = Promise.withResolvers<UsageActivityResponse>();
+  const initialComparisons = Promise.withResolvers<UsageOverviewComparisons>();
   const rangeSwitchOverview = Promise.withResolvers<UsageOverviewResponse>();
+  const rangeSwitchComparisons = Promise.withResolvers<UsageOverviewComparisons>();
   api.fetchKeyOverview
     .mockReturnValueOnce(initialOverview.promise)
     .mockReturnValueOnce(rangeSwitchOverview.promise);
+  api.fetchKeyActivity
+    .mockReturnValueOnce(initialActivity.promise)
+    .mockResolvedValue(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
+  api.fetchUsageOverviewComparisons
+    .mockReturnValueOnce(initialComparisons.promise)
+    .mockReturnValueOnce(rangeSwitchComparisons.promise)
+    .mockResolvedValue({ models: [], api_keys: [], credentials: [], ai_providers: [] });
 
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   const observedSectionStates: string[] = [];
+  let sawZeroValueDuringInitialLoad = false;
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       if (record.type === 'attributes' && record.target instanceof HTMLElement && record.target.hasAttribute('data-section-enter')) {
@@ -111,19 +124,35 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
         }
       }
     }
+    if (Array.from(container.querySelectorAll(`.${statStyles.value}`)).some((node) => node.textContent === '0')) {
+      sawZeroValueDuringInitialLoad = true;
+    }
   });
   observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-section-enter'] });
 
   try {
     await act(async () => root.render(<KeyOverviewPage onNavigate={() => undefined} />));
 
-    // 首帧挂载即进入 pending 与毛玻璃遮罩，不得先以 ready 态闪出 0 值卡片。
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
-    const pendingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
-    expect(pendingSections).toHaveLength(3);
-    expect(pendingSections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
-    expect(pendingSections.every((node) => node.classList.contains(overviewStyles.overviewEnterPending))).toBe(true);
-    expect(observedSectionStates.some((entry) => entry.endsWith('ready'))).toBe(false);
+    // 首帧直接以 ready 态呈现三段骨架屏，不显示毛玻璃遮罩，也不闪出 0 值卡片或 — 占位。
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(sections).toHaveLength(3);
+    expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(sections[0].classList.contains(overviewStyles.overviewEnterStep0)).toBe(true);
+    expect(sections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
+    expect(sections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
+    expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+    expect(sections[1].querySelector(`.${overviewStyles.empty}`)).toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.empty}`)).toBeNull();
+    expect(sawZeroValueDuringInitialLoad).toBe(false);
+
+    await act(async () => {
+      initialActivity.resolve(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
+      initialComparisons.resolve({ models: [], api_keys: [], credentials: [], ai_providers: [] });
+      await Promise.all([initialActivity.promise, initialComparisons.promise]);
+    });
 
     await act(async () => {
       clock.mockReturnValue(Date.parse('2026-06-03T04:15:00Z'));
@@ -133,13 +162,16 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
 
     expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
+    expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
     observedSectionStates.length = 0;
 
-    expect(pendingSections[0].textContent).toContain('Now 12:15 · 240');
-    const timeline = Array.from(pendingSections[1].querySelectorAll('button')).find(button => button.textContent === 'Timeline')!;
+    expect(sections[0].textContent).toContain('Now 12:15 · 240');
+    const timeline = Array.from(sections[1].querySelectorAll('button')).find(button => button.textContent === 'Timeline')!;
     await act(async () => timeline.click());
-    expect(pendingSections[1].textContent).toContain('Now 11:58');
-    const distribution = pendingSections[2];
+    expect(sections[1].textContent).toContain('Now 11:58');
+    const distribution = sections[2];
     expect(Array.from(distribution.querySelectorAll<HTMLElement>('[data-dimension]'), el => el.dataset.dimension))
       .toEqual(['models', 'api_keys']);
     await act(async () => distribution.querySelector<HTMLButtonElement>('[data-dimension="api_keys"]')!.click());
@@ -149,31 +181,36 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
     expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledOnce();
     clock.mockReturnValue(Date.parse('2026-06-03T04:18:00Z'));
 
-    // 同页切换时间范围时维持 enterReady=ready，避免整页退回 opacity: 0 重播入场。
+    // 同页切换时间范围时无遮罩，StatCards 与对比图平滑切回骨架屏且维持 ready 态不重播入场。
     const trigger = container.querySelector<HTMLButtonElement>('[data-time-range-trigger]')!;
     await act(async () => trigger.click());
-    expect(pendingSections[0].textContent).toContain('Now 12:15 · 240');
+    expect(sections[0].textContent).toContain('Now 12:15 · 240');
     const yesterdayButton = document.body.querySelector<HTMLButtonElement>('[data-time-range-mode="yesterday"]')!;
     await act(async () => yesterdayButton.click());
 
     expect(api.fetchKeyOverview).toHaveBeenCalledTimes(2);
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
     expect(observedSectionStates).toEqual([]);
 
     await act(async () => {
       rangeSwitchOverview.resolve(buildKeyOverviewSnapshot(24, 2.5, '02'));
-      await rangeSwitchOverview.promise;
+      rangeSwitchComparisons.resolve({ models: [], api_keys: [], credentials: [], ai_providers: [] });
+      await Promise.all([rangeSwitchOverview.promise, rangeSwitchComparisons.promise]);
     });
 
     expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
     expect(observedSectionStates).toEqual([]);
 
-    expect(pendingSections[0].textContent).toContain('Even pace');
-    expect(pendingSections[0].textContent).not.toContain('Projected day');
+    expect(sections[0].textContent).toContain('Even pace');
+    expect(sections[0].textContent).not.toContain('Projected day');
 
-    // 卸载重进（如从分析/榜单页返回）遇到首次 COSTS_BUSY 时，先 pending 遮罩，失败后揭开提示且不再回退 pending。
+    // 卸载重进遇到首次 COSTS_BUSY 时，全程无遮罩，骨架屏在等待及 busy 期间保持可见，且提示直接呈现而不死锁。
     await act(async () => root.unmount());
     const busyInitial = Promise.withResolvers<UsageOverviewResponse>();
     const busyRefresh = Promise.withResolvers<UsageOverviewResponse>();
@@ -185,9 +222,10 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
 
     try {
       await act(async () => remountRoot.render(<KeyOverviewPage onNavigate={() => undefined} />));
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
-      expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
-      expect(observedSectionStates.some((entry) => entry.endsWith('ready'))).toBe(false);
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+      const remountedSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+      expect(remountedSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+      expect(remountedSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
 
       await act(async () => {
         busyInitial.reject(new ApiError('Cost statistics are being updated', 503, 'costs_busy'));
@@ -197,10 +235,12 @@ it('holds Key Viewer overview pending behind the loading overlay before fetch se
       expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
       expect(container.textContent).toContain('updated');
       expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+      expect(remountedSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
 
       observedSectionStates.length = 0;
       const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
       await act(async () => refreshButton.click());
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
       expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]')).map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
       expect(observedSectionStates).toEqual([]);
 

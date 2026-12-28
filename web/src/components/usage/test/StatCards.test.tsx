@@ -31,7 +31,7 @@ describe('overview statistic cards', () => {
   let container: HTMLDivElement;
   let root: Root;
   const render = (usage: UsageOverviewResponse | null, range: UsageRangeRequest = { range: 'today' }, loading = false, at = receivedAt) => {
-    act(() => root.render(<StatCards usage={usage} range={range} loading={loading} receivedAt={at} enterReady firstReveal={false} />));
+    act(() => root.render(<StatCards usage={usage} range={range} loading={loading} receivedAt={at} firstReveal={false} />));
   };
   const card = (title: string) => container.querySelector<HTMLElement>(`article[aria-label="${title}"]`)!;
   const status = (title: string) => card(title).querySelector(`.${styles.status}`)!.textContent;

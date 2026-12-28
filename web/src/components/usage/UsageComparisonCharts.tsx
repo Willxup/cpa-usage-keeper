@@ -46,10 +46,9 @@ interface ChartProps {
   keyViewer?: boolean;
   isDark?: boolean;
   isMobile?: boolean;
-  enterReady?: boolean;
 }
 
-export function UsageComparisonCharts({ comparisons, loading, keyViewer = false, isDark = false, isMobile = false, enterReady = true }: ChartProps) {
+export function UsageComparisonCharts({ comparisons, loading, keyViewer = false, isDark = false, isMobile = false }: ChartProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const modeId = useId();
@@ -66,8 +65,8 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
 
   return (
     <section
-      className={`keeper-card-surface ${styles.panel} ${enterReady ? enterStyles.overviewEnterStep2 : enterStyles.overviewEnterPending}`}
-      data-section-enter={enterReady ? 'ready' : 'pending'}
+      className={`keeper-card-surface ${styles.panel} ${enterStyles.overviewEnterStep2}`}
+      data-section-enter="ready"
       aria-labelledby={headingId}
       aria-busy={loading}
     >

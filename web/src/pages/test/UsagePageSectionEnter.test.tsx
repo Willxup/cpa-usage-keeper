@@ -9,9 +9,11 @@ import credentialQuotaStyles from '@/components/usage/credentials/quota/Credenti
 import credentialStyles from '@/components/usage/credentials/CredentialSections.module.scss';
 import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
 import realtimeStyles from '@/components/usage/OverviewRealtime.module.scss';
+import statStyles from '@/components/usage/StatCards.module.scss';
+import comparisonStyles from '@/components/usage/UsageComparisonCharts.module.scss';
 import { buildUsageActivityFixture } from '@/components/usage/test/activityFixtures';
 import i18n from '@/i18n';
-import type { CpaApiKeyOptionsResponse, OverviewRealtimeBlock, UsageOverviewResponse } from '@/lib/types';
+import type { CpaApiKeyOptionsResponse, OverviewRealtimeBlock, UsageActivityResponse, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types';
 import { useUsageStatsStore } from '@/stores';
 
 const api = vi.hoisted(() => ({
@@ -114,27 +116,57 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     vi.restoreAllMocks();
   });
 
-  it('holds overview sections pending behind the initial loading overlay, then animates on reveal and cached tab re-entry without replaying on refresh', async () => {
+  it('shows all three overview skeleton sections immediately without a loading overlay, never flashes placeholder dashes or zero cards, and preserves sections on refresh', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
     const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
+    const initialActivity = Promise.withResolvers<UsageActivityResponse>();
+    const initialComparisons = Promise.withResolvers<UsageOverviewComparisons>();
     api.fetchUsageOverview.mockReturnValueOnce(initialOverview.promise);
-    api.fetchUsageOverviewComparisons.mockResolvedValueOnce({
-      granularity: 'daily', buckets: ['2026-06-03'], models: [],
-      api_keys: ['one', 'two'].map(key => ({
-        key, label: key, requests: 1, failures: 0, total_tokens: 120, token_series: [120], cost: null,
-      })),
+    api.fetchUsageActivity.mockReturnValueOnce(initialActivity.promise);
+    api.fetchUsageOverviewComparisons.mockReturnValueOnce(initialComparisons.promise);
+
+    let sawInitialDashOrZero = false;
+    const initialObserver = new MutationObserver(() => {
+      const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+      if (sections.length !== 3) return;
+      if (sections[1].querySelector(`.${overviewStyles.empty}`) || sections[2].querySelector(`.${comparisonStyles.empty}`)) {
+        sawInitialDashOrZero = true;
+      }
+      if (Array.from(sections[0].querySelectorAll(`.${statStyles.value}`)).some((node) => node.textContent === '0' || node.textContent === '—')) {
+        sawInitialDashOrZero = true;
+      }
     });
+    initialObserver.observe(container, { childList: true, subtree: true });
 
-    await act(async () => root.render(<UsagePage />));
+    try {
+      await act(async () => root.render(<UsagePage />));
 
-    // 首次无缓存加载期间显示毛玻璃遮罩，三个宏区块保持 pending 占位而不提前空播。
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
-    const pendingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
-    expect(pendingSections).toHaveLength(3);
-    expect(pendingSections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
-    for (const node of pendingSections) {
-      expect(node.classList.contains(overviewStyles.overviewEnterPending)).toBe(true);
+      // 首次无缓存加载直接呈现三个可见骨架屏，不再盖毛玻璃遮罩，也不闪出 — 或 0 值卡片。
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+      const loadingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+      expect(loadingSections).toHaveLength(3);
+      expect(loadingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+      expect(loadingSections[0].classList.contains(overviewStyles.overviewEnterStep0)).toBe(true);
+      expect(loadingSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
+      expect(loadingSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
+      expect(loadingSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+      expect(loadingSections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+      expect(loadingSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+      expect(sawInitialDashOrZero).toBe(false);
+    } finally {
+      initialObserver.disconnect();
     }
+
+    await act(async () => {
+      initialActivity.resolve(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
+      initialComparisons.resolve({
+        granularity: 'daily', buckets: ['2026-06-03'], models: [],
+        api_keys: ['one', 'two'].map(key => ({
+          key, label: key, requests: 1, failures: 0, total_tokens: 120, token_series: [120], cost: null,
+        })),
+      });
+      await Promise.all([initialActivity.promise, initialComparisons.promise]);
+    });
 
     await act(async () => {
       clock.mockReturnValue(Date.parse('2026-06-03T04:00:00Z'));
@@ -149,6 +181,9 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(revealedSections[0].classList.contains(overviewStyles.overviewEnterStep0)).toBe(true);
     expect(revealedSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
     expect(revealedSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
+    expect(revealedSections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
+    expect(revealedSections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
+    expect(revealedSections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
 
     expect(revealedSections[0].textContent).toContain('Now 12:00 · 240');
     expect(revealedSections[0].querySelector('[data-count-up]')).not.toBeNull();
@@ -167,7 +202,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledOnce();
     clock.mockReturnValue(Date.parse('2026-06-03T04:05:00Z'));
 
-    // 同视图手动刷新期间已有 usage 缓存，既不重新盖遮罩也不卸载重建宏区块。
+    // 同视图手动刷新期间已有 usage 缓存，既不盖遮罩也不卸载重建宏区块。
     const manualRefresh = Promise.withResolvers<UsageOverviewResponse>();
     api.fetchUsageOverview.mockReturnValueOnce(manualRefresh.promise);
     const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
@@ -238,21 +273,32 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(reenteredCredentialsToolbar.classList.contains(credentialStyles.credentialFilterBarEnter)).toBe(true);
   });
 
-  it('holds overview sections pending until a persisted selectedApiKeyId resolves and reveals only once', async () => {
+  it('keeps all three overview sections in skeleton shimmer while a persisted selectedApiKeyId resolves and reveals data without any overlay', async () => {
     localStorage.setItem('cli-proxy-usage-api-key-filter-v1', '42');
     const apiKeyOptionsDeferred = Promise.withResolvers<CpaApiKeyOptionsResponse>();
     const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
+    const initialActivity = Promise.withResolvers<UsageActivityResponse>();
+    const initialComparisons = Promise.withResolvers<UsageOverviewComparisons>();
     api.fetchCpaApiKeyOptions.mockReturnValueOnce(apiKeyOptionsDeferred.promise);
     api.fetchUsageOverview.mockReturnValueOnce(initialOverview.promise);
+    api.fetchUsageActivity.mockReturnValueOnce(initialActivity.promise);
+    api.fetchUsageOverviewComparisons.mockReturnValueOnce(initialComparisons.promise);
 
     await act(async () => root.render(<UsagePage />));
 
-    // 持久化 API Key 选项尚未解析时，总览保持遮罩与 pending 态，不提前发起空卡片入场。
+    // 持久化 API Key 选项尚未解析时，总览直接展示三段骨架屏且不显示遮罩或错误短横线。
     expect(api.fetchUsageOverview).not.toHaveBeenCalled();
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
+    expect(api.fetchUsageActivity).not.toHaveBeenCalled();
+    expect(api.fetchUsageOverviewComparisons).not.toHaveBeenCalled();
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(sections).toHaveLength(3);
-    expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
+    expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+    expect(sections[1].querySelector(`.${overviewStyles.empty}`)).toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.empty}`)).toBeNull();
 
     const observedStates: string[] = [];
     const observer = new MutationObserver(() => {
@@ -266,24 +312,53 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
         await apiKeyOptionsDeferred.promise;
       });
 
-      // 选项解析后立即启动带 42 的总览请求，期间遮罩与 pending 态持续保持，不出现中途 ready 闪烁。
+      // 选项解析后立即启动带 42 的总览三组请求，期间三段骨架屏持续可见，不出现遮罩或 — 闪烁。
       expect(api.fetchUsageOverview).toHaveBeenCalledTimes(1);
       expect(api.fetchUsageOverview).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), '42');
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).not.toBeNull();
-      expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['pending', 'pending', 'pending']);
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+      expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+      expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+      expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+      expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
       expect(observedStates).toEqual([]);
 
       await act(async () => {
         initialOverview.resolve(overviewSnapshot);
-        await initialOverview.promise;
+        initialActivity.resolve(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
+        initialComparisons.resolve({ models: [], api_keys: [], credentials: [], ai_providers: [] });
+        await Promise.all([initialOverview.promise, initialActivity.promise, initialComparisons.promise]);
       });
 
       expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
       expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
-      expect(observedStates).toEqual(['ready']);
+      expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
+      expect(sections[0].querySelector('[data-count-up]')).not.toBeNull();
+      expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
+      expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
+      expect(observedStates).toEqual([]);
     } finally {
       observer.disconnect();
     }
+  });
+
+  it('replaces overview skeletons with error banners and dash fallbacks when initial requests fail', async () => {
+    api.fetchUsageOverview.mockRejectedValueOnce(new Error('Overview failed'));
+    api.fetchUsageActivity.mockRejectedValueOnce(new Error('Activity failed'));
+    api.fetchUsageOverviewComparisons.mockRejectedValueOnce(new Error('Comparisons failed'));
+
+    await act(async () => root.render(<UsagePage />));
+
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(sections).toHaveLength(3);
+    expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
+    expect(Array.from(sections[0].querySelectorAll(`.${statStyles.value}`), (node) => node.textContent)).toEqual(['—', '—', '—', '—', '—']);
+    expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
+    expect(sections[1].querySelector(`.${overviewStyles.empty}`)?.textContent).toBe('—');
+    expect(sections[1].textContent).toContain('Unable to load recent activity.');
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.empty}`)?.textContent).toBe('—');
+    expect(container.textContent).toContain('Overview failed');
   });
 
   it('scopes credentials health/quota first reveals to visible list sub-modes and seals on filter change', async () => {

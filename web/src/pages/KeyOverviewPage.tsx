@@ -160,7 +160,6 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
     apiKey: AuthSessionAPIKeySummary | undefined;
     window: OverviewRealtimeWindow;
   } | null>(null);
-  const [hasRevealedOverview, setHasRevealedOverview] = useState(false);
   const [error, setError] = useState('');
   const [realtimeError, setRealtimeError] = useState('');
   const [manualRefreshLoading, setManualRefreshLoading] = useState(false);
@@ -367,18 +366,18 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
   const isOverviewScopeSettled = usageRangeQueryKey !== null
     && settledOverviewScope?.apiKey === apiKey
     && settledOverviewScope?.rangeKey === usageRangeQueryKey;
-  // 首轮总览请求及范围/密钥切换的请求启动前保持 pending，避免首帧渲染 0 值卡片并重播入场动效。
+  // 首轮总览请求及范围/密钥切换的请求启动前保持 pending，直接呈现骨架屏而不闪出 0 值卡片。
   const overviewPending = loading
     || (page === 'overview' && usageRangeQuery.valid && !visibleUsage && !isOverviewScopeSettled);
   const overviewDisplayLoading = getOverviewDisplayLoading({
     loading: overviewPending || error === 'COSTS_BUSY',
     hasUsage: Boolean(visibleUsage),
   });
-  if (page === 'overview' && !overviewPending && !hasRevealedOverview) {
-    setHasRevealedOverview(true);
-  }
-  // 首轮总览揭幕后，同页切换时间范围或 COSTS_BUSY 轮询不再退回 opacity: 0 重播入场。
-  const overviewEnterReady = hasRevealedOverview || !overviewPending || Boolean(visibleUsage);
+  const activityDisplayLoading = activityLoading
+    || (page === 'overview' && usageRangeQuery.valid && !activity && !activityError);
+  const comparisonsDisplayLoading = comparisonsLoading
+    || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)
+    || (page === 'overview' && usageRangeQuery.valid && !overviewComparisons && !comparisonsError);
 
   const isRealtimeScopeSettled = settledRealtimeScope?.apiKey === apiKey
     && settledRealtimeScope?.window === realtimeWindow;
@@ -432,7 +431,6 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
       rankingEnabled={rankingEnabled}
       activePage={page}
       apiKey={apiKey}
-      loading={page === 'overview' && overviewPending && !visibleUsage}
       filters={page === 'overview' ? [<TimeRangeControl key="range" value={timeRange} customRange={customRange} timeZone={rangeTimeZone} onChange={handleTimeRangeChange} ariaLabel={t('usage_stats.range_filter')} labelInsideTrigger />] : []}
       onRefresh={() => void handleManualRefresh()}
       refreshing={manualRefreshLoading}
@@ -448,24 +446,22 @@ export function KeyOverviewPage({ page = 'overview', rankingEnabled, apiKey, onN
         range={usageRangeQuery}
         receivedAt={loadedUsage?.receivedAt ?? null}
         loading={overviewDisplayLoading}
-        enterReady={overviewEnterReady}
         firstReveal={overviewFirstReveal}
         refreshRevision={overviewChartRefresh?.revision}
       />
 
       <RecentActivityPanel
         activity={activity}
-        loading={activityLoading}
+        loading={activityDisplayLoading}
         error={activityError}
         window={activityWindow}
         windowIsCurrent={activityWindowIsCurrent}
         requestIdentity={activityRequestIdentity}
-        enterReady={overviewEnterReady}
         onWindowChange={setActivityWindow}
       />
 
       <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQueryKey, apiKey?.id])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-        <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)} enterReady={overviewEnterReady} keyViewer />
+        <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsDisplayLoading} keyViewer />
       </ChartLifecycleProvider>
       </>}
 
