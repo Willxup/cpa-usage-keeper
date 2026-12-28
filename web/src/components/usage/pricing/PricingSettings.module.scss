@@ -62,10 +62,6 @@
   font-size: 11px;
 }
 
-.recalculationBanner {
-  margin-top: 16px;
-}
-
 .modelList[data-scroll-boundary-contained='true'] {
   overscroll-behavior-y: contain;
 }
@@ -147,17 +143,6 @@
 
 .emptyState {
   margin-top: 12px;
-}
-
-.listNotice {
-  margin-top: 12px;
-}
-
-.notice {
-  margin: 12px 0 0;
-  padding: 0;
-  color: var(--success-color);
-  font-size: 12px;
 }
 
 .editorModalBody {
@@ -843,6 +828,8 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 }
 
 .editorTopBarAdd {
+  // 模型下方出现原因时，右侧选项仍与选择框对齐。
+  align-items: flex-start;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border-color);
 }
@@ -858,12 +845,14 @@ details[open] > .conditionSummary > svg { transform: rotate(180deg); }
 
 .editorTopBar .modelField {
   display: flex;
-  flex-direction: row;
+  flex-flow: row wrap;
   align-items: center;
   flex: 1 1 176px;
   max-width: 340px;
 }
 .modelSelect { flex: 1; min-width: 0; }
+// 原因换到选择框下一行，不挤压标签和选择框。
+.modelField > [role='alert'] { flex: 1 0 100%; }
 @container pricing-editor (max-width: 599px) {
   .editorTopBarAdd .modelField { flex-basis: 100%; max-width: none; }
 }
