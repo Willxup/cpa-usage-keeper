@@ -96,6 +96,42 @@ describe('overview statistic cards', () => {
     expect(card('Total Tokens').textContent).not.toContain('Estimated');
   });
 
+  it('hides daily projection early in the day or with a single active hour while keeping Today status, Now label and future shade', () => {
+    vi.spyOn(globalThis, 'ResizeObserver').mockImplementation(TestResizeObserver);
+    vi.spyOn(SVGSVGElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 200));
+    const singleHour: UsageOverviewResponse = {
+      ...snapshot,
+      usage: { total_requests: 9, success_count: 9, failure_count: 0, total_tokens: 3_130_000 },
+      series: {
+        buckets: ['2026-06-02T16:00:00Z'],
+        requests: [9], tokens: [3_130_000], rpm: [0.15], tpm: [52_167],
+        cost: [1.5], cache_read_rate: [80],
+      },
+    };
+    render(singleHour, { range: 'today' }, false, Date.parse('2026-06-03T00:55:00+08:00'));
+    const tokensCard = card('Total Tokens');
+    expect(status('Total Tokens')).toBe('Today');
+    expect(tokensCard.textContent).toContain('Now 00:55 · 3.13M');
+    expect(tokensCard.textContent).not.toContain('Est. 24:00');
+    expect(tokensCard.textContent).not.toContain('Estimated from average rate');
+    expect(tokensCard.textContent).not.toContain('Even pace');
+    const futureShade = slider('Total Tokens').querySelector<SVGRectElement>('rect[fill-opacity=".03"]');
+    expect(futureShade).not.toBeNull();
+    expect(parseFloat(futureShade!.getAttribute('width')!)).toBeGreaterThan(200);
+
+    // 超过 2 小时但仅 1 个活跃桶仍不外推；满 2 小时且 2 个活跃桶后恢复预测。
+    render(singleHour, { range: 'today' }, false, Date.parse('2026-06-03T11:30:00+08:00'));
+    expect(status('Total Tokens')).toBe('Today');
+    expect(card('Total Tokens').textContent).toContain('Now 11:30 · 3.13M');
+    expect(card('Total Tokens').textContent).not.toContain('Est. 24:00');
+    expect(card('Total Tokens').textContent).not.toContain('Even pace');
+
+    render(snapshot, { range: 'today' }, false, receivedAt);
+    expect(status('Total Tokens')).toBe('Projected day ≈ 1.80K');
+    expect(card('Total Tokens').textContent).toContain('Est. 24:00 ≈ 1.80K');
+    expect(card('Total Tokens').textContent).toContain('Now 12:00 · 900');
+  });
+
   it('shows the priced subtotal, peak and readings but no per-token rate when prices are missing', () => {
     const partial = {
       ...weekly, summary: { ...weekly.summary, cost_available: false, total_cost: 1.1 },

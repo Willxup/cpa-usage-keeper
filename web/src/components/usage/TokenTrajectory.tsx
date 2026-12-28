@@ -22,7 +22,7 @@ export function TokenTrajectory({ series, active, refreshRevision }: {
     return () => observer.disconnect();
   }, []);
 
-  const { tokens, total, progress, projection, now, ticks, milestones } = series;
+  const { isToday, tokens, total, progress, projection, now, ticks, milestones } = series;
   const max = (projection ?? total) * 1.04;
   const step = tokenStep(max);
   const levels = Math.ceil(max / step);
@@ -47,7 +47,7 @@ export function TokenTrajectory({ series, active, refreshRevision }: {
   const shown: typeof milestones = [];
   for (const point of milestones) {
     const previous = shown.at(-1);
-    const spacing = projection === null ? 108 : 84;
+    const spacing = !isToday ? 108 : 84;
     if (lastX - point.x * width < spacing || (previous && (point.x - previous.x) * width < spacing)) continue;
     shown.push(point);
   }
@@ -73,15 +73,19 @@ export function TokenTrajectory({ series, active, refreshRevision }: {
         <path d={`${path} V${height} Z`} fill={`url(#${gradient})`} />
         <path d={path} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />
       </g>
-      {projection !== null ? (
+      {isToday ? (
         <>
           <rect x={lastX} width={width - lastX} height={height} fill="var(--text-primary)" fillOpacity=".03" />
-          <line x1={lastX} y1={lastY} x2={width} y2={y(projection)} stroke="currentColor" strokeWidth={1.6} strokeDasharray="4 4" opacity=".75" />
-          <circle cx={width} cy={y(projection)} r={4} fill="var(--bg-primary)" stroke="currentColor" strokeWidth={1.6} />
-          <text x={width - 8} y={y(projection) - 9} textAnchor="end" className={styles.projection}>
-            {t('usage_stats.stats_projection_at', { value: formatCompactNumber(projection) })}
-          </text>
-          <text y={-10}>{t('usage_stats.stats_estimate')}</text>
+          {projection !== null && (
+            <>
+              <line x1={lastX} y1={lastY} x2={width} y2={y(projection)} stroke="currentColor" strokeWidth={1.6} strokeDasharray="4 4" opacity=".75" />
+              <circle cx={width} cy={y(projection)} r={4} fill="var(--bg-primary)" stroke="currentColor" strokeWidth={1.6} />
+              <text x={width - 8} y={y(projection) - 9} textAnchor="end" className={styles.projection}>
+                {t('usage_stats.stats_projection_at', { value: formatCompactNumber(projection) })}
+              </text>
+              <text y={-10}>{t('usage_stats.stats_estimate')}</text>
+            </>
+          )}
         </>
       ) : (
         <>
@@ -96,9 +100,9 @@ export function TokenTrajectory({ series, active, refreshRevision }: {
         </g>
       ))}
       <circle cx={lastX} cy={lastY} r={4.5} fill="currentColor" stroke="var(--bg-primary)" strokeWidth={2} />
-      <text x={lastX + (placeLeft ? -8 : 10)} y={lastY + (projection !== null && height - lastY > 20 ? 16 : -10)}
+      <text x={lastX + (placeLeft ? -8 : 10)} y={lastY + (isToday && height - lastY > 20 ? 16 : -10)}
         textAnchor={placeLeft ? 'end' : 'start'} className={styles.current}>
-        {projection !== null && `${t('usage_stats.stats_now')} ${now} · `}{formatCompactNumber(total)}
+        {isToday && `${t('usage_stats.stats_now')} ${now} · `}{formatCompactNumber(total)}
       </text>
       {active && (
         <>

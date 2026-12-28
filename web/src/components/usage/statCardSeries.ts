@@ -3,6 +3,8 @@ import { createZonedPartsReader, disambiguateTimeLabels, getIntlTimeZone } from 
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const MIN_PROJECTION_ELAPSED = 2 * HOUR;
+const MIN_PROJECTION_ACTIVE_BUCKETS = 2;
 const pad = (n: number) => String(n).padStart(2, '0');
 
 export interface StatPoint {
@@ -110,11 +112,16 @@ export function buildStatSeries(sparse: UsageOverviewSeries, range: UsageRangeRe
       (_, i) => timeLabel(slots[i].finish));
 
   let total = 0;
+  let activeTokenBuckets = 0;
   const tokens = slots.map((slot, i) => {
     const right = slot.right * progress;
+    if (series.tokens[i] > 0) activeTokenBuckets++;
     return { time: slot.time, label: through[i], left: slot.left * progress, right, x: right, value: total += series.tokens[i] };
   });
-  const projection = today && elapsed > 0 && total > 0 ? total / progress : null;
+  // 当天仅过不足两小时或活跃桶不足两个时，线性外推会被少量突发请求放大失真，暂不展示预测。
+  const projection = today && elapsed >= MIN_PROJECTION_ELAPSED && activeTokenBuckets >= MIN_PROJECTION_ACTIVE_BUCKETS && total > 0
+    ? total / progress
+    : null;
   const milestones = [];
   const step = tokenStep(total);
   let index = 0;
@@ -183,7 +190,7 @@ export function buildStatSeries(sparse: UsageOverviewSeries, range: UsageRangeRe
     return { ...slots[index], value, label: labels[index] };
   };
   return {
-    tokens: total ? tokens : [], total, progress, projection, now: clock(receivedAt), ticks, milestones,
+    isToday: today, tokens: total ? tokens : [], total, progress, projection, now: clock(receivedAt), ticks, milestones,
     requests: groupColumns('requests'), rpm: groupColumns('rpm'), tpm: groupColumns('tpm'),
     cost: columns(series.cost), cache,
     tokenPeak: peak(series.tokens), requestPeak: peak(series.requests), costPeak: peak(series.cost),
