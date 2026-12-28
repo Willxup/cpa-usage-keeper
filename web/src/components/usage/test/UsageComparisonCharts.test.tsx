@@ -367,8 +367,15 @@ it('renders initial loading, empty data and a single centered point', async () =
   await render(comparisons([]));
   expect(container.textContent).toContain('No usage for this metric');
   expect(container.querySelector('canvas')).toBeNull();
-  await render({ ...comparisons([item('one', { token_series: [100] })]), buckets: ['2026-09-18'] });
-  expect(chart.data.datasets[0].pointRadius).toBeGreaterThan(0);
+  await render({
+    ...comparisons([
+      item('one', { token_series: [100] }),
+      item('zero', { total_tokens: 0, token_series: [0] }),
+    ]),
+    buckets: ['2026-09-18'],
+  });
+  expect(chart.data.datasets[0].pointRadius).toEqual([4]);
+  expect(chart.data.datasets[1].pointRadius).toEqual([0]);
   expect(chart.data.datasets[0].pointBackgroundColor).toBe(chart.data.datasets[0].borderColor);
   expect(container.querySelector<HTMLElement>(`.${styles.peak}`)!.style.getPropertyValue('--x')).toBe('50%');
 });

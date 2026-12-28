@@ -120,7 +120,7 @@ export function buildStatSeries(sparse: UsageOverviewSeries, range: UsageRangeRe
     return { time: slot.time, label: through[i], left: slot.left * progress, right, x: right, value: total += series.tokens[i] };
   });
   // 当天仅过不足两小时或活跃桶不足两个时，线性外推会被少量突发请求放大失真，暂不展示预测。
-  const projection = today && elapsed >= MIN_PROJECTION_ELAPSED && activeTokenBuckets >= MIN_PROJECTION_ACTIVE_BUCKETS && total > 0
+  const projection = today && elapsed >= MIN_PROJECTION_ELAPSED && activeTokenBuckets >= MIN_PROJECTION_ACTIVE_BUCKETS
     ? total / progress
     : null;
   const milestones = [];

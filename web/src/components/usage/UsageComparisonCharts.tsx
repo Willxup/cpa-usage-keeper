@@ -183,7 +183,7 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
           backgroundColor: `color-mix(in srgb, ${color} ${dim ? 5 : fillOpacity}%, transparent)`,
           borderColor, borderWidth: 1.5,
           pointBackgroundColor: borderColor,
-          pointRadius: times.length === 1 ? 4 : isolated.map((single, i) => (single && (row.token_series?.[i] ?? 0) > 0 ? 4 : 0)),
+          pointRadius: isolated.map((single, i) => (single && (row.token_series?.[i] ?? 0) > 0 ? 4 : 0)),
           clip: 4,
           fill: index === 0 ? 'origin' : '-1', cubicInterpolationMode: 'monotone',
         };
@@ -285,7 +285,7 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
                     <div key={series.key} className={styles.readingRow}>
                       <i className={styles.dot} style={{ backgroundColor: colors[index] }} />
                       <span>{series.label}</span>
-                      <strong>{percent ? formatShare(sums[active] ? series.data[active].y : null) : formatCompactNumber(series.data[active].y ?? 0)}</strong>
+                      <strong>{percent ? formatShare(series.data[active].y) : formatCompactNumber(series.data[active].y ?? 0)}</strong>
                     </div>
                   ))}
                   <div className={styles.sum}>{t('usage_stats.total_tokens')}<strong>{formatCompactNumber(sums[active])}</strong></div>
