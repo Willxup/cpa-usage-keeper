@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { LoadState } from '@/components/ui/LoadState';
 import styles from './PageShell.module.scss';
 
 export type PageShellMode = 'standalone' | 'embedded';
@@ -26,7 +25,6 @@ export function PageShell({
   containerClassName,
   children,
 }: PageShellProps) {
-  const { t } = useTranslation();
   const shellClassName = [
     styles.pageShell,
     mode === 'embedded' ? styles.embedded : styles.standalone,
@@ -44,10 +42,7 @@ export function PageShell({
           <div className={resolvedContainerClassName}>
             {loading ? (
               <div className={styles.loadingOverlay} aria-busy="true">
-                <div className={styles.loadingOverlayContent}>
-                  <LoadingSpinner size={28} className={styles.loadingOverlaySpinner} />
-                  <span className={styles.loadingOverlayText}>{loadingLabel ?? t('common.loading')}</span>
-                </div>
+                <LoadState compact className={styles.loadingOverlayContent} loadingLabel={loadingLabel} />
               </div>
             ) : null}
             {children}

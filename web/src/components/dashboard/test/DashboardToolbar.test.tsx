@@ -28,6 +28,45 @@ describe('DashboardToolbar', () => {
     expect(container.querySelector('[data-dashboard-toolbar]')?.getAttribute('data-collapsed')).toBe('false');
   });
 
+  it('shows a status next to refresh only while there is one', async () => {
+    const withStatus = (status: string | null) => act(async () => root.render(
+      <DashboardToolbar items={items} activeId="overview" onNavigate={navigate} onRefresh={refresh} status={status} />,
+    ));
+    await withStatus('Refresh failed');
+    expect(container.querySelector('[data-dashboard-refresh]')?.nextElementSibling?.textContent).toBe('Refresh failed');
+    const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-dashboard-collapse]')!.click());
+    const status = container.querySelector('[data-dashboard-status]')!;
+    expect(status.textContent).toBe('Refresh failed');
+    expect(refreshButton.parentElement!.contains(status)).toBe(false);
+    expect(container.querySelectorAll('[data-dashboard-status]')).toHaveLength(1);
+    await act(async () => refreshButton.click());
+    expect(refresh).toHaveBeenCalledOnce();
+    await withStatus(null);
+    expect(container.querySelector('[data-dashboard-status]')).toBeNull();
+  });
+
+  it.each([
+    { width: 680, inline: true, flow: 'single' },
+    { width: 420, inline: false, flow: 'single' },
+    { width: 320, inline: false, flow: 'split' },
+    { width: 1200, inline: false, flow: 'single' },
+  ])('measures the visible navigation independently of the status at $width px', async ({ width, inline, flow }) => {
+    localStorage.setItem('keeper-dashboard-toolbar-collapsed', 'false');
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, this.querySelector('[data-dashboard-status]') ? 550 : 360, 52);
+    });
+    await act(async () => root.render(
+      <DashboardToolbar items={items} activeId="overview" onNavigate={navigate} onRefresh={refresh} status="Refresh failed" />,
+    ));
+    const toolbar = container.querySelector('[data-dashboard-toolbar]')!;
+    const dock = toolbar.querySelector('[data-dashboard-refresh]')!.parentElement!;
+    expect(toolbar.getAttribute('data-flow')).toBe(flow);
+    expect(toolbar.querySelectorAll('[data-dashboard-status]')).toHaveLength(1);
+    expect(dock.contains(toolbar.querySelector('[data-dashboard-status]'))).toBe(inline);
+  });
+
   it('preserves real links, modified clicks and Space activation', async () => {
     const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     await render();

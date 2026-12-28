@@ -46,7 +46,7 @@
   inset: 0;
   z-index: 5;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   --glass-blur: 6px;
   background: var(--glass-bg-secondary);
@@ -55,27 +55,15 @@
 }
 
 .loadingOverlayContent {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+  // 总览可能有几屏高，等待提示始终留在可视区域内。
+  position: sticky;
+  top: 50svh;
+  transform: translateY(-50%);
   padding: 12px 16px;
   border-radius: $radius-lg;
   border: 1px solid var(--border-color);
   background: var(--bg-primary);
   box-shadow: var(--shadow-lg);
-}
-
-.loadingOverlaySpinner {
-  border-width: 2px;
-  border-color: rgba($primary-color, 0.25);
-  border-top-color: var(--primary-color);
-  box-shadow: 0 0 10px rgba($primary-color, 0.25);
-}
-
-.loadingOverlayText {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .standalone {

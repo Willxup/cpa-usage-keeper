@@ -1,16 +1,19 @@
 export function LoadingSpinner({
   size = 20,
-  className = ''
+  className = '',
+  decorative = false
 }: {
   size?: number;
   className?: string;
+  decorative?: boolean;
 }) {
   return (
     <div
       className={`loading-spinner${className ? ` ${className}` : ''}`}
       style={{ width: size, height: size, borderWidth: size / 7 }}
-      role="status"
-      aria-live="polite"
+      aria-hidden={decorative || undefined}
+      role={decorative ? undefined : 'status'}
+      aria-live={decorative ? undefined : 'polite'}
     />
   );
 }
