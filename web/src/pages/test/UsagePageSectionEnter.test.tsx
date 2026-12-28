@@ -2,6 +2,7 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
 import credentialHealthStyles from '@/components/usage/credentials/CredentialHealthPanel.module.scss';
@@ -24,6 +25,10 @@ const api = vi.hoisted(() => ({
   fetchUsageOverviewComparisons: vi.fn(),
   fetchUsageIdentitiesPage: vi.fn(),
   fetchUsageQuotaCache: vi.fn(),
+}));
+
+vi.mock('@/components/dashboard/BackToTop', () => ({
+  BackToTop: () => null,
 }));
 
 vi.mock('react-chartjs-2', () => ({
@@ -125,37 +130,32 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     api.fetchUsageActivity.mockReturnValueOnce(initialActivity.promise);
     api.fetchUsageOverviewComparisons.mockReturnValueOnce(initialComparisons.promise);
 
-    let sawInitialDashOrZero = false;
-    const initialObserver = new MutationObserver(() => {
-      const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
-      if (sections.length !== 3) return;
-      if (sections[1].querySelector(`.${overviewStyles.empty}`) || sections[2].querySelector(`.${comparisonStyles.empty}`)) {
-        sawInitialDashOrZero = true;
-      }
-      if (Array.from(sections[0].querySelectorAll(`.${statStyles.value}`)).some((node) => node.textContent === '0' || node.textContent === '—')) {
-        sawInitialDashOrZero = true;
-      }
-    });
-    initialObserver.observe(container, { childList: true, subtree: true });
+    // 首帧（useEffect 尚未执行）即直接渲染三段骨架屏，且不出现遮罩、— 或 0 值卡片。
+    const preEffectHost = document.createElement('div');
+    preEffectHost.innerHTML = renderToStaticMarkup(<UsagePage />);
+    expect(preEffectHost.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const preEffectSections = Array.from(preEffectHost.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(preEffectSections).toHaveLength(3);
+    expect(preEffectSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(Array.from(preEffectSections[0].querySelectorAll(`.${statStyles.value}`)).some((node) => node.textContent === '0' || node.textContent === '—')).toBe(false);
+    expect(preEffectSections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+    expect(preEffectSections[1].querySelector(`.${overviewStyles.empty}`)).toBeNull();
+    expect(preEffectSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+    expect(preEffectSections[2].querySelector(`.${comparisonStyles.empty}`)).toBeNull();
 
-    try {
-      await act(async () => root.render(<UsagePage />));
+    await act(async () => root.render(<UsagePage />));
 
-      // 首次无缓存加载直接呈现三个可见骨架屏，不再盖毛玻璃遮罩，也不闪出 — 或 0 值卡片。
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
-      const loadingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
-      expect(loadingSections).toHaveLength(3);
-      expect(loadingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
-      expect(loadingSections[0].classList.contains(overviewStyles.overviewEnterStep0)).toBe(true);
-      expect(loadingSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
-      expect(loadingSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
-      expect(loadingSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
-      expect(loadingSections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
-      expect(loadingSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
-      expect(sawInitialDashOrZero).toBe(false);
-    } finally {
-      initialObserver.disconnect();
-    }
+    // 首次无缓存加载直接呈现三个可见骨架屏，不再盖毛玻璃遮罩，也不闪出 — 或 0 值卡片。
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const loadingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(loadingSections).toHaveLength(3);
+    expect(loadingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(loadingSections[0].classList.contains(overviewStyles.overviewEnterStep0)).toBe(true);
+    expect(loadingSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
+    expect(loadingSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
+    expect(loadingSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(loadingSections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+    expect(loadingSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
 
     await act(async () => {
       initialActivity.resolve(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));

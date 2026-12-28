@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
 import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
@@ -14,6 +15,7 @@ import { ApiError } from '@/lib/api';
 import type { OverviewRealtimeBlock, UsageActivityResponse, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types';
 
 const api = vi.hoisted(() => ({ fetchKeyOverview: vi.fn(), fetchKeyOverviewRealtime: vi.fn(), fetchKeyActivity: vi.fn(), fetchUsageOverviewComparisons: vi.fn() }));
+vi.mock('@/components/dashboard/BackToTop', () => ({ BackToTop: () => null }));
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), ...api }));
 vi.mock('react-chartjs-2', () => ({ Bar: () => null, Chart: () => null, Doughnut: () => null, Line: () => null, Scatter: () => null }));
 import { KeyOverviewPage } from '../KeyOverviewPage';
@@ -108,7 +110,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
   document.body.appendChild(container);
   const root = createRoot(container);
   const observedSectionStates: string[] = [];
-  let sawZeroValueDuringInitialLoad = false;
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       if (record.type === 'attributes' && record.target instanceof HTMLElement && record.target.hasAttribute('data-section-enter')) {
@@ -124,13 +125,23 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
         }
       }
     }
-    if (Array.from(container.querySelectorAll(`.${statStyles.value}`)).some((node) => node.textContent === '0')) {
-      sawZeroValueDuringInitialLoad = true;
-    }
   });
   observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-section-enter'] });
 
   try {
+    // 首帧（useEffect 尚未执行）即直接渲染三段骨架屏，不出现遮罩、0 值卡片或 — 占位。
+    const preEffectHost = document.createElement('div');
+    preEffectHost.innerHTML = renderToStaticMarkup(<KeyOverviewPage onNavigate={() => undefined} />);
+    expect(preEffectHost.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    const preEffectSections = Array.from(preEffectHost.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(preEffectSections).toHaveLength(3);
+    expect(preEffectSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(Array.from(preEffectSections[0].querySelectorAll(`.${statStyles.value}`)).some((node) => node.textContent === '0' || node.textContent === '—')).toBe(false);
+    expect(preEffectSections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+    expect(preEffectSections[1].querySelector(`.${overviewStyles.empty}`)).toBeNull();
+    expect(preEffectSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+    expect(preEffectSections[2].querySelector(`.${comparisonStyles.empty}`)).toBeNull();
+
     await act(async () => root.render(<KeyOverviewPage onNavigate={() => undefined} />));
 
     // 首帧直接以 ready 态呈现三段骨架屏，不显示毛玻璃遮罩，也不闪出 0 值卡片或 — 占位。
@@ -146,7 +157,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
     expect(sections[1].querySelector(`.${overviewStyles.empty}`)).toBeNull();
     expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
     expect(sections[2].querySelector(`.${comparisonStyles.empty}`)).toBeNull();
-    expect(sawZeroValueDuringInitialLoad).toBe(false);
 
     await act(async () => {
       initialActivity.resolve(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
