@@ -2,7 +2,7 @@ import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from
 import { CredentialFirstRevealContext, useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { CredentialEditModal } from '@/components/usage/credentials/CredentialEditModal';
 import type { SubscriptionRenewal } from '@/components/usage/credentials/CredentialSubscriptionTimer';
-import { RefreshStatusChip, resolveRefreshStatus } from '@/components/usage/RefreshStatusChip';
+import { RefreshStatusChip, resolveRefreshStatus, type RefreshStatus } from '@/components/usage/RefreshStatusChip';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
 import { useState, useMemo, useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
@@ -714,6 +714,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [selectedTab, setActiveTab] = useState<UsageTab>(loadUsageTab);
   const activeTab = selectedTab === 'ranking' && !rankingEnabled ? 'overview' : selectedTab;
   const rankingRef = useRef<RankingHandle>(null);
+  const [rankingRefreshStatus, setRankingRefreshStatus] = useState<RefreshStatus | null>(null);
   useEffect(() => {
     if (selectedTab === 'ranking' && !rankingEnabled) {
       window.history.replaceState(null, '', appPath('/') + cpamcEmbedSearch());
@@ -1964,7 +1965,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     : credentialSectionVisibility.enabled ? [credentialsData.error, credentialSectionVisibility.showCredentials ? credentialsData.quotaError : '']
     : activeTab === 'models' ? [modelCatalog.error, pricingWarning ? '' : modelPricing.error, recalculationStatus]
     : [];
-  const refreshStatus = resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
+  const refreshStatus = activeTab === 'ranking' ? rankingRefreshStatus
+    : resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
   // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
   const toolbarStatus = refreshStatus ? (
     <RefreshStatusChip status={refreshStatus} />
@@ -2445,7 +2447,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               </>
             )}
 
-            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} joinDisabled={import.meta.env.MODE === 'demo'} onAuthRequired={onAuthRequired} />}
+            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} joinDisabled={import.meta.env.MODE === 'demo'} onAuthRequired={onAuthRequired} onRefreshStatus={setRankingRefreshStatus} />}
             {activeTab === 'models' && (
               <div className={styles.settingsSections}>
                 <ModelCatalog ref={modelCatalogRef} catalog={modelCatalog} />

@@ -1,4 +1,5 @@
 import { useCallback, useImperativeHandle, useRef, type Ref } from 'react';
+import type { RefreshStatus } from '../RefreshStatusChip';
 import { RankingLeaderboardCard, type RankingHandle } from './RankingLeaderboardCard';
 import { RankingParticipationCard } from './RankingParticipationCard';
 import { fetchRankingStatus } from './rankingApi';
@@ -11,11 +12,13 @@ export function RankingSection({
   timezone,
   joinDisabled = false,
   onAuthRequired,
+  onRefreshStatus,
 }: {
   ref?: Ref<RankingHandle>;
   timezone?: string;
   joinDisabled?: boolean;
   onAuthRequired?: () => void;
+  onRefreshStatus?: (status: RefreshStatus | null) => void;
 }) {
   const board = useRef<RankingHandle>(null);
   const catalog = useAvatarCatalog(onAuthRequired);
@@ -31,6 +34,8 @@ export function RankingSection({
       ref={board}
       catalog={catalog}
       onAuthRequired={onAuthRequired}
+      onRefreshStatus={onRefreshStatus}
+      seatError={status.error}
       highlightClientId={seat?.status === 'active' || seat?.status === 'disabled' ? seat.client_id : undefined}
       action={<RankingParticipationCard status={status} catalog={catalog} timezone={timezone} joinDisabled={joinDisabled} refresh={refresh} onAuthRequired={onAuthRequired} />}
     />
