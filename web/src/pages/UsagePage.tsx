@@ -460,8 +460,6 @@ export const runUsageEventRequestLogDownload = async ({
   }
 };
 
-export const getOverviewDisplayLoading = ({ loading, hasUsage }: { loading: boolean; hasUsage: boolean }) => loading && !hasUsage;
-
 export const scheduleOverviewAutoRefresh = ({
   enabled,
   refreshOverview,
@@ -1937,15 +1935,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const showRangeControls = shouldShowRangeControls(activeTab);
   const showApiKeyFilter = shouldShowApiKeyFilter(activeTab);
 
-  const [overviewLoadStarted, setOverviewLoadStarted] = useState(false);
-  if (loading && !overviewLoadStarted) {
-    setOverviewLoadStarted(true);
-  }
-  // 持久化 API Key 筛选解析前及首轮总览请求启动前保持 pending，让骨架屏在首帧即呈现而不会闪出 0 值或空占位。
-  const overviewPending = loading
-    || !apiKeyFilterReady
-    || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
+  const overviewPending = loading || !apiKeyFilterReady;
   const activityDisplayLoading = activityLoading
     || (activeTab === 'overview' && usageRangeQuery.valid && (!apiKeyFilterReady || (!activity && !activityError)));
   const comparisonsDisplayLoading = comparisonsLoading
@@ -1955,7 +1945,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     registry: firstRevealRegistry,
     scopeKey: 'overview',
     enabled: activeTab === 'overview',
-    ready: !overviewDisplayLoading && Boolean(usage),
+    ready: Boolean(usage),
     lockSignature: JSON.stringify([usageRangeQuery, requestApiKeyId]),
   });
   const visibleRealtime = apiKeyFilterReady ? currentRealtime : null;
