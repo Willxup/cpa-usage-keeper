@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useNotificationStore } from '../stores/useNotificationStore'
 import { StartupGate } from '../StartupGate'
 import i18n from '../i18n'
 import { apiFetch } from '../lib/api'
@@ -131,7 +132,8 @@ describe('StartupGate', () => {
     await act(async () => initial.reject(new Error('offline')))
     expect(container.querySelector('[data-keeper-page="startup"]')).not.toBeNull()
     expect(container.querySelector('.app-checking')).toBeNull()
-    expect(container.textContent).toContain('Connection interrupted')
+    expect(container.textContent).not.toContain('Connection interrupted')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: expect.stringContaining('Connection interrupted') }])
 
     // 2.5s 轮询请求在途时保持启动页挂载，不回退到静默占位壳。
     await nextPoll()
@@ -225,12 +227,14 @@ describe('StartupGate', () => {
       .mockImplementationOnce(() => old.promise)
       .mockImplementationOnce(() => latest.promise)
     await render()
-    expect(container.textContent).toContain('Connection interrupted')
+    expect(container.textContent).not.toContain('Connection interrupted')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: expect.stringContaining('Connection interrupted') }])
     expect(container.querySelector('[data-business]')).toBeNull()
 
     await act(async () => container.querySelector<HTMLButtonElement>('[data-keeper-page="startup"] button.btn')!.click())
     await act(async () => container.querySelector<HTMLButtonElement>('[data-keeper-page="startup"] button.btn')!.click())
     await act(async () => latest.resolve(state('ready')))
+    expect(useNotificationStore.getState().toasts).toHaveLength(0)
     expect(container.querySelector('[data-business]')).not.toBeNull()
     await act(async () => old.resolve(state('migrating')))
     expect(container.querySelector('[data-business]')).not.toBeNull()
