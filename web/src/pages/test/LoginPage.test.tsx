@@ -9,6 +9,12 @@ vi.mock('react-i18next', async (importOriginal) => ({
 vi.mock('@/components/ui/LanguageSwitcher', () => ({ LanguageSwitcher: () => null }));
 
 describe('LoginPage mode-specific errors', () => {
+  it('marks the rejected field without inserting an error message under it', () => {
+    const html = renderToStaticMarkup(<LoginPage adminError="bad password" onPasswordSubmit={vi.fn()} onAPIKeySubmit={vi.fn()} />);
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).not.toContain('bad password');
+  });
+
   it('shows only the active login mode error', () => {
     expect(getLoginErrorForMode('admin', { adminError: 'bad password', apiKeyError: 'bad api key' })).toBe('bad password');
     expect(getLoginErrorForMode('api_key', { adminError: 'bad password', apiKeyError: 'bad api key' })).toBe('bad api key');

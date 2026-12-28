@@ -4,7 +4,7 @@ import type { Chart as ChartJS, ChartData, ChartOptions, Plugin } from 'chart.js
 import '@/lib/chartjs';
 import type { UsageComparisonItem, UsageOverviewComparisons } from '@/lib/types';
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
-import { IconButton, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
+import { IconButton, LoadState, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
 import { IconChartLine, IconFileText, IconKey, IconModelCluster, IconMoreHorizontal, IconPercent, IconSidebarProviders, IconSidebarUsage } from '@/components/ui/icons';
 import { resolveCredentialBrand, resolveModelBrand, resolveSourceBrand } from '@/lib/brands';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
@@ -43,13 +43,14 @@ const plotLayout: Plugin<'line'>[] = [{
 interface ChartProps {
   comparisons?: UsageOverviewComparisons;
   loading: boolean;
+  failed?: boolean;
   keyViewer?: boolean;
   isDark?: boolean;
   isMobile?: boolean;
   enterReady?: boolean;
 }
 
-export function UsageComparisonCharts({ comparisons, loading, keyViewer = false, isDark = false, isMobile = false, enterReady = true }: ChartProps) {
+export function UsageComparisonCharts({ comparisons, loading, failed = false, keyViewer = false, isDark = false, isMobile = false, enterReady = true }: ChartProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const modeId = useId();
@@ -78,7 +79,7 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
         titleClassName={styles.title}
         actionsClassName={styles.actions}
         metaClassName={styles.total}
-        meta={<><strong>{comparisons ? formatCompactNumber(total) : '—'}</strong> {t('usage_stats.comparison_tokens')}</>}
+        meta={comparisons && <><strong>{formatCompactNumber(total)}</strong> {t('usage_stats.comparison_tokens')}</>}
         actions={(
           <div className={styles.controls}>
             <PillSwitcher
@@ -105,10 +106,11 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
           </div>
         )}
       />
-      {pending ? (
+      {failed && !comparisons ? (
+        <LoadState className={styles.empty} failure={t('usage_stats.comparison_load_failed')} />
+      ) : pending ? (
         <div className={styles.skeleton} role="status" aria-label={t('common.loading')} />
       ) : !comparisons ? (
-        // 请求失败时原因由页面顶部说明，这里不能写成没有用量。
         <div className={styles.empty}>—</div>
       ) : !rows.length ? (
         <div className={styles.empty}><IconChartLine size={28} />{t('usage_stats.comparison_empty')}</div>

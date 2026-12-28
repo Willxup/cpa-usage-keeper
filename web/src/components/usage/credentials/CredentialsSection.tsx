@@ -1,5 +1,6 @@
 import { useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { MainActionButton } from '@/components/ui/MainActionButton'
 import { SwitchControl } from '@/components/ui/SwitchControl'
 import { IconRefreshCw, IconSearch } from '@/components/ui/icons'
@@ -33,14 +34,14 @@ interface CredentialsSectionProps {
   activeOnly: boolean
   sort?: UsageIdentityPageSort
   loading: boolean
+  failed?: boolean
+
   viewMode: CredentialViewMode
   onViewModeChange: (mode: CredentialViewMode) => void
   listContentMode?: CredentialListContentMode
   onListContentModeChange?: (mode: CredentialListContentMode) => void
   quotaRefreshing: boolean
-  quotaRefreshError?: string
   quotaInspectionStatus?: UsageQuotaInspectionStatusResponse | null
-  quotaInspectionLoading?: boolean
   quotaInspectionStarting?: boolean
   quotaInspectionError?: string
   onPageChange: (page: number) => void
@@ -67,7 +68,7 @@ interface CredentialsSectionProps {
   onAfterInvalidAccountAction?: () => Promise<void>
 }
 
-export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus = null, quotaInspectionLoading = false, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
+export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, failed = false, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaInspectionStatus = null, quotaInspectionStarting = false, quotaInspectionError = '', onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, quotaRefreshDisabled, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
   const { t } = useTranslation()
   const [inspectionOpen, setInspectionOpen] = useState(false)
   const [quotaUsageMode, setQuotaUsageMode] = useState<QuotaUsageMode>('current')
@@ -151,10 +152,9 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
           </div>
         )}
       >
-      {/* 批量刷新失败显示在区块顶部，单行任务失败显示在对应限额位置。 */}
-      {quotaRefreshError && <div className={styles.credentialInlineError}>{quotaRefreshError}</div>}
-      {loading && rows.length === 0 && <div className={styles.credentialEmptyState}>{t('common.loading')}</div>}
-      {!loading && rows.length === 0 && <div className={styles.credentialEmptyState}>{t('usage_stats.credentials_empty')}</div>}
+      {rows.length === 0 && (failed || loading
+        ? <LoadState failure={failed && t('usage_stats.credentials_load_failed')} />
+        : <div className={styles.credentialEmptyState}>{t('usage_stats.credentials_empty')}</div>)}
       {viewMode === 'cards'
         ? <CredentialCardsView rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode} quotaRefreshDisabled={quotaRefreshDisabled}
             onRefreshQuotaForAuthIndex={onRefreshQuotaForAuthIndex} onResetQuotaForAuthIndex={onResetQuotaForAuthIndex}
@@ -193,7 +193,6 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
       {onStartInspection && onRefreshInspectionStatus && <QuotaInspectionModal
         open={inspectionOpen}
         status={quotaInspectionStatus}
-        loading={quotaInspectionLoading}
         starting={quotaInspectionStarting}
         error={quotaInspectionError}
         onClose={() => setInspectionOpen(false)}

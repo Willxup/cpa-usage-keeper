@@ -493,10 +493,18 @@
   min-width: 0;
 }
 
+.embedStatus {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
 .usageFilterActions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
   flex: 0 0 auto;
 }
 
@@ -630,82 +638,6 @@
 
   .usageFilterTransition {
     transform: none;
-  }
-}
-
-.errorBox {
-  padding: 10px;
-  background-color: rgba($error-color, 0.1);
-  border: 1px solid var(--error-color);
-  border-radius: $radius-sm;
-  color: var(--error-color);
-  font-size: 12px;
-}
-
-.updateCheckToast {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: $z-notification;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-width: min(360px, calc(100vw - 40px));
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
-
-  @include mobile {
-    top: 12px;
-    right: 12px;
-    max-width: calc(100vw - 24px);
-  }
-}
-
-.updateCheckToastInfo {
-  border-color: rgba($primary-color, 0.28);
-}
-
-.updateCheckToastSuccess {
-  border-color: rgba($success-color, 0.32);
-}
-
-.updateCheckToastError {
-  border-color: rgba($error-color, 0.34);
-}
-
-.updateCheckToastMessage {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-primary);
-}
-
-.updateCheckToastClose {
-  flex-shrink: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 999px;
-
-  &:hover {
-    color: var(--text-primary);
-    background: var(--bg-secondary);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 2px;
   }
 }
 

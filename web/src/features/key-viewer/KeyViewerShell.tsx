@@ -29,6 +29,7 @@ interface KeyViewerShellProps extends KeyViewerPageProps {
   onRefresh: () => void;
   refreshing?: boolean;
   refreshDisabled?: boolean;
+  status?: ReactNode;
   children: ReactNode;
 }
 
@@ -41,6 +42,7 @@ export function KeyViewerShell({
   onRefresh,
   refreshing,
   refreshDisabled,
+  status,
   children,
   onNavigate,
   onAuthRequired,
@@ -77,6 +79,7 @@ export function KeyViewerShell({
         onRefresh={onRefresh}
         refreshing={refreshing}
         refreshDisabled={refreshDisabled}
+        status={status}
       />
 
       {children}

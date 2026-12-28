@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
-import { IconArrowUpFromLine, IconChevronDown, IconDownload, IconFileText, IconInfo } from '@/components/ui/icons'
-import { InlineNotice } from '@/components/ui/InlineNotice'
+import { IconArrowUpFromLine, IconChevronDown, IconDownload, IconFileText } from '@/components/ui/icons'
+import { useScopedToast } from '@/hooks/useScopedToast'
+import { notify } from '@/stores'
 import { Modal } from '@/components/ui/Modal'
 import { Select, type SelectOption } from '@/components/ui/Select'
 import { ApiError, fetchCpaApiKeys, fetchUsageIdentities, importUsageEvents } from '@/lib/api'
@@ -12,7 +13,7 @@ import styles from './RequestEventsImportModal.module.scss'
 
 export const USAGE_EVENT_IMPORT_MAX_FILE_SIZE_BYTES = 32 * 1024 * 1024
 export const USAGE_EVENT_IMPORT_TEMPLATE_FILENAME = 'usage-events-import-template.csv'
-// 小文件导入通常在数十毫秒内返回，延迟展示提交提示避免弹窗先撑高一帧再骤缩。
+// 小文件通常很快完成，慢上传才提示保持窗口打开。
 export const USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS = 220
 // 仅在候选项较多时展示弹层内搜索框，避免只有几条凭证或密钥时出现多余输入区。
 export const USAGE_EVENT_IMPORT_SEARCH_THRESHOLD = 8
@@ -124,7 +125,7 @@ function resolveImportErrorMessage(
       case 'import_busy':
         return t('usage_stats.request_events_import_error_import_busy')
       case 'costs_busy':
-        return t('usage_stats.request_events_import_error_costs_busy')
+        return t('notification.costs_updating')
     }
   }
   return t('usage_stats.request_events_import_failed')
@@ -166,7 +167,7 @@ export function RequestEventsImportModal({
   const [optionsLoadFailed, setOptionsLoadFailed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [showSubmittingNotice, setShowSubmittingNotice] = useState(false)
-  const [submitError, setSubmitError] = useState('')
+  const [optionsAttempt, setOptionsAttempt] = useState(0)
   const [result, setResult] = useState<UsageEventsImportResponse | null>(null)
   const [stepDirection, setStepDirection] = useState<ModalStepDirection>('none')
   const [skippedRowsOpen, setSkippedRowsOpen] = useState(false)
@@ -198,29 +199,27 @@ export function RequestEventsImportModal({
       setIdentityId('')
       setApiKeyId('')
     }
-    setSubmitError('')
     setResult(null)
     setSkippedRowsOpen(false)
   }, [clearFileInputValue])
 
-  // 每次打开弹窗重置上次草稿并按需拉取活跃凭证与 API 密钥选项；关闭立即中止旧请求。
-  useEffect(() => {
-    if (!open) {
-      optionsControllerRef.current?.abort()
-      optionsControllerRef.current = null
-      prevHeightRef.current = 0
-      setStepDirection('none')
-      setShowSubmittingNotice(false)
-      setOptionsLoading(false)
-      resetDraft()
-      return
-    }
+  useScopedToast(open && fileError, { source: selectedFile })
+  useScopedToast(open && showSubmittingNotice && t('usage_stats.request_events_import_submitting_hint'), { kind: 'info' })
+  useScopedToast(open && optionsLoadFailed && t('usage_stats.request_events_import_options_load_failed'), {
+    kind: 'warning', retry: () => setOptionsAttempt(attempt => attempt + 1),
+  })
 
+  // 仅在开关弹窗时清空草稿。单独重读选项不能清空用户已经选择的文件。
+  useEffect(() => {
     prevHeightRef.current = 0
     setStepDirection('none')
     setShowSubmittingNotice(false)
     resetDraft()
-    optionsControllerRef.current?.abort()
+    setOptionsLoadFailed(false)
+  }, [open, resetDraft])
+
+  useEffect(() => {
+    if (!open) return
     const controller = new AbortController()
     optionsControllerRef.current = controller
     setOptionsLoading(true)
@@ -269,10 +268,7 @@ export function RequestEventsImportModal({
       if (authRequired) {
         onAuthRequired?.()
       }
-      if (failed) {
-        captureViewportHeight()
-      }
-      setOptionsLoadFailed(failed)
+      setOptionsLoadFailed(failed && !authRequired)
       setOptionsLoading(false)
       optionsControllerRef.current = null
     })
@@ -283,7 +279,7 @@ export function RequestEventsImportModal({
         optionsControllerRef.current = null
       }
     }
-  }, [captureViewportHeight, onAuthRequired, open, resetDraft])
+  }, [onAuthRequired, open, optionsAttempt])
 
   useEffect(() => {
     if (!submitting) {
@@ -291,11 +287,10 @@ export function RequestEventsImportModal({
       return
     }
     const timer = window.setTimeout(() => {
-      captureViewportHeight()
       setShowSubmittingNotice(true)
     }, USAGE_EVENT_IMPORT_SUBMITTING_NOTICE_DELAY_MS)
     return () => window.clearTimeout(timer)
-  }, [captureViewportHeight, submitting])
+  }, [submitting])
 
   useEffect(() => () => {
     submitControllerRef.current?.abort()
@@ -347,7 +342,7 @@ export function RequestEventsImportModal({
       window.clearTimeout(fallbackTimer)
       clearViewportHeight()
     }
-  }, [clearViewportHeight, fileError, open, optionsLoadFailed, selectedFile, showSubmittingNotice, submitError, viewKey])
+  }, [clearViewportHeight, open, selectedFile, viewKey])
 
   // 准备态与结果态互切会卸载当前按钮；若焦点落回 body，与 Modal 打开时一致归位到弹窗内第一个可用按钮（通常是右上角关闭按钮）。
   useLayoutEffect(() => {
@@ -405,7 +400,6 @@ export function RequestEventsImportModal({
     captureViewportHeight()
     setSelectedFile(file)
     setFileError(validateImportFile(file))
-    setSubmitError('')
   }, [captureViewportHeight, validateImportFile])
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -428,7 +422,6 @@ export function RequestEventsImportModal({
     clearFileInputValue()
     setSelectedFile(null)
     setFileError('')
-    setSubmitError('')
   }
 
   const handleImportAnother = () => {
@@ -485,10 +478,6 @@ export function RequestEventsImportModal({
     const controller = new AbortController()
     submitControllerRef.current = controller
     setSubmitting(true)
-    if (submitError) {
-      captureViewportHeight()
-    }
-    setSubmitError('')
     try {
       const response = await importUsageEvents({
         file: selectedFile,
@@ -500,19 +489,23 @@ export function RequestEventsImportModal({
       setStepDirection('forward')
       setSkippedRowsOpen(false)
       setResult(response)
+      const notice = { key: 'events-import' }
+      if (response.incomplete) notify.warning(t('usage_stats.request_events_import_result_incomplete'), notice)
+      else if (response.imported_count > 0) notify.success(t('usage_stats.request_events_import_sync_notice'), notice)
+      else notify.info(t('usage_stats.request_events_import_result_summary'), notice)
       onImported?.(response)
     } catch (error) {
       if (controller.signal.aborted) return
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.()
+        return
       }
-      captureViewportHeight()
-      setSubmitError(resolveImportErrorMessage(error, t))
+      const busy = error instanceof ApiError && (error.code === 'costs_busy' || error.code === 'import_busy')
+      notify.show(busy ? 'info' : 'error', resolveImportErrorMessage(error, t), { key: 'events-import' })
     } finally {
       if (submitControllerRef.current === controller) {
         submitControllerRef.current = null
       }
-      // 与结果/错误状态在同一批提交内关闭慢上传提示，避免 useEffect 二次渲染提前中止高度补间。
       setShowSubmittingNotice(false)
       setSubmitting(false)
     }
@@ -616,17 +609,6 @@ export function RequestEventsImportModal({
           <div key={viewKey} className={styles.stepPanel} data-direction={stepDirection}>
             {result ? (
               <>
-                <InlineNotice
-                  variant={result.incomplete ? 'warning' : result.imported_count > 0 ? 'success' : 'info'}
-                  role="status"
-                  data-import-result-summary="true"
-                  data-import-incomplete={result.incomplete || undefined}
-                >
-                  {t(result.incomplete
-                    ? 'usage_stats.request_events_import_result_incomplete'
-                    : 'usage_stats.request_events_import_result_summary')}
-                </InlineNotice>
-
                 <dl className={styles.resultMetrics}>
                   <div className={styles.resultMetric}>
                     <dt>{t('usage_stats.request_events_import_metric_total')}</dt>
@@ -686,12 +668,6 @@ export function RequestEventsImportModal({
                   </div>
                 ) : null}
 
-                {result.imported_count > 0 ? (
-                  <p className={styles.syncNotice} data-import-sync-notice="true">
-                    <IconInfo size={16} aria-hidden="true" />
-                    <span>{t('usage_stats.request_events_import_sync_notice')}</span>
-                  </p>
-                ) : null}
               </>
             ) : (
           <>
@@ -798,12 +774,6 @@ export function RequestEventsImportModal({
               </button>
             )}
 
-            {fileError ? (
-              <InlineNotice variant="danger" role="alert" className={`${styles.notice} ${styles.noticeEnter}`} data-import-file-error="true">
-                {fileError}
-              </InlineNotice>
-            ) : null}
-
             <div className={styles.fields}>
               <FormField
                 as="div"
@@ -847,27 +817,6 @@ export function RequestEventsImportModal({
                 />
               </FormField>
             </div>
-
-            {optionsLoadFailed ? (
-              <InlineNotice variant="warning" role="status" className={`${styles.notice} ${styles.noticeEnter}`}>
-                {t('usage_stats.request_events_import_options_load_failed')}
-              </InlineNotice>
-            ) : null}
-
-            {showSubmittingNotice ? (
-              <InlineNotice variant="info" role="status" className={`${styles.notice} ${styles.noticeEnter}`} data-import-submitting-notice="true">
-                <span className={styles.syncNoticeContent}>
-                  <IconInfo size={16} aria-hidden="true" />
-                  <span>{t('usage_stats.request_events_import_submitting_hint')}</span>
-                </span>
-              </InlineNotice>
-            ) : null}
-
-            {submitError ? (
-              <InlineNotice variant="danger" role="alert" className={`${styles.notice} ${styles.noticeEnter}`} data-import-submit-error="true">
-                {submitError}
-              </InlineNotice>
-            ) : null}
           </>
             )}
           </div>

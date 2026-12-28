@@ -7,23 +7,27 @@ export function useRankingResource<T>(load: (signal: AbortSignal, refresh: boole
   const current = useRef<AbortController | null>(null);
   const [data, setData] = useState<T>();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error>();
+  const [failure, setFailure] = useState<{ load: unknown; error: Error }>();
+  // 失败保留到同一维度下一次成功；切换维度后不沿用旧错误。
+  const error = failure?.load === load ? failure.error : undefined;
   const refresh = useCallback(async (force = false) => {
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
     setLoading(true);
-    setError(undefined);
     try {
       const next = await load(controller.signal, force);
-      if (!controller.signal.aborted) setData(next);
+      if (!controller.signal.aborted) {
+        setData(next);
+        setFailure(undefined);
+      }
     } catch (err) {
       if (!controller.signal.aborted) {
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
           setData(undefined);
           if (err.status === 401) onAuthRequired?.();
         }
-        setError(err instanceof Error ? err : new Error('Ranking request failed'));
+        setFailure({ load, error: err instanceof Error ? err : new Error('Ranking request failed') });
       }
     } finally {
       if (!controller.signal.aborted) setLoading(false);

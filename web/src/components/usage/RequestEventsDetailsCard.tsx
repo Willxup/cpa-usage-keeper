@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadState } from '@/components/ui/LoadState';
 import { IconButton } from '@/components/ui/IconButton';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
@@ -29,6 +30,7 @@ import {
 } from '@/components/ui/icons';
 import type { UsageEvent, UsageEventRequestLogResponse, UsageSourceFilterOption } from '@/lib/types';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
+import { notify } from '@/stores';
 import { copyTextToClipboard } from '@/utils/clipboard';
 import { compareModelNames } from '@/utils/modelSort';
 import { parseRequestEndpoint } from '@/utils/usage/requestEndpoint';
@@ -84,6 +86,7 @@ function UserAgentCopyButton({ value }: { value: string }) {
       setCopyState('copied');
     } catch {
       setCopyState('failed');
+      notify.error(t('usage_stats.request_events_log_copy_failed_section', { section: t('usage_stats.user_agent') }));
     }
     if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
     resetTimerRef.current = setTimeout(() => setCopyState('idle'), 1600);
@@ -313,6 +316,8 @@ const RequestEventTableRow = React.memo(function RequestEventTableRow({
 export interface RequestEventsDetailsCardProps {
   events: UsageEvent[];
   loading: boolean;
+  failed?: boolean;
+
   totalCount: number;
   modelOptions: string[];
   sourceOptions: UsageSourceFilterOption[];
@@ -346,7 +351,6 @@ export interface RequestEventsDetailsCardProps {
   onRequestLogOpen?: (event: UsageEvent) => void;
   requestLogLoadingEventId?: string | null;
   requestLogResponse?: UsageEventRequestLogResponse | null;
-  requestLogError?: string;
   onRequestLogClose?: () => void;
   onRequestLogDownload?: (eventId: string) => void;
   requestLogDownloading?: boolean;
@@ -705,7 +709,7 @@ function RequestEventsViewport({
               loading={loadingMore}
               disabled={loading && !restoring}
             >
-              {loadingMore ? t('common.loading') : t('usage_stats.request_events_load_more')}
+              {t(loadingMore ? 'common.loading' : 'usage_stats.request_events_load_more')}
             </Button>
           )}
         </div>
@@ -717,6 +721,8 @@ function RequestEventsViewport({
 export function RequestEventsDetailsCard({
   events,
   loading,
+  failed = false,
+
   totalCount,
   modelOptions: backendModelOptions,
   sourceOptions: backendSourceOptions,
@@ -750,7 +756,6 @@ export function RequestEventsDetailsCard({
   onRequestLogOpen,
   requestLogLoadingEventId = null,
   requestLogResponse = null,
-  requestLogError = '',
   onRequestLogClose,
   onRequestLogDownload,
   requestLogDownloading = false,
@@ -1326,7 +1331,7 @@ export function RequestEventsDetailsCard({
     modelFilter !== ALL_FILTER ||
     sourceFilter !== ALL_FILTER ||
     resultFilter !== ALL_FILTER;
-
+  const showLoadState = rows.length === 0 && (failed || loading);
 
   const handleClearFilters = () => {
     onModelFilterChange(ALL_FILTER);
@@ -1355,9 +1360,11 @@ export function RequestEventsDetailsCard({
             >
               <span>{requestEventsHelp}</span>
             </QuestionMarkHelp>
-            <span className={styles.requestEventsCountBadge}>
-              {t('usage_stats.request_events_total_count', { count: totalCount })}
-            </span>
+            {!showLoadState && (
+              <span className={styles.requestEventsCountBadge}>
+                {t('usage_stats.request_events_total_count', { count: totalCount })}
+              </span>
+            )}
           </div>
         }
         extra={
@@ -1464,8 +1471,9 @@ export function RequestEventsDetailsCard({
           </div>
         </div>
 
-        {loading && rows.length === 0 ? (
-          <div className={styles.hint}>{t('common.loading')}</div>
+        {/* 后台会自动重试，保留占位直到成功，不能与“加载中”来回切换。 */}
+        {showLoadState ? (
+          <LoadState className={styles.requestEventsEmptyState} failure={failed && t('usage_stats.request_events_load_failed')} />
         ) : rows.length === 0 ? (
           <EmptyState
             className={styles.requestEventsEmptyState}
@@ -1505,7 +1513,6 @@ export function RequestEventsDetailsCard({
       <RequestEventLogModal
         loadingEventId={requestLogLoadingEventId}
         response={requestLogResponse}
-        error={requestLogError}
         onClose={onRequestLogClose}
         onDownload={onRequestLogDownload}
         downloading={requestLogDownloading}

@@ -238,7 +238,9 @@ describe('overview statistic cards', () => {
     expect(container.querySelectorAll(`.${styles.bay}.${styles.skeleton}`)).toHaveLength(5);
     expect(container.textContent).not.toContain('No usage');
     render(null);
-    expect(Array.from(container.querySelectorAll(`.${styles.value}`), value => value.textContent)).toEqual(['—', '—', '—', '—', '—']);
+    expect(container.querySelectorAll('[data-load-failure]')).toHaveLength(1);
+    expect(container.querySelector('[data-load-failure]')?.textContent).toBe('Unable to load usage statistics.');
+    expect(container.querySelector('article, button')).toBeNull();
     expect(container.textContent).not.toContain('No usage in this range');
     render(snapshot);
     const chart = slider('Total Tokens');

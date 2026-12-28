@@ -1,11 +1,12 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { Button } from '@/components/ui/Button'
 import { FilterPillBar } from '@/components/ui/FilterPillBar'
+import { LoadState } from '@/components/ui/LoadState'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { IconCopy, IconFilterAll, IconSearch } from '@/components/ui/icons'
+import { notify } from '@/stores'
 import { copyTextToClipboard } from '@/utils/clipboard'
 import { loadModelProviderFilter, modelProviderFromFilter, modelProviderLabel, persistModelProviderFilter, type ModelProvider } from './modelCatalogUtils'
 import type { ModelCatalogData } from './useModelCatalogData'
@@ -18,16 +19,10 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
   const { models, loading, loaded, error, refresh } = catalog
   const [provider, setProvider] = useState(loadModelProviderFilter)
   const [search, setSearch] = useState('')
-  const [copyNotice, setCopyNotice] = useState('')
   const listViewport = useRef<HTMLDivElement | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
 
   useImperativeHandle(ref, () => ({ refresh }), [refresh])
-  useEffect(() => {
-    if (!copyNotice) return
-    const timer = setTimeout(() => setCopyNotice(''), 2500)
-    return () => clearTimeout(timer)
-  }, [copyNotice])
 
   const providers = useMemo(() => {
     const groups = new Map<string, ModelProvider & { label: string; count: number }>()
@@ -50,8 +45,8 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
   const resetScroll = () => { if (listViewport.current) listViewport.current.scrollTop = 0 }
   const selectProvider = (value: string) => { setProvider(value); persistModelProviderFilter(value); resetScroll() }
   const copy = async (id: string) => {
-    try { await copyTextToClipboard(id); setCopyNotice(t('usage_stats.models_copied', { model: id })) }
-    catch { setCopyNotice(t('usage_stats.models_copy_failed')) }
+    try { await copyTextToClipboard(id); notify.success(t('usage_stats.models_copied'), { key: 'copy-model' }) }
+    catch { notify.error(t('usage_stats.models_copy_failed'), { key: 'copy-model' }) }
   }
 
   const filterOptions = useMemo(
@@ -59,7 +54,7 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
       [{ key: 'all', label: t('usage_stats.models_all'), count: models.length }, ...providers].map((item) => ({
         key: item.key,
         label: item.label,
-        count: loaded ? item.count : '—',
+        count: loaded ? item.count : undefined,
         icon: item.key === 'all'
           ? <IconFilterAll size={30} />
           : 'brand' in item && item.brand
@@ -68,8 +63,6 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
       })),
     [loaded, models.length, providers, t],
   )
-
-  const copyNoticeNode = copyNotice ? <span className={styles.copyNotice} role="status">{copyNotice}</span> : null
 
   return <section className={styles.catalog} aria-label={t('usage_stats.models_catalog_title')}>
     <h2 className={styles.title}>{t('usage_stats.models_catalog_title')}</h2>
@@ -83,13 +76,10 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
       <SearchInput ref={searchInput} value={search} placeholder={t('usage_stats.models_search')}
         onChange={(value) => { setSearch(value); resetScroll() }} />
     </div>
-    {error ? <div className={styles.error} role="alert">
-      <span>{t(loaded ? 'usage_stats.models_refresh_failed' : 'usage_stats.models_load_failed')}</span>
-      <Button variant="secondary" appearance="action" disabled={loading} onClick={() => void refresh()}>{t('common.retry')}</Button>
-    </div> : null}
     <div ref={listViewport} className={styles.listViewport} aria-busy={loading}
       role="region" aria-label={t('usage_stats.models_list_label')} tabIndex={0}>
-      {loading && !loaded ? <div className={styles.grid} aria-label={t('common.loading')}>
+      {error && !loaded ? <LoadState failure={t('usage_stats.models_load_failed')} />
+      : loading && !loaded ? <div className={styles.grid} aria-label={t('common.loading')}>
         {Array.from({ length: 12 }, (_, index) => <div key={index} className={styles.skeleton} />)}
       </div> : filtered.length ? <div className={styles.grid}>
         {filtered.map((model) => <article key={model.id} className={styles.model}>
@@ -102,13 +92,12 @@ export const ModelCatalog = forwardRef<ModelCatalogHandle, { catalog: ModelCatal
           </div>
           <h3 title={model.id}>{model.id}</h3>
         </article>)}
-      </div> : !error || loaded ? <div className={styles.empty}>
+      </div> : <div className={styles.empty}>
         <IconSearch size={26} />
         <strong>{t(models.length ? 'usage_stats.models_no_matches' : 'usage_stats.models_empty')}</strong>
         <span>{t('usage_stats.models_empty_hint')}</span>
         {provider !== 'all' || search ? <Button variant="secondary" appearance="action" onClick={() => { selectProvider('all'); setSearch(''); searchInput.current?.focus() }}>{t('usage_stats.models_clear_filters')}</Button> : null}
-      </div> : null}
+      </div>}
     </div>
-    {copyNoticeNode ? (typeof document !== 'undefined' ? createPortal(copyNoticeNode, document.body) : copyNoticeNode) : null}
   </section>
 })

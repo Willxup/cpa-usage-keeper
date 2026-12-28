@@ -26,7 +26,8 @@ export const rankingEn = {
   service_source_prefix: 'Powered By',
   service_site_label: 'Website · ranking.router-for.ai',
   service_repo_label: 'GitHub · router-for-me/cpa-usage-ranking',
-  empty_title: 'No leaderboard entries', not_ready_title: 'Leaderboard cache is being generated. Refresh later.', load_failed: 'Could not load ranking data.', action_failed: 'The ranking action failed. Try again.',
+  empty_title: 'No leaderboard entries', not_ready_title: 'Leaderboard cache is being generated. Refresh later.', status_load_failed: 'Participation status unavailable', load_failed: 'Unable to load ranking data.', action_failed: 'The ranking action failed. Try again.',
+  joined: 'Joined the leaderboard', synced: 'Sync requested', withdrawn: 'Left the leaderboard', registration_cancelled: 'Authorization cancelled', registration_failed: 'GitHub authorization was not completed. Join again to retry.',
 };
 export const rankingZh: typeof rankingEn = {
   insights: insightsZh,
@@ -50,7 +51,8 @@ export const rankingZh: typeof rankingEn = {
   service_source_prefix: 'Powered By',
   service_site_label: '官网 · ranking.router-for.ai',
   service_repo_label: 'GitHub · router-for-me/cpa-usage-ranking',
-  empty_title: '暂无上榜数据', not_ready_title: '榜单缓存生成中，请稍后刷新', load_failed: '排行榜数据加载失败', action_failed: '参榜操作失败，请重试',
+  empty_title: '暂无上榜数据', not_ready_title: '榜单缓存生成中，请稍后刷新', status_load_failed: '参与状态加载失败', load_failed: '无法加载排行榜数据。', action_failed: '参榜操作失败，请重试',
+  joined: '已加入排行榜', synced: '已请求同步', withdrawn: '已退出排行榜', registration_cancelled: '已取消授权', registration_failed: 'GitHub 授权未完成，请重新加入排行榜',
 };
 export const rankingTw: typeof rankingEn = {
   insights: insightsTw,
@@ -74,5 +76,6 @@ export const rankingTw: typeof rankingEn = {
   service_source_prefix: 'Powered By',
   service_site_label: '官網 · ranking.router-for.ai',
   service_repo_label: 'GitHub · router-for-me/cpa-usage-ranking',
-  empty_title: '暫無上榜資料', not_ready_title: '榜單快取產生中，請稍後重新整理', load_failed: '排行榜資料載入失敗', action_failed: '參榜操作失敗，請重試',
+  empty_title: '暫無上榜資料', not_ready_title: '榜單快取產生中，請稍後重新整理', status_load_failed: '參與狀態載入失敗', load_failed: '無法載入排行榜資料。', action_failed: '參榜操作失敗，請重試',
+  joined: '已加入排行榜', synced: '已請求同步', withdrawn: '已退出排行榜', registration_cancelled: '已取消授權', registration_failed: 'GitHub 授權未完成，請重新加入排行榜',
 };

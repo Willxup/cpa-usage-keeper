@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type UIEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
@@ -72,7 +73,7 @@ export function CredentialErrorEventsList({
   }, [events.length, tryLoadMore])
 
   if (loading && events.length === 0) {
-    return <div className={styles.state} role="status">{t('common.loading')}</div>
+    return <LoadState compact className={styles.state} />
   }
 
   if (events.length === 0) {
@@ -144,10 +145,10 @@ export function CredentialErrorEventsList({
           ? virtualEvents.map((virtualEvent) => renderEvent(events[virtualEvent.index], virtualEvent.index, virtualEvent.start))
           : events.map((event) => renderEvent(event))}
       </div>
-      {loadingMore ? <div className={styles.loadState} role="status">{t('common.loading')}</div> : null}
-      {!autoLoadMore && hasMore ? (
+      {loadingMore ? <LoadState compact className={styles.loadState} /> : null}
+      {!autoLoadMore && hasMore && !loadingMore ? (
         <div className={styles.loadState}>
-          <Button type="button" variant="secondary" size="sm" onClick={onLoadMore}>{t('common.retry')}</Button>
+          <Button type="button" variant="secondary" size="sm" onClick={onLoadMore}>{t('usage_stats.request_events_load_more')}</Button>
         </div>
       ) : null}
     </div>

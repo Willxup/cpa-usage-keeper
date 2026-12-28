@@ -1,4 +1,4 @@
-import { useCallback, useId } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { DateTimeField } from '@/components/ui/DateTimeField'
@@ -77,6 +77,10 @@ interface CredentialSubscriptionEditorProps {
 
 export function CredentialSubscriptionEditor({ draft, onChange, disabled, showCycleError = false, timeZone, locale }: CredentialSubscriptionEditorProps) {
   const { t } = useTranslation()
+  const customDaysInput = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    if (showCycleError) customDaysInput.current?.focus()
+  }, [showCycleError])
   const renewalLabelId = useId()
   const cycleLabelId = useId()
   const nowMs = useSubscriptionClock()
@@ -128,6 +132,7 @@ export function CredentialSubscriptionEditor({ draft, onChange, disabled, showCy
               <Input
                 variant="subtle"
                 size="sm"
+                ref={customDaysInput}
                 inputMode="numeric"
                 value={draft.customDays}
                 aria-label={t('usage_stats.credentials_subscription_billing_custom_days_label')}

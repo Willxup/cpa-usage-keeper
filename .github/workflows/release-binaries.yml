@@ -2,6 +2,10 @@ name: Release · Publish binaries
 
 on:
   workflow_call:
+    outputs:
+      publish_result:
+        description: Result of the publish-release job
+        value: ${{ jobs.publish-release.outputs.result }}
     secrets:
       HOMEBREW_TAP_TOKEN:
         required: true
@@ -241,6 +245,8 @@ jobs:
 
   publish-release:
     runs-on: ubuntu-24.04
+    outputs:
+      result: ${{ job.status }}
     needs:
       - release-policy
       - binary-release-linux

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, useEffect } from 'react'
+import i18n from '@/i18n'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
@@ -141,6 +142,22 @@ describe('useQuotaInspection', () => {
     expect(onCompleted).toHaveBeenCalledOnce()
   })
 
+  it('keeps polling a running round after one failed read and still reports completion', async () => {
+    const onCompleted = vi.fn()
+    vi.mocked(api.fetchUsageQuotaInspectionStatus)
+      .mockResolvedValueOnce(status(true, false))
+      .mockRejectedValueOnce(new Error('temporary outage'))
+      .mockResolvedValueOnce(status(false, true))
+    await act(async () => root.render(<Harness enabled onInspectionCompleted={onCompleted} />))
+    await act(async () => vi.advanceTimersByTimeAsync(3_000))
+    expect(latest!.quotaInspectionError).toBe(i18n.t('usage_stats.credentials_inspection_failed'))
+    expect(latest!.quotaInspectionStatus).toEqual(status(true, false))
+    await act(async () => vi.advanceTimersByTimeAsync(3_000))
+    expect(latest!.quotaInspectionStatus).toEqual(status(false, true))
+    expect(latest!.quotaInspectionError).toBe('')
+    expect(onCompleted).toHaveBeenCalledOnce()
+  })
+
   it('continues polling after a manual status read fails during a running round', async () => {
     let resolveOldPoll!: (value: UsageQuotaInspectionStatusResponse) => void
     const onCompleted = vi.fn()
@@ -152,7 +169,7 @@ describe('useQuotaInspection', () => {
     await act(async () => root.render(<Harness enabled onInspectionCompleted={onCompleted} />))
     await act(async () => vi.advanceTimersByTimeAsync(3_000))
     await act(async () => latest!.refreshQuotaInspectionStatus())
-    expect(latest!.quotaInspectionError).toBe('temporary outage')
+    expect(latest!.quotaInspectionError).toBe(i18n.t('usage_stats.credentials_inspection_failed'))
     await act(async () => resolveOldPoll(status(false, true)))
     expect(onCompleted).not.toHaveBeenCalled()
     await act(async () => vi.advanceTimersByTimeAsync(3_000))
@@ -211,7 +228,7 @@ describe('useQuotaInspection', () => {
       slow.reject(kind === 'error' ? new Error('temporary outage') : new api.ApiError('unauthorized', 401))
       await refresh
     })
-    expect(latest!.quotaInspectionError).toBe(kind === 'error' ? 'temporary outage' : '')
+    expect(latest!.quotaInspectionError).toBe(kind === 'error' ? i18n.t('usage_stats.credentials_inspection_failed') : '')
     expect(onAuthRequired).toHaveBeenCalledTimes(kind === 'unauthorized' ? 1 : 0)
     await act(async () => vi.advanceTimersByTimeAsync(3_000))
     expect(api.fetchUsageQuotaInspectionStatus).toHaveBeenCalledTimes(3)

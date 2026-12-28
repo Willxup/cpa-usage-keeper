@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { compile } from 'sass'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QuotaInspectionModal } from '../inspection/QuotaInspectionModal'
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { QuotaAutoRefreshSettingsForm } from '../inspection/QuotaAutoRefreshSettingsModal'
 import credentialStyles from '../CredentialSections.module.scss'
 
@@ -45,7 +46,7 @@ describe('quota inspection select accessibility', () => {
       open status={{ total: 12, cached: 12, running: false, completed: true, normal: 12,
         limit_reached: 0, unauthorized_401: 0, payment_required_402: 0, unauthorized_401_402: 0,
         other_failed: 0, unknown: 0, results }}
-      loading={false} starting={false} error="" onClose={() => undefined}
+      starting={false} error="" onClose={() => undefined}
       onStart={async () => undefined} onRefreshStatus={async () => undefined}
     />))
     const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!
@@ -79,7 +80,7 @@ describe('quota inspection select accessibility', () => {
       open status={{ total: 1, cached: 1, running: false, completed: true, normal: 0,
         limit_reached: 0, unauthorized_401: 1, payment_required_402: 0, unauthorized_401_402: 1,
         other_failed: 0, unknown: 0, results: [{ auth_index: 'auth-1', file_name: 'account-1.json', name: 'Account 1', type: 'codex', status: 'unauthorized_401' }] }}
-      loading={false} starting={false} error="" onClose={() => undefined}
+      starting={false} error="" onClose={() => undefined}
       onStart={async () => undefined} onRefreshStatus={async () => undefined}
     />))
     const action = [...document.querySelectorAll<HTMLButtonElement>('button')]
@@ -102,24 +103,43 @@ describe('quota inspection select accessibility', () => {
     expect(buttons[1].disabled).toBe(true)
   })
 
-  it('uses the theme-aware failure color in quota workflow errors', async () => {
-    await act(async () => root.render(<QuotaInspectionModal
-      open status={null} loading={false} starting={false} error="Inspection failed" onClose={() => undefined}
+  it('never shows zero accounts or empty results before a snapshot has been read', async () => {
+    const render = (error: string) => act(async () => root.render(<QuotaInspectionModal
+      open status={null} starting={false} error={error} onClose={() => undefined}
       onStart={async () => undefined} onRefreshStatus={async () => undefined}
     />))
-    let error = [...document.querySelectorAll<HTMLElement>('div')]
-      .find((element) => element.textContent === 'Inspection failed')!
-    expect(error.className).toContain(credentialStyles.credentialInlineError)
-    expect(getComputedStyle(error).color).toBe('#f1b0a6')
+    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
+    await render('')
+    expect(dialog().querySelector('[data-load-pending]')).not.toBeNull()
+    expect(dialog().textContent).not.toMatch(/\d|credentials_inspection_empty_results/)
+    await render('Inspection failed')
+    expect(dialog().querySelector('[data-load-failure]')?.textContent).toBe('common.data_unavailable')
+    expect(dialog().textContent).not.toMatch(/\d|credentials_inspection_empty_results/)
+  })
 
-    await act(async () => root.render(<QuotaAutoRefreshSettingsForm
-      open enabled unit="hour" value="6" loading={false} saving={false} loaded error="Settings failed"
-      onClose={() => undefined} onEnabledChange={() => undefined} onUnitChange={() => undefined}
-      onValueChange={() => undefined} onSave={async () => undefined}
+  it('only reports inspection errors while the modal is open', async () => {
+    const refresh = vi.fn(async () => undefined)
+    const renderFailure = () => act(async () => root.render(<QuotaInspectionModal
+      open status={null} starting={false} error="Inspection failed" onClose={() => undefined}
+      onStart={async () => undefined} onRefreshStatus={refresh}
     />))
-    error = document.querySelector<HTMLElement>('[role="alert"]')!
-    expect(error.className).toContain(credentialStyles.credentialInlineError)
-    expect(getComputedStyle(error).color).toBe('#f1b0a6')
+    await renderFailure()
+    expect(document.querySelector('[data-variant="danger"][role="alert"]')).toBeNull()
+    const first = useNotificationStore.getState().toasts[0]
+    expect(first).toMatchObject({ kind: 'error', message: 'Inspection failed' })
+    await renderFailure()
+    expect(useNotificationStore.getState().toasts[0].id).toBe(first.id)
+    await act(async () => {
+      first.action!.onClick()
+      useNotificationStore.getState().dismiss(first.id)
+    })
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Inspection failed' }])
+    await act(async () => root.render(<QuotaInspectionModal
+      open={false} status={null} starting={false} error="Inspection failed" onClose={() => undefined}
+      onStart={async () => undefined} onRefreshStatus={async () => undefined}
+    />))
+    expect(useNotificationStore.getState().toasts.some(toast => toast.message === 'Inspection failed')).toBe(false)
   })
 
   it.each(['', '1'])('exposes the weekday when changing initial value "%s"', async (initialValue) => {
@@ -127,7 +147,7 @@ describe('quota inspection select accessibility', () => {
     function Settings() {
       const [value, setValue] = useState(initialValue)
       return <QuotaAutoRefreshSettingsForm
-        open enabled unit="week" value={value} loading={false} saving={false} loaded error=""
+        open enabled unit="week" value={value} loading={false} saving={false} loaded
         onClose={() => undefined} onEnabledChange={() => undefined} onUnitChange={() => undefined}
         onValueChange={next => { onValueChange(next); setValue(next) }} onSave={async () => undefined}
       />

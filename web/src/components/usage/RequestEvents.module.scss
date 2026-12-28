@@ -2,15 +2,6 @@
 @use '../../styles/mixins' as *;
 @use '../../styles/menu';
 
-.errorBox {
-  padding: 10px;
-  background-color: rgba($error-color, 0.1);
-  border: 1px solid var(--error-color);
-  border-radius: $radius-sm;
-  color: var(--error-color);
-  font-size: 12px;
-}
-
 .hint {
   color: var(--text-secondary);
   font-size: 12px;
@@ -84,13 +75,17 @@
   overflow: hidden;
 }
 
-.requestEventsCard > .hint,
 .requestEventsEmptyState {
   flex: 1 1 auto;
   display: flex;
   min-height: 400px;
   align-items: center;
   justify-content: center;
+
+  // 手机上的筛选项会占多行，缩短占位让提示靠近筛选区。
+  @include mobile {
+    min-height: 144px;
+  }
 }
 
 .requestEventsTitleMeta {

@@ -100,8 +100,11 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
   const [aiProviderTotal, setAiProviderTotal] = useState(0)
   const [credentialTotalPages, setCredentialTotalPages] = useState(0)
   const [aiProviderTotalPages, setAiProviderTotalPages] = useState(0)
-  const [credentialsError, setCredentialsError] = useState('')
-  const [aiProvidersError, setAiProvidersError] = useState('')
+  // 记录成功和失败各自对应的查询：同一查询刷新失败保留列表，换查询失败则不沿用旧结果。
+  const credentialsLoadedQueryRef = useRef<string | null>(null)
+  const aiProvidersLoadedQueryRef = useRef<string | null>(null)
+  const [credentialsFailedQuery, setCredentialsFailedQuery] = useState<string | null>(null)
+  const [aiProvidersFailedQuery, setAiProvidersFailedQuery] = useState<string | null>(null)
   const [credentialPage, setCredentialPage] = useState(1)
   const [aiProviderPage, setAiProviderPage] = useState(1)
   // 排序/每页条数/供应商筛选在挂载时一次性读回，避免每个字段各查一次 localStorage。
@@ -185,13 +188,13 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
     }
   }, [])
 
+  const credentialsQuery = JSON.stringify([credentialActiveOnly, credentialProviderFilter, credentialSort, credentialPage, credentialPageSize])
   const refreshCredentials = useCallback(async () => {
     credentialsRequestControllerRef.current?.abort()
     const controller = new AbortController()
     credentialsRequestControllerRef.current = controller
 
     setCredentialsLoading(true)
-    setCredentialsError('')
     try {
       const response = await fetchUsageIdentitiesPage(controller.signal, { authType: 1, activeOnly: credentialActiveOnly ? true : undefined, types: credentialProviderFilterTypes('credentials', credentialProviderFilter), sort: credentialSort, page: credentialPage, pageSize: credentialPageSize })
       if (credentialsRequestControllerRef.current !== controller) {
@@ -201,6 +204,8 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
       setCredentialTypeCounts(response.type_counts ?? [])
       setCredentialTotal(response.total_count ?? 0)
       setCredentialTotalPages(response.total_pages ?? 0)
+      credentialsLoadedQueryRef.current = credentialsQuery
+      setCredentialsFailedQuery(null)
     } catch (nextError) {
       if (controller.signal.aborted) {
         return
@@ -209,28 +214,29 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
         onAuthRequired?.()
         return
       }
-      if (credentialsRequestControllerRef.current === controller) {
+      if (credentialsRequestControllerRef.current !== controller) return
+      if (credentialsLoadedQueryRef.current !== credentialsQuery) {
         setCredentialIdentities([])
         setCredentialTypeCounts([])
         setCredentialTotal(0)
         setCredentialTotalPages(0)
       }
-      setCredentialsError(nextError instanceof Error ? nextError.message : 'Failed to load usage identities')
+      setCredentialsFailedQuery(credentialsQuery)
     } finally {
       if (credentialsRequestControllerRef.current === controller) {
         setCredentialsLoading(false)
         credentialsRequestControllerRef.current = null
       }
     }
-  }, [credentialActiveOnly, credentialPage, credentialPageSize, credentialProviderFilter, credentialSort, onAuthRequired])
+  }, [credentialActiveOnly, credentialPage, credentialPageSize, credentialProviderFilter, credentialSort, credentialsQuery, onAuthRequired])
 
+  const aiProvidersQuery = JSON.stringify([aiProviderActiveOnly, aiProviderProviderFilter, aiProviderSort, aiProviderPage, aiProviderPageSize])
   const refreshAiProviders = useCallback(async () => {
     aiProvidersRequestControllerRef.current?.abort()
     const controller = new AbortController()
     aiProvidersRequestControllerRef.current = controller
 
     setAiProvidersLoading(true)
-    setAiProvidersError('')
     try {
       const response = await fetchUsageIdentitiesPage(controller.signal, { authType: 2, activeOnly: aiProviderActiveOnly ? true : undefined, types: credentialProviderFilterTypes('ai-provider', aiProviderProviderFilter), sort: aiProviderSort, page: aiProviderPage, pageSize: aiProviderPageSize })
       if (aiProvidersRequestControllerRef.current !== controller) {
@@ -240,6 +246,8 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
       setAiProviderTypeCounts(response.type_counts ?? [])
       setAiProviderTotal(response.total_count ?? 0)
       setAiProviderTotalPages(response.total_pages ?? 0)
+      aiProvidersLoadedQueryRef.current = aiProvidersQuery
+      setAiProvidersFailedQuery(null)
     } catch (nextError) {
       if (controller.signal.aborted) {
         return
@@ -248,20 +256,21 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
         onAuthRequired?.()
         return
       }
-      if (aiProvidersRequestControllerRef.current === controller) {
+      if (aiProvidersRequestControllerRef.current !== controller) return
+      if (aiProvidersLoadedQueryRef.current !== aiProvidersQuery) {
         setAiProviderIdentities([])
         setAiProviderTypeCounts([])
         setAiProviderTotal(0)
         setAiProviderTotalPages(0)
       }
-      setAiProvidersError(nextError instanceof Error ? nextError.message : 'Failed to load usage identities')
+      setAiProvidersFailedQuery(aiProvidersQuery)
     } finally {
       if (aiProvidersRequestControllerRef.current === controller) {
         setAiProvidersLoading(false)
         aiProvidersRequestControllerRef.current = null
       }
     }
-  }, [aiProviderActiveOnly, aiProviderPage, aiProviderPageSize, aiProviderProviderFilter, aiProviderSort, onAuthRequired])
+  }, [aiProviderActiveOnly, aiProviderPage, aiProviderPageSize, aiProviderProviderFilter, aiProviderSort, aiProvidersQuery, onAuthRequired])
 
   const refresh = useCallback(async () => {
     // 两个凭证页已经拆成独立 tab，手动刷新只触发当前可见列表。
@@ -371,7 +380,7 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
     replaceUsageIdentity,
     resetStats,
     loading: (enabledCredentials && credentialsLoading) || (enabledAiProviders && aiProvidersLoading),
-    error: enabledCredentials ? credentialsError : enabledAiProviders ? aiProvidersError : '',
+    error: (enabledCredentials ? credentialsFailedQuery === credentialsQuery : enabledAiProviders && aiProvidersFailedQuery === aiProvidersQuery) ? 'CREDENTIALS_LOAD_FAILED' : '',
     refresh,
   }
 }

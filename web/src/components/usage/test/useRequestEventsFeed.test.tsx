@@ -511,7 +511,13 @@ describe('useRequestEventsFeed', () => {
     vi.mocked(fetchUsageEvents).mockRejectedValueOnce(new ApiError('cursor failed', 500));
     await act(async () => { await latest.loadMore(); });
     expect(latest.autoLoadMore).toBe(false);
-    expect(latest.error).toBe('cursor failed');
+    expect(latest.loadMoreError).toBe('LOAD_MORE_FAILED');
+    vi.mocked(fetchUsageEvents).mockRejectedValueOnce(new ApiError('busy', 503, 'costs_busy'));
+    await act(async () => { await latest.loadMore(); });
+    expect(latest.loadMoreError).toBe('COSTS_BUSY');
+    expect(latest.events.map((row) => row.id)).toEqual(['6', '5']);
+    // 续页失败不代表已显示的内容过期。
+    expect(latest.error).toBe('');
   });
 
   it.each([false, true])('Issue #735: renders HTTP baseline immediately when SSE hangs or drips comments without ready (empty: %s)', async (emptyBaseline) => {
@@ -843,6 +849,39 @@ describe('useRequestEventsFeed', () => {
     expect(latest.events.map((row) => row.id)).toEqual(['15']);
     expect(openUsageEventsLive).toHaveBeenCalledTimes(2);
     expect(vi.mocked(openUsageEventsLive).mock.calls[1][1].liveCursor).toBe('live-fresh');
+  });
+
+  it('keeps the HTTP page when a live handshake reports costs_busy and clears it on ready', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    vi.mocked(fetchUsageEvents).mockResolvedValueOnce(baseline([event('5')], { liveCursor: 'live-5' }));
+    vi.mocked(openUsageEventsLive).mockRejectedValueOnce(new ApiError('busy', 503, 'costs_busy'));
+    await mount();
+    expect(latest.liveCostsBusy).toBe(true);
+    expect(latest.events.map((item) => item.id)).toEqual(['5']);
+    expect(latest.error).toBe('');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+    expect(openUsageEventsLive).toHaveBeenCalledTimes(2);
+    await emit(0, 'ready', bounds);
+    expect(latest.liveCostsBusy).toBe(false);
+    expect(latest.events.map((item) => item.id)).toEqual(['5']);
+    expect(fetchUsageEvents).toHaveBeenCalledOnce();
+  });
+
+  it('reports a live cost gate until its recovery heartbeat without dropping the baseline', async () => {
+    vi.mocked(fetchUsageEvents).mockResolvedValueOnce(baseline([event('5')], { liveCursor: 'live-5' }));
+    await mount();
+    await emit(0, 'ready', bounds);
+    await emit(0, 'busy', { code: 'costs_busy', retry_ms: 2000 });
+    expect(latest.liveCostsBusy).toBe(true);
+    expect(latest.events.map((item) => item.id)).toEqual(['5']);
+    await emit(0, 'heartbeat', { ...bounds, busy: true });
+    expect(latest.liveCostsBusy).toBe(true);
+    // 重算结束的即时心跳没有总数，也不能提前清零断线退避。
+    await emit(0, 'heartbeat', { ...bounds, busy: false });
+    expect(latest.liveCostsBusy).toBe(false);
+    expect(latest.events.map((item) => item.id)).toEqual(['5']);
+    expect(openUsageEventsLive).toHaveBeenCalledTimes(1);
   });
 
   it('enforces the 45s post-ready protocol frame watchdog and ignores comment bytes as liveness', async () => {

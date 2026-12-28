@@ -7,6 +7,7 @@ import i18n from '@/i18n'
 import type { UsageCredentialHealth, UsageIdentity } from '@/lib/types'
 import { CredentialDetailDrawer } from '../CredentialDetailDrawer'
 import { buildAiProviderCredentialRows, buildCredentialRows, updateCredentialDetailStats, type CredentialDetailSelection } from '../credentialViewModels'
+import { useNotificationStore } from '@/stores'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -86,6 +87,7 @@ describe('credential stats reset confirmation', () => {
     await act(async () => button('Reset').click())
     expect(reset).toHaveBeenCalledExactlyOnceWith('1')
     await act(async () => pending.resolve(resetIdentity))
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'success', message: 'Statistics reset.' })
     expect(document.body.textContent).toContain('2026-09-10 16:00:00 UTC+08:00')
     const metrics = document.querySelector('[role="tabpanel"]')?.querySelectorAll('strong')
     expect(Array.from(metrics ?? []).slice(0, 4).map((node) => node.textContent)).toEqual(['0', '—', '0', '—'])
@@ -99,7 +101,8 @@ describe('credential stats reset confirmation', () => {
     expect(reset).not.toHaveBeenCalled()
     await act(async () => button('Reset statistics').click())
     await act(async () => button('Reset').click())
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Could not reset statistics')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]?.message).toContain('Could not reset statistics')
     expect(document.querySelector('[role="tabpanel"] strong')?.textContent).toBe('10')
     await act(async () => button('Reset').click())
     expect(reset).toHaveBeenCalledTimes(2)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, clearUsageIdentitySubscriptionBilling, renewUsageIdentitySubscriptionBilling, setCredentialDisabled, setCredentialPriority, undoUsageIdentitySubscriptionBillingRenewal, updateUsageIdentityAlias, updateUsageIdentitySubscriptionBilling, type CredentialStatusKind } from '@/lib/api'
 import type { UsageIdentity } from '@/lib/types'
+import { notify } from '@/stores'
 import i18n from '@/i18n'
 import type { CredentialEditChange } from './credentialViewModels'
 import { SUBSCRIPTION_RENEW_UNDO_WINDOW_MS, type SubscriptionRenewal } from './CredentialSubscriptionTimer'
@@ -38,11 +39,10 @@ export function resolveCredentialStatusFailure(kind: CredentialStatusKind, error
   return { authRequired: false, noticeKey: 'usage_stats.credentials_status_update_failed', refresh: false }
 }
 
-export function useCredentialMutations({ refreshCredentialPages, replaceUsageIdentity, onAuthRequired, onNotice, onPrioritySaved }: {
+export function useCredentialMutations({ refreshCredentialPages, replaceUsageIdentity, onAuthRequired, onPrioritySaved }: {
   refreshCredentialPages: () => Promise<void>
   replaceUsageIdentity: (identity: UsageIdentity) => void
   onAuthRequired?: () => void
-  onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void
   onPrioritySaved?: () => void
 }) {
   const [credentialStatusPending, setCredentialStatusPending] = useState<Record<string, boolean>>({})
@@ -70,13 +70,14 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
       await setCredentialDisabled(kind, authIndex, disabled)
       // 上游成功后刷新列表，让 enabled only 过滤与图标状态都来自后端结果。
       await refreshCredentialPagesRef.current()
-      onNotice?.('success', i18n.t(disabled ? 'usage_stats.credentials_status_disable_success' : 'usage_stats.credentials_status_enable_success'))
+      notify.success(i18n.t(disabled ? 'usage_stats.credentials_status_disable_success' : 'usage_stats.credentials_status_enable_success'), { key: 'credential-status' })
     } catch (error) {
       const failure = resolveCredentialStatusFailure(kind, error)
       if (failure.authRequired) {
         onAuthRequired?.()
+        return
       }
-      onNotice?.('error', i18n.t(failure.noticeKey))
+      notify.error(i18n.t(failure.noticeKey), { key: 'credential-status' })
       // 404 说明本地列表已经过期，用最新筛选与页码重新拉取，让用户看到真实状态。
       if (failure.refresh) {
         await refreshCredentialPagesRef.current()
@@ -93,7 +94,7 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
       })
     }
     // 刷新只经由 refreshCredentialPagesRef，避免把点击时的旧闭包固化进依赖列表。
-  }, [onAuthRequired, onNotice])
+  }, [onAuthRequired])
 
   const toggleCredentialStatus = useCallback((identityId: string, authIndex: string, disabled: boolean) => {
     void toggleStatusByKind('credential', identityId, authIndex, disabled)
@@ -109,7 +110,7 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
       // 重新读取当前筛选和排序；OpenAI provider 的其它 key 也通过服务端结果对齐。
       await refreshCredentialPagesRef.current()
       onPrioritySaved?.()
-      onNotice?.('success', i18n.t('usage_stats.credentials_priority_save_success'))
+      notify.success(i18n.t('usage_stats.credentials_priority_save_success'), { key: 'credential-priority' })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onAuthRequired?.()
       if (error instanceof ApiError && error.status === 404) {
@@ -122,10 +123,10 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
           : error instanceof ApiError && error.status === 409 && kind === 'credential'
             ? 'usage_stats.credentials_priority_conflict_credential'
             : 'usage_stats.credentials_priority_save_failed'
-      onNotice?.('error', i18n.t(key))
-      throw error
+      // 具体原因交给仍打开的浮层显示，这里不再另弹提示。
+      throw new Error(i18n.t(key), { cause: error })
     }
-  }, [onAuthRequired, onNotice, onPrioritySaved])
+  }, [onAuthRequired, onPrioritySaved])
 
   const saveCredentialPriority = useCallback((identityId: string, authIndex: string, priority: number) =>
     savePriorityByKind('credential', identityId, authIndex, priority), [savePriorityByKind])
@@ -162,11 +163,14 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
 
   // 续订和撤销失败的共同处理：409/404 说明本地看到的到期时间已过期，提示后按当前筛选重新拉取。
   const handleSubscriptionFailure = useCallback(async (error: unknown, failedKey: string) => {
-    if (error instanceof ApiError && error.status === 401) onAuthRequired?.()
+    if (error instanceof ApiError && error.status === 401) {
+      onAuthRequired?.()
+      return
+    }
     const stale = error instanceof ApiError && (error.status === 409 || error.status === 404)
-    onNotice?.('error', i18n.t(stale ? 'usage_stats.credentials_subscription_billing_conflict' : failedKey))
+    notify.error(i18n.t(stale ? 'usage_stats.credentials_subscription_billing_conflict' : failedKey), { key: 'credential-subscription' })
     if (stale) await refreshCredentialPagesRef.current()
-  }, [onAuthRequired, onNotice])
+  }, [onAuthRequired])
 
   // 撤销窗口按凭证保存在页面层：切换卡片/列表视图或开关详情抽屉时组件会卸载，撤销入口仍保留到窗口结束。
   const [subscriptionRenewals, setSubscriptionRenewals] = useState<Readonly<Record<string, SubscriptionRenewal>>>({})
@@ -192,6 +196,7 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
   const renewCredentialSubscription = useCallback(async (identity: UsageIdentity): Promise<SubscriptionRenewal | null> => {
     const billing = identity.subscription_billing
     if (!billing) return null
+    notify.dismiss('credential-subscription')
     try {
       // 带上当前看到的到期时间，双击或多人同时续订时只有第一次生效。
       const result = await renewUsageIdentitySubscriptionBilling(identity.id, billing.current_period_end)
@@ -212,6 +217,7 @@ export function useCredentialMutations({ refreshCredentialPages, replaceUsageIde
   }, [forgetSubscriptionRenewal, handleSubscriptionFailure, replaceUsageIdentity])
 
   const undoCredentialSubscriptionRenewal = useCallback(async (identity: UsageIdentity, renewal: SubscriptionRenewal) => {
+    notify.dismiss('credential-subscription')
     try {
       replaceUsageIdentity(await undoUsageIdentitySubscriptionBillingRenewal(identity.id, renewal.expectedPeriodEnd, renewal.previous))
       void refreshCredentialPagesRef.current()

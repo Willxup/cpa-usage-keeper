@@ -97,7 +97,8 @@ describe('request events session view integration', () => {
     await act(async () => triggerHeaderRefresh());
     expect(viewport.scrollTop).toBe(120);
     expect(card().querySelectorAll('tbody tr')).toHaveLength(10);
-    expect(card().querySelector('[role="alert"]')?.textContent).toBe('session query failed');
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Refresh failed');
+    expect(container.textContent).not.toContain('session query failed');
     expect(container.querySelector('time')?.dateTime).toBe(oldTime);
     const top = container.querySelector<HTMLButtonElement>('[data-dashboard-toolbar] button[aria-label^="API Key: "]')!;
     await act(async () => top.click());
@@ -146,7 +147,7 @@ describe('request events session view integration', () => {
       expect.objectContaining({ range: 'custom', start: '2026-08-21', end: '2026-11-17' }),
       expect.objectContaining({ cursor: undefined }),
     );
-    expect(card().querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[data-dashboard-status]')).toBeNull();
     expect(card().querySelectorAll('tbody tr')).toHaveLength(4);
     expect(localStorage.getItem('cli-proxy-usage-time-range-v1')).toBe(storedRange);
   });
@@ -162,6 +163,7 @@ describe('request events session view integration', () => {
     await act(async () => root.render(<UsagePage />));
     await act(async () => view('Sessions').click());
     expect(card().textContent).not.toContain('Loading...');
-    expect(card().textContent).toContain('server already rolled over');
+    expect(card().querySelector('[data-load-failure]')?.textContent).toContain('Unable to load sessions');
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Refresh failed');
   });
 });

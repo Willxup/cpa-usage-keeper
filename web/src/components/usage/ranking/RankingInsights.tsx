@@ -2,7 +2,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type Ref
 import { useTranslation } from 'react-i18next';
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
 import { IconChevronLeft, IconChevronRight, IconSearch, IconX } from '@/components/ui/icons';
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { LoadState } from '@/components/ui/LoadState';
 import { PillSwitcher } from '@/components/ui/PillSwitcher';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { resolveRankingModelBrand } from '@/lib/brands';
@@ -191,7 +191,6 @@ const ModelList = memo(function ModelList({ rows, total, board, open }: {
 
 export function RankingInsights({ board, day, week, panel, requestWeek }: Props) {
   const { t } = useTranslation(undefined, { keyPrefix: 'ranking.insights' });
-  const { t: global } = useTranslation();
   const [listGrain, setListGrain] = useState<Granularity>('day');
   const [detail, setDetail] = useState<Detail>();
   const [highlight, setHighlight] = useState<string>();
@@ -284,9 +283,8 @@ export function RankingInsights({ board, day, week, panel, requestWeek }: Props)
       trigger?.focus({ preventScroll: true });
     }
   }, [viewing, panel]);
-  const status = resource.error ? <div className={styles.message} role="status">
-    {t(data ? 'stale' : 'unavailable')} <button type="button" onClick={() => void resource.refresh(true)}>{global('common.retry')}</button>
-  </div> : !data && <div className={styles.message}><LoadingSpinner size={20} /></div>;
+  // 仍有旧数据时由页面刷新按钮旁的标签说明，这里只处理没有内容可看的情况。
+  const status = data ? null : <LoadState failure={!!resource.error && t('unavailable')} />;
   const coverage = data && <>
     {data.since > data.starts[0] && <span>{t('since', { date: data.since })}</span>}
     {metric === 'cost' && data.models.some(s => s.sum?.cost === null) && <span>{t('unpriced')}</span>}

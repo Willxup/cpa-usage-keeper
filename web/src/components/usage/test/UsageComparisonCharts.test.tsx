@@ -361,8 +361,11 @@ it('renders initial loading, empty data and a single centered point', async () =
   await act(async () => root.render(<UsageComparisonCharts loading />));
   expect(container.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Loading...');
   // 请求失败后没有数据也不再加载，不能说成没有用量或总量为 0。
-  await act(async () => root.render(<UsageComparisonCharts loading={false} />));
-  expect(container.textContent).toContain('— Tokens');
+  await act(async () => root.render(<UsageComparisonCharts loading={false} failed />));
+  expect(container.querySelector('[data-load-failure]')?.textContent).toBe('Unable to load the usage distribution.');
+  expect(container.textContent).not.toContain('— Tokens');
+  expect(container.textContent).not.toContain('0 Tokens');
+  expect(container.querySelector('[data-load-failure] button')).toBeNull();
   expect(container.textContent).not.toContain('No usage');
   await render(comparisons([]));
   expect(container.textContent).toContain('No usage for this metric');

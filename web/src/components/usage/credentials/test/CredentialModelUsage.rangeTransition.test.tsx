@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -181,22 +182,43 @@ describe('CredentialModelUsage range transitions', () => {
     const onAuthRequired = vi.fn()
     await render('1', true, onAuthRequired)
     await selectRange('7d')
-    expect(container.textContent).toContain('Failed to load model usage.')
+    expect(container.textContent).not.toContain('Failed to load model usage.')
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'error', message: 'Failed to load model usage.' })
     expect(container.querySelectorAll('tbody tr')).toHaveLength(2)
     expect(pressed('today')).toBe('true')
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'Retry')!.click())
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
     expect(container.querySelectorAll('tbody tr')).toHaveLength(2)
     expect(pressed('today')).toBe('true')
     await act(async () => retry.resolve(json(modelsResponse('7d', 1))))
     expect(pressed('7d')).toBe('true')
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1)
     await selectRange('30d')
-    expect(container.textContent).toContain('Cost statistics are being updated')
+    expect(container.textContent).not.toContain('Costs are updating')
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'info', message: expect.stringContaining('Costs are updating') })
     expect(container.querySelector('tbody')).toBeNull()
     expect(container.textContent).not.toContain('upstream-0')
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'Retry')!.click())
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
     expect(onAuthRequired).toHaveBeenCalledTimes(1)
     expect(container.querySelector('tbody')).toBeNull()
+  })
+
+  it('requests the range again when it is clicked after a failure, but not while loading or once loaded', async () => {
+    const retry = Promise.withResolvers<Response>()
+    const fetchMock = vi.mocked(globalThis.fetch).mockResolvedValueOnce(json(modelsResponse('today', 2)))
+      .mockResolvedValueOnce(json({ error: 'offline' }, 500))
+      .mockReturnValueOnce(retry.promise)
+    await render()
+    await selectRange('7d')
+    expect(pressed('today')).toBe('true')
+    await selectRange('7d')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    await selectRange('7d')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    await act(async () => retry.resolve(json(modelsResponse('7d', 1))))
+    expect(pressed('7d')).toBe('true')
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1)
+    await selectRange('7d')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it.each([401, 403])('removes previously displayed data on HTTP %s without changing authentication callbacks', async status => {

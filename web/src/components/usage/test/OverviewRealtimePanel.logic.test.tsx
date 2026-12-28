@@ -341,7 +341,10 @@ describe('OverviewRealtimePanel', () => {
       />
     );
 
-    expect(html).toContain('Realtime failed');
+    expect(html).toContain('data-load-failure');
+    expect(html).not.toContain('data-load-pending');
+    expect(html).toContain('>Realtime failed</strong>');
+    expect(html).not.toContain('Retry');
     expect(chartCapture.lineCalls).toHaveLength(0);
   });
 
@@ -358,7 +361,8 @@ describe('OverviewRealtimePanel', () => {
       />
     );
 
-    expect(html).toContain('Realtime failed');
+    // 失败由工具栏的状态标签说明，面板内不再重复。
+    expect(html).not.toContain('Realtime failed');
     expect(chartCapture.lineCalls).toHaveLength(1);
     expect(chartCapture.chartCalls).toHaveLength(1);
     expect(chartCapture.scatterCalls).toHaveLength(1);
@@ -376,6 +380,8 @@ describe('OverviewRealtimePanel', () => {
     );
 
     expect(html).toContain('common.loading');
+    expect(html).toContain('data-load-pending');
+    expect(html).toContain('loading-spinner');
     expect(html).not.toContain('usage_stats.overview_realtime_empty');
     expect(chartCapture.lineCalls).toHaveLength(0);
   });
