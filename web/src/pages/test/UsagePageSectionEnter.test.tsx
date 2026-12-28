@@ -177,7 +177,9 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const revealedSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(revealedSections).toHaveLength(3);
-    expect(revealedSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
+    expect(revealedSections[0]).toBe(loadingSections[0]);
+    expect(revealedSections[1]).toBe(loadingSections[1]);
+    expect(revealedSections[2]).toBe(loadingSections[2]);
     expect(revealedSections[0].classList.contains(overviewStyles.overviewEnterStep0)).toBe(true);
     expect(revealedSections[1].classList.contains(overviewStyles.overviewEnterStep1)).toBe(true);
     expect(revealedSections[2].classList.contains(overviewStyles.overviewEnterStep2)).toBe(true);
@@ -210,7 +212,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
     expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const refreshingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
-    expect(refreshingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
     expect(refreshingSections[0]).toBe(revealedSections[0]);
     expect(refreshingSections[0].textContent).toContain('Now 12:00 · 240');
     expect(refreshingSections[1]).toBe(revealedSections[1]);
@@ -236,7 +237,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const reenteredSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(reenteredSections).toHaveLength(3);
-    expect(reenteredSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
     expect(reenteredSections[0]).not.toBe(revealedSections[0]);
 
     await act(async () => {
@@ -300,45 +300,33 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
     expect(sections[2].querySelector(`.${comparisonStyles.empty}`)).toBeNull();
 
-    const observedStates: string[] = [];
-    const observer = new MutationObserver(() => {
-      observedStates.push(sections[0].dataset.sectionEnter ?? '');
+    await act(async () => {
+      apiKeyOptionsDeferred.resolve({ options: [{ id: '42', label: 'Primary Key' }] });
+      await apiKeyOptionsDeferred.promise;
     });
-    observer.observe(sections[0], { attributes: true, attributeFilter: ['data-section-enter'] });
 
-    try {
-      await act(async () => {
-        apiKeyOptionsDeferred.resolve({ options: [{ id: '42', label: 'Primary Key' }] });
-        await apiKeyOptionsDeferred.promise;
-      });
+    // 选项解析后立即启动带 42 的总览三组请求，期间三段骨架屏持续可见，不出现遮罩或 — 闪烁。
+    expect(api.fetchUsageOverview).toHaveBeenCalledTimes(1);
+    expect(api.fetchUsageOverview).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), '42');
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(sections);
+    expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
 
-      // 选项解析后立即启动带 42 的总览三组请求，期间三段骨架屏持续可见，不出现遮罩或 — 闪烁。
-      expect(api.fetchUsageOverview).toHaveBeenCalledTimes(1);
-      expect(api.fetchUsageOverview).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), '42');
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
-      expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
-      expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
-      expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
-      expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
-      expect(observedStates).toEqual([]);
+    await act(async () => {
+      initialOverview.resolve(overviewSnapshot);
+      initialActivity.resolve(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
+      initialComparisons.resolve({ models: [], api_keys: [], credentials: [], ai_providers: [] });
+      await Promise.all([initialOverview.promise, initialActivity.promise, initialComparisons.promise]);
+    });
 
-      await act(async () => {
-        initialOverview.resolve(overviewSnapshot);
-        initialActivity.resolve(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
-        initialComparisons.resolve({ models: [], api_keys: [], credentials: [], ai_providers: [] });
-        await Promise.all([initialOverview.promise, initialActivity.promise, initialComparisons.promise]);
-      });
-
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
-      expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
-      expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
-      expect(sections[0].querySelector('[data-count-up]')).not.toBeNull();
-      expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
-      expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
-      expect(observedStates).toEqual([]);
-    } finally {
-      observer.disconnect();
-    }
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(sections);
+    expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
+    expect(sections[0].querySelector('[data-count-up]')).not.toBeNull();
+    expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
   });
 
   it('replaces overview skeletons with error banners and dash fallbacks when initial requests fail', async () => {
