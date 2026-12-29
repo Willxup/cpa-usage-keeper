@@ -13,6 +13,7 @@ import statStyles from '@/components/usage/StatCards.module.scss';
 import comparisonStyles from '@/components/usage/UsageComparisonCharts.module.scss';
 import { buildUsageActivityFixture } from '@/components/usage/test/activityFixtures';
 import i18n from '@/i18n';
+import { ApiError } from '@/lib/api';
 import type { CpaApiKeyOptionsResponse, OverviewRealtimeBlock, UsageActivityResponse, UsageOverviewComparisons, UsageOverviewResponse } from '@/lib/types';
 import { useUsageStatsStore } from '@/stores';
 
@@ -353,6 +354,21 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
     expect(sections[2].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load the usage distribution.');
     expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Refresh failed');
+  });
+
+  it('keeps overview stat cards and usage distribution in skeleton shimmer during initial COSTS_BUSY', async () => {
+    const busyError = () => new ApiError('Cost statistics are being updated', 503, 'costs_busy');
+    api.fetchUsageOverview.mockRejectedValueOnce(busyError());
+    api.fetchUsageOverviewComparisons.mockRejectedValueOnce(busyError());
+
+    await act(async () => root.render(<UsagePage />));
+
+    const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(sections).toHaveLength(3);
+    expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+    expect(container.querySelector('[data-load-failure]')).toBeNull();
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Costs are updating');
   });
 
   it('scopes credentials health/quota first reveals to visible list sub-modes and seals on filter change', async () => {

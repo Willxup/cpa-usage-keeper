@@ -197,9 +197,14 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
     await act(async () => root.unmount());
     const busyInitial = Promise.withResolvers<UsageOverviewResponse>();
     const busyRefresh = Promise.withResolvers<UsageOverviewResponse>();
+    const busyComparisonsInitial = Promise.withResolvers<UsageOverviewComparisons>();
+    const busyComparisonsRefresh = Promise.withResolvers<UsageOverviewComparisons>();
     api.fetchKeyOverview
       .mockReturnValueOnce(busyInitial.promise)
       .mockReturnValueOnce(busyRefresh.promise);
+    api.fetchUsageOverviewComparisons
+      .mockReturnValueOnce(busyComparisonsInitial.promise)
+      .mockReturnValueOnce(busyComparisonsRefresh.promise);
     const remountRoot = createRoot(container);
 
     try {
@@ -208,24 +213,36 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
       expect(remountedSections).toHaveLength(3);
       expect(remountedSections[0]).not.toBe(sections[0]);
       expect(remountedSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+      expect(remountedSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
 
       await act(async () => {
-        busyInitial.reject(new ApiError('Cost statistics are being updated', 503, 'costs_busy'));
-        await busyInitial.promise.catch(() => undefined);
+        const busyError = () => new ApiError('Cost statistics are being updated', 503, 'costs_busy');
+        busyInitial.reject(busyError());
+        busyComparisonsInitial.reject(busyError());
+        await Promise.allSettled([busyInitial.promise, busyComparisonsInitial.promise]);
       });
 
-      expect(container.textContent).toContain('Costs are updating');
+      expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Costs are updating');
       expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(remountedSections);
       expect(remountedSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+      expect(remountedSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+      expect(container.querySelector('[data-load-failure]')).toBeNull();
 
       const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
       await act(async () => refreshButton.click());
       expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(remountedSections);
 
       await act(async () => {
-        busyRefresh.reject(new ApiError('Cost statistics are being updated', 503, 'costs_busy'));
-        await busyRefresh.promise.catch(() => undefined);
+        const busyError = () => new ApiError('Cost statistics are being updated', 503, 'costs_busy');
+        busyRefresh.reject(busyError());
+        busyComparisonsRefresh.reject(busyError());
+        await Promise.allSettled([busyRefresh.promise, busyComparisonsRefresh.promise]);
       });
+
+      expect(remountedSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
+      expect(remountedSections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
+      expect(container.querySelector('[data-load-failure]')).toBeNull();
+      expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Costs are updating');
     } finally {
       await act(async () => remountRoot.unmount());
     }
@@ -326,5 +343,30 @@ it('keeps failed first-load Key Viewer cards still while the next automatic refr
     container.remove();
     localStorage.clear();
     vi.useRealTimers();
+  }
+});
+
+it('shows LoadState failure in Key Viewer usage distribution on non-busy comparison failure', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  await i18n.changeLanguage('en');
+  localStorage.clear();
+  api.fetchKeyOverview.mockReset().mockResolvedValue(buildKeyOverviewSnapshot(12, 1.25));
+  api.fetchKeyActivity.mockReset().mockResolvedValue(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
+  api.fetchUsageOverviewComparisons.mockReset().mockRejectedValueOnce(new Error('Comparisons failed'));
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<KeyOverviewPage onNavigate={() => undefined} />));
+    const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+    expect(sections).toHaveLength(3);
+    expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
+    expect(sections[2].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load the usage distribution.');
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Refresh failed');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    localStorage.clear();
   }
 });
