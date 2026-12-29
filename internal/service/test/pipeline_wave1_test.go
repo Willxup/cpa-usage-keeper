@@ -14,7 +14,6 @@ import (
 	repodto "cpa-usage-keeper/internal/repository/dto"
 	"cpa-usage-keeper/internal/service"
 	"github.com/sirupsen/logrus"
-	"gorm.io/gorm"
 )
 
 func TestDecodeRedisUsageMessageBytesWithHeadersFastPathAndPluginFlag(t *testing.T) {
@@ -232,28 +231,26 @@ func TestProcessRawUsageBatchDirectCommitAndSpillPaths(t *testing.T) {
 		syncSvc := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{
 			PricingCatalog: emptyPricingCatalogForTest(),
 		})
-		if err := db.Callback().Create().Before("gorm:create").Register("test:fail_direct_usage_insert", func(tx *gorm.DB) {
-			if tx.Statement != nil && tx.Statement.Table == "usage_events" {
-				_ = tx.AddError(errors.New("injected usage insert error"))
-			}
-		}); err != nil {
+		// 在 SQLite 端拒绝写入，注册 GORM 回调会绕过生产直写路径。
+		if err := db.Exec(`CREATE TRIGGER fail_direct_usage BEFORE INSERT ON usage_events
+			BEGIN SELECT RAISE(ABORT, 'injected usage insert error'); END`).Error; err != nil {
 			t.Fatal(err)
 		}
-		defer db.Callback().Create().Remove("test:fail_direct_usage_insert")
 
-		res, err := syncSvc.ProcessRawUsageBatch(context.Background(), "redis_pull", [][]byte{
-			makeMsg("dbfail-1", "auth-1"),
-		})
-		if err == nil {
-			t.Fatal("expected persist error to be surfaced while spilling to inbox")
+		raw := makeMsg("dbfail-1", "auth-1")
+		res, err := syncSvc.ProcessRawUsageBatch(context.Background(), "redis_pull", [][]byte{raw})
+		if err == nil || !strings.Contains(err.Error(), "injected usage insert error") {
+			t.Fatalf("expected usage insert error, got %v", err)
 		}
 		if res.InsertedEvents != 0 || res.Status != "failed" || !res.RetryPending {
 			t.Fatalf("expected failed + RetryPending on DB failure, got %+v", res)
 		}
-		var inboxCount int64
-		_ = db.Model(&entities.RedisUsageInbox{}).Where("status = ?", repository.RedisUsageInboxStatusPending).Count(&inboxCount)
-		if inboxCount != 1 {
-			t.Fatalf("expected 1 pending spilled inbox row, got %d", inboxCount)
+		pending, err := repository.ListPendingRedisUsageInbox(db, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pending) != 1 || pending[0].RawMessage != string(raw) {
+			t.Fatalf("expected one pending copy of the original message, got %+v", pending)
 		}
 	})
 }
