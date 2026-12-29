@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"cpa-usage-keeper/internal/config"
@@ -82,6 +83,25 @@ type SyncService struct {
 	usageHeaderQuota    UsageHeaderSnapshotAppender
 	pluginAPIKeys       PluginAPIKeyNotifier
 	onCredentialsSynced func([]entities.UsageIdentity)
+
+	// configETagMu 保护本实例最近一次完整提交的配置快照 ETag 与对应凭据版本。
+	configETagMu      sync.Mutex
+	configETag        string
+	configETagCredVer uint64
+
+	// identityTypeMu 缓存已确认存在的 (auth_type, identity) -> type 映射（只缓存非空命中，metadata 变更即失效）。
+	identityTypeMu    sync.RWMutex
+	identityTypeCache map[usageEventIdentityKey]string
+}
+
+// InvalidateIdentityTypeCache 清空进程内身份类型缓存；metadata 同步或身份写操作变更时调用。
+func (s *SyncService) InvalidateIdentityTypeCache() {
+	if s == nil {
+		return
+	}
+	s.identityTypeMu.Lock()
+	clear(s.identityTypeCache)
+	s.identityTypeMu.Unlock()
 }
 
 // NewSyncService 按配置组装 metadata／维护服务；远端 usage 拉取由 poller 独立负责。
