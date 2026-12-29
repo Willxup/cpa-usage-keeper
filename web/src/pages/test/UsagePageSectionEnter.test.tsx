@@ -4,7 +4,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
 import credentialHealthStyles from '@/components/usage/credentials/CredentialHealthPanel.module.scss';
 import credentialQuotaStyles from '@/components/usage/credentials/quota/CredentialQuota.module.scss';
 import credentialStyles from '@/components/usage/credentials/CredentialSections.module.scss';
@@ -131,7 +130,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
       expect(api.fetchUsageOverview).toHaveBeenCalledTimes(2);
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
       expect(cards().getAttribute('aria-busy')).toBe('false');
       expect(cards().getAttribute('data-section-enter')).toBe('ready');
     } finally {
@@ -151,7 +149,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     // 首帧（useEffect 尚未执行）即直接渲染三段骨架屏，且不出现遮罩、— 或 0 值卡片。
     const preEffectHost = document.createElement('div');
     preEffectHost.innerHTML = renderToStaticMarkup(<UsagePage />);
-    expect(preEffectHost.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const preEffectSections = Array.from(preEffectHost.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(preEffectSections).toHaveLength(3);
     expect(preEffectSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
@@ -164,7 +161,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     await act(async () => root.render(<UsagePage />));
 
     // 首次无缓存加载直接呈现三个可见骨架屏，不再盖毛玻璃遮罩，也不闪出 — 或 0 值卡片。
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const loadingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(loadingSections).toHaveLength(3);
     expect(loadingSections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
@@ -192,7 +188,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
       await initialOverview.promise;
     });
 
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const revealedSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(revealedSections).toHaveLength(3);
     expect(revealedSections[0]).toBe(loadingSections[0]);
@@ -228,7 +223,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
     await act(async () => refreshButton.click());
 
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const refreshingSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(refreshingSections[0]).toBe(revealedSections[0]);
     expect(refreshingSections[0].textContent).toContain('Now 12:00 · 240');
@@ -252,7 +246,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     api.fetchUsageOverview.mockReturnValueOnce(reentryOverview.promise);
     await navigate('overview');
 
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const reenteredSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(reenteredSections).toHaveLength(3);
     expect(reenteredSections[0]).not.toBe(revealedSections[0]);
@@ -308,7 +301,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(api.fetchUsageOverview).not.toHaveBeenCalled();
     expect(api.fetchUsageActivity).not.toHaveBeenCalled();
     expect(api.fetchUsageOverviewComparisons).not.toHaveBeenCalled();
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(sections).toHaveLength(3);
     expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
@@ -326,7 +318,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     // 选项解析后立即启动带 42 的总览三组请求，期间三段骨架屏持续可见，不出现遮罩或 — 闪烁。
     expect(api.fetchUsageOverview).toHaveBeenCalledTimes(1);
     expect(api.fetchUsageOverview).toHaveBeenLastCalledWith(expect.anything(), expect.any(AbortSignal), '42');
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(sections);
     expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
     expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).not.toBeNull();
@@ -339,7 +330,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
       await Promise.all([initialOverview.promise, initialActivity.promise, initialComparisons.promise]);
     });
 
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(sections);
     expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
     expect(sections[0].querySelector('[data-count-up]')).not.toBeNull();
@@ -354,7 +344,6 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
     await act(async () => root.render(<UsagePage />));
 
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(sections).toHaveLength(3);
     expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();

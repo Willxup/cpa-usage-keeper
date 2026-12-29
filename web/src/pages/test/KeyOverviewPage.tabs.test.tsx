@@ -3,7 +3,6 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import pageShellStyles from '@/components/dashboard/PageShell.module.scss';
 import overviewStyles from '@/components/usage/OverviewActivity.module.scss';
 import realtimeStyles from '@/components/usage/OverviewRealtime.module.scss';
 import statStyles from '@/components/usage/StatCards.module.scss';
@@ -114,7 +113,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
     // 首帧（useEffect 尚未执行）即直接渲染三段骨架屏，不出现遮罩、0 值卡片或 — 占位。
     const preEffectHost = document.createElement('div');
     preEffectHost.innerHTML = renderToStaticMarkup(<KeyOverviewPage onNavigate={() => undefined} />);
-    expect(preEffectHost.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const preEffectSections = Array.from(preEffectHost.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(preEffectSections).toHaveLength(3);
     expect(preEffectSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
@@ -127,7 +125,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
     await act(async () => root.render(<KeyOverviewPage onNavigate={() => undefined} />));
 
     // 首帧直接以 ready 态呈现三段骨架屏，不显示毛玻璃遮罩，也不闪出 0 值卡片或 — 占位。
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(sections).toHaveLength(3);
     expect(sections.map((node) => node.dataset.sectionEnter)).toEqual(['ready', 'ready', 'ready']);
@@ -152,7 +149,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
       await initialOverview.promise;
     });
 
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(sections);
     expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
     expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
@@ -180,7 +176,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
     await act(async () => yesterdayButton.click());
 
     expect(api.fetchKeyOverview).toHaveBeenCalledTimes(2);
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(sections);
     expect(sections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
     expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).not.toBeNull();
@@ -191,7 +186,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
       await Promise.all([rangeSwitchOverview.promise, rangeSwitchComparisons.promise]);
     });
 
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(sections);
     expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
     expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
@@ -210,7 +204,6 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
 
     try {
       await act(async () => remountRoot.render(<KeyOverviewPage onNavigate={() => undefined} />));
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
       const remountedSections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
       expect(remountedSections).toHaveLength(3);
       expect(remountedSections[0]).not.toBe(sections[0]);
@@ -221,14 +214,12 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
         await busyInitial.promise.catch(() => undefined);
       });
 
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
       expect(container.textContent).toContain('Costs are updating');
       expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(remountedSections);
       expect(remountedSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
 
       const refreshButton = container.querySelector<HTMLButtonElement>('[data-dashboard-refresh]')!;
       await act(async () => refreshButton.click());
-      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
       expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(remountedSections);
 
       await act(async () => {
@@ -329,7 +320,6 @@ it('keeps failed first-load Key Viewer cards still while the next automatic refr
     expect(cards().getAttribute('aria-busy')).toBe('false');
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(api.fetchKeyOverview).toHaveBeenCalledTimes(2);
-    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
     expect(cards().getAttribute('aria-busy')).toBe('false');
   } finally {
     await act(async () => root.unmount());

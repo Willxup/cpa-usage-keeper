@@ -22,8 +22,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }));
 
 vi.mock('@/features/key-viewer/KeyViewerShell', () => ({
-  KeyViewerShell: ({ children, filters, status, onRefresh, refreshing, loading }: { loading?: boolean; children: React.ReactNode; filters: React.ReactNode[]; status: React.ReactNode; onRefresh: () => void; refreshing: boolean }) => (
-    <div data-overlay={loading}>{filters}{status}<button type="button" onClick={onRefresh} disabled={refreshing}>usage_stats.refresh</button>{children}</div>
+  KeyViewerShell: ({ children, filters, status, onRefresh, refreshing }: { children: React.ReactNode; filters: React.ReactNode[]; status: React.ReactNode; onRefresh: () => void; refreshing: boolean }) => (
+    <div>{filters}{status}<button type="button" onClick={onRefresh} disabled={refreshing}>usage_stats.refresh</button>{children}</div>
   ),
 }));
 
@@ -114,7 +114,6 @@ describe('KeyAnalysisPage requests', () => {
     });
     expect(apiMocks.fetchKeyAnalysis).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-testid="analysis-loading"]')?.textContent).toBe('true');
-    expect(container.querySelector('[data-overlay="true"]')).toBeNull();
     const firstSignal = apiMocks.fetchKeyAnalysis.mock.calls[0][1] as AbortSignal;
 
     const refreshButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('usage_stats.refresh'));
@@ -221,7 +220,6 @@ describe('KeyAnalysisPage requests', () => {
     expect(status()).toBe('notification.refresh_failed');
     await refresh();
     expect(status()).toBe('notification.refresh_failed');
-    expect(container.querySelector('[data-overlay="true"]')).toBeNull();
     await act(async () => retry.resolve(analysisResponse('UTC', 4.25)));
     expect(status()).toBeUndefined();
     expect(container.querySelector('[data-testid="analysis-failed"]')).toBeNull();

@@ -24,7 +24,6 @@ export interface KeyViewerPageProps {
 
 interface KeyViewerShellProps extends KeyViewerPageProps {
   activePage: KeyViewerPage;
-  loading?: boolean;
   filters?: ReactNode[];
   onRefresh: () => void;
   refreshing?: boolean;
@@ -37,7 +36,6 @@ export function KeyViewerShell({
   activePage,
   rankingEnabled = false,
   apiKey,
-  loading = false,
   filters,
   onRefresh,
   refreshing,
@@ -65,7 +63,6 @@ export function KeyViewerShell({
     <PageShell
       page="key-viewer"
       mode="standalone"
-      loading={loading}
       header={<DashboardHeader identity={identityLabel} onLogout={() => void handleLogout()} loggingOut={loggingOut} />}
     >
       <DashboardToolbar
