@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -165,30 +166,25 @@ func TestOpenDatabaseConfiguresSQLiteRuntime(t *testing.T) {
 		t.Fatalf("expected WAL journal mode, got %q", journalMode)
 	}
 
-	for pragma, want := range map[string]int{
+	settings := map[string]int{
 		"busy_timeout":       15000,
 		"synchronous":        1,
 		"foreign_keys":       1,
-		"cache_size":         -64000,
+		"cache_size":         -8192,
 		"temp_store":         2,
 		"wal_autocheckpoint": 4000,
 		"journal_size_limit": 67108864,
-	} {
+	}
+	if strconv.IntSize == 64 {
+		settings["mmap_size"] = 0
+	}
+	for pragma, want := range settings {
 		var got int
-		if err := db.Raw("PRAGMA " + pragma).Scan(&got).Error; err != nil {
+		if err := db.Raw("PRAGMA " + pragma).Row().Scan(&got); err != nil {
 			t.Fatalf("read %s: %v", pragma, err)
 		}
 		if got != want {
 			t.Errorf("%s=%d, want %d", pragma, got, want)
-		}
-	}
-	if ^uint(0)>>63 == 1 {
-		var mmapSize int64
-		if err := db.Raw("PRAGMA mmap_size").Scan(&mmapSize).Error; err != nil {
-			t.Fatalf("read mmap_size: %v", err)
-		}
-		if mmapSize != 134217728 {
-			t.Errorf("mmap_size=%d, want 134217728", mmapSize)
 		}
 	}
 
@@ -288,15 +284,19 @@ func TestOpenReadDatabaseConfiguresBoundedReadOnlyPool(t *testing.T) {
 		}
 		connections = append(connections, connection)
 	}
-	// 断言：_query_only、cache_size、temp_store、foreign_keys 必须通过 DSN/ConnectHook 应用到每条物理连接。
+	// 读池扩容后，每条物理连接都应使用相同的只读保护、页缓存和映射上限。
+	settings := map[string]int{
+		"query_only":   1,
+		"cache_size":   -4096,
+		"temp_store":   2,
+		"foreign_keys": 0,
+		"synchronous":  1,
+	}
+	if strconv.IntSize == 64 {
+		settings["mmap_size"] = 32 << 20
+	}
 	for index, connection := range connections {
-		for pragma, want := range map[string]int{
-			"query_only":   1,
-			"cache_size":   -16000,
-			"temp_store":   2,
-			"foreign_keys": 0,
-			"synchronous":  1,
-		} {
+		for pragma, want := range settings {
 			var got int
 			if err := connection.QueryRowContext(context.Background(), "PRAGMA "+pragma).Scan(&got); err != nil {
 				t.Fatalf("read %s from connection %d: %v", pragma, index, err)
@@ -373,7 +373,7 @@ func TestOpenReadDatabaseOverridesConflictingDSNProtection(t *testing.T) {
 		t.Fatalf("OpenDatabase returned error: %v", err)
 	}
 	closeTestDatabase(t, writer)
-	readerPath := dbPath + "?mode=rwc&_query_only=off&_busy_timeout=2500&_foreign_keys=on"
+	readerPath := dbPath + "?mode=rwc&_query_only=off&_busy_timeout=2500&_foreign_keys=on&_cache_size=-1024"
 
 	// 执行：reader 必须解析并覆盖安全参数，不能把强制参数简单追加在调用方参数之后。
 	reader, err := repository.OpenReadDatabase(config.Config{SQLitePath: readerPath})
@@ -398,6 +398,10 @@ func TestOpenReadDatabaseOverridesConflictingDSNProtection(t *testing.T) {
 	}
 	if queryOnly != 1 {
 		t.Fatalf("expected forced query_only=1, got %d", queryOnly)
+	}
+	var cacheSize int
+	if err := connection.QueryRowContext(context.Background(), "PRAGMA cache_size").Scan(&cacheSize); err != nil || cacheSize != -1024 {
+		t.Fatalf("custom reader cache_size=%d, want -1024, err=%v", cacheSize, err)
 	}
 	// 执行：再次主动关闭第二层保护，单独验证冲突 mode=rwc 已被底层 mode=ro 覆盖。
 	if _, err := connection.ExecContext(context.Background(), "PRAGMA query_only=OFF"); err != nil {

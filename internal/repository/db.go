@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,8 +27,9 @@ import (
 )
 
 const (
-	// sqliteTunedDriverName 为每条新建 SQLite 连接统一应用 temp_store 和 mmap_size（go-sqlite3 DSN 未内置这两个参数）。
-	sqliteTunedDriverName = "sqlite3_keeper"
+	// go-sqlite3 的 DSN 不支持 mmap_size，读写池分别在物理连接创建时设置。
+	sqliteWriterDriverName = "sqlite3_keeper"
+	sqliteReaderDriverName = "sqlite3_keeper_reader"
 	// sqliteWriterMaxOpenConnections 保证整个应用同一时刻只有一条 SQLite 写连接。
 	sqliteWriterMaxOpenConnections = 1
 	// sqliteWriterMaxIdleConnections 常驻唯一 writer，避免写事务反复创建物理连接。
@@ -36,8 +38,8 @@ const (
 	sqliteReaderMaxOpenConnections = 8
 	// sqliteReaderMaxIdleConnections 允许已经按需建立的四条 reader 在空闲后继续复用。
 	sqliteReaderMaxIdleConnections = 4
-	// sqliteMmapSize64Bit 在 64 位平台启用 128 MiB mmap，加速只读与聚合页访问并控制虚拟地址占用。
-	sqliteMmapSize64Bit = 134217728
+	// 仅 64 位读连接映射文件，每条最多 32 MiB，避免启动扫描在 writer 上保留映射。
+	sqliteReaderMmapSize = 32 << 20
 	// sqliteWALAutoCheckpointPages 把自动 checkpoint 间隔放宽到 4000 页（约 16 MiB），减少写入抖动。
 	sqliteWALAutoCheckpointPages = 4000
 	// sqliteJournalSizeLimitBytes 限制 checkpoint 后保留的 WAL 上限为 64 MiB，避免磁盘无界膨胀。
@@ -45,21 +47,22 @@ const (
 )
 
 func init() {
-	sql.Register(sqliteTunedDriverName, &sqlite3.SQLiteDriver{
-		ConnectHook: configureSQLiteConnection,
-	})
+	sql.Register(sqliteWriterDriverName, &sqlite3.SQLiteDriver{ConnectHook: sqliteConnectionHook(0)})
+	sql.Register(sqliteReaderDriverName, &sqlite3.SQLiteDriver{ConnectHook: sqliteConnectionHook(sqliteReaderMmapSize)})
 }
 
-func configureSQLiteConnection(conn *sqlite3.SQLiteConn) error {
-	if _, err := conn.Exec("PRAGMA temp_store = MEMORY", nil); err != nil {
-		return fmt.Errorf("set sqlite temp_store: %w", err)
-	}
-	if ^uint(0)>>63 == 1 {
-		if _, err := conn.Exec(fmt.Sprintf("PRAGMA mmap_size = %d", sqliteMmapSize64Bit), nil); err != nil {
-			return fmt.Errorf("set sqlite mmap_size: %w", err)
+func sqliteConnectionHook(mmapSize int) func(*sqlite3.SQLiteConn) error {
+	return func(conn *sqlite3.SQLiteConn) error {
+		if _, err := conn.Exec("PRAGMA temp_store = MEMORY", nil); err != nil {
+			return fmt.Errorf("set sqlite temp_store: %w", err)
 		}
+		if strconv.IntSize == 64 {
+			if _, err := conn.Exec(fmt.Sprintf("PRAGMA mmap_size = %d", mmapSize), nil); err != nil {
+				return fmt.Errorf("set sqlite mmap_size: %w", err)
+			}
+		}
+		return nil
 	}
-	return nil
 }
 
 func newSQLiteGORMConfig() *gorm.Config {
@@ -205,7 +208,7 @@ func OpenDatabaseConnection(cfg config.Config) (*gorm.DB, error) {
 	dsn := sqliteDSN(cfg.SQLitePath)
 	// GORM 自动时间也先落到项目 TZ，再由 storageTime serializer 输出统一字符串。
 	db, err := gorm.Open(sqlite.New(sqlite.Config{
-		DriverName: sqliteTunedDriverName,
+		DriverName: sqliteWriterDriverName,
 		DSN:        dsn,
 	}), newSQLiteGORMConfig())
 	if err != nil {
@@ -260,9 +263,9 @@ func OpenReadDatabase(cfg config.Config) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build sqlite read database DSN %s: %w", filepath.Clean(cfg.SQLitePath), err)
 	}
-	// reader 使用与 writer 相同的项目时区 NowFunc 与连接级 ConnectHook，保证查询语义和性能一致。
+	// reader 沿用项目时区，文件映射按读池的上限单独设置。
 	db, err := gorm.Open(sqlite.New(sqlite.Config{
-		DriverName: sqliteTunedDriverName,
+		DriverName: sqliteReaderDriverName,
 		DSN:        dsn,
 	}), newSQLiteGORMConfig())
 	// 只读文件或 DSN 无法打开时直接终止 App 初始化，禁止静默退回 writer 连接。
@@ -300,7 +303,7 @@ func sqliteDSN(path string) string {
 	if strings.Contains(trimmed, "?") {
 		return trimmed
 	}
-	return trimmed + "?_busy_timeout=15000&_foreign_keys=on&_synchronous=NORMAL&_cache_size=-64000&_stmt_cache_size=64"
+	return trimmed + "?_busy_timeout=15000&_foreign_keys=on&_synchronous=NORMAL&_cache_size=-8192&_stmt_cache_size=64"
 }
 
 // sqliteReadDSN 把文件路径规范化为 SQLite URI，并强制底层只读模式与连接级 query_only 保护。
@@ -320,7 +323,7 @@ func sqliteReadDSN(path string) (string, error) {
 	if !hasQuery {
 		query.Set("_busy_timeout", "15000")
 		query.Set("_synchronous", "NORMAL")
-		query.Set("_cache_size", "-16000")
+		query.Set("_cache_size", "-4096")
 		query.Set("_stmt_cache_size", "64")
 	}
 	// Set 会删除同名冲突值，保证调用方不能用参数顺序关闭 reader 的两层保护。
