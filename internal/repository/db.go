@@ -192,14 +192,21 @@ func RunDatabaseMigrationsWithBackup(ctx context.Context, writer, backupSource *
 		return fmt.Errorf("open database migration backup source: %w", err)
 	}
 	migrationBackupWriter := backup.NewWriter(backupDir)
-	return migration.Run(writer.WithContext(ctx), migration.RunOptions{BeforeDestructiveMigration: func(hookCtx context.Context, version string) error {
+	beforeDestructiveMigration := func(hookCtx context.Context, version string) error {
 		backupPath, err := migrationBackupWriter.WriteDatabase(hookCtx, sqlDB, time.Now())
 		if err != nil {
 			return err
 		}
 		logrus.WithFields(logrus.Fields{"version": version, "backup_path": backupPath}).Info("database backed up before destructive migration")
 		return nil
-	}})
+	}
+	writer = writer.WithContext(ctx)
+	if err := migration.Run(writer, migration.RunOptions{BeforeDestructiveMigration: beforeDestructiveMigration}); err != nil {
+		return err
+	}
+	// 旧库保护和迁移都成功后再为最终索引更新查询统计，优化失败不阻断启动。
+	_ = writer.Clauses(dbresolver.Write).Exec("PRAGMA optimize").Error
+	return nil
 }
 
 // OpenDatabaseConnection 只打开唯一 writer 并设置连接级 SQLite 约束，不执行建表或业务迁移。
@@ -248,7 +255,6 @@ func OpenDatabaseConnection(cfg config.Config) (*gorm.DB, error) {
 	if err := db.Exec(fmt.Sprintf("PRAGMA journal_size_limit=%d", sqliteJournalSizeLimitBytes)).Error; err != nil {
 		return nil, fmt.Errorf("set sqlite journal_size_limit: %w", err)
 	}
-	_ = db.Exec("PRAGMA optimize").Error
 
 	// 未迁移连接交给调用方；初始化身份、备份和历史 schema 均由后续阶段显式控制。
 	closeOnError = false

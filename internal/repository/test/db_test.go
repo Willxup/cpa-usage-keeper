@@ -222,7 +222,9 @@ func TestOpenDatabaseClosesPoolWhenMigrationInitializationFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open migration failure seed database: %v", err)
 	}
-	if _, err := seedDB.Exec("CREATE TABLE schema_migrations (applied_at DATETIME NOT NULL)"); err != nil {
+	if _, err := seedDB.Exec(`
+		CREATE TABLE schema_migrations (applied_at DATETIME NOT NULL UNIQUE);
+		INSERT INTO schema_migrations VALUES (CURRENT_TIMESTAMP)`); err != nil {
 		_ = seedDB.Close()
 		t.Fatalf("create malformed schema migrations table: %v", err)
 	}
@@ -246,6 +248,11 @@ func TestOpenDatabaseClosesPoolWhenMigrationInitializationFails(t *testing.T) {
 		t.Fatalf("open database after failed initialization: %v", err)
 	}
 	defer verificationDB.Close()
+	// 旧表已有可分析的索引，迁移失败时不应提前生成 SQLite 查询统计。
+	var statsTables int
+	if err := verificationDB.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name = 'sqlite_stat1'").Scan(&statsTables); err != nil || statsTables != 0 {
+		t.Fatalf("planner statistics before migration completed = %d, %v", statsTables, err)
+	}
 	if _, err := verificationDB.Exec("DROP TABLE schema_migrations"); err != nil {
 		t.Fatalf("expected failed initialization to release database lock: %v", err)
 	}
