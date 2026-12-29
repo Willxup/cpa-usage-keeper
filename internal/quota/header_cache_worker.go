@@ -22,6 +22,8 @@ const (
 	usageHeaderSnapshotFlushInterval = time.Minute
 	// usageHeaderPendingIdentityLimit 限制一个窗口内不同身份的内存占用；满载只保留 ObservedAt 最新项。
 	usageHeaderPendingIdentityLimit = 1000
+	// usageHeaderPendingInitialCapacity 按小容量惰性分配，避免空闲或小规模实例反复分配千槽 map。
+	usageHeaderPendingInitialCapacity = 16
 )
 
 func newUsageHeaderTimer(delay time.Duration) (<-chan time.Time, func()) {
@@ -55,7 +57,7 @@ func (s *Service) TryAppendUsageHeaderSnapshots(snapshots []*UsageHeaderSnapshot
 		return false
 	}
 	if s.usageHeaderPending == nil {
-		s.usageHeaderPending = make(map[string]*UsageHeaderSnapshot, usageHeaderPendingIdentityLimit)
+		s.usageHeaderPending = make(map[string]*UsageHeaderSnapshot, usageHeaderPendingInitialCapacity)
 	}
 	// 同身份合并一分钟内最新的 cache 事实；不同身份总量由同一个 map 的 1000 上限统一约束。
 	mergePendingUsageHeaderSnapshotPointers(s.usageHeaderPending, cacheSnapshots)
@@ -125,11 +127,14 @@ func (s *Service) hasPendingUsageHeaderSnapshots() bool {
 }
 
 func (s *Service) takePendingUsageHeaderSnapshots() []*UsageHeaderSnapshot {
-	// 换出 map 的临界区是 O(1)；排序和数据库处理都在锁外执行，不阻塞提交后 append。
+	// 换出 map 的临界区是 O(1)；置 nil 延迟到下次入队按小容量分配，避免空闲轮次反复分配大 map。
 	s.usageHeaderMu.Lock()
 	pending := s.usageHeaderPending
-	s.usageHeaderPending = make(map[string]*UsageHeaderSnapshot, usageHeaderPendingIdentityLimit)
+	s.usageHeaderPending = nil
 	s.usageHeaderMu.Unlock()
+	if len(pending) == 0 {
+		return nil
+	}
 	return pendingUsageHeaderSnapshots(pending)
 }
 
