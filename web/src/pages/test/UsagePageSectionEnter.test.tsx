@@ -124,15 +124,32 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
   it('keeps failed first-load cards still while the next automatic refresh runs', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
-      api.fetchUsageOverview.mockRejectedValueOnce(new Error('offline')).mockReturnValue(new Promise(() => {}));
+      api.fetchUsageOverview.mockReset().mockRejectedValueOnce(new Error('offline')).mockReturnValue(new Promise(() => {}));
+      api.fetchUsageActivity.mockReset().mockRejectedValueOnce(new Error('offline')).mockReturnValue(new Promise(() => {}));
+      api.fetchUsageOverviewComparisons.mockReset().mockRejectedValueOnce(new Error('offline')).mockReturnValue(new Promise(() => {}));
       await act(async () => root.render(<UsagePage />));
-      const cards = () => container.querySelector('[data-section-enter]')!;
-      expect(cards().getAttribute('aria-busy')).toBe('false');
+      const sections = () => Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
+      expect(sections()).toHaveLength(3);
+      expect(sections()[0].getAttribute('aria-busy')).toBe('false');
+      expect(sections()[0].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load usage statistics.');
+      expect(sections()[1].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load recent activity.');
+      expect(sections()[2].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load the usage distribution.');
 
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
       expect(api.fetchUsageOverview).toHaveBeenCalledTimes(2);
-      expect(cards().getAttribute('aria-busy')).toBe('false');
-      expect(cards().getAttribute('data-section-enter')).toBe('ready');
+      expect(api.fetchUsageActivity).toHaveBeenCalledTimes(2);
+      expect(api.fetchUsageOverviewComparisons).toHaveBeenCalledTimes(2);
+      const retryingSections = sections();
+      expect(retryingSections[0].getAttribute('aria-busy')).toBe('false');
+      expect(retryingSections[0].getAttribute('data-section-enter')).toBe('ready');
+      expect(retryingSections[1].querySelector('[aria-busy="true"]')).not.toBeNull();
+      expect(retryingSections[2].getAttribute('aria-busy')).toBe('true');
+      expect(retryingSections[0].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load usage statistics.');
+      expect(retryingSections[1].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load recent activity.');
+      expect(retryingSections[2].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load the usage distribution.');
+      expect(retryingSections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
+      expect(retryingSections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
+      expect(retryingSections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
     } finally {
       vi.useRealTimers();
     }
