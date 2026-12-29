@@ -326,16 +326,23 @@ func registerTokenIdentityTypeLookupCallback(t *testing.T, db *gorm.DB, injected
 func registerTokenProcessFailureUpdateErrorCallback(t *testing.T, db *gorm.DB, injectedErr error) {
 	t.Helper()
 	callbackName := "test:tokenprocessor_process_failure_update_error"
-	if err := db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+	intercept := func(tx *gorm.DB) {
 		// 只拦截包含 attempt_count 的 process-failed 更新，不能破坏 ready 行的 processed 事务。
 		if !isTokenProcessFailureUpdate(tx) {
 			return
 		}
 		_ = tx.AddError(injectedErr)
-	}); err != nil {
+	}
+	if err := db.Callback().Update().Before("gorm:update").Register(callbackName, intercept); err != nil {
 		t.Fatalf("register process failure update callback: %v", err)
 	}
-	t.Cleanup(func() { _ = db.Callback().Update().Remove(callbackName) })
+	if err := db.Callback().Raw().Before("gorm:raw").Register(callbackName, intercept); err != nil {
+		t.Fatalf("register process failure raw callback: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = db.Callback().Update().Remove(callbackName)
+		_ = db.Callback().Raw().Remove(callbackName)
+	})
 }
 
 func registerTokenProcessFailureReadErrorCallback(t *testing.T, db *gorm.DB, injectedErr error) {
@@ -343,13 +350,17 @@ func registerTokenProcessFailureReadErrorCallback(t *testing.T, db *gorm.DB, inj
 	updateCallbackName := "test:tokenprocessor_process_failure_read_arm"
 	queryCallbackName := "test:tokenprocessor_process_failure_read_error"
 	readArmed := false
-	if err := db.Callback().Update().Before("gorm:update").Register(updateCallbackName, func(tx *gorm.DB) {
+	arm := func(tx *gorm.DB) {
 		// process-failed UPDATE 即将执行时只设置一次回读故障，不影响更早的 inbox 列表查询。
 		if isTokenProcessFailureUpdate(tx) {
 			readArmed = true
 		}
-	}); err != nil {
+	}
+	if err := db.Callback().Update().Before("gorm:update").Register(updateCallbackName, arm); err != nil {
 		t.Fatalf("register process failure read arm callback: %v", err)
+	}
+	if err := db.Callback().Raw().Before("gorm:raw").Register(updateCallbackName, arm); err != nil {
+		t.Fatalf("register process failure read arm raw callback: %v", err)
 	}
 	if err := db.Callback().Query().Before("gorm:query").Register(queryCallbackName, func(tx *gorm.DB) {
 		// UPDATE 后第一次读取同一 inbox 表就是生产代码的状态确认，只在这一处注入失败。
@@ -363,12 +374,19 @@ func registerTokenProcessFailureReadErrorCallback(t *testing.T, db *gorm.DB, inj
 	}
 	t.Cleanup(func() {
 		_ = db.Callback().Update().Remove(updateCallbackName)
+		_ = db.Callback().Raw().Remove(updateCallbackName)
 		_ = db.Callback().Query().Remove(queryCallbackName)
 	})
 }
 
 func isTokenProcessFailureUpdate(tx *gorm.DB) bool {
-	if tx.Statement == nil || tx.Statement.Table != "redis_usage_inboxes" {
+	if tx.Statement == nil {
+		return false
+	}
+	if sql := tx.Statement.SQL.String(); strings.Contains(sql, "UPDATE redis_usage_inboxes") && strings.Contains(sql, "attempt_count") {
+		return true
+	}
+	if tx.Statement.Table != "redis_usage_inboxes" {
 		return false
 	}
 	updates, ok := tx.Statement.Dest.(map[string]any)
