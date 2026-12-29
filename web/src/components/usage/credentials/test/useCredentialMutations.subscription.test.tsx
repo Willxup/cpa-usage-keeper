@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, useEffect } from 'react'
+import { useNotificationStore } from '@/stores'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
@@ -34,16 +35,18 @@ describe('useCredentialMutations subscription renewal', () => {
   const hookRef: { current: ReturnType<typeof useCredentialMutations> | null } = { current: null }
   const refreshCredentialPages = vi.fn(async () => undefined)
   const replaceUsageIdentity = vi.fn()
-  const onNotice = vi.fn()
+  const onAuthRequired = vi.fn()
+  const lastToast = () => useNotificationStore.getState().toasts[0]
   const mutations = () => hookRef.current!
 
   function Harness({ targetRef }: { targetRef: typeof hookRef }) {
-    const value = useCredentialMutations({ refreshCredentialPages, replaceUsageIdentity, onNotice })
+    const value = useCredentialMutations({ refreshCredentialPages, replaceUsageIdentity, onAuthRequired })
     useEffect(() => { targetRef.current = value })
     return null
   }
 
   beforeEach(async () => {
+    useNotificationStore.getState().clear()
     container = document.createElement('div')
     root = createRoot(container)
     await act(async () => root.render(<Harness targetRef={hookRef} />))
@@ -108,13 +111,35 @@ describe('useCredentialMutations subscription renewal', () => {
   it('refreshes stale rows on conflicts and keeps other failures local', async () => {
     vi.mocked(renewUsageIdentitySubscriptionBilling).mockRejectedValueOnce(new ApiError('subscription billing changed', 409, 'subscription_billing_conflict'))
     expect(await mutations().renewCredentialSubscription(identity)).toBeNull()
-    expect(onNotice).toHaveBeenLastCalledWith('error', i18n.t('usage_stats.credentials_subscription_billing_conflict'))
+    expect(lastToast()).toMatchObject({ kind: 'error', message: i18n.t('usage_stats.credentials_subscription_billing_conflict') })
     expect(refreshCredentialPages).toHaveBeenCalledTimes(1)
 
     vi.mocked(renewUsageIdentitySubscriptionBilling).mockRejectedValueOnce(new ApiError('boom', 500))
     expect(await mutations().renewCredentialSubscription(identity)).toBeNull()
-    expect(onNotice).toHaveBeenLastCalledWith('error', i18n.t('usage_stats.credentials_subscription_billing_renew_failed'))
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: i18n.t('usage_stats.credentials_subscription_billing_renew_failed') }])
     expect(refreshCredentialPages).toHaveBeenCalledTimes(1)
+
+    vi.mocked(renewUsageIdentitySubscriptionBilling).mockResolvedValueOnce({ identity: renewedIdentity, undo: previous })
+    await act(async () => { await mutations().renewCredentialSubscription(identity) })
+    expect(lastToast()).toBeUndefined()
+  })
+
+  it('replaces a failed status change with the result of the retry', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 500 }))
+    await act(async () => mutations().toggleCredentialStatus('7', 'auth-7', true))
+    expect(lastToast()).toMatchObject({ kind: 'error', message: i18n.t('usage_stats.credentials_status_update_failed') })
+    fetchMock.mockResolvedValueOnce(Response.json({ auth_index: 'auth-7', disabled: true }))
+    await act(async () => mutations().toggleCredentialStatus('7', 'auth-7', true))
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'success', message: i18n.t('usage_stats.credentials_status_disable_success') }])
+  })
+
+  it('leaves an expired session to the sign-in page without a failure toast', async () => {
+    vi.mocked(renewUsageIdentitySubscriptionBilling).mockRejectedValueOnce(new ApiError('unauthenticated', 401))
+    expect(await mutations().renewCredentialSubscription(identity)).toBeNull()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}, { status: 401 }))
+    await act(async () => mutations().toggleCredentialStatus('7', 'auth-7', true))
+    expect(onAuthRequired).toHaveBeenCalledTimes(2)
+    expect(lastToast()).toBeUndefined()
   })
 
   it('undoes with the stored snapshot and reports stale undo attempts', async () => {
@@ -128,7 +153,7 @@ describe('useCredentialMutations subscription renewal', () => {
 
     vi.mocked(undoUsageIdentitySubscriptionBillingRenewal).mockRejectedValueOnce(new ApiError('subscription billing changed', 409, 'subscription_billing_conflict'))
     await mutations().undoCredentialSubscriptionRenewal(renewedIdentity, renewal)
-    expect(onNotice).toHaveBeenLastCalledWith('error', i18n.t('usage_stats.credentials_subscription_billing_conflict'))
+    expect(lastToast()).toMatchObject({ kind: 'error', message: i18n.t('usage_stats.credentials_subscription_billing_conflict') })
     expect(refreshCredentialPages).toHaveBeenCalledTimes(2)
   })
 })

@@ -1,0 +1,48 @@
+@use '../../styles/feedback';
+
+.root {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+// 页面可按卡片或列表的空间调整外层尺寸，内部始终是同一行。
+:where(.block) {
+  box-sizing: border-box;
+  min-height: 160px;
+  padding: 24px 16px;
+}
+
+.row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: start;
+
+  > :first-child {
+    flex: none;
+  }
+
+  > strong {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+}
+
+.errorIcon {
+  @include feedback.accent('error');
+  color: var(--feedback-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row > .spinner {
+    animation: none;
+  }
+}

@@ -1,18 +1,21 @@
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
-import { InlineNotice } from '@/components/ui/InlineNotice'
+import { notify } from '@/stores'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { ApiError, applyPricingSync, fetchPricingModels, fetchPricingSync } from '@/lib/api'
 import type { ModelPricingConfig, PricingBasePrices, PricingSyncFetchMatch, PricingSyncFetchResponse, PricingSyncSource } from '@/lib/types'
 import { cacheWriteTierLabels, type CacheWriteDurationLabel } from './cacheWriteTier'
 import { PricingFieldHeading } from './PricingFieldHeading'
 import { readPricingSyncSource, storePricingSyncSource } from './pricingSyncSource'
 import type { RequiredPriceKey } from './pricingBranchDraft'
+import { pricingFailureText, pricingFieldErrorText } from './pricingFailure'
+import { pricingNotice, reportPricingWrite } from './reportPricingWrite'
 import styles from './PricingSyncModal.module.scss'
 
 type PriceKey = RequiredPriceKey | 'cache_write_long'
@@ -31,7 +34,6 @@ interface CompletePricingSyncModalProps {
   locked?: boolean
   onClose: () => void
   onRefreshPricing: () => Promise<boolean>
-  onNotice: (message: string) => void
   onAuthRequired?: () => void
   onPricingBusy?: () => void
 }
@@ -65,15 +67,13 @@ const showTieredCacheWrite = (existing: ModelPricingConfig | undefined, draft: S
   draft.prices.cache_write_long.trim() !== ''
 
 // 新同步只编辑本次四项基础价；来源草稿与应用状态均只存在当前弹窗中。
-export function CompletePricingSyncModal({ open, models, locked = false, onClose, onRefreshPricing, onNotice, onAuthRequired, onPricingBusy }: CompletePricingSyncModalProps) {
+export function CompletePricingSyncModal({ open, models, locked = false, onClose, onRefreshPricing, onAuthRequired, onPricingBusy }: CompletePricingSyncModalProps) {
   const { t } = useTranslation()
   const [source, setSource] = useState<PricingSyncSource>(readPricingSyncSource)
   const [preview, setPreview] = useState<PricingSyncFetchResponse | null>(null)
   const [drafts, setDrafts] = useState<SyncDraft[]>([])
   const [fetching, setFetching] = useState(false)
   const [applying, setApplying] = useState(false)
-  const [fetchError, setFetchError] = useState('')
-  const [applyError, setApplyError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const fetchRef = useRef<AbortController | null>(null)
   const fieldToFocus = useRef('')
@@ -87,10 +87,9 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
   }
 
   const clearPreview = () => {
+    notify.dismiss('pricing-sync-fetch')
     setPreview(null)
     setDrafts([])
-    setFetchError('')
-    setApplyError('')
     setFieldErrors({})
   }
 
@@ -147,8 +146,8 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
       setDrafts(response.matches.map(asDraft))
     } catch (failure) {
       if (fetchRef.current !== controller || controller.signal.aborted) return
-      if (failure instanceof ApiError && failure.status === 401) onAuthRequired?.()
-      setFetchError(failure instanceof Error ? failure.message : t('usage_stats.pricing_settings_sync_fetch_failed'))
+      if (failure instanceof ApiError && failure.status === 401) { onAuthRequired?.(); return }
+      notify.error(pricingFailureText(failure, t, 'usage_stats.pricing_settings_sync_fetch_failed'), { key: 'pricing-sync-fetch' })
     } finally {
       if (fetchRef.current === controller) {
         fetchRef.current = null
@@ -166,7 +165,6 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
       delete next[`${index}.${key}`]
       return next
     })
-    setApplyError('')
   }
 
   // 整批失败保留全部草稿；响应丢失只读核对当前价格，不重发 POST 或宣称收到提交回执。
@@ -195,22 +193,20 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
     if (Object.keys(errors).length) {
       fieldToFocus.current = Object.keys(errors)[0]
       setFieldErrors(errors)
-      setApplyError('')
+      notify.error(pricingFieldErrorText(errors, t), pricingNotice)
       return
     }
     setApplying(true)
-    setApplyError('')
     setFieldErrors({})
     try {
       await applyPricingSync({ source, items })
       const refreshed = await onRefreshPricing()
-      onNotice(refreshed ? t('usage_stats.pricing_settings_sync_applied', { count: items.length })
-        : t('usage_stats.pricing_settings_saved_refresh_failed'))
+      reportPricingWrite(refreshed, t('usage_stats.pricing_settings_sync_applied', { count: items.length }), onRefreshPricing)
       invalidateFetch()
       clearPreview()
       onClose()
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) onAuthRequired?.()
+      if (failure instanceof ApiError && failure.status === 401) { onAuthRequired?.(); return }
       if (failure instanceof ApiError && failure.code === 'pricing_busy') onPricingBusy?.()
       if (failure instanceof ApiError && failure.status < 500) {
         const nextErrors: Record<string, string> = {}
@@ -224,7 +220,8 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
         })
         fieldToFocus.current = Object.keys(nextErrors)[0] ?? ''
         setFieldErrors(nextErrors)
-        setApplyError(Object.keys(nextErrors).length ? '' : failure.message)
+        const message = fieldToFocus.current ? pricingFieldErrorText(nextErrors, t) : pricingFailureText(failure, t, 'usage_stats.pricing_settings_save_failed')
+        notify.show(failure.code === 'pricing_busy' ? 'info' : 'error', message, pricingNotice)
         return
       }
       try {
@@ -237,11 +234,11 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
             (item.base_prices.cache_write_long == null || Boolean(saved.cache_write_default_tier))
         })
         await onRefreshPricing()
-        setApplyError(matches ? t('usage_stats.pricing_settings_sync_current_matches')
-          : t('usage_stats.pricing_settings_sync_result_unknown'))
+        notify.warning(t(matches ? 'usage_stats.pricing_settings_sync_current_matches'
+          : 'usage_stats.pricing_settings_sync_result_unknown'), pricingNotice)
       } catch (readFailure) {
-        if (readFailure instanceof ApiError && readFailure.status === 401) onAuthRequired?.()
-        setApplyError(t('usage_stats.pricing_settings_sync_result_unknown'))
+        if (readFailure instanceof ApiError && readFailure.status === 401) { onAuthRequired?.(); return }
+        notify.warning(t('usage_stats.pricing_settings_sync_result_unknown'), pricingNotice)
       }
     } finally {
       setApplying(false)
@@ -279,8 +276,7 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
       </div>
       <p className={styles.note}>{t('usage_stats.pricing_settings_sync_scope')}</p>
       {preview ? <p className={styles.unit}>{t('usage_stats.pricing_settings_price_unit')}</p> : null}
-      {fetchError ? <InlineNotice variant="danger" role="alert">{fetchError}</InlineNotice> : null}
-      {fetching ? <EmptyState variant="plain" role="status" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_fetching')} />
+      {fetching ? <LoadState compact className={styles.emptyState} loadingLabel={t('usage_stats.pricing_settings_sync_fetching')} />
         : !preview ? <EmptyState variant="plain" role="status" className={styles.emptyState} title={t('usage_stats.pricing_settings_sync_empty')} /> : <>
           <div className={styles.selection}>
             <span>{t('usage_stats.pricing_settings_sync_matches', { matched: drafts.length, selected: selectedCount })}</span>
@@ -358,7 +354,6 @@ export function CompletePricingSyncModal({ open, models, locked = false, onClose
             <summary>{t('usage_stats.pricing_settings_sync_unmatched', { count: preview.unmatched_models.length })}</summary>
             <p>{preview.unmatched_models.join(' · ')} · {t('usage_stats.pricing_settings_sync_unmatched_hint')}</p>
           </details> : null}
-          {applyError ? <InlineNotice variant="danger" role="alert">{applyError}</InlineNotice> : null}
         </>}
     </div>
   </Modal>

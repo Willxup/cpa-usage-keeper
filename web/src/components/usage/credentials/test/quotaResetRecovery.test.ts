@@ -13,7 +13,7 @@ describe('quota reset recovery', () => {
 
     expect(outcome).toEqual({
       kind: 'warning',
-      message: 'Quota was reset, but CPA account recovery failed. Recover the account in CPA; do not reset quota again.',
+      message: 'Quota reset. Restore the account in CPA. Do not reset again',
     })
     expect(resetUsageQuota).toHaveBeenCalledTimes(1)
     expect(refreshQuotaForAuthIndex).toHaveBeenCalledWith('auth-1')

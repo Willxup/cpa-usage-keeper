@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, useEffect } from 'react'
+import { useNotificationStore } from '@/stores'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
@@ -25,8 +26,8 @@ function createDeferred<T>(): Deferred<T> {
 
 let latest: TabData | null = null
 
-function Harness({ onNotice }: { onNotice: (kind: 'success' | 'info' | 'error', message: string) => void }) {
-  const result = useCredentialsTabData({ enabledCredentials: true, enabledAiProviders: true, onNotice })
+function Harness() {
+  const result = useCredentialsTabData({ enabledCredentials: true, enabledAiProviders: true })
   useEffect(() => {
     latest = result
   }, [result])
@@ -107,7 +108,7 @@ afterEach(async () => {
 
 describe('credential status refresh after toggle', () => {
   it('refreshes with the page the user moved to while the status request was pending', async () => {
-    await act(async () => root.render(<Harness onNotice={() => undefined} />))
+    await act(async () => root.render(<Harness />))
     await flush()
     expect(pageCalls(fetchMock, 2).at(-1)?.searchParams.get('page')).toBe('1')
 
@@ -129,8 +130,7 @@ describe('credential status refresh after toggle', () => {
   })
 
   it('refreshes the stale list after a 404 using the latest filter', async () => {
-    const notices: string[] = []
-    await act(async () => root.render(<Harness onNotice={(kind, message) => notices.push(`${kind}:${message}`)} />))
+    await act(async () => root.render(<Harness />))
     await flush()
 
     await act(async () => {
@@ -148,11 +148,11 @@ describe('credential status refresh after toggle', () => {
 
     const last = pageCalls(fetchMock, 1).at(-1)
     expect(last?.searchParams.get('active_only')).toBe('true')
-    expect(notices.at(-1)).toBe(`error:${i18n.t('usage_stats.credentials_status_stale_target')}`)
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'error', message: i18n.t('usage_stats.credentials_status_stale_target') })
   })
 
   it('ignores repeated activation of the same credential while the first request is in flight', async () => {
-    await act(async () => root.render(<Harness onNotice={() => undefined} />))
+    await act(async () => root.render(<Harness />))
     await flush()
 
     // 开关按钮用 aria-disabled，浏览器不再拦截重复点击，这里锁定 hook 自身的兜底。
@@ -172,7 +172,7 @@ describe('credential status refresh after toggle', () => {
 
 describe('credential status pending identity', () => {
   it('preserves an in-flight status update while changing layout without another request', async () => {
-    await act(async () => root.render(<Harness onNotice={() => undefined} />))
+    await act(async () => root.render(<Harness />))
     await flush()
     await act(async () => latest?.toggleCredentialStatus('identity-7', 'idx-1', true))
     const requests = fetchMock.mock.calls.length
@@ -187,7 +187,7 @@ describe('credential status pending identity', () => {
   })
 
   it('isolates pending state by Keeper identity id while still sending auth_index upstream', async () => {
-    await act(async () => root.render(<Harness onNotice={() => undefined} />))
+    await act(async () => root.render(<Harness />))
     await flush()
 
     await act(async () => latest?.toggleAiProviderStatus('identity-7', 'idx-1', true))
@@ -202,7 +202,7 @@ describe('credential status pending identity', () => {
   })
 
   it('falls back to auth_index when a row has no Keeper identity id', async () => {
-    await act(async () => root.render(<Harness onNotice={() => undefined} />))
+    await act(async () => root.render(<Harness />))
     await flush()
 
     await act(async () => {

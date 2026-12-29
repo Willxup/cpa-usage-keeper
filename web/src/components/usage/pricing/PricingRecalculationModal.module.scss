@@ -209,7 +209,6 @@
   .stages li, .stageIcon, .stageConnector, .stageConnector::after { transition: none; }
 }
 
-.notice,
 .emptyState {
   margin-top: 12px;
 }
@@ -255,7 +254,7 @@
 @media (pointer: coarse) {
   .startFieldTrigger { font-size: 14px; }
   .rangeArrow, .rangeEnd { min-height: var(--keeper-touch-target-min); }
-  .footerButton, .actionButton { min-height: var(--keeper-touch-target-min); }
+  .footerButton { min-height: var(--keeper-touch-target-min); }
 }
 
 @media (max-width: 479px) and (pointer: coarse) {

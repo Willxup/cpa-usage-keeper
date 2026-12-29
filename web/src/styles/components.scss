@@ -490,16 +490,6 @@ textarea {
   }
 }
 
-.error-box {
-  background: rgba($error-color, 0.1);
-  border: 1px solid rgba($error-color, 0.4);
-  border-radius: $radius-md;
-  padding: $spacing-sm $spacing-md;
-  color: $error-color;
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 .hint {
   color: var(--text-secondary);
 }

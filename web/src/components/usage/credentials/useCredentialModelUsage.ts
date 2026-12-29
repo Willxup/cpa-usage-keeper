@@ -41,7 +41,7 @@ export function useCredentialModelUsage(identityId: string, range: UsageIdentity
       setResult(previous => ({
         key,
         data: accessDenied || costsBusy || migrationInProgress ? null : previous?.data ?? null,
-        error: costsBusy ? 'costs_busy' : 'load_failed',
+        error: authRequired ? null : costsBusy ? 'costs_busy' : 'load_failed',
       }))
       if (authRequired) onAuthRequiredRef.current?.()
     })

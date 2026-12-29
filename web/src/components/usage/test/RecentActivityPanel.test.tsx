@@ -23,8 +23,9 @@ describe('RecentActivityPanel', () => {
     expect(empty).not.toContain('role="grid"');
 
     const error = renderPanel({ error: 'ACTIVITY_LOAD_FAILED' });
-    expect(error).toContain('role="alert"');
-    expect(error).toContain('Unable to load recent activity.');
+    expect(error).toContain('data-load-failure');
+    expect(error).not.toContain('Retry');
+    expect(error).toContain('>Unable to load recent activity.</strong>');
     expect(error).not.toContain('ACTIVITY_LOAD_FAILED');
     expect(error).not.toContain('No activity data.');
   });

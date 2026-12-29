@@ -25,7 +25,6 @@ interface UseCredentialsTabDataOptions {
   enabledCredentials: boolean
   enabledAiProviders: boolean
   onAuthRequired?: () => void
-  onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void
   onPrioritySaved?: () => void
 }
 
@@ -64,10 +63,9 @@ export interface CredentialsTabData {
   setAiProviderSort: (sort: UsageIdentityPageSort) => void
   loading: boolean
   error: string
+  quotaError: string
   quotaRefreshing: boolean
-  quotaRefreshError: string
   quotaInspectionStatus: UsageQuotaInspectionStatusResponse | null
-  quotaInspectionLoading: boolean
   quotaInspectionStarting: boolean
   quotaInspectionError: string
   /** 正在写入上游状态的 Keeper identity id 集合，两个列表共用同一份进行中状态。 */
@@ -91,13 +89,13 @@ export interface CredentialsTabData {
   startQuotaInspection: () => Promise<void>
 }
 
-export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, onAuthRequired, onNotice, onPrioritySaved }: UseCredentialsTabDataOptions): CredentialsTabData {
+export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, onAuthRequired, onPrioritySaved }: UseCredentialsTabDataOptions): CredentialsTabData {
   const credentialPages = useCredentialPages({ enabledCredentials, enabledAiProviders, onAuthRequired })
   const currentAuthIndexes = useMemo(
     () => selectQuotaEligibleAuthIndexes(credentialPages.credentialIdentities),
     [credentialPages.credentialIdentities],
   )
-  const { quotaResponseByAuthIndex, quotaStateByAuthIndex, applyRefreshUpdates, refreshQuotaCache, resetQuotaCache } = useQuotaCache({
+  const { cacheError, quotaResponseByAuthIndex, quotaStateByAuthIndex, applyRefreshUpdates, refreshQuotaCache, resetQuotaCache } = useQuotaCache({
     enabled: enabledCredentials,
     authIndexes: currentAuthIndexes,
     onAuthRequired,
@@ -110,7 +108,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     onAuthRequired,
   })
   const { refreshQuotaForAuthIndex, resetQuotaRefreshTasks } = quotaRefreshTasks
-  const { quotaResetStateByAuthIndex, resetQuotaForAuthIndex } = useQuotaReset({ refreshQuotaForAuthIndex, onNotice })
+  const { quotaResetStateByAuthIndex, resetQuotaForAuthIndex } = useQuotaReset({ refreshQuotaForAuthIndex })
   const quotaInspection = useQuotaInspection({
     enabled: enabledCredentials,
     onAuthRequired,
@@ -125,8 +123,8 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
   )
 
   const credentialRows = useMemo(
-    () => buildCredentialRows(credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates),
-    [credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates],
+    () => buildCredentialRows(credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates, Boolean(cacheError)),
+    [credentialPages.credentialIdentities, quotaResponsesByAuthIndex, quotaStates, cacheError],
   )
   const aiProviderRows = useMemo(
     () => buildAiProviderCredentialRows(credentialPages.aiProviderIdentities),
@@ -150,7 +148,7 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
   const { credentialStatusPendingIdentityIds, toggleCredentialStatus, toggleAiProviderStatus,
     saveCredentialPriority, saveAiProviderPriority, saveCredentialField,
     subscriptionRenewals, renewCredentialSubscription, undoCredentialSubscriptionRenewal } = useCredentialMutations({
-    refreshCredentialPages, replaceUsageIdentity: credentialPages.replaceUsageIdentity, onAuthRequired, onNotice, onPrioritySaved,
+    refreshCredentialPages, replaceUsageIdentity: credentialPages.replaceUsageIdentity, onAuthRequired, onPrioritySaved,
   })
 
   return {
@@ -188,10 +186,9 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     setAiProviderSort: credentialPages.setAiProviderSort,
     loading: credentialPages.loading,
     error: credentialPages.error,
+    quotaError: quotaRefreshTasks.pollCostsBusy ? 'COSTS_BUSY' : cacheError,
     quotaRefreshing: quotaRefreshTasks.quotaRefreshing,
-    quotaRefreshError: quotaRefreshTasks.quotaRefreshError,
     quotaInspectionStatus: quotaInspection.quotaInspectionStatus,
-    quotaInspectionLoading: quotaInspection.quotaInspectionLoading,
     quotaInspectionStarting: quotaInspection.quotaInspectionStarting,
     quotaInspectionError: quotaInspection.quotaInspectionError,
     credentialStatusPendingIdentityIds,

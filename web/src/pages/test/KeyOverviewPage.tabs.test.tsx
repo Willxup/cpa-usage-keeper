@@ -222,7 +222,7 @@ it('shows Key Viewer overview skeletons immediately without a loading overlay ac
       });
 
       expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
-      expect(container.textContent).toContain('updated');
+      expect(container.textContent).toContain('Costs are updating');
       expect(Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'))).toEqual(remountedSections);
       expect(remountedSections[0].querySelectorAll(`.${statStyles.bay}.${statStyles.skeleton}`)).toHaveLength(5);
 
@@ -274,7 +274,7 @@ it('holds Key Viewer realtime in loading state before initial fetch and across w
   try {
     await act(async () => root.render(<KeyOverviewPage page="realtime" onNavigate={() => undefined} />));
 
-    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
     expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
     expect(sawGridBeforeResolve).toBe(false);
 
@@ -283,7 +283,7 @@ it('holds Key Viewer realtime in loading state before initial fetch and across w
       await initialRealtime.promise;
     });
 
-    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).toBeNull();
     expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
 
     // 切换时间窗口时直接进入加载占位，不得在 useEffect 启动前先闪出空 5 卡网格。
@@ -293,7 +293,7 @@ it('holds Key Viewer realtime in loading state before initial fetch and across w
     await act(async () => window30mButton.click());
 
     expect(api.fetchKeyOverviewRealtime).toHaveBeenCalledTimes(2);
-    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
     expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
     expect(sawGridBeforeResolve).toBe(false);
 
@@ -302,12 +302,39 @@ it('holds Key Viewer realtime in loading state before initial fetch and across w
       await switchedRealtime.promise;
     });
 
-    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+    expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).toBeNull();
     expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
   } finally {
     observer.disconnect();
     await act(async () => root.unmount());
     container.remove();
     localStorage.clear();
+  }
+});
+
+it('keeps failed first-load Key Viewer cards still while the next automatic refresh runs', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  await i18n.changeLanguage('en');
+  localStorage.clear();
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  api.fetchKeyOverview.mockReset().mockRejectedValueOnce(new Error('offline')).mockReturnValue(new Promise(() => undefined));
+  api.fetchKeyActivity.mockReset().mockResolvedValue(buildUsageActivityFixture('day', '2026-06-02T16:00:00Z', 'Asia/Shanghai'));
+  api.fetchUsageOverviewComparisons.mockReset().mockResolvedValue({ models: [], api_keys: [], credentials: [], ai_providers: [] });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<KeyOverviewPage onNavigate={() => undefined} />));
+    const cards = () => container.querySelector('[data-section-enter]')!;
+    expect(cards().getAttribute('aria-busy')).toBe('false');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(api.fetchKeyOverview).toHaveBeenCalledTimes(2);
+    expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+    expect(cards().getAttribute('aria-busy')).toBe('false');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    localStorage.clear();
+    vi.useRealTimers();
   }
 });

@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { IconButton } from '@/components/ui/IconButton'
 import { IconGitBranch, IconPlus, IconTrash2, IconInfo, IconChevronDown } from '@/components/ui/icons'
-import { InlineNotice } from '@/components/ui/InlineNotice'
+import { notify } from '@/stores'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
@@ -17,6 +17,8 @@ import { ModelPricingBranchEditor } from './ModelPricingBranchEditor'
 import { PricingFieldHeading } from './PricingFieldHeading'
 import { PricingBranchMatch, PricingDraftPreview } from './PricingDraftPreview'
 import { findPricingBranchConflicts, makePricingBranchDraft, validatePricingBranchDraft, type PricingBranchDraft, type PricingDraftPrices, type RequiredPriceKey } from './pricingBranchDraft'
+import { pricingFailureText, pricingFieldErrorText } from './pricingFailure'
+import { pricingNotice } from './reportPricingWrite'
 import styles from './PricingSettings.module.scss'
 
 // 标题保留两行；鼠标、键盘与触屏均可查看完整模型名称。
@@ -180,7 +182,6 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
   const initialDraft = useRef(JSON.stringify(draft))
   const dirty = JSON.stringify(draft) !== initialDraft.current
   const [errors, setErrors] = useState<FieldErrors>({})
-  const [requestError, setRequestError] = useState('')
   const [saving, setSaving] = useState(false)
   const [shakeAttempt, setShakeAttempt] = useState(0)
   const [branchSession, setBranchSession] = useState<BranchSession | null>(null)
@@ -209,9 +210,8 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
     }
     const field = [...(formRef.current?.querySelectorAll<HTMLElement>('[data-pricing-field]') ?? [])]
       .find((element) => element.dataset.pricingField === path)
-    const target = field ?? formRef.current?.querySelector<HTMLElement>('[data-pricing-field="request-error"]')
-    target?.focus()
-  }, [errors, requestError, shakeAttempt])
+    field?.focus()
+  }, [errors, shakeAttempt])
 
   const clearError = (path: string) => {
     setErrors((current) => {
@@ -220,7 +220,6 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
       delete next[path]
       return next
     })
-    setRequestError('')
   }
 
   const changePricingStyle = (value: string) => {
@@ -290,7 +289,7 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
     if (saving || locked) return
     const validated = validatedConfig(draft, cacheWriteLongEdited.current)
     if (!validated.config) {
-      setRequestError('')
+      notify.error(pricingFieldErrorText(validated.errors, t), pricingNotice)
       setErrors(validated.errors)
       setShakeAttempt((attempt) => attempt + 1)
       focusPath.current = Object.keys(validated.errors)[0] ?? null
@@ -314,11 +313,11 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
     validated.config.branches = parsedBranches
     // 保存只提交完整配置；写入成功后的列表刷新失败由 hook 单独报告。
     setSaving(true)
-    setRequestError('')
     try {
       await onSave(validated.config)
       onClose()
     } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) return
       if (failure instanceof ApiError) {
         const branchField = failure.fields?.find((field) => /^branches\[(\d+)\]/.test(field.path))
         const match = branchField && /^branches\[(\d+)\](?:\.(.+))?$/.exec(branchField.path)
@@ -346,10 +345,11 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
       const conflict = failure instanceof ApiError ? failure.fields?.find((field) => field.branch_ids?.length) : null
       const names = conflict?.branch_ids?.map((id) => draft.branches.find((branch) => branch.id === id)?.name ?? id)
       const showSummary = !Object.keys(fieldErrors).length || unmapped || Boolean(names?.length)
-      setRequestError(showSummary
-        ? `${failure instanceof Error ? failure.message : t('usage_stats.pricing_settings_save_failed')}${names?.length ? ` · ${names.join(' / ')}` : ''}`
-        : '')
-      if (!Object.keys(fieldErrors).length) focusPath.current = 'request-error'
+      const message = showSummary
+        ? `${pricingFailureText(failure, t, 'usage_stats.pricing_settings_save_failed')}${names?.length ? ` · ${names.join(' / ')}` : ''}`
+        : pricingFieldErrorText(fieldErrors, t)
+      if (failure instanceof ApiError && failure.code === 'pricing_busy') notify.info(message, pricingNotice)
+      else notify.error(message, pricingNotice)
     } finally {
       setSaving(false)
     }
@@ -448,7 +448,7 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
           className={styles.modelField}
           label={t('usage_stats.pricing_settings_model')}
           labelClassName={styles.fieldLabel}
-          error={errors.model ? t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'required' : 'invalid'}`) : undefined}
+          error={errors.model ? t(`usage_stats.pricing_settings_error_${errors.model === 'required' ? 'model_required' : 'invalid'}`) : undefined}
           srOnlyError
           data-shake={errors.model && shakeAttempt ? shakeAttempt % 2 ? 'odd' : 'even' : undefined}
         >
@@ -464,7 +464,7 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
             search={{ placeholder: t('usage_stats.pricing_settings_search'), noResultsText: t('usage_stats.models_no_matches') }}
             onChange={(model) => {
               setDraft((current) => ({ ...current, model }))
-              setErrors({}); setRequestError(''); setShakeAttempt(0); focusPath.current = null
+              setErrors({}); setShakeAttempt(0); focusPath.current = null
             }}
           />
         </FormField>
@@ -532,7 +532,7 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
                 onClick={() => openBranch('copy', branch)}>{t('usage_stats.pricing_settings_copy')}</Button>
               <IconButton type="button" variant="danger" disabled={saving || locked} data-branch-action="delete" className={styles.iconDelete}
                 ariaLabel={t('usage_stats.pricing_settings_delete_branch_named', { name: branch.name })}
-                onClick={() => { setDraft((current) => ({ ...current, branches: current.branches.filter((item) => item.id !== branch.id) })); setRequestError('') }}>
+                onClick={() => { setDraft((current) => ({ ...current, branches: current.branches.filter((item) => item.id !== branch.id) })) }}>
                 <IconTrash2 size={16} />
               </IconButton>
             </div>
@@ -579,7 +579,6 @@ export function ModelPricingEditor({ open, initialConfig, copySource = null, mod
       <PricingDraftPreview prices={draft.prices} pricingStyle={draft.pricingStyle} tieredEnabled={draft.tieredEnabled} modelMultiplier={draft.modelMultiplier} branches={draft.branches}
         conditions={draft.rules} open={previewOpen} onToggle={setPreviewOpen} showBranchMatches branchTimezone={timezone} />
       </div>
-      {requestError ? <InlineNotice tabIndex={-1} variant="danger" role="alert" data-pricing-field="request-error">{requestError}</InlineNotice> : null}
 
     </form>
     }

@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import rankingIconUrl from '@/assets/ranking-icon.svg';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { InlineNotice } from '@/components/ui/InlineNotice';
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { LoadState } from '@/components/ui/LoadState';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { ApiError } from '@/lib/api';
 import { RANKING_SERVICE_REPOSITORY_URL, RANKING_SERVICE_URL } from '@/utils/constants';
+import { resolveRefreshStatus, type RefreshStatus } from '../RefreshStatusChip';
 import { formatRankingCount, formatRankingCurrency, formatRankingDuration, parseRankingCents } from './formatRankingMetrics';
 import { fetchDailyInsights, fetchLeaderboard, fetchWeeklyInsights, periods, type Board, type Entry, type Leaderboard, type Period } from './rankingApi';
 import { IconChevronDown } from '@/components/ui/icons';
@@ -31,6 +30,9 @@ interface Props {
   highlightClientId?: string;
   onAuthRequired?: () => void;
   action?: ReactNode;
+  seatError?: Error;
+  // 工具栏在页面层，刷新失败由页面显示在刷新按钮旁。
+  onRefreshStatus?: (status: RefreshStatus | null) => void;
 }
 
 // 将非延迟类榜单主指标归一化至 [0, 1] 比例条宽度（ttft 独立采用动态刻度三段式时间标尺与圆点游标）：
@@ -289,7 +291,7 @@ function RankingGithubMark({ className }: { className?: string }) {
   );
 }
 
-export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuthRequired, action }: Props) {
+export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuthRequired, action, seatError, onRefreshStatus }: Props) {
   const { t } = useTranslation();
   const sourceTipId = useId();
   const {
@@ -324,10 +326,22 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
   } }), [refresh, refreshDay, refreshWeek, weekRequested]);
   const leader = useRef<HTMLElement>(null);
   const insights = useRef<HTMLElement>(null);
-  const snapshot = error ? undefined : data;
+  const matchesSelection = data?.board === board && data.period === period;
+  // 同一榜单刷新失败时保留原榜单；切换后加载失败则不能拿旧榜单冒充。
+  const snapshot = error && !matchesSelection ? undefined : data;
+  const unavailable = error instanceof ApiError && error.status === 503 && error.code === 'leaderboard_unavailable';
+  const refreshStatus = resolveRefreshStatus([
+    unavailable && !snapshot ? undefined : error,
+    day.error,
+    weekRequested ? week.error : undefined,
+    seatError,
+  ]);
+  useEffect(() => {
+    onRefreshStatus?.(refreshStatus);
+    return () => onRefreshStatus?.(null);
+  }, [refreshStatus, onRefreshStatus]);
   const help = t(`ranking.help_${board}`);
-  const matchesSelection = snapshot?.board === board && snapshot.period === period;
-  const interval = matchesSelection && snapshot.start && snapshot.end
+  const interval = matchesSelection && snapshot?.start && snapshot.end
     ? t('ranking.interval', { start: snapshot.start, end: snapshot.end })
     : '';
   const { tooltipController, tooltip, tooltipId } = useRankingTooltips(snapshot);
@@ -344,7 +358,7 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
   };
   // 切榜时保留旧槽位和读数做过渡，但不能用旧快照标记或定位当前排名。
   const score = { ratios, ttftScale, catalog, highlightClientId: matchesSelection ? highlightClientId : undefined, formatPrimaryText };
-  const local = matchesSelection && snapshot.entries.find(entry => entry.client_id === highlightClientId);
+  const local = matchesSelection && snapshot?.entries.find(entry => entry.client_id === highlightClientId);
   const locate = () => {
     const row = leader.current?.querySelector<HTMLElement>('[data-local=true]');
     if (!row) return;
@@ -359,7 +373,6 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
   const scope = t('ranking.insights.scopeHelp');
   const periodOptions = periods.map((value) => ({ value, label: t(`ranking.${value}`) }));
   const periodSwitch = <RankingHeaderControls period={period} periodOptions={periodOptions} onPeriodChange={setPeriod} periodAriaLabel={t('ranking.period')} />;
-  const unavailable = error instanceof ApiError && error.status === 503 && error.code === 'leaderboard_unavailable';
   const sourceLinks = [
     {
       key: 'ranking',
@@ -388,7 +401,6 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
       </div>}
       extra={action}
     >
-      {day.data && day.error && <div className={layout.overviewNotice} role="status">{t('ranking.insights.stale')}</div>}
       <RankingOverview data={day.data} loading={day.loading} board={board} onChange={setBoard} leader={leader} insights={insights} />
       <div className={layout.podiumControls}>
         <button type="button" onClick={() => leader.current?.scrollIntoView({ behavior: scrollBehavior() })}>{t(`ranking.board_${board}`)} <IconChevronDown size={14} /></button>
@@ -412,18 +424,10 @@ export function RankingLeaderboardCard({ ref, catalog, highlightClientId, onAuth
             {periodSwitch}
           </div>
           <div className={styles.results} aria-busy={loading}>
-            {unavailable ? (
+            {unavailable && !snapshot ? (
               <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.not_ready_title')} />
-            ) : error ? (
-              <InlineNotice variant="danger" role="alert" className={styles.cardErrorNotice} action={
-                <Button variant="secondary" size="sm" appearance="action" onClick={() => void refresh(true)}>
-                  {t('common.retry')}
-                </Button>
-              }>
-                {t('ranking.load_failed')}
-              </InlineNotice>
             ) : !snapshot ? (
-              <div className={styles.busy}><LoadingSpinner size={24} /></div>
+              <LoadState failure={!!error && t('ranking.load_failed')} />
             ) : !snapshot.entries.length ? (
               <EmptyState variant="plain" className={styles.emptyState} title={t('ranking.empty_title')} />
             ) : (

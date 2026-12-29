@@ -34,6 +34,9 @@ const FORBIDDEN_BUSINESS_STYLE_PATTERNS: ReadonlyArray<{ label: string; pattern:
   { label: "button[aria-haspopup='listbox']", pattern: /button\[aria-haspopup=['"]listbox['"]\]/g },
 ]
 
+// 已由 toast、StatusChip 和 LoadState 取代的自绘提示。
+const RETIRED_FEEDBACK_CLASSES = /\.(?:errorBox|error-box|credentialInlineError|updateCheckToast|copyNotice)(?![\w-])/g
+
 function toPosix(pathValue: string): string {
   return pathValue.replaceAll('\\', '/')
 }
@@ -407,6 +410,26 @@ describe('UI architecture guardrails', () => {
     }
 
     expect(scannedSelectCount).toBeGreaterThan(0)
+    expect(violations).toEqual([])
+  })
+
+  it('keeps feedback in the shared toast viewport and toolbar', () => {
+    const violations: string[] = []
+    const styleFiles = collectFiles(SRC_ROOT, (rel) => rel.endsWith('.scss'))
+    expect(styleFiles.length).toBeGreaterThan(0)
+    for (const filePath of styleFiles) {
+      const rel = toPosix(relative(SRC_ROOT, filePath))
+      const stripped = stripScssCommentsPreservingLines(readFileSync(filePath, 'utf8'))
+      for (const match of stripped.matchAll(RETIRED_FEEDBACK_CLASSES)) {
+        violations.push(`${rel}:${lineNumberAt(stripped, match.index ?? 0)} retired feedback style: ${match[0]}`)
+      }
+      if (rel !== 'components/ui/ToastViewport.module.scss') {
+        for (const match of stripped.matchAll(/var\(--keeper-z-toast|\$z-notification/g)) {
+          violations.push(`${rel}:${lineNumberAt(stripped, match.index ?? 0)} toast layer outside ToastViewport: ${match[0]}`)
+        }
+      }
+    }
+
     expect(violations).toEqual([])
   })
 

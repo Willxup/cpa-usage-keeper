@@ -1,6 +1,8 @@
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
-import { InlineNotice } from '@/components/ui/InlineNotice'
+import { notify } from '@/stores'
+import { pricingFieldErrorText } from './pricingFailure'
+import { pricingNotice } from './reportPricingWrite'
 import { Input } from '@/components/ui/Input'
 import { PillSwitcher } from '@/components/ui/PillSwitcher'
 import { Select } from '@/components/ui/Select'
@@ -51,12 +53,17 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
 
   useEffect(() => {
     if (!focusPath.current) return
+    const names = conflictIds.filter((id) => id !== draft.id)
+      .map((id) => otherBranches.find((branch) => branch.id === id)?.name ?? id)
+    notify.error(names.length
+      ? t('usage_stats.pricing_settings_branch_conflict_with', { names: names.join(' / ') })
+      : pricingFieldErrorText(errors, t), pricingNotice)
     const path = visibleErrorPath(focusPath.current, draft)
     focusPath.current = ''
     const target = [...(formRef.current?.querySelectorAll<HTMLElement>('[data-pricing-field]') ?? [])]
       .find((element) => element.dataset.pricingField === path)
     target?.focus()
-  }, [draft, errors, shakeAttempt])
+  }, [draft, errors, shakeAttempt, conflictIds, otherBranches, t])
 
   const edit = (path: string, value: string) => {
     setDraft((current) => {
@@ -192,9 +199,6 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
     </FormField>
   }
 
-  const conflictNames = conflictIds.filter((id) => id !== draft.id)
-    .map((id) => otherBranches.find((branch) => branch.id === id)?.name ?? id)
-
   return <section className={styles.branchEditor} data-pricing-branch-editor>
     <div className={styles.branchEditorHeading}>
       <Button type="button" variant="ghost" appearance="action" className={styles.actionButton} aria-label={t('usage_stats.pricing_settings_back_to_model')} onClick={onCancel}>←</Button>
@@ -243,9 +247,6 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
             {field('period.start', t('usage_stats.pricing_settings_branch_start'), draft.period.start, 'time')}
             {field('period.end', t('usage_stats.pricing_settings_branch_end'), draft.period.end, 'time')}
           </div> : null}
-          {errors['period.end'] === 'cross_day' ? <InlineNotice variant="danger" role="alert">
-            {t('usage_stats.pricing_settings_error_cross_day')}
-          </InlineNotice> : null}
         </fieldset>
         <fieldset className={styles.branchEditorSection}>
           <legend>{t('usage_stats.pricing_settings_branch_prices')}</legend>
@@ -256,11 +257,6 @@ export function ModelPricingBranchEditor({ formId, initialDraft, otherBranches, 
         </fieldset>
       </div>
       <p className={styles.hint}>{t('usage_stats.pricing_settings_branch_hint')}</p>
-      {Object.values(errors).includes('default_conflict') ? <InlineNotice variant="danger" role="alert">{t('usage_stats.pricing_settings_error_default_conflict')}</InlineNotice> : null}
-      {conflictNames.length ? <InlineNotice variant="danger" role="alert">
-        {t('usage_stats.pricing_settings_branch_conflict_with', { names: conflictNames.join(' / ') })}
-      </InlineNotice> : null}
-
     </form>
   </section>
 }

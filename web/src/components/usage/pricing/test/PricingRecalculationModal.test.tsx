@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelPricingConfig, PricingRecalculationTask, StartPricingRecalculationResponse } from '@/lib/types'
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { PricingRecalculationModal } from '../PricingRecalculationModal'
 
 vi.mock('react-i18next', () => ({
@@ -141,7 +142,8 @@ describe('PricingRecalculationModal', () => {
     await renderModal()
     const start = document.querySelector<HTMLButtonElement>('[data-recalculation-start]')!
     expect(start.disabled).toBe(true)
-    expect(document.body.textContent).toContain('usage_stats.pricing_recalculation_config_changed')
+    expect(document.body.textContent).not.toContain('usage_stats.pricing_recalculation_config_changed')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: 'usage_stats.pricing_recalculation_config_changed' }])
     await act(async () => start.click())
     expect(onStart).not.toHaveBeenCalled()
     const reload = document.querySelector<HTMLButtonElement>('[data-recalculation-reload]')!
@@ -150,6 +152,18 @@ describe('PricingRecalculationModal', () => {
     expect(optionsCalls).toBe(2)
     await renderModal({ configRevision: 8 })
     expect(document.querySelector<HTMLButtonElement>('[data-recalculation-start]')?.disabled).toBe(false)
+    expect(useNotificationStore.getState().toasts).toHaveLength(0)
+  })
+
+  it('explains a rejected start in the interface language', async () => {
+    await renderModal()
+    const start = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((candidate) => candidate.textContent?.trim() === 'usage_stats.pricing_recalculation_start')!
+    await act(async () => start.click())
+    await renderModal({ error: 'raw server text' })
+    expect(document.body.textContent).not.toContain('usage_stats.pricing_recalculation_start_failed')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'usage_stats.pricing_recalculation_start_failed' }])
+    expect(document.body.textContent).not.toContain('raw server text')
   })
 
   it('shows only committed progress and does not invent a percentage for unknown or zero totals', async () => {

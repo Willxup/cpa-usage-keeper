@@ -58,12 +58,6 @@ describe('UsagePage responsive layout and accessibility', () => {
     expect(credentialStyles).toMatch(/\.credentialEmptyState\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?align-items:\s*center;[\s\S]*?justify-content:\s*center;/)
   })
 
-  it('pins top notices to the viewport', () => {
-    const notice = styleRuleBlock(usagePageStyles, '.updateCheckToast')
-    expect(notice).toContain('position: fixed;')
-    expect(notice).toContain('z-index: $z-notification;')
-  })
-
   it('keeps the mobile API Key group and select at full available width', () => {
     const mobileToolbarStart = usagePageStyles.indexOf('@include mobile {\n  .tabPill')
     const mobileToolbarBlock = usagePageStyles.slice(mobileToolbarStart, usagePageStyles.indexOf('@media (prefers-reduced-motion: reduce)'))

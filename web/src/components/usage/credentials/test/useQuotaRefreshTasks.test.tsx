@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, fetchUsageQuotaCache, fetchUsageQuotaRefreshTask, refreshUsageQuotas } from '@/lib/api'
 import type { UsageQuotaCheckResponse, UsageQuotaRefreshResponse, UsageQuotaRefreshTaskResponse } from '@/lib/types'
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { useQuotaRefreshTasks } from '../useQuotaRefreshTasks'
 import { useQuotaCache } from '../useQuotaCache'
 
@@ -38,6 +39,7 @@ describe('quota refresh task ownership', () => {
     vi.useFakeTimers()
     vi.mocked(fetchUsageQuotaCache).mockReset().mockResolvedValue({ items: [] })
     vi.mocked(refreshUsageQuotas).mockReset()
+    useNotificationStore.getState().clear()
     vi.mocked(fetchUsageQuotaRefreshTask).mockReset()
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -74,6 +76,21 @@ describe('quota refresh task ownership', () => {
     expect(quotaCache['auth-1']?.id).toBe('new')
   })
 
+  it('waits for cost reads to reopen without failing the row or resubmitting the quota refresh', async () => {
+    vi.mocked(refreshUsageQuotas).mockResolvedValue(submission)
+    vi.mocked(fetchUsageQuotaRefreshTask)
+      .mockRejectedValueOnce(new ApiError('updating', 503, 'costs_busy'))
+      .mockResolvedValueOnce({ authIndex: 'auth-1', status: 'completed', quota: { id: 'new', quota: [] } })
+    await act(async () => root.render(<Harness />))
+    await act(async () => latest!.refreshQuotaForAuthIndex('auth-1'))
+    expect(latest!.quotaStateByAuthIndex['auth-1']?.refreshStatus).toBe('queued')
+    expect(latest!.pollCostsBusy).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(5_000))
+    expect(latest!.pollCostsBusy).toBe(false)
+    expect(quotaCache['auth-1']?.id).toBe('new')
+    expect(refreshUsageQuotas).toHaveBeenCalledOnce()
+  })
+
   it('settles a disappeared 404 task without leaving queued status or reporting completion', async () => {
     vi.mocked(refreshUsageQuotas).mockResolvedValue(submission)
     vi.mocked(fetchUsageQuotaRefreshTask)
@@ -105,6 +122,17 @@ describe('quota refresh task ownership', () => {
     expect(latest!.quotaRefreshing).toBe(false)
     await act(async () => vi.advanceTimersByTimeAsync(10_000))
     expect(fetchUsageQuotaRefreshTask).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears a rejected submission when the refresh is started again', async () => {
+    vi.mocked(refreshUsageQuotas).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(submission)
+    vi.mocked(fetchUsageQuotaRefreshTask).mockResolvedValue({ authIndex: 'auth-1', status: 'running' })
+    await act(async () => root.render(<Harness />))
+    await act(async () => latest!.refreshQuotaForAuthIndex('auth-1'))
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error' }])
+    await act(async () => latest!.refreshQuotaForAuthIndex('auth-1'))
+    expect(refreshUsageQuotas).toHaveBeenCalledTimes(2)
+    expect(useNotificationStore.getState().toasts).toEqual([])
   })
 
   it('discards a late polling GET after reset', async () => {

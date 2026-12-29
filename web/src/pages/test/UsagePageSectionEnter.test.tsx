@@ -121,6 +121,24 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps failed first-load cards still while the next automatic refresh runs', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      api.fetchUsageOverview.mockRejectedValueOnce(new Error('offline')).mockReturnValue(new Promise(() => {}));
+      await act(async () => root.render(<UsagePage />));
+      const cards = () => container.querySelector('[data-section-enter]')!;
+      expect(cards().getAttribute('aria-busy')).toBe('false');
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(api.fetchUsageOverview).toHaveBeenCalledTimes(2);
+      expect(container.querySelector(`.${pageShellStyles.loadingOverlay}`)).toBeNull();
+      expect(cards().getAttribute('aria-busy')).toBe('false');
+      expect(cards().getAttribute('data-section-enter')).toBe('ready');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows all three overview skeleton sections immediately without a loading overlay, never flashes placeholder dashes or zero cards, and preserves sections on refresh', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-03T03:58:00Z'));
     const initialOverview = Promise.withResolvers<UsageOverviewResponse>();
@@ -329,7 +347,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
   });
 
-  it('replaces overview skeletons with error banners and dash fallbacks when initial requests fail', async () => {
+  it('replaces overview skeletons with unified LoadState failures and toolbar status when initial requests fail', async () => {
     api.fetchUsageOverview.mockRejectedValueOnce(new Error('Overview failed'));
     api.fetchUsageActivity.mockRejectedValueOnce(new Error('Activity failed'));
     api.fetchUsageOverviewComparisons.mockRejectedValueOnce(new Error('Comparisons failed'));
@@ -340,13 +358,12 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
     const sections = Array.from(container.querySelectorAll<HTMLElement>('[data-section-enter]'));
     expect(sections).toHaveLength(3);
     expect(sections[0].querySelector(`.${statStyles.skeleton}`)).toBeNull();
-    expect(Array.from(sections[0].querySelectorAll(`.${statStyles.value}`), (node) => node.textContent)).toEqual(['—', '—', '—', '—', '—']);
+    expect(sections[0].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load usage statistics.');
     expect(sections[1].querySelector(`.${overviewStyles.skeleton}`)).toBeNull();
-    expect(sections[1].querySelector(`.${overviewStyles.empty}`)?.textContent).toBe('—');
-    expect(sections[1].textContent).toContain('Unable to load recent activity.');
+    expect(sections[1].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load recent activity.');
     expect(sections[2].querySelector(`.${comparisonStyles.skeleton}`)).toBeNull();
-    expect(sections[2].querySelector(`.${comparisonStyles.empty}`)?.textContent).toBe('—');
-    expect(container.textContent).toContain('Overview failed');
+    expect(sections[2].querySelector('[data-load-failure]')?.textContent).toBe('Unable to load the usage distribution.');
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Refresh failed');
   });
 
   it('scopes credentials health/quota first reveals to visible list sub-modes and seals on filter change', async () => {
@@ -487,7 +504,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
       // 持久化 API Key 选项尚未返回时，直接呈现 loading 占位而不先渲染空 5 卡网格。
       expect(api.fetchUsageOverviewRealtime).not.toHaveBeenCalled();
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
       expect(sawGridDuringPending).toBe(false);
 
@@ -499,7 +516,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
       // 选项就绪后发起带 42 的实时请求，期间持续保持 loading 占位，不闪出空网格。
       expect(api.fetchUsageOverviewRealtime).toHaveBeenCalledTimes(1);
       expect(api.fetchUsageOverviewRealtime).toHaveBeenLastCalledWith(expect.objectContaining({ apiKeyId: '42' }));
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
       expect(sawGridDuringPending).toBe(false);
 
@@ -508,7 +525,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
         await initialRealtime.promise;
       });
 
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
       expect(container.textContent).toContain('gpt-5-primary');
 
@@ -523,7 +540,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
 
       expect(api.fetchUsageOverviewRealtime).toHaveBeenCalledTimes(2);
       expect(api.fetchUsageOverviewRealtime).toHaveBeenLastCalledWith(expect.objectContaining({ apiKeyId: '99' }));
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).not.toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).not.toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).toBeNull();
       expect(sawGridDuringPending).toBe(false);
 
@@ -532,7 +549,7 @@ describe('UsagePage section-enter coordination and tab re-entry keys', () => {
         await switchedRealtime.promise;
       });
 
-      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeLoading}`)).toBeNull();
+      expect(container.querySelector(`.${realtimeStyles.overviewRealtimeSection} > [data-load-pending]`)).toBeNull();
       expect(container.querySelector(`.${realtimeStyles.overviewRealtimeGrid}`)).not.toBeNull();
       expect(container.textContent).toContain('gpt-5-secondary');
     } finally {

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { Button } from '@/components/ui/Button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { IconGaugeReset } from '@/components/ui/icons'
 import { fetchClaudeResetGrants, fetchUsageQuotaResetCredits } from '@/lib/api'
 import type { ClaudeResetGrantsResponse, UsageQuotaResetCredit, UsageQuotaResetCreditsResponse, UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
+import { useScopedToast } from '@/hooks/useScopedToast'
+import { notify } from '@/stores'
+import { claudeResetResultKey } from '../useQuotaReset'
 import styles from './CredentialQuota.module.scss'
 import shared from '../CredentialSections.module.scss'
 
@@ -92,7 +96,7 @@ export function QuotaResetAction({
   const [codexCreditReload, setCodexCreditReload] = useState(0)
   const [claudeDetails, setClaudeDetails] = useState<ClaudeResetGrantsResponse | null>(null)
   const [selectedClaudeGrantId, setSelectedClaudeGrantId] = useState('')
-  const [claudeMessage, setClaudeMessage] = useState('')
+  const [claimRejected, setClaimRejected] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
   const currentActionRef = useRef(`${provider}:${authIndex}`)
@@ -239,6 +243,7 @@ export function QuotaResetAction({
       if (!(target instanceof Node)) {
         return
       }
+      if (target instanceof Element && target.closest('[data-toast-viewport]')) return
       if (actionRef.current?.contains(target) || popoverRef.current?.contains(target)) {
         return
       }
@@ -304,6 +309,11 @@ export function QuotaResetAction({
     setSubmitting(true)
     try {
       const result = await onConfirm(selection)
+      const unresolved = !selection ? null
+        : provider === 'codex' ? result?.code === 'no_credit' && 'usage_stats.credentials_quota_reset_credit_unavailable'
+        : result?.code !== 'reset' && result?.code !== 'already_used' && `usage_stats.claude_reset_${claudeResetResultKey(result?.code ?? 'unknown')}`
+      // 等待期间浮层可能已被点外部关闭或随凭证卸载，结果不能随之丢失。
+      if (unresolved) notify.warning(t(unresolved), { key: 'quota-reset' })
       if (!isCurrent()) return
       if (provider === 'codex' && result?.code === 'no_credit') {
         setSelectedCodexCreditId('')
@@ -312,16 +322,16 @@ export function QuotaResetAction({
         setResetCreditsLoading(true)
         setCodexCreditReload((reload) => reload + 1)
       } else if (provider === 'claude' && result?.code !== 'reset' && result?.code !== 'already_used') {
-        setClaudeMessage(result?.code ?? 'unknown')
-        setClaudeDetails(null)
+        setClaimRejected(true)
       } else {
         closePopover(shouldRestoreFocusAfterConfirm())
       }
     } catch {
+      if (provider === 'claude') notify.warning(t('usage_stats.claude_reset_unknown'), { key: 'quota-reset' })
+      else notify.error(t('usage_stats.credentials_quota_reset_failed'), { key: 'quota-reset' })
       if (!isCurrent()) return
       if (provider === 'claude') {
-        setClaudeMessage('unknown')
-        setClaudeDetails(null)
+        setClaimRejected(true)
       } else {
         closePopover(shouldRestoreFocusAfterConfirm())
       }
@@ -345,7 +355,7 @@ export function QuotaResetAction({
     setSelectedCodexCreditId('')
     setCodexCreditReload(0)
     setClaudeDetails(null)
-    setClaudeMessage('')
+    setClaimRejected(false)
     setSelectedClaudeGrantId('')
     setOpen(true)
   }
@@ -363,7 +373,18 @@ export function QuotaResetAction({
     || (resetCreditsDetails.availableCount !== null && resetCreditsDetails.availableCount > resetCreditsDetails.credits.length)
     || resetCreditsDetails.credits.some((credit) => !credit.id)
   )
-  const confirmDisabled = loading || submitting || resetCreditsLoading || (provider === 'claude'
+  const claudeReadFailed = resetCreditsFailed || !claudeDetails?.status || !claudeDetails.organizationId
+  const codexWarning = codexCreditReload === 0 && (resetCreditsFailed || resetCreditsDetailsIncomplete)
+    ? !selectedCodexCreditId && !resetCreditsExplicitlyUnavailable
+      ? t('usage_stats.credentials_quota_reset_expiry_fallback')
+      : t('usage_stats.credentials_quota_reset_expiry_failed')
+    : ''
+  const readWarning = provider === 'claude'
+    ? claudeReadFailed && t('usage_stats.claude_reset_status_unavailable')
+    : codexWarning
+  useScopedToast(open && !resetCreditsLoading && readWarning, { kind: 'warning' })
+
+  const confirmDisabled = loading || submitting || resetCreditsLoading || claimRejected || (provider === 'claude'
     ? resetCreditsFailed || !claudeDetails?.status?.grants.some((grant) => grant.id === selectedClaudeGrantId) || !claudeDetails.organizationId
     : resetCreditsExplicitlyUnavailable || (codexCreditReload > 0 && !selectedCodexCreditId))
   const busy = loading || submitting
@@ -390,10 +411,7 @@ export function QuotaResetAction({
       <div className={styles.credentialQuotaResetExpiry} aria-live="polite">
         <p className={styles.credentialQuotaResetExpiryTitle}>{t(provider === 'claude' ? 'usage_stats.claude_reset_grants_title' : 'usage_stats.credentials_quota_reset_expiry_title')}</p>
         {resetCreditsLoading && (
-          <div className={styles.credentialQuotaResetExpiryStatus}>
-            <LoadingSpinner size={12} />
-            <span>{t(provider === 'claude' ? 'usage_stats.claude_reset_loading' : 'usage_stats.credentials_quota_reset_expiry_loading')}</span>
-          </div>
+          <LoadState compact loadingLabel={t(provider === 'claude' ? 'usage_stats.claude_reset_loading' : 'usage_stats.credentials_quota_reset_expiry_loading')} />
         )}
         {!resetCreditsLoading && provider === 'codex' && resetCreditsDetails && resetCreditsDetails.credits.length > 0 && (
           <CodexResetCreditOptions
@@ -405,22 +423,10 @@ export function QuotaResetAction({
           />
         )}
         {!resetCreditsLoading && provider === 'claude' && (
-          <ClaudeResetDetails details={claudeDetails ? { ...claudeDetails, selectedGrantId: selectedClaudeGrantId } : null} failed={resetCreditsFailed} message={claudeMessage} disabled={busy || !!claudeMessage} groupName={`${tooltipId}-grants`} onSelect={(grantId) => { if (!submittingRef.current && !loading) setSelectedClaudeGrantId(grantId) }} />
+          <ClaudeResetDetails details={claudeDetails ? { ...claudeDetails, selectedGrantId: selectedClaudeGrantId } : null} disabled={busy || claimRejected} groupName={`${tooltipId}-grants`} onSelect={(grantId) => { if (!submittingRef.current && !loading) setSelectedClaudeGrantId(grantId) }} />
         )}
         {!resetCreditsLoading && provider !== 'claude' && resetCreditsExplicitlyUnavailable && (
           <p className={styles.credentialQuotaResetExpiryStatus}>{t('usage_stats.credentials_quota_reset_expiry_empty')}</p>
-        )}
-        {!resetCreditsLoading && provider !== 'claude' && (resetCreditsFailed || resetCreditsDetailsIncomplete) && (
-          <p className={`${styles.credentialQuotaResetExpiryStatus} ${styles.credentialQuotaResetExpiryWarning}`.trim()}>
-            {codexCreditReload === 0 && !selectedCodexCreditId && !resetCreditsExplicitlyUnavailable
-              ? t('usage_stats.credentials_quota_reset_expiry_fallback')
-              : t('usage_stats.credentials_quota_reset_expiry_failed')}
-          </p>
-        )}
-        {provider === 'codex' && codexCreditReload > 0 && !selectedCodexCreditId && (
-          <p className={`${styles.credentialQuotaResetExpiryStatus} ${styles.credentialQuotaResetExpiryWarning}`.trim()}>
-            {t('usage_stats.credentials_quota_reset_credit_unavailable')}
-          </p>
         )}
       </div>
       <div className={styles.credentialQuotaResetActions}>
@@ -507,17 +513,13 @@ function CodexResetCreditOptions({ credits, selectedId, disabled, groupName, onS
   )
 }
 
-function ClaudeResetDetails({ details, failed, message, disabled, groupName, onSelect }: { details: ClaudeResetGrantsResponse | null; failed: boolean; message: string; disabled: boolean; groupName: string; onSelect: (grantId: string) => void }) {
+function ClaudeResetDetails({ details, disabled, groupName, onSelect }: { details: ClaudeResetGrantsResponse | null; disabled: boolean; groupName: string; onSelect: (grantId: string) => void }) {
   const { t } = useTranslation()
   const status = details?.status
   const grant = status?.grants.find((item) => item.id === details?.selectedGrantId)
   // 上游范围直接展示原值，保留顺序与重复值。
   const scope = (clears: string[]) => clears.length ? clears.join(' / ') : t('usage_stats.claude_reset_scope_unknown')
-  const messages = new Set(['unknown', 'not_limited', 'cooldown', 'ineligible', 'unavailable', 'rate_limited', 'auth_error', 'status_unavailable'])
-  let code = message
-  if (!code && (failed || !details?.status || !details.organizationId)) code = 'status_unavailable'
-  if (!code && !details?.selectedGrantId) code = 'unavailable'
-  const empty = !message && !failed && !!status && !!details?.organizationId && status.grants.length === 0
+  const empty = !!status && !!details?.organizationId && status.grants.length === 0
   return (
     <>
       {status && status.grants.length > 0 && <div role="radiogroup" aria-label={t('usage_stats.claude_reset_grants_title')} className={styles.credentialQuotaResetExpiryList}>
@@ -539,7 +541,7 @@ function ClaudeResetDetails({ details, failed, message, disabled, groupName, onS
       })}
       </div>}
       {grant && <p className={styles.credentialQuotaResetExpiryStatus}>{scope(grant.clears)}</p>}
-      {code && <p role="status" className={`${styles.credentialQuotaResetExpiryStatus} ${empty ? '' : styles.credentialQuotaResetExpiryWarning}`.trim()}>{t(`usage_stats.claude_reset_${messages.has(code) ? code : 'unavailable'}`)}</p>}
+      {empty && <p role="status" className={styles.credentialQuotaResetExpiryStatus}>{t('usage_stats.claude_reset_unavailable')}</p>}
     </>
   )
 }

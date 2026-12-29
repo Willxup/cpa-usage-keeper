@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type CSSProperties, type HTMLAttributes, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTooltipDismiss } from '@/components/ui';
+import { LoadState } from '@/components/ui/LoadState';
 import { IconDiamond, IconDollarSign, IconPercent, IconSatellite, IconTrendingUp } from '@/components/ui/icons';
 import type { UsageOverviewResponse, UsageRangeRequest } from '@/lib/types';
 import { calculateCacheReadRate, calculateDisplayInputTokens, formatCompactNumber, formatFixedTwoDecimals, formatUsd } from '@/utils/usage';
@@ -341,7 +342,9 @@ export function StatCards({ usage, range, receivedAt, loading, firstReveal, refr
   return (
     <div className={`${styles.container} ${enterStyles.overviewEnterStep0}`}
       data-section-enter="ready" aria-busy={pending}>
-      <div className={styles.grid}>{content()}</div>
+      {!usage && !loading
+        ? <LoadState className="keeper-card-surface" failure={t('usage_stats.stats_load_failed')} />
+        : <div className={styles.grid}>{content()}</div>}
     </div>
   );
 }

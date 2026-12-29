@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher'
 import { isCPAMCEmbed } from '@/embed/cpamcEmbed'
 import type { StartupStatus } from '@/lib/startup'
+import { useScopedToast } from '@/hooks/useScopedToast'
 import { useThemeStore } from '@/stores'
 import type { Theme } from '@/types'
 import styles from './StartupPage.module.scss'
@@ -26,6 +27,7 @@ export function StartupPage({ status, connectionIssue, onRetry }: StartupPagePro
   const { t, i18n } = useTranslation()
   const theme = useThemeStore((state) => state.theme)
   const setTheme = useThemeStore((state) => state.setTheme)
+  useScopedToast(connectionIssue && t('startup.connection_issue'))
   const phase = status?.phase ?? 'opening'
   const progress = status?.progress
   const number = new Intl.NumberFormat(i18n.language)
@@ -79,7 +81,6 @@ export function StartupPage({ status, connectionIssue, onRetry }: StartupPagePro
                 <p className={styles.nextStep}>{t('startup.failed_next_step')}</p>
                 <p className={styles.nextStep}>{t('startup.failed_rollback')}</p>
               </>}
-              {connectionIssue && <p className={styles.connection} role="alert">{t('startup.connection_issue')}</p>}
               {(phase === 'failed' || connectionIssue) && <Button type="button" variant="secondary" size="md" onClick={onRetry}>
                 {t('startup.check_again')}
               </Button>}

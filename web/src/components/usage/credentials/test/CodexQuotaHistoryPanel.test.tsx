@@ -9,6 +9,7 @@ import type { CodexQuotaHistoryResponse } from '@/lib/types'
 import { useThemeStore } from '@/stores'
 import { CodexQuotaHistoryPanel } from '../CodexQuotaHistoryPanel'
 import { ViewerDetailReads, type CredentialDetailReads } from '../credentialDetailReads'
+import { useNotificationStore } from '@/stores'
 
 const setQuotaCyclePlan = vi.fn()
 const fetchCodexQuotaHistory = vi.fn()
@@ -308,12 +309,14 @@ describe('CodexQuotaHistoryPanel', () => {
     await click(planButton(2))
     await click(choices()[0])
     expect(planButton(2).textContent).toContain('subscription_codex_plus')
-    expect(cycleCard(2).querySelector('[role="alert"]')?.textContent).toBe('usage_stats.credentials_quota_history_plan_failed')
+    expect(cycleCard(2).querySelector('[data-tone="error"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]?.message).toBe('usage_stats.credentials_quota_history_plan_failed')
     expect(undo(2)).toBeUndefined()
     await click(planButton(2))
     await click(choices()[0])
     expect(planButton(2).textContent).toContain('subscription_codex_free')
-    expect(cycleCard(2).querySelector('[role="alert"]')).toBeNull()
+    expect(cycleCard(2).querySelector('[data-tone="error"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts).toEqual([])
   })
 
   it('uses updated automatic evidence after a same-window reload without collapsing details', async () => {
@@ -526,7 +529,8 @@ describe('CodexQuotaHistoryPanel', () => {
     await act(async () => fail(new ApiError('busy', 503, 'costs_busy')))
     expect(card().textContent).toBe(before)
     expect(deleteButtons().every((button) => !button.disabled)).toBe(true)
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('usage_stats.costs_busy')
+    expect(document.body.textContent).not.toContain('notification.costs_updating')
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'info', message: 'notification.costs_updating' })
 
     const updated = structuredClone(initial)
     const cycle = updated.cycles[1]
@@ -540,7 +544,7 @@ describe('CodexQuotaHistoryPanel', () => {
       usage: usage(2400, 7.25, true, 14), tokens_per_point: 2400, cost_per_point: 7.25,
     }
     fetchCodexQuotaHistory.mockResolvedValueOnce(updated)
-    await act(async () => container.querySelector<HTMLButtonElement>('[role="status"] button')!.click())
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
     expect(fetchCodexQuotaHistory).toHaveBeenLastCalledWith('codex-auth', { windowRole: 'primary' }, expect.any(AbortSignal))
     expect(container.querySelector('[data-codex-quota-chart-cycle-id="1"]')).not.toBeNull()
     expect(card().querySelector('button[aria-expanded]:not([aria-haspopup])')?.getAttribute('aria-expanded')).toBe('true')
@@ -771,6 +775,7 @@ describe('CodexQuotaHistoryPanel', () => {
     fetchCodexQuotaHistory.mockResolvedValueOnce(next)
     await click(modalButton('common.delete'))
     expect(deleteCodexQuotaHistoryCycle).toHaveBeenCalledWith('auth-1', 2, expect.any(AbortSignal))
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'success', message: 'usage_stats.credentials_quota_history_deleted' })
     expect(fetchCodexQuotaHistory).toHaveBeenLastCalledWith('auth-1', { windowRole: 'primary' }, expect.any(AbortSignal))
     expect(cycleCard(2)).toBeNull()
     expect(cycleCard(1)?.getAttribute('data-codex-quota-cycle-status')).toBe('current')
@@ -829,7 +834,8 @@ describe('CodexQuotaHistoryPanel', () => {
     await renderPanel('auth-1')
     await openDelete()
     await click(modalButton('common.delete'))
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('delete failed')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts[0]?.message).toBe('usage_stats.credentials_quota_history_delete_failed')
     expect(cycleCard(2)).not.toBeNull()
     expect(modalButton('common.delete').disabled).toBe(false)
   })
@@ -1121,13 +1127,12 @@ describe('CodexQuotaHistoryPanel', () => {
       .mockResolvedValueOnce(response)
     await renderPanel()
     await click(windowButton('secondary'))
-    expect(document.body.textContent).toContain('secondary failed')
-    const retryButton = document.body.querySelector<HTMLButtonElement>('[role="status"] button')
-    await act(async () => {
-      retryButton!.click()
-    })
+    expect(document.body.textContent).not.toContain('usage_stats.credentials_quota_history_load_failed')
+    expect(useNotificationStore.getState().toasts[0]?.message).toBe('usage_stats.credentials_quota_history_load_failed')
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
+    expect(useNotificationStore.getState().toasts.some(toast => toast.message === 'usage_stats.credentials_quota_history_load_failed')).toBe(false)
     expect(fetchCodexQuotaHistory).toHaveBeenCalledTimes(3)
-    expect(document.body.textContent).not.toContain('secondary failed')
+    expect(document.body.textContent).not.toContain('usage_stats.credentials_quota_history_load_failed')
     expect(fetchCodexQuotaHistory).toHaveBeenLastCalledWith(
       'codex-auth',
       { windowRole: 'secondary' },
@@ -1144,8 +1149,9 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(cycleCard(2)).not.toBeNull()
     await click(windowButton('secondary'))
     expect(cycleCard(2)).not.toBeNull()
-    expect(document.body.textContent).toContain('usage_stats.costs_busy')
-    await act(async () => document.body.querySelector<HTMLButtonElement>('[role="status"] button')!.click())
+    expect(document.body.textContent).not.toContain('notification.costs_updating')
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'info', message: 'notification.costs_updating' })
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
     expect(fetchCodexQuotaHistory).toHaveBeenCalledTimes(3)
   })
 

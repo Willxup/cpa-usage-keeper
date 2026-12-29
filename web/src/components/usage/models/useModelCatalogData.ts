@@ -6,7 +6,7 @@ export interface ModelCatalogData {
   models: CatalogModel[]
   loading: boolean
   loaded: boolean
-  error: boolean
+  error: '' | 'AUTH_REQUIRED' | 'LOAD_FAILED'
   refresh: () => Promise<void>
 }
 
@@ -14,7 +14,7 @@ export function useModelCatalogData({ enabled = true, onAuthRequired }: { enable
   const [models, setModels] = useState<CatalogModel[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<ModelCatalogData['error']>('')
   const loadedRef = useRef(false)
   const request = useRef<AbortController | null>(null)
   const onAuthRequiredRef = useRef(onAuthRequired)
@@ -26,17 +26,19 @@ export function useModelCatalogData({ enabled = true, onAuthRequired }: { enable
     const controller = new AbortController()
     request.current = controller
     setLoading(true)
-    setError(false)
     try {
       const result = await fetchAvailableModels(controller.signal)
       if (controller.signal.aborted) return
       setModels(normalizeCatalog(result.data))
       loadedRef.current = true
       setLoaded(true)
+      // 失败保留到下一次读取成功，刷新期间不闪动。
+      setError('')
     } catch (failure) {
       if (controller.signal.aborted) return
-      if (failure instanceof ApiError && failure.status === 401) onAuthRequiredRef.current?.()
-      setError(true)
+      const unauthorized = failure instanceof ApiError && failure.status === 401
+      if (unauthorized) onAuthRequiredRef.current?.()
+      setError(unauthorized ? 'AUTH_REQUIRED' : 'LOAD_FAILED')
     } finally {
       if (!controller.signal.aborted) setLoading(false)
     }

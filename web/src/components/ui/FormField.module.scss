@@ -20,13 +20,10 @@
 }
 
 .error {
-  padding: 6px 10px;
-  border: 1px solid rgba(198, 87, 70, 0.4);
-  border-radius: var(--keeper-radius-sm);
-  background: var(--bg-error-light);
   color: var(--failure-badge-text);
   font-size: 12px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .srOnly {

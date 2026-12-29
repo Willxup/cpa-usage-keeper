@@ -112,7 +112,7 @@ describe('on-demand root sessions', () => {
   it('reports initial errors and routes unauthorized responses through existing auth callback', async () => {
     vi.mocked(fetchUsageSessions).mockRejectedValueOnce(new ApiError('sign in', 401));
     await render();
-    expect(latest.error).toBe('sign in');
+    expect(latest.error).toBe('AUTH_REQUIRED');
     expect(latest.loading).toBe(false);
     expect(auth).toHaveBeenCalledOnce();
     vi.mocked(fetchUsageSessions).mockResolvedValueOnce(sessionsResponseFixture());
