@@ -329,7 +329,15 @@
 }
 
 .steps { top: 12px; left: 10px; width: calc(100% - 20px); height: calc(100% - 20px); }
-.band { top: 8px; left: 10px; width: calc(100% - 52px); height: calc(100% - 16px); }
+.band {
+  top: 8px;
+  left: 10px;
+  width: calc(100% - 52px);
+  height: calc(100% - 16px);
+
+  // 右侧上下限标签位于绘图区外侧，关闭描边避免相邻字形被 --well 描边遮挡。
+  text { stroke: none; }
+}
 .footer { margin-top: auto; font-size: 11px; color: var(--text-secondary); }
 .gauge {
   display: grid;

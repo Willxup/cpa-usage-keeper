@@ -154,4 +154,55 @@ describe('overview card time axes', () => {
     expect(today.requests[0]).toMatchObject({ label: '01:00', left: 0 });
     today.ticks.forEach((tick, i) => expect(tick.x).toBeCloseTo(x[i]));
   });
+
+  it('requires at least two elapsed hours and two active buckets before projecting today', () => {
+    const earlySingle = series(['2026-03-10T16:00:00Z'], [3_130_000]);
+    const at0055 = buildStatSeries(earlySingle, { range: 'today' }, Date.parse('2026-03-11T00:55:00+08:00'), 'Asia/Shanghai');
+    expect(at0055.isToday).toBe(true);
+    expect(at0055.projection).toBeNull();
+
+    const earlyTwo = series(['2026-03-10T16:00:00Z', '2026-03-10T17:00:00Z'], [1_000_000, 2_000_000]);
+    const at0159 = buildStatSeries(earlyTwo, { range: 'today' }, Date.parse('2026-03-11T01:59:00+08:00'), 'Asia/Shanghai');
+    expect(at0159.isToday).toBe(true);
+    expect(at0159.projection).toBeNull();
+
+    const lateSingle = series(['2026-03-11T00:00:00Z'], [3_130_000]);
+    const at1130Single = buildStatSeries(lateSingle, { range: 'today' }, Date.parse('2026-03-11T11:30:00+08:00'), 'Asia/Shanghai');
+    expect(at1130Single.isToday).toBe(true);
+    expect(at1130Single.projection).toBeNull();
+
+    const at0200Two = buildStatSeries(earlyTwo, { range: 'today' }, Date.parse('2026-03-11T02:00:00+08:00'), 'Asia/Shanghai');
+    expect(at0200Two.isToday).toBe(true);
+    expect(at0200Two.projection).toBeCloseTo(36_000_000);
+
+    const yesterday = buildStatSeries(earlyTwo, { range: 'yesterday' }, noon + 86_400_000, 'Asia/Shanghai');
+    expect(yesterday.isToday).toBe(false);
+    expect(yesterday.projection).toBeNull();
+  });
+
+  it('tracks contiguous slot indices on cache points so idle gaps split into separate segments', () => {
+    const gapped: UsageOverviewSeries = {
+      buckets: [
+        '2026-11-24T16:00:00Z',
+        '2026-11-24T17:00:00Z',
+        '2026-11-25T01:00:00Z',
+        '2026-11-25T03:00:00Z',
+        '2026-11-25T04:00:00Z',
+      ],
+      tokens: [100, 120, 80, 90, 110],
+      requests: [1, 1, 1, 1, 1],
+      rpm: [1, 1, 1, 1, 1],
+      tpm: [10, 10, 10, 10, 10],
+      cost: [1, 1, 1, 1, 1],
+      cache_read_rate: [95, 99, 79, 88, 92],
+    };
+    const data = buildStatSeries(gapped, { range: 'yesterday' }, Date.parse('2026-11-26T12:00:00+08:00'), 'Asia/Shanghai');
+    expect(data.cache.map(p => [p.label, p.slotIndex])).toEqual([
+      ['00:00', 0],
+      ['01:00', 1],
+      ['09:00', 9],
+      ['11:00', 11],
+      ['12:00', 12],
+    ]);
+  });
 });
