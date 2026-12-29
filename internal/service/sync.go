@@ -583,7 +583,7 @@ func normalizeRedisUsageEventsDetailed(ctx context.Context, db *gorm.DB, events 
 		// OAuth 缺 identity 时沿用 provider，API Key 缺 identity 时保持空值并进入 strict default。
 		identityType := resolveUsageEventType(event, resolver)
 		// 空 executor 与 CPA 固定 unknown 保留原有缺 identity 告警；真正未注册 executor 改由信息更完整的 routing observation 告警一次。
-		if identityType == "" && (items[index].resolution == nil || !items[index].resolution.UnknownExecutor()) {
+		if identityType == "" && !items[index].resolution.UnknownExecutor() {
 			logrus.WithFields(logrus.Fields{
 				"auth_type": event.AuthType,
 				"event_key": event.EventKey,
@@ -652,7 +652,7 @@ func logTokenProcessingEvent(item normalizedUsageEvent) {
 	requiresAttention := item.result.Outcome == tokenprocessor.TokenOutcomeCorrected ||
 		item.result.Outcome == tokenprocessor.TokenOutcomeAmbiguous ||
 		item.result.Outcome == tokenprocessor.TokenOutcomeOverflow ||
-		(item.resolution != nil && item.resolution.UnknownExecutor() &&
+		(item.resolution.UnknownExecutor() &&
 			item.resolution.EvidenceSource() != tokenprocessor.EvidenceTokenBreakdown)
 	if !requiresAttention {
 		return
@@ -719,7 +719,7 @@ func logTokenProcessingBatch(items []normalizedUsageEvent, inboxStatus string, p
 	readyCount := 0
 	unknownExecutorCount := 0
 	for _, item := range items {
-		if item.resolution != nil && item.resolution.UnknownExecutor() {
+		if item.resolution.UnknownExecutor() {
 			unknownExecutorCount++
 		}
 		if !item.ready {

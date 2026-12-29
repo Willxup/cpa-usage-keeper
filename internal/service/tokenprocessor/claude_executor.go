@@ -18,10 +18,10 @@ func (claudeHandler) Normalize(context normalizationContext) handlerResult {
 	// Claude 只信任 CPA 显式 read/creation；legacy cached 永远不参与 Input 推导。
 	tokens := context.nonNegative
 	canonicalInput, ok := safeAddTokenCounts(tokens.InputTokens, tokens.CacheReadTokens, tokens.CacheCreationTokens)
-	actions := make([]Action, 0, 2)
-	violations := make([]Violation, 0, 1)
+	var actions []Action
+	var violations []Violation
 	authority := totalAuthorityZeroOnly
-	if context.clamped.hasAny("input_tokens", "cache_read_tokens", "cache_creation_tokens") {
+	if context.clamped.has(tokenFieldInput | tokenFieldCacheRead | tokenFieldCacheCreation) {
 		// Claude Input fold 的任一依赖字段被 clamp 时，不能把清零后的值参与合并或 Total 证明。
 		// 这里只撤销强合同；不依赖损坏子项的旧零 Total 回填仍由 final reconciler 独立判断。
 		authority = totalAuthorityZeroOnly
@@ -60,7 +60,7 @@ func (claudeHandler) Normalize(context normalizationContext) handlerResult {
 
 func claudeIdentityProvesLegacyMissingCache(context normalizationContext, canonicalInput int64) bool {
 	// 该历史指纹依赖 Input、Output、read、creation、Total；任一字段被 clamp 都不能命中。
-	if context.clamped.hasAny("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "total_tokens") {
+	if context.clamped.has(tokenFieldInput | tokenFieldOutput | tokenFieldCacheRead | tokenFieldCacheCreation | tokenFieldTotal) {
 		return false
 	}
 	// 没有显式 cache 子项就不存在“旧 Input/Total 同时漏 cache”的已验证问题。

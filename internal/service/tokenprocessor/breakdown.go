@@ -13,12 +13,13 @@ func ResolveExecutorWithBreakdown(executorType string, values TokenValues, accou
 	if !ok || !breakdownMatchesReportedValues(tokens, values) {
 		return resolution, nil
 	}
-	resolved := resolution.(handlerResolution)
+	resolved := resolution
 	resolved.handlerID = HandlerTokenBreakdown
 	resolved.evidenceSource = EvidenceTokenBreakdown
 	resolved.evidenceStrength = EvidenceAccountingContract
 	resolved.needsIdentity = false
-	resolved.breakdownTokens = &tokens
+	resolved.hasBreakdown = true
+	resolved.breakdownTokens = tokens
 	return resolved, nil
 }
 
@@ -98,13 +99,13 @@ type tokenBreakdownHandler struct{}
 func (tokenBreakdownHandler) ID() HandlerID { return HandlerTokenBreakdown }
 
 func (tokenBreakdownHandler) Normalize(context normalizationContext) handlerResult {
-	if context.resolution.breakdownTokens == nil {
+	if !context.resolution.hasBreakdown {
 		return strictPassThroughHandler{}.Normalize(context)
 	}
-	tokens := *context.resolution.breakdownTokens
+	tokens := context.resolution.breakdownTokens
 	before := context.nonNegative
-	actions := make([]Action, 0, 7)
-	for _, change := range []struct {
+	var actions []Action
+	for _, change := range [7]struct {
 		field         string
 		before, after int64
 	}{

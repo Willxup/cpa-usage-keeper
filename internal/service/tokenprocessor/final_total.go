@@ -1,6 +1,6 @@
 package tokenprocessor
 
-func reconcileFinalTotal(tokens TokenValues, authority totalAuthority, clamped tokenFieldSet, resolution handlerResolution) (TokenValues, []Action, []Violation) {
+func reconcileFinalTotal(tokens TokenValues, authority totalAuthority, clamped tokenFieldMask, resolution HandlerResolution) (TokenValues, []Action, []Violation) {
 	// authority 由已选 handler 证明；final reconciler 只执行对应权限，不能根据数字自行升级。
 	switch authority {
 	case totalAuthorityCanonical:
@@ -16,9 +16,9 @@ func reconcileFinalTotal(tokens TokenValues, authority totalAuthority, clamped t
 	}
 }
 
-func reconcileCanonicalTotal(tokens TokenValues, clamped tokenFieldSet, resolution handlerResolution) (TokenValues, []Action, []Violation) {
+func reconcileCanonicalTotal(tokens TokenValues, clamped tokenFieldMask, resolution HandlerResolution) (TokenValues, []Action, []Violation) {
 	// canonical Total 依赖父级 Input/Output、用于验证包含关系的子项，以及 Total 原值是否真实为零；任一被 clamp 都必须降级。
-	if clamped.hasAny("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_creation_tokens", "total_tokens") {
+	if clamped.has(tokenFieldInput | tokenFieldOutput | tokenFieldReasoning | tokenFieldCacheRead | tokenFieldCacheCreation | tokenFieldTotal) {
 		return tokens, nil, []Violation{{Code: ViolationAmbiguousTotalMismatch, Fields: []string{"input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_creation_tokens", "total_tokens"}, Reason: "canonical total depends on clamped token fields"}}
 	}
 
@@ -57,7 +57,7 @@ func reconcileCanonicalTotal(tokens TokenValues, clamped tokenFieldSet, resoluti
 	return tokens, []Action{{Code: ActionCorrectNonzeroTotal, Field: "total_tokens", Before: before, After: expectedTotal, EvidenceSource: resolution.evidenceSource, Rule: "canonical_input_plus_output", outcome: TokenOutcomeCorrected}}, nil
 }
 
-func reconcileCanonicalConflictWithZeroFallback(tokens TokenValues, clamped tokenFieldSet, resolution handlerResolution, conflict Violation) (TokenValues, []Action, []Violation) {
+func reconcileCanonicalConflictWithZeroFallback(tokens TokenValues, clamped tokenFieldMask, resolution HandlerResolution, conflict Violation) (TokenValues, []Action, []Violation) {
 	// 非零 Total 需要完整强合同才能覆盖；父子冲突或子项溢出后必须保留原值。
 	if tokens.TotalTokens != 0 {
 		return tokens, nil, []Violation{conflict}
@@ -70,7 +70,7 @@ func reconcileCanonicalConflictWithZeroFallback(tokens TokenValues, clamped toke
 	return fallbackTokens, fallbackActions, violations
 }
 
-func reconcileZeroOnlyTotal(tokens TokenValues, clamped tokenFieldSet, resolution handlerResolution) (TokenValues, []Action, []Violation) {
+func reconcileZeroOnlyTotal(tokens TokenValues, clamped tokenFieldMask, resolution HandlerResolution) (TokenValues, []Action, []Violation) {
 	if tokens.TotalTokens != 0 {
 		// strict handler 不知道 Output 是否含 reasoning，非零差异不构成可确认 violation，更不能被修改。
 		if resolution.handlerID == HandlerStrictPassThrough {
@@ -88,7 +88,7 @@ func reconcileZeroOnlyTotal(tokens TokenValues, clamped tokenFieldSet, resolutio
 	}
 
 	// Input、Output 或 Total 曾为负数时，清零后的值不能制造“Total 真实缺失”的 zero-only 命中条件。
-	if clamped.hasAny("input_tokens", "output_tokens", "total_tokens") {
+	if clamped.has(tokenFieldInput | tokenFieldOutput | tokenFieldTotal) {
 		return tokens, nil, []Violation{{Code: ViolationAmbiguousTotalMismatch, Fields: []string{"input_tokens", "output_tokens", "total_tokens"}, Reason: "zero total fallback depends on clamped fields"}}
 	}
 	// 现有第一层 fallback 固定使用当前工作值 Input+Output，并通过统一安全加法防回绕。

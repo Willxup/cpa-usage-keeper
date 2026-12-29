@@ -1,6 +1,7 @@
 package test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -93,5 +94,29 @@ func TestUsageClientDoesNotGuessSDKsOrProductMentions(t *testing.T) {
 		if id != "" || name != "" {
 			t.Errorf("must not guess %q => %q/%q", ua, id, name)
 		}
+	}
+}
+
+func TestUsageClientBoundedCacheHitEvictionAndLongUserAgent(t *testing.T) {
+	// 反复命中同一 User-Agent 应返回一致结果，并覆盖长字符串与超容重置路径。
+	for i := 0; i < 3; i++ {
+		id, name := helper.UsageClientFromUserAgent("claude-cli/2.1.0 (external, cli)")
+		if id != "claude-code" || name != "Claude Code" {
+			t.Fatalf("cached lookup mismatch: %q/%q", id, name)
+		}
+	}
+	longUA := "pi/" + strings.Repeat("a", 600)
+	if id, name := helper.UsageClientFromUserAgent(longUA); id != "pi" || name != "Pi" {
+		t.Fatalf("long UA mismatch: %q/%q", id, name)
+	}
+	// 超过 512 项唯一容量触发有界重置后，已知与未知 UA 仍返回正确结果。
+	for i := 0; i < 600; i++ {
+		ua := fmt.Sprintf("pi/1.0.%d", i)
+		if id, name := helper.UsageClientFromUserAgent(ua); id != "pi" || name != "Pi" {
+			t.Fatalf("overflow UA %q mismatch: %q/%q", ua, id, name)
+		}
+	}
+	if id, name := helper.UsageClientFromUserAgent("OpenAI/JS 6.0"); id != "" || name != "" {
+		t.Fatalf("negative cache mismatch: %q/%q", id, name)
 	}
 }

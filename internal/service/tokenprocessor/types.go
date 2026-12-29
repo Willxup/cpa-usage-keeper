@@ -116,20 +116,8 @@ const (
 	ViolationOutputBelowReasoning    = "output_below_reasoning"
 )
 
-// HandlerResolution 是 resolver 唯一能生成的路由证明；私有标记方法阻止包外伪造 parser_contract。
-type HandlerResolution interface {
-	HandlerID() HandlerID
-	EvidenceSource() EvidenceSource
-	EvidenceStrength() EvidenceStrength
-	ExecutorType() string
-	IdentityType() string
-	NeedsIdentity() bool
-	UnknownExecutor() bool
-	tokenProcessorResolution()
-}
-
-// handlerResolution 保存不可由包外结构体字面量构造的实际路由状态。
-type handlerResolution struct {
+// HandlerResolution 是 resolver 唯一能生成的路由证明；全部字段私有，阻止包外伪造 parser_contract。
+type HandlerResolution struct {
 	handlerID        HandlerID
 	evidenceSource   EvidenceSource
 	evidenceStrength EvidenceStrength
@@ -137,14 +125,14 @@ type handlerResolution struct {
 	identityType     string
 	needsIdentity    bool
 	unknownExecutor  bool
-	breakdownTokens  *TokenValues
+	hasBreakdown     bool
+	breakdownTokens  TokenValues
 }
 
-func (r handlerResolution) HandlerID() HandlerID               { return r.handlerID }
-func (r handlerResolution) EvidenceSource() EvidenceSource     { return r.evidenceSource }
-func (r handlerResolution) EvidenceStrength() EvidenceStrength { return r.evidenceStrength }
-func (r handlerResolution) ExecutorType() string               { return r.executorType }
-func (r handlerResolution) IdentityType() string               { return r.identityType }
-func (r handlerResolution) NeedsIdentity() bool                { return r.needsIdentity }
-func (r handlerResolution) UnknownExecutor() bool              { return r.unknownExecutor }
-func (handlerResolution) tokenProcessorResolution()            {}
+func (r HandlerResolution) HandlerID() HandlerID               { return r.handlerID }
+func (r HandlerResolution) EvidenceSource() EvidenceSource     { return r.evidenceSource }
+func (r HandlerResolution) EvidenceStrength() EvidenceStrength { return r.evidenceStrength }
+func (r HandlerResolution) ExecutorType() string               { return r.executorType }
+func (r HandlerResolution) IdentityType() string               { return r.identityType }
+func (r HandlerResolution) NeedsIdentity() bool                { return r.needsIdentity }
+func (r HandlerResolution) UnknownExecutor() bool              { return r.unknownExecutor }
