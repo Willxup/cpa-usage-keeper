@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"cpa-usage-keeper/internal/cpa"
+	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/poller"
+	"cpa-usage-keeper/internal/service"
 )
 
 func TestRedisErrorSubscribeSourceUsesDedicatedErrorsChannel(t *testing.T) {
@@ -151,6 +153,25 @@ func TestRedisErrorIngestContinuesAfterWriteFailure(t *testing.T) {
 	}
 }
 
+func TestRedisErrorIngestShutdownCommitsPartialBatch(t *testing.T) {
+	db := openPollerTestDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sub := &fakeErrorSubscription{onEmpty: cancel}
+	want := []string{"first", "second", "third"}
+	for _, body := range want {
+		sub.messages = append(sub.messages, fmt.Sprintf(`{"timestamp":"2026-08-20T12:00:00Z","auth_index":"auth-a","status_code":429,"body":%q}`, body))
+	}
+	runner := poller.NewRedisErrorIngestRunner(&fakeErrorSubscribeSource{subscription: sub}, service.NewErrorEventService(db))
+	if err := runner.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var bodies []string
+	if err := db.Model(&entities.ErrorEvent{}).Order("id").Pluck("body", &bodies).Error; err != nil || !slices.Equal(bodies, want) {
+		t.Fatalf("stored errors = %v, err = %v, want %v", bodies, err, want)
+	}
+}
+
 type fakeErrorSubscribeSource struct {
 	calls        int
 	err          error
@@ -168,6 +189,7 @@ func (s *fakeErrorSubscribeSource) SubscribeErrors(context.Context) (poller.Erro
 type fakeErrorSubscription struct {
 	messages []string
 	index    int
+	onEmpty  func()
 }
 
 func (s *fakeErrorSubscription) Receive(ctx context.Context) (string, error) {
@@ -175,6 +197,9 @@ func (s *fakeErrorSubscription) Receive(ctx context.Context) (string, error) {
 		message := s.messages[s.index]
 		s.index++
 		return message, nil
+	}
+	if s.onEmpty != nil {
+		s.onEmpty()
 	}
 	<-ctx.Done()
 	return "", ctx.Err()

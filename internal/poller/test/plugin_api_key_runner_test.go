@@ -254,3 +254,49 @@ func TestPluginAPIKeyRunnerDrainsMoreThanOneMemoryBatchWithoutAnotherWindow(t *t
 	waitPluginKeys(t, runner, 0)
 	requirePluginKeyCount(t, db, 1005)
 }
+
+func TestPluginAPIKeyRunnerUsesInjectedInboxCheckAndNotifyInboxDrained(t *testing.T) {
+	db := openUsageAggregationRunnerDatabase(t)
+	var inboxPending atomic.Bool
+	inboxPending.Store(true)
+	var hookCalls atomic.Int64
+	var registeredCalls atomic.Int64
+	var dbQueries atomic.Int64
+	if err := db.Callback().Query().Before("gorm:query").Register("test:plugin-hook-query-counter", func(tx *gorm.DB) {
+		dbQueries.Add(1)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runner := poller.NewPluginAPIKeyRunnerWithOptions(db, poller.PluginAPIKeyRunnerOptions{
+		DebounceInterval: 10 * time.Millisecond,
+	})
+	runner.SetOnRegistered(func() { registeredCalls.Add(1) })
+	runner.SetInboxPendingCheck(func(context.Context) (bool, error) {
+		hookCalls.Add(1)
+		return inboxPending.Load(), nil
+	})
+	startPluginKeyRunner(t, runner)
+	runner.NotifyPluginAPIKeys([]entities.PluginAPIKeyIdentity{pluginRunnerIdentity("hooked")})
+	deadline := time.Now().Add(time.Second)
+	for hookCalls.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if hookCalls.Load() == 0 {
+		t.Fatal("expected injected inbox check to be invoked")
+	}
+	if dbQueries.Load() != 0 {
+		t.Fatalf("expected 0 DB queries while injected inbox check reports pending, got %d", dbQueries.Load())
+	}
+	if registeredCalls.Load() != 0 {
+		t.Fatalf("expected 0 OnRegistered callbacks before registration commits, got %d", registeredCalls.Load())
+	}
+
+	// inbox 排空后主动唤醒，无需等待完整重试周期即可完成登记，并触发一次 OnRegistered。
+	inboxPending.Store(false)
+	runner.NotifyInboxDrained()
+	waitPluginKeys(t, runner, 0)
+	requirePluginKeyCount(t, db, 1)
+	if registeredCalls.Load() != 1 {
+		t.Fatalf("expected 1 OnRegistered callback after inserting new plugin key, got %d", registeredCalls.Load())
+	}
+}

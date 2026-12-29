@@ -207,16 +207,22 @@ func newRedisPullScriptedServer(t *testing.T, expectations []redisPullExpectatio
 	done := make(chan error, 1)
 	go func() {
 		defer close(done)
-		for i, expectation := range expectations {
+		// 与 CPA 一致，同一个 key 的连续 LPOP 复用认证后的连接。
+		for i := 0; i < len(expectations); {
 			conn, err := listener.Accept()
 			if err != nil {
 				done <- fmt.Errorf("accept connection %d: %w", i+1, err)
 				return
 			}
-			if err := handleRedisPullExpectation(conn, expectation); err != nil {
+			end := i + 1
+			for end < len(expectations) && expectations[end].queueKey == expectations[i].queueKey {
+				end++
+			}
+			if err := handleRedisPullExpectations(conn, expectations[i:end]); err != nil {
 				done <- fmt.Errorf("connection %d: %w", i+1, err)
 				return
 			}
+			i = end
 		}
 	}()
 
@@ -237,7 +243,7 @@ func newRedisPullScriptedServer(t *testing.T, expectations []redisPullExpectatio
 	return listener.Addr().String(), wait
 }
 
-func handleRedisPullExpectation(conn net.Conn, expectation redisPullExpectation) error {
+func handleRedisPullExpectations(conn net.Conn, expectations []redisPullExpectation) error {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
@@ -252,19 +258,21 @@ func handleRedisPullExpectation(conn net.Conn, expectation redisPullExpectation)
 		return fmt.Errorf("write auth response: %w", err)
 	}
 
-	popCommand, err := readRedisPullRESPCommand(reader)
-	if err != nil {
-		return fmt.Errorf("read pop command: %w", err)
-	}
-	wantPopCommand := cpa.ManagementRedisPopCommand + " " + expectation.queueKey + " 1"
-	if got := strings.Join(popCommand, " "); got != wantPopCommand {
-		return fmt.Errorf("pop command = %q, want %q", got, wantPopCommand)
-	}
-	if expectation.beforeResponse != nil {
-		expectation.beforeResponse()
-	}
-	if _, err := fmt.Fprint(conn, expectation.response); err != nil {
-		return fmt.Errorf("write pop response: %w", err)
+	for _, expectation := range expectations {
+		popCommand, err := readRedisPullRESPCommand(reader)
+		if err != nil {
+			return fmt.Errorf("read pop command: %w", err)
+		}
+		wantPopCommand := cpa.ManagementRedisPopCommand + " " + expectation.queueKey + " 1"
+		if got := strings.Join(popCommand, " "); got != wantPopCommand {
+			return fmt.Errorf("pop command = %q, want %q", got, wantPopCommand)
+		}
+		if expectation.beforeResponse != nil {
+			expectation.beforeResponse()
+		}
+		if _, err := fmt.Fprint(conn, expectation.response); err != nil {
+			return fmt.Errorf("write pop response: %w", err)
+		}
 	}
 	return nil
 }
