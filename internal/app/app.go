@@ -84,6 +84,7 @@ type App struct {
 	CostReadGate      *service.CostReadGate
 	PricingCatalog    *pricing.Catalog
 	PricingService    PricingTaskWaiter
+	SessionManager    *auth.SessionManager
 	LogCloser         io.Closer
 
 	backgroundCancel    context.CancelFunc
@@ -319,6 +320,7 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 		CostReadGate:        costReadGate,
 		PricingCatalog:      pricingCatalog,
 		PricingService:      pricingService,
+		SessionManager:      sessionManager,
 		LogCloser:           logCloser,
 		cpaClient:           cpaClient,
 		normalIngestWriter:  normalIngestWriter,
@@ -421,6 +423,11 @@ func (a *App) Close() error {
 	if a.RecentUsageCache != nil {
 		a.RecentUsageCache.Close()
 		a.RecentUsageCache = nil
+	}
+	if a.SessionManager != nil {
+		// 先排空会话活动异步写入，避免与随后的数据库连接池关闭竞争。
+		a.SessionManager.Close()
+		a.SessionManager = nil
 	}
 
 	var closeErr error

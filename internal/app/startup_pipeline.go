@@ -114,6 +114,7 @@ func (a *App) installReadyApp(ready *App) {
 	a.MetadataSync, a.QuotaService, a.QuotaAutoRefresh = ready.MetadataSync, ready.QuotaService, ready.QuotaAutoRefresh
 	a.BackupMaintenance, a.RecentUsageCache = ready.BackupMaintenance, ready.RecentUsageCache
 	a.CostReadGate, a.PricingCatalog, a.PricingService = ready.CostReadGate, ready.PricingCatalog, ready.PricingService
+	a.SessionManager = ready.SessionManager
 	a.cpaClient = ready.cpaClient
 	a.normalIngestWriter = ready.normalIngestWriter
 	a.inboxPendingTracker = ready.inboxPendingTracker
