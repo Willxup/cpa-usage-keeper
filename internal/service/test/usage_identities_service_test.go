@@ -70,9 +70,13 @@ func TestUsageIdentityServiceRunsDisplayNameChangeCallbackAfterAliasUpdate(t *te
 		t.Fatalf("seed usage identity: %v", err)
 	}
 	var callbackRows []entities.UsageIdentity
+	metadataChanged := 0
 	provider := keeperservice.NewUsageIdentityServiceWithOptions(db, nil, keeperservice.UsageIdentityServiceOptions{
 		OnDisplayNameChanged: func(identity entities.UsageIdentity) {
 			callbackRows = append(callbackRows, identity)
+		},
+		OnMetadataChanged: func() {
+			metadataChanged++
 		},
 	})
 
@@ -89,5 +93,8 @@ func TestUsageIdentityServiceRunsDisplayNameChangeCallbackAfterAliasUpdate(t *te
 	}
 	if callbackRows[0].Identity != "auth-1" || callbackRows[0].Alias == nil || *callbackRows[0].Alias != "Friendly Auth" {
 		t.Fatalf("expected callback to receive updated identity, got %+v", callbackRows[0])
+	}
+	if metadataChanged != 1 {
+		t.Fatalf("expected OnMetadataChanged callback to run once, got %d", metadataChanged)
 	}
 }

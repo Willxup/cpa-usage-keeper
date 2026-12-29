@@ -156,6 +156,7 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 		}
 	}()
 	pluginAPIKeyRunner := poller.NewPluginAPIKeyRunner(db)
+	pluginAPIKeyRunner.SetOnRegistered(usageEventsLive.InvalidateMetadata)
 	// 同一个版本协调器连接后台快照与所有凭据修改入口，网络调用仍使用原有路径锁。
 	credentialMetadata := &service.CredentialMetadataCoordinator{}
 	// syncService 仍然是 metadata 和 usage 处理共享的业务服务入口。
@@ -218,8 +219,14 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 	requestLogService := service.NewRequestLogService(db, cpaClient)
 	usageIdentityService := service.NewUsageIdentityServiceWithOptions(db, recentUsageCache, service.UsageIdentityServiceOptions{
 		OnDisplayNameChanged: quotaService.UpdateUsageIdentityDisplayNameSnapshot,
+		OnMetadataChanged: func() {
+			syncService.InvalidateIdentityTypeCache()
+			usageEventsLive.InvalidateMetadata()
+		},
 	})
-	cpaAPIKeyService := service.NewCPAAPIKeyService(db)
+	cpaAPIKeyService := service.NewCPAAPIKeyServiceWithOptions(db, service.CPAAPIKeyServiceOptions{
+		OnMetadataChanged: usageEventsLive.InvalidateMetadata,
+	})
 	// 单条凭证开关成功后立即与 CPA 对齐；runner 自带合并窗口和 nil 保护。
 	credentialMutationLocks := &service.CredentialMutationLocks{}
 	credentialsManagementService := service.NewCredentialsManagementService(cpaClient, metadataSyncRunner, credentialMutationLocks, credentialMetadata)
@@ -231,6 +238,7 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 	pricingService := service.NewPricingServiceWithRecalculation(db, pricingCatalog, service.PricingRecalculationDependencies{
 		LifecycleCtx: lifecycleCtx, Sync: syncService, Aggregation: usageAggregationRunner,
 		CostReadGate: costReadGate, Recent: recentUsageCache, Quota: quotaService,
+		UsageEventsLive: usageEventsLive,
 	}, cpaClient)
 	authConfig := appAuthConfig(cfg)
 	if cfg.OIDC.Enabled {

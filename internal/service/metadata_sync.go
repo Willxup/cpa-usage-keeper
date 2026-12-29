@@ -123,6 +123,12 @@ func (s *SyncService) SyncMetadata(ctx context.Context) error {
 			s.usageAggregation.NotifyUsageIdentitiesChanged()
 		}
 	}
+
+	// 任一身份或管理 Key 持久化落地后立即失效 SSE 实时元数据缓存，避免继续返回旧名称/旧 Key 展示。
+	if (authChanged || providerChanged || (!configUnchanged && apiKeySyncErr == nil)) && s.usageEventsLive != nil {
+		s.usageEventsLive.InvalidateMetadata()
+	}
+
 	// 三类持久化错误按 Credentials、管理 key、provider 的既有顺序合并。
 	upsertErr := joinErrors(authSyncErr, apiKeySyncErr, providerSyncErr)
 	// 没有后台 runner 的兼容调用方仍在本轮写入成功后同步补算。
