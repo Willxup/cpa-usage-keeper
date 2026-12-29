@@ -294,11 +294,27 @@ func TestWriterWriteDatabaseCancellationReleasesReadConnection(t *testing.T) {
 }
 
 func TestWriterWriteDatabaseValidatesInputs(t *testing.T) {
+	var nilWriter *backup.Writer
+	if _, err := nilWriter.WriteDatabase(context.Background(), openTestSQLiteDB(t, filepath.Join(t.TempDir(), "source.db")), time.Now()); err == nil {
+		t.Fatal("expected nil writer WriteDatabase error")
+	}
+	if _, err := nilWriter.Cleanup(7, time.Now()); err == nil {
+		t.Fatal("expected nil writer Cleanup error")
+	}
 	if _, err := backup.NewWriter("").WriteDatabase(context.Background(), openTestSQLiteDB(t, filepath.Join(t.TempDir(), "source.db")), time.Now()); err == nil || !strings.Contains(err.Error(), "backup directory is required") {
 		t.Fatalf("expected backup directory error, got %v", err)
 	}
 	if _, err := backup.NewWriter(t.TempDir()).WriteDatabase(context.Background(), nil, time.Now()); err == nil || !strings.Contains(err.Error(), "database is required") {
 		t.Fatalf("expected database required error, got %v", err)
+	}
+	// 验证零时间参数自动回退到当前本地时间并写出有效备份，同时测试 Writer.Cleanup 代理。
+	root := t.TempDir()
+	writer := backup.NewWriter(root)
+	if _, err := writer.WriteDatabase(context.Background(), newSourceDatabase(t), time.Time{}); err != nil {
+		t.Fatalf("WriteDatabase with zero timestamp returned error: %v", err)
+	}
+	if removed, err := writer.Cleanup(7, time.Now()); err != nil || removed != 0 {
+		t.Fatalf("Writer.Cleanup = %d, %v; want 0, nil", removed, err)
 	}
 }
 

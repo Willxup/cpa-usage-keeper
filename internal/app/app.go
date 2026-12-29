@@ -196,15 +196,17 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 	backgroundPoller := poller.NewRedisPoller(ingestRunner, redisProcessRunner)
 	var backupMaintenance *DatabaseBackupRunner
 	if cfg.BackupEnabled {
-		// 备份继续借用唯一 writer 连接，保持旧版串行快照语义，避免独立连接持续写入时反复重启在线备份。
-		sqlDB, err := db.DB()
-		// 无法取得 writer 底层池时，M8 失败但外层仍持有数据库与接收生命周期。
+		// 备份优先使用独立只读池（WAL 快照固定同一时刻），不阻塞唯一 SQLite writer；内存库单池时回退 DB。
+		backupDB := readDB
+		if backupDB == nil {
+			backupDB = db
+		}
+		sqlDB, err := backupDB.DB()
+		// 无法取得底层池时，M8 失败但外层仍持有数据库与接收生命周期。
 		if err != nil {
 			return nil, fmt.Errorf("initialize database backup maintenance: %w", err)
 		}
-		// 备份期间其它写入继续在 writer 池外排队；页面查询仍可使用独立 reader，不恢复旧版的全局读阻塞。
 		backupStore := newDatabaseBackupStore(sqlDB, cfg.BackupDir)
-		// runner 继续沿用原调度、备份内容与保留策略，本次不改变任何文件结果。
 		backupMaintenance = NewDatabaseBackupRunner(backupStore, backupStore, cfg.BackupInterval, cfg.BackupRetentionDays)
 	}
 
