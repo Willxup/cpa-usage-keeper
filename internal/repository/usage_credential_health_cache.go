@@ -105,10 +105,19 @@ func loadCredentialHealthCacheRowsBatched(db *gorm.DB, start, anchor time.Time, 
 
 	batch := make([]credentialHealthLoadRow, 0, batchSize)
 	for rows.Next() {
-		var row credentialHealthLoadRow
-		if err := db.ScanRows(rows, &row); err != nil {
+		var (
+			row          credentialHealthLoadRow
+			rawTimestamp any
+		)
+		// 直接使用 database/sql rows.Scan 避开 GORM ScanRows 的逐行反射开销。
+		if err := rows.Scan(&row.AuthType, &row.AuthIndex, &rawTimestamp, &row.Failed, &row.InputTokens, &row.CacheReadTokens); err != nil {
 			return fmt.Errorf("scan credential health cache row: %w", err)
 		}
+		ts, err := parseScannedStorageTimestamp(rawTimestamp)
+		if err != nil {
+			return fmt.Errorf("parse credential health cache timestamp: %w", err)
+		}
+		row.Timestamp = ts
 		if !read.contains(row.Timestamp) {
 			continue
 		}

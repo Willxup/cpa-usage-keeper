@@ -124,6 +124,38 @@ func TestUsageRecentEventCacheLoadsOnlyRecentProjectionAndDerivesFallbackLabels(
 	}
 }
 
+func TestUsageRecentEventCacheLoadsNullableLegacyRow(t *testing.T) {
+	db := openTestDatabase(t)
+	now := time.Now()
+	cost, available := 0.25, true
+	events := []entities.UsageEvent{{
+		EventKey: "legacy", Timestamp: now.Add(-time.Minute), TotalTokens: 126, CostUSD: &cost, CostAvailable: &available,
+	}}
+	if _, _, err := InsertUsageEvents(db, events); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE usage_events SET provider=NULL, auth_type=NULL, auth_index=NULL, source=NULL, latency_ms=NULL WHERE id=?", events[0].ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	cache, err := NewUsageRecentEventCache(db, UsageRecentEventCacheOptions{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cache.Close)
+	check := func() {
+		t.Helper()
+		got, ok := cache.EventsSince(now.Add(-time.Hour), "")
+		if !ok || len(got) != 1 || got[0].TotalTokens != 126 || got[0].AuthIndex != "" || got[0].IdentityFallbackKind != RecentUsageIdentityUnknown || got[0].LatencyMS != 0 || got[0].TTFTMS != nil {
+			t.Fatalf("legacy projection = %+v, valid = %t", got, ok)
+		}
+	}
+	check()
+	if err := cache.ReloadStoredCostEvents(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
 func TestUsageRecentEventCacheFiltersByWindowAndAPIGroupKey(t *testing.T) {
 	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	cache := newEmptyUsageRecentEventCache(UsageRecentEventCacheOptions{Now: func() time.Time { return now }})
@@ -416,8 +448,9 @@ func TestUsageRecentEventCacheTryAppendDoesNotBlockWhenQueueIsFull(t *testing.T)
 			now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 			cache := newEmptyUsageRecentEventCache(UsageRecentEventCacheOptions{Now: func() time.Time { return now }, QueueSize: test.size})
 			t.Cleanup(cache.Close)
-			if cap(*recentCacheField[chan struct{}](cache, "appendSlots")) != test.capacity || cap(*recentCacheField[chan []entities.UsageEvent](cache, "appendCh")) != test.capacity {
-				t.Fatalf("expected capacity %d, got slots=%d queue=%d", test.capacity, cap(*recentCacheField[chan struct{}](cache, "appendSlots")), cap(*recentCacheField[chan []entities.UsageEvent](cache, "appendCh")))
+			_, appendChCap := recentCacheQueueLenCap(cache, "appendCh")
+			if cap(*recentCacheField[chan struct{}](cache, "appendSlots")) != test.capacity || appendChCap != test.capacity {
+				t.Fatalf("expected capacity %d, got slots=%d queue=%d", test.capacity, cap(*recentCacheField[chan struct{}](cache, "appendSlots")), appendChCap)
 			}
 			for range test.capacity {
 				<-*recentCacheField[chan struct{}](cache, "appendSlots")
@@ -425,8 +458,8 @@ func TestUsageRecentEventCacheTryAppendDoesNotBlockWhenQueueIsFull(t *testing.T)
 			if cache.TryAppend([]entities.UsageEvent{{APIGroupKey: "provider-b", AuthType: "oauth", Source: "b@example.com", Timestamp: now}}) {
 				t.Fatal("expected append to report queue overflow when no slot is available")
 			}
-			if len(*recentCacheField[chan []entities.UsageEvent](cache, "appendCh")) != 0 {
-				t.Fatalf("overflow append enqueued events: %d", len(*recentCacheField[chan []entities.UsageEvent](cache, "appendCh")))
+			if appendChLen, _ := recentCacheQueueLenCap(cache, "appendCh"); appendChLen != 0 {
+				t.Fatalf("overflow append enqueued events: %d", appendChLen)
 			}
 			if _, ok := cache.Events(now.Add(-time.Minute), now.Add(time.Minute), false, ""); !ok {
 				t.Fatal("expected queue overflow not to invalidate the cache window")
@@ -451,13 +484,92 @@ func TestUsageRecentEventCachePruneClearsRemovedBackingSlots(t *testing.T) {
 		{APIGroupKey: "expired-key", AuthType: "oauth", Source: "expired@example.com", AuthIndex: "expired-auth", Model: "expired-model", Timestamp: now.Add(-20 * time.Minute), TTFTMS: &expiredTTFT},
 	})
 
-	events := *recentCacheField[[]RecentUsageEvent](cache, "events")
-	if len(events) != 2 {
-		t.Fatalf("expected 2 active events after pruning, got %d: %+v", len(events), events)
+	activeLen, dirtySlots := recentCacheClearedTailCount(cache)
+	if activeLen != 2 {
+		t.Fatalf("expected 2 active events after pruning, got %d", activeLen)
 	}
-	for index, event := range events[len(events):cap(events)] {
-		if event != (RecentUsageEvent{}) {
-			t.Fatalf("expected pruned backing slot %d to be cleared, got %+v", len(events)+index, event)
+	if dirtySlots != 0 {
+		t.Fatalf("expected pruned backing slots to be cleared, found %d non-zero slots", dirtySlots)
+	}
+}
+
+func TestUsageRecentEventCacheEnforcesMaxEventsCapAndPreservesCredentialHealth(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	cache := newEmptyUsageRecentEventCache(UsageRecentEventCacheOptions{
+		Now:       func() time.Time { return now },
+		Window:    10 * time.Minute,
+		MaxEvents: 3,
+	})
+	t.Cleanup(cache.Close)
+
+	appendRecentCacheEvents(cache, []entities.UsageEvent{
+		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-4 * time.Minute)},
+		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-3 * time.Minute)},
+		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-2 * time.Minute)},
+	})
+	if events, ok := cache.Events(now.Add(-10*time.Minute), now, true, ""); !ok || len(events) != 3 {
+		t.Fatalf("expected 3 events at cap, ok=%t len=%d", ok, len(events))
+	}
+
+	// 第 4 条触发硬上限溢出：事件读路径降级回退 DB，健康桶仍继续累计。
+	appendRecentCacheEvents(cache, []entities.UsageEvent{
+		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-time.Minute), Failed: true},
+	})
+	if _, ok := cache.Events(now.Add(-10*time.Minute), now, true, ""); ok {
+		t.Fatal("expected Events to fall back to DB after exceeding MaxEvents cap")
+	}
+	if _, ok := cache.EventsSince(now.Add(-10*time.Minute), ""); ok {
+		t.Fatal("expected EventsSince to fall back to DB after exceeding MaxEvents cap")
+	}
+	if _, ok := cache.UsedAPIKeys(now.Add(-10*time.Minute), now, true, false); ok {
+		t.Fatal("expected UsedAPIKeys to fall back to DB after exceeding MaxEvents cap")
+	}
+	health, ok := cache.CredentialHealth("oauth", "auth-cap", now)
+	if !ok || health.TotalSuccess != 3 || health.TotalFailure != 1 {
+		t.Fatalf("expected credential health to stay intact after event cap overflow, got ok=%t health=%+v", ok, health)
+	}
+}
+
+func TestUsageRecentEventCacheCompactsHeadPointerWhenOverHalfExpired(t *testing.T) {
+	baseNow := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	currentNow := baseNow
+	cache := newEmptyUsageRecentEventCache(UsageRecentEventCacheOptions{
+		Now:    func() time.Time { return currentNow },
+		Window: 10 * time.Minute,
+	})
+	t.Cleanup(cache.Close)
+
+	// 同一批中先存入即将过期的前缀和仍会保留的尾部，避免走整批清空分支。
+	cutoff := baseNow.Add(-time.Minute)
+	batch := make([]entities.UsageEvent, 1250)
+	for index := range batch {
+		batch[index] = entities.UsageEvent{
+			APIGroupKey: "k-ring",
+			AuthType:    "oauth",
+			AuthIndex:   "auth-ring",
+			Timestamp:   cutoff.Add(time.Duration(index-1200) * time.Millisecond),
+			TotalTokens: int64(index + 1),
+		}
+	}
+	appendRecentCacheEvents(cache, batch)
+
+	currentNow = cutoff.Add(10 * time.Minute)
+	appendRecentCacheEvents(cache, []entities.UsageEvent{{Timestamp: currentNow, TotalTokens: 1251}})
+
+	activeLen, dirtySlots := recentCacheClearedTailCount(cache)
+	if activeLen != 51 || dirtySlots != 0 {
+		t.Fatalf("expected 51 active events with 0 dirty slots after compaction, got active=%d dirty=%d", activeLen, dirtySlots)
+	}
+	if head := int(recentCacheFieldValue(cache, "eventHead").Int()); head != 0 {
+		t.Fatalf("expected eventHead to reset to 0 after compaction, got %d", head)
+	}
+	got, ok := cache.EventsSince(cutoff, "")
+	if !ok || len(got) != activeLen {
+		t.Fatalf("compacted events = %d, valid = %t", len(got), ok)
+	}
+	for i, event := range got {
+		if event.TotalTokens != int64(1201+i) {
+			t.Fatalf("event %d out of order after compaction: %+v", i, event)
 		}
 	}
 }

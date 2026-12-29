@@ -62,6 +62,33 @@ func recentCacheField[T any](cache *UsageRecentEventCache, name string) *T {
 	return (*T)(unsafe.Pointer(field.UnsafeAddr()))
 }
 
+func recentCacheFieldValue(cache *UsageRecentEventCache, name string) reflect.Value {
+	return reflect.ValueOf(cache).Elem().FieldByName(name)
+}
+
+func recentCacheQueueLenCap(cache *UsageRecentEventCache, name string) (int, int) {
+	field := recentCacheFieldValue(cache, name)
+	return field.Len(), field.Cap()
+}
+
+func recentCacheClearedTailCount(cache *UsageRecentEventCache) (activeLen int, dirtySlots int) {
+	events := recentCacheFieldValue(cache, "events")
+	head := int(recentCacheFieldValue(cache, "eventHead").Int())
+	activeLen = events.Len() - head
+	full := events.Slice3(0, events.Cap(), events.Cap())
+	for index := 0; index < head; index++ {
+		if !full.Index(index).IsZero() {
+			dirtySlots++
+		}
+	}
+	for index := events.Len(); index < full.Len(); index++ {
+		if !full.Index(index).IsZero() {
+			dirtySlots++
+		}
+	}
+	return activeLen, dirtySlots
+}
+
 func hasCachedCredentialHealthKey(cache *UsageRecentEventCache, authType, authIndex string) bool {
 	buckets := reflect.ValueOf(cache).Elem().FieldByName("credentialHealth").FieldByName("bucketsByCredential")
 	for _, key := range buckets.MapKeys() {
