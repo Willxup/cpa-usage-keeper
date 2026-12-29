@@ -11,6 +11,8 @@ import (
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/latency"
 	"cpa-usage-keeper/internal/repository/latencystore"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestQueryMergeMatchesDecodedSampleOracleExactly(t *testing.T) {
@@ -204,5 +206,95 @@ func assertLatencySketchP95Close(t *testing.T, got, want int64) {
 	relativeError := math.Abs(float64(got-want)) / float64(want)
 	if relativeError > latency.RelativeAccuracy {
 		t.Fatalf("P95=%d, want %d within %.2f%% relative error (got %.4f%%)", got, want, latency.RelativeAccuracy*100, relativeError*100)
+	}
+}
+
+func TestPrepareRowStatesAndWritePreparedRowsValidateEdgeInputs(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open memory sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&entities.UsageLatencyStat{}); err != nil {
+		t.Fatalf("migrate usage_latency_stats: %v", err)
+	}
+	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
+	states, err := latency.BuildRowStates([]entities.UsageEvent{
+		latencyStoreTestEvent(1, now.Add(-5*time.Minute), 120, 900),
+	}, now)
+	if err != nil || len(states) != 2 {
+		t.Fatalf("BuildRowStates: len=%d err=%v", len(states), err)
+	}
+
+	if _, err := latencystore.PrepareRowStates(nil, states, now); err == nil {
+		t.Fatal("expected nil db error for PrepareRowStates")
+	}
+	if _, err := latencystore.PrepareRowStates(db, []latency.RowState{states[0], states[0]}, now); err == nil {
+		t.Fatal("expected duplicate key error for PrepareRowStates")
+	}
+	badCounters := states[0]
+	badCounters.MaxTTFTMS = 0
+	if _, err := latencystore.PrepareRowStates(db, []latency.RowState{badCounters}, now); err == nil {
+		t.Fatal("expected invalid counters error for PrepareRowStates")
+	}
+	incomplete := states[0]
+	incomplete.SamplePoints = nil
+	if _, err := latencystore.PrepareRowStates(db, []latency.RowState{incomplete}, now); err == nil {
+		t.Fatal("expected incomplete state error for PrepareRowStates")
+	}
+	mismatch := states[0]
+	mismatch.SampleCount++
+	if _, err := latencystore.PrepareRowStates(db, []latency.RowState{mismatch}, now); err == nil {
+		t.Fatal("expected count mismatch error for PrepareRowStates")
+	}
+
+	prepared, err := latencystore.PrepareRowStates(db, states, now)
+	if err != nil || len(prepared) != 2 {
+		t.Fatalf("PrepareRowStates valid: len=%d err=%v", len(prepared), err)
+	}
+	if err := latencystore.WritePreparedRows(nil, prepared); err == nil {
+		t.Fatal("expected nil db error for WritePreparedRows")
+	}
+	if err := latencystore.WritePreparedRows(db, nil); err != nil {
+		t.Fatalf("expected empty WritePreparedRows to succeed, got %v", err)
+	}
+	if err := latencystore.WritePreparedRows(db, []entities.UsageLatencyStat{prepared[0], prepared[0]}); err == nil {
+		t.Fatal("expected duplicate key error for WritePreparedRows")
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*entities.UsageLatencyStat)
+	}{
+		{"bad format version", func(r *entities.UsageLatencyStat) { r.FormatVersion++ }},
+		{"bad counters", func(r *entities.UsageLatencyStat) { r.MaxLatencyMS = 0 }},
+		{"bad latency sketch header", func(r *entities.UsageLatencyStat) { r.LatencySketch = []byte{99} }},
+		{"bad sample points header", func(r *entities.UsageLatencyStat) { r.SamplePoints = []byte{latency.FormatVersion} }},
+		{"bad sample count varint", func(r *entities.UsageLatencyStat) { r.SamplePoints = []byte{latency.FormatVersion, 0xff} }},
+		{"sample count above row count", func(r *entities.UsageLatencyStat) { r.SamplePoints = []byte{latency.FormatVersion, 5} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := prepared[0]
+			tc.mutate(&row)
+			if err := latencystore.WritePreparedRows(db, []entities.UsageLatencyStat{row}); err == nil {
+				t.Fatalf("expected WritePreparedRows to reject %s", tc.name)
+			}
+		})
+	}
+	// 合法写入与 ApplyRows 覆盖写回及合并。
+	if err := latencystore.WritePreparedRows(db, prepared); err != nil {
+		t.Fatalf("WritePreparedRows initial insert: %v", err)
+	}
+	moreRows, err := latency.BuildRows([]entities.UsageEvent{
+		latencyStoreTestEvent(2, now.Add(-2*time.Minute), 240, 1200),
+	}, now)
+	if err != nil {
+		t.Fatalf("BuildRows merge: %v", err)
+	}
+	if err := latencystore.ApplyRows(db, moreRows, now.Add(time.Minute)); err != nil {
+		t.Fatalf("ApplyRows merge: %v", err)
+	}
+	missingUpdate := prepared[0]
+	missingUpdate.ID = 999999
+	if err := latencystore.WritePreparedRows(db, []entities.UsageLatencyStat{missingUpdate}); err == nil {
+		t.Fatal("expected update for missing ID to fail")
 	}
 }

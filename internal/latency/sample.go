@@ -32,8 +32,8 @@ func NewSampleSet() *SampleSet {
 	return &SampleSet{points: make(map[int64]SamplePoint)}
 }
 
-// Add 加入一条真实配对点；冲突 event ID 返回错误以保持合并顺序无关。
-func (samples *SampleSet) Add(eventID, ttftMS, latencyMS int64) error {
+// AddDeferred 加入一条真实配对点但不立即裁剪，供 BuildRows 整批加入后统一执行一次 Trim。
+func (samples *SampleSet) AddDeferred(eventID, ttftMS, latencyMS int64) error {
 	if samples == nil {
 		return fmt.Errorf("sample set is nil")
 	}
@@ -44,7 +44,19 @@ func (samples *SampleSet) Add(eventID, ttftMS, latencyMS int64) error {
 		samples.points = make(map[int64]SamplePoint)
 	}
 	point := SamplePoint{EventID: eventID, Priority: splitMix64(uint64(eventID)), TTFTMS: ttftMS, LatencyMS: latencyMS}
-	if err := samples.addPoint(point); err != nil {
+	return samples.addPoint(point)
+}
+
+// Trim 将样本集合按固定全局优先级裁剪到 MaxSamplePoints 上限。
+func (samples *SampleSet) Trim() {
+	if samples != nil {
+		samples.trim()
+	}
+}
+
+// Add 加入一条真实配对点；冲突 event ID 返回错误以保持合并顺序无关。
+func (samples *SampleSet) Add(eventID, ttftMS, latencyMS int64) error {
+	if err := samples.AddDeferred(eventID, ttftMS, latencyMS); err != nil {
 		return err
 	}
 	samples.trim()

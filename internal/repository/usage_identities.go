@@ -46,13 +46,19 @@ func hasPendingUsageIdentityAggregation(db *gorm.DB) (bool, error) {
 }
 
 func ReplaceUsageIdentitiesForAuthType(ctx context.Context, db *gorm.DB, identities []entities.UsageIdentity, authType entities.UsageIdentityAuthType, now time.Time) error {
+	_, err := ReplaceUsageIdentitiesForAuthTypeWithChanged(ctx, db, identities, authType, now)
+	return err
+}
+
+// ReplaceUsageIdentitiesForAuthTypeWithChanged 在同步 authType 身份时额外返回是否发生了实际写入变化。
+func ReplaceUsageIdentitiesForAuthTypeWithChanged(ctx context.Context, db *gorm.DB, identities []entities.UsageIdentity, authType entities.UsageIdentityAuthType, now time.Time) (bool, error) {
 	if db == nil {
-		return fmt.Errorf("database is nil")
+		return false, fmt.Errorf("database is nil")
 	}
 	// 零时间无法形成可靠的 metadata 版本，必须在任何数据库读取或写入前拒绝。
 	if now.IsZero() {
 		// 明确错误阻止调用方把零值继续传播到 identity 行。
-		return fmt.Errorf("usage identity sync time is zero")
+		return false, fmt.Errorf("usage identity sync time is zero")
 	}
 	// 本轮所有 create、refresh、restore 与 stale 路径共用同一个项目存储时区时间。
 	normalizedNow := timeutil.NormalizeStorageTime(now)
@@ -62,19 +68,31 @@ func ReplaceUsageIdentitiesForAuthType(ctx context.Context, db *gorm.DB, identit
 	// 在独立 reader 上完成全量 metadata 比较，只有实际变化才占用 writer。
 	changes, err := prepareUsageIdentitySync(db.Clauses(dbresolver.Read).WithContext(ctx), normalized, incomingIdentities, authType, nil, false, normalizedNow)
 	if err != nil {
-		return fmt.Errorf("list usage identities for sync: %w", err)
+		return false, fmt.Errorf("list usage identities for sync: %w", err)
 	}
-	return applyUsageIdentitySync(db.WithContext(ctx), changes, normalizedNow, "mark stale usage identities deleted")
+	if !changes.hasChanges() {
+		return false, nil
+	}
+	if err := applyUsageIdentitySync(db.WithContext(ctx), changes, normalizedNow, "mark stale usage identities deleted"); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func ReplaceUsageIdentitiesForProviderTypes(ctx context.Context, db *gorm.DB, identities []entities.UsageIdentity, providerTypes []string, now time.Time) error {
+	_, err := ReplaceUsageIdentitiesForProviderTypesWithChanged(ctx, db, identities, providerTypes, now)
+	return err
+}
+
+// ReplaceUsageIdentitiesForProviderTypesWithChanged 在按 provider 范围同步身份时额外返回是否发生了实际写入变化。
+func ReplaceUsageIdentitiesForProviderTypesWithChanged(ctx context.Context, db *gorm.DB, identities []entities.UsageIdentity, providerTypes []string, now time.Time) (bool, error) {
 	if db == nil {
-		return fmt.Errorf("database is nil")
+		return false, fmt.Errorf("database is nil")
 	}
 	// Provider replace 同样在事务前拒绝零时间，避免部分 provider scope 被错误刷新。
 	if now.IsZero() {
 		// 与 Credential 入口返回同一明确错误，保持调用方处理简单。
-		return fmt.Errorf("usage identity sync time is zero")
+		return false, fmt.Errorf("usage identity sync time is zero")
 	}
 	// provider 的所有成功类型共用一轮规范化时间，不能各自读取系统时钟。
 	normalizedNow := timeutil.NormalizeStorageTime(now)
@@ -86,9 +104,75 @@ func ReplaceUsageIdentitiesForProviderTypes(ctx context.Context, db *gorm.DB, id
 	// 成功的 provider type 决定 stale 范围；失败来源的旧行保留。
 	changes, err := prepareUsageIdentitySync(db.Clauses(dbresolver.Read).WithContext(ctx), normalized, incomingIdentities, entities.UsageIdentityAuthTypeAIProvider, types, true, normalizedNow)
 	if err != nil {
-		return fmt.Errorf("list provider usage identities for sync: %w", err)
+		return false, fmt.Errorf("list provider usage identities for sync: %w", err)
 	}
-	return applyUsageIdentitySync(db.WithContext(ctx), changes, normalizedNow, "mark stale provider usage identities deleted")
+	if !changes.hasChanges() {
+		return false, nil
+	}
+	if err := applyUsageIdentitySync(db.WithContext(ctx), changes, normalizedNow, "mark stale provider usage identities deleted"); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// UsageIdentityKey 唯一标识一条需要重新聚合统计的 usage_identities 行。
+type UsageIdentityKey struct {
+	AuthType entities.UsageIdentityAuthType
+	Identity string
+}
+
+// AggregateUsageIdentityStatsByKeys 只加载本轮受影响的脏 identity 行，并在单个 writer 事务内复用标准 aggregateUsageIdentityRows 追平统计。
+// 跳过所有未触达身份的扫描，同时与完整追赶保持完全一致的游标、幂等和 StatsResetAt 基线语义。
+func AggregateUsageIdentityStatsByKeys(ctx context.Context, db *gorm.DB, keys []UsageIdentityKey, now time.Time) (int, error) {
+	if db == nil {
+		return 0, fmt.Errorf("database is nil")
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	byAuthType := make(map[entities.UsageIdentityAuthType][]string, 2)
+	seen := make(map[UsageIdentityKey]struct{}, len(keys))
+	for _, key := range keys {
+		identity := strings.TrimSpace(key.Identity)
+		if identity == "" {
+			continue
+		}
+		normalizedKey := UsageIdentityKey{AuthType: key.AuthType, Identity: identity}
+		if _, exists := seen[normalizedKey]; exists {
+			continue
+		}
+		seen[normalizedKey] = struct{}{}
+		byAuthType[key.AuthType] = append(byAuthType[key.AuthType], identity)
+	}
+	if len(seen) == 0 {
+		return 0, nil
+	}
+	normalizedNow := timeutil.NormalizeStorageTime(now)
+	processedTotal := 0
+	err := db.WithContext(ctx).Clauses(dbresolver.Write).Transaction(func(tx *gorm.DB) error {
+		for authType, identities := range byAuthType {
+			for start := 0; start < len(identities); start += activeCredentialUsageIdentityLookupBatchSize {
+				end := min(start+activeCredentialUsageIdentityLookupBatchSize, len(identities))
+				var rows []entities.UsageIdentity
+				if err := tx.Select(usageIdentityAggregationColumns).
+					Where("auth_type = ? AND identity IN ?", authType, identities[start:end]).
+					Order("id asc").
+					Find(&rows).Error; err != nil {
+					return fmt.Errorf("load dirty usage identities for aggregation: %w", err)
+				}
+				if len(rows) == 0 {
+					continue
+				}
+				processed, err := aggregateUsageIdentityRows(tx, rows, normalizedNow)
+				if err != nil {
+					return err
+				}
+				processedTotal += processed
+			}
+		}
+		return nil
+	})
+	return processedTotal, err
 }
 
 type ListUsageIdentitiesPageRequest struct {
@@ -205,7 +289,6 @@ func FindActiveUsageIdentityByAuthTypeAndIdentity(ctx context.Context, db *gorm.
 		return row, fmt.Errorf("usage identity is required")
 	}
 	if err := db.WithContext(ctx).
-		Clauses(dbresolver.Write).
 		Select(usageIdentityReadColumns).
 		Where("auth_type = ? AND identity = ? AND is_deleted = ?", authType, identity, false).
 		First(&row).Error; err != nil {
@@ -580,8 +663,9 @@ func aggregateUsageIdentityRows(tx *gorm.DB, identities []entities.UsageIdentity
 			"first_used_at": formatStorageTimePtr(firstUsedAt),
 			// last_used_at 只在前面比较后写回规范化值。
 			"last_used_at": formatStorageTimePtr(lastUsedAt),
-			// stats_updated_at 使用当前有界事务固定 now。
+			// stats_updated_at 与 updated_at 使用当前有界事务固定 now，避免 Model+map 触发 GORM jinzhu/now 反射解析。
 			"stats_updated_at": timeutil.FormatStorageTime(now),
+			"updated_at":       timeutil.FormatStorageTime(now),
 			// 每行 cursor 只推进到该 identity delta 的最大事件 ID。
 			"last_aggregated_usage_event_id": delta.MaxUsageEventID,
 		}
@@ -591,28 +675,12 @@ func aggregateUsageIdentityRows(tx *gorm.DB, identities []entities.UsageIdentity
 			if err != nil {
 				return 0, err
 			}
-			if preResetDelta.TotalRequests > 0 {
-				for _, counter := range []struct {
-					column         string
-					current, delta int64
-				}{
-					{"reset_total_requests", identity.ResetTotalRequests, preResetDelta.TotalRequests},
-					{"reset_success_count", identity.ResetSuccessCount, preResetDelta.SuccessCount},
-					{"reset_failure_count", identity.ResetFailureCount, preResetDelta.FailureCount},
-					{"reset_input_tokens", identity.ResetInputTokens, preResetDelta.InputTokens},
-					{"reset_cache_read_tokens", identity.ResetCacheReadTokens, preResetDelta.CacheReadTokens},
-					{"reset_total_tokens", identity.ResetTotalTokens, preResetDelta.TotalTokens},
-				} {
-					nextValue, ok := addInt64Checked(counter.current, counter.delta)
-					if !ok {
-						return 0, fmt.Errorf("usage identity reset baseline overflow for %q", identity.Identity)
-					}
-					updates[counter.column] = nextValue
-				}
+			if err := applyUsageIdentityPreResetUpdates(updates, identity, preResetDelta); err != nil {
+				return 0, err
 			}
 		}
 		// 单行 update 与该页其它 identities 共用事务，失败时整页回滚。
-		if err := tx.Model(&entities.UsageIdentity{}).Where("id = ?", identity.ID).Updates(updates).Error; err != nil {
+		if err := tx.Table("usage_identities").Where("id = ?", identity.ID).Updates(updates).Error; err != nil {
 			return 0, fmt.Errorf("update usage identity stats for %q: %w", identity.Identity, err)
 		}
 		// UPDATE 成功后才把当前 identity 计入真正处理行数。
@@ -710,6 +778,30 @@ func aggregateUsageIdentityPreResetDelta(tx *gorm.DB, identity entities.UsageIde
 		return delta, fmt.Errorf("iterate pre-reset usage events for %q: %w", identity.Identity, err)
 	}
 	return delta, nil
+}
+
+func applyUsageIdentityPreResetUpdates(updates map[string]any, identity entities.UsageIdentity, preResetDelta dto.UsageIdentityStatsDelta) error {
+	if preResetDelta.TotalRequests <= 0 {
+		return nil
+	}
+	for _, counter := range []struct {
+		column         string
+		current, delta int64
+	}{
+		{"reset_total_requests", identity.ResetTotalRequests, preResetDelta.TotalRequests},
+		{"reset_success_count", identity.ResetSuccessCount, preResetDelta.SuccessCount},
+		{"reset_failure_count", identity.ResetFailureCount, preResetDelta.FailureCount},
+		{"reset_input_tokens", identity.ResetInputTokens, preResetDelta.InputTokens},
+		{"reset_cache_read_tokens", identity.ResetCacheReadTokens, preResetDelta.CacheReadTokens},
+		{"reset_total_tokens", identity.ResetTotalTokens, preResetDelta.TotalTokens},
+	} {
+		nextValue, ok := addInt64Checked(counter.current, counter.delta)
+		if !ok {
+			return fmt.Errorf("usage identity reset baseline overflow for %q", identity.Identity)
+		}
+		updates[counter.column] = nextValue
+	}
+	return nil
 }
 
 func addInt64Checked(base, delta int64) (int64, bool) {
@@ -862,6 +954,10 @@ type usageIdentityChanges struct {
 	staleIDs []int64
 }
 
+func (c usageIdentityChanges) hasChanges() bool {
+	return len(c.create) > 0 || len(c.update) > 0 || len(c.staleIDs) > 0
+}
+
 func prepareUsageIdentitySync(reader *gorm.DB, identities []entities.UsageIdentity, incomingIdentities []string, authType entities.UsageIdentityAuthType, providerTypes []string, providerScoped bool, now time.Time) (usageIdentityChanges, error) {
 	var changes usageIdentityChanges
 	var existing []entities.UsageIdentity
@@ -924,7 +1020,7 @@ func applyUsageIdentitySync(db *gorm.DB, changes usageIdentityChanges, now time.
 	return db.Transaction(func(tx *gorm.DB) error {
 		// 短事务只提交已判定的变化；更新与恢复仍先于新增和 stale 标记。
 		for _, change := range changes.update {
-			query := tx.Model(&entities.UsageIdentity{}).Where("id = ?", change.id)
+			query := tx.Table("usage_identities").Where("id = ?", change.id)
 			// 本地编辑可能发生在 reader 快照之后；只对本轮将写的可编辑字段检查旧值，冲突时整行跳过。
 			if _, changed := change.fields["priority"]; changed {
 				if change.oldPriority == nil {
@@ -963,7 +1059,7 @@ func applyUsageIdentitySync(db *gorm.DB, changes usageIdentityChanges, now time.
 func markStaleUsageIdentityRowsDeleted(tx *gorm.DB, staleIDs []int64, now time.Time, context string) error {
 	for start := 0; start < len(staleIDs); start += insertBatchSize(entities.UsageIdentity{}) {
 		end := min(start+insertBatchSize(entities.UsageIdentity{}), len(staleIDs))
-		if err := tx.Model(&entities.UsageIdentity{}).
+		if err := tx.Table("usage_identities").
 			Where("id IN ?", staleIDs[start:end]).
 			Updates(map[string]any{"is_deleted": true, "deleted_at": timeutil.FormatStorageTime(now), "updated_at": timeutil.FormatStorageTime(now)}).Error; err != nil {
 			return fmt.Errorf("%s: %w", context, err)
@@ -1057,7 +1153,7 @@ func usageIdentityMetadataDiff(existing, incoming entities.UsageIdentity) map[st
 		fields["siwc_expires_at"] = formatStorageTimePtr(incoming.SIWCExpiresAt)
 	}
 	if !optionalTimeEqual(existing.ActiveStart, incoming.ActiveStart) {
-		fields["active_start"] = incoming.ActiveStart
+		fields["active_start"] = formatStorageTimePtr(incoming.ActiveStart)
 	}
 	if !optionalEqual(existing.QuotaPluginID, incoming.QuotaPluginID) {
 		fields["quota_plugin_id"] = incoming.QuotaPluginID
@@ -1072,7 +1168,7 @@ func usageIdentityMetadataDiff(existing, incoming entities.UsageIdentity) map[st
 			fields["active_until"] = gorm.Expr("CASE WHEN active_until IS NULL OR julianday(?) > julianday(active_until) THEN ? ELSE active_until END", value, value)
 		}
 	} else if !optionalTimeEqual(existing.ActiveUntil, incoming.ActiveUntil) {
-		fields["active_until"] = incoming.ActiveUntil
+		fields["active_until"] = formatStorageTimePtr(incoming.ActiveUntil)
 	}
 	if existing.IsDeleted {
 		fields["is_deleted"] = false
@@ -1102,7 +1198,10 @@ func UpdateCodexUsageIdentityActiveUntil(ctx context.Context, db *gorm.DB, ident
 	if identity.ID == 0 || identity.AccountID == nil || strings.TrimSpace(*identity.AccountID) == "" || activeUntil.IsZero() {
 		return nil
 	}
-	return db.WithContext(ctx).Model(&entities.UsageIdentity{}).
+	return db.WithContext(ctx).Table("usage_identities").
 		Where("id = ? AND auth_type = ? AND identity = ? AND account_id = ? AND LOWER(TRIM(type)) = ? AND is_deleted = ?", identity.ID, entities.UsageIdentityAuthTypeCredential, identity.Identity, *identity.AccountID, "codex", false).
-		Update("active_until", timeutil.FormatStorageTime(activeUntil)).Error
+		Updates(map[string]any{
+			"active_until": timeutil.FormatStorageTime(activeUntil),
+			"updated_at":   timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
+		}).Error
 }
