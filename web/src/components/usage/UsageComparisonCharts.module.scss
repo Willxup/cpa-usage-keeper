@@ -1,3 +1,5 @@
+@use '../../styles/mixins' as *;
+
 .panel {
   container: usage-comparison / inline-size;
   min-width: 0;
@@ -66,7 +68,7 @@
 
 .skeleton {
   border-radius: 12px;
-  background: var(--keeper-surface-subtle);
+  @include skeleton-shimmer;
 }
 
 // 刷新失败时保留旧图。视口缩小后，离屏画布重绘前也不能撑出横向滚动条。

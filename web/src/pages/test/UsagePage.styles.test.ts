@@ -16,6 +16,7 @@ const credentialStyles = readSource(new URL('../../components/usage/credentials/
 const analysisPanelStyles = readSource(new URL('../../components/usage/analysis/AnalysisPanel.module.scss', import.meta.url))
 const timeRangeControlStyles = readSource(new URL('../../components/usage/TimeRangeControl.module.scss', import.meta.url))
 const pillSwitcherStyles = readSource(new URL('../../components/ui/PillSwitcher.module.scss', import.meta.url))
+const mixinsStyles = readSource(new URL('../../styles/mixins.scss', import.meta.url))
 
 const styleRuleBlock = (source: string, selector: string) => {
   const start = source.indexOf(selector)
@@ -104,7 +105,11 @@ describe('UsagePage responsive layout and accessibility', () => {
   it('disables overview card movement, loading and chart animations for reduced motion', () => {
     const reduced = styleRuleBlock(statStyles, '@media (prefers-reduced-motion: reduce)')
     expect(reduced).toContain('.card:hover { transform: none; }')
-    expect(reduced).toContain('.skeleton, .trace { animation: none; }')
+    expect(reduced).toContain('.trace { animation: none; }')
+    expect(styleRuleBlock(statStyles, '.skeleton')).toContain('@include skeleton-shimmer;')
+    expect(styleRuleBlock(mixinsStyles, '@mixin skeleton-shimmer')).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?animation:\s*none !important;/,
+    )
   })
 
   it('keeps both activity views on the same fixed rows and moves the summaries above narrow charts', () => {

@@ -462,8 +462,6 @@ export const runUsageEventRequestLogDownload = async ({
   }
 };
 
-export const getOverviewDisplayLoading = ({ loading, hasUsage }: { loading: boolean; hasUsage: boolean }) => loading && !hasUsage;
-
 export const scheduleOverviewAutoRefresh = ({
   enabled,
   refreshOverview,
@@ -813,7 +811,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     usage,
     currentUsage: currentOverviewUsage,
     lastRefreshedAt,
-    loading,
     error,
     loadUsage
   } = useUsageData({
@@ -1908,23 +1905,18 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const showRangeControls = shouldShowRangeControls(activeTab);
   const showApiKeyFilter = shouldShowApiKeyFilter(activeTab);
 
-  const [overviewLoadStarted, setOverviewLoadStarted] = useState(false);
-  if (loading && !overviewLoadStarted) {
-    setOverviewLoadStarted(true);
-  }
-  // 持久化 API Key 筛选解析前及首轮总览请求启动前，保持总览处于 pending 遮罩态，避免空卡片提前入场并二次重播。
-  const overviewPending = loading
-    || !apiKeyFilterReady
-    || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
-  // 首次加载失败后由工具栏统一说明；自动重试不再盖遮罩，也不重播入场。
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending && !error, hasUsage: Boolean(usage) });
-  const overviewEnterReady = !overviewDisplayLoading;
+  // 请求启动前（含 API Key 筛选解析前）的首帧直接呈现骨架；失败后由区块 LoadState 与工具栏说明，自动重试不切回骨架。
+  const activityDisplayLoading = activityLoading
+    || (activeTab === 'overview' && usageRangeQuery.valid && (!apiKeyFilterReady || (!activity && !activityError)));
+  const comparisonsDisplayLoading = comparisonsLoading
+    || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)
+    || (activeTab === 'overview' && usageRangeQuery.valid && (!apiKeyFilterReady || (!overviewComparisons && !comparisonsError)));
   const firstRevealRegistry = useFirstRevealRegistry();
   const overviewFirstReveal = useFirstRevealGate({
     registry: firstRevealRegistry,
     scopeKey: 'overview',
     enabled: activeTab === 'overview',
-    ready: !overviewDisplayLoading && Boolean(usage),
+    ready: Boolean(usage),
     lockSignature: JSON.stringify([usageRangeQuery, requestApiKeyId]),
   });
   const visibleRealtime = apiKeyFilterReady ? currentRealtime : null;
@@ -2085,7 +2077,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       page="usage"
       mode={isEmbeddedInCPAMC ? 'embedded' : 'standalone'}
       header={pageHeader}
-      loading={overviewDisplayLoading && activeTab === 'overview'}
       containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
     >
 
@@ -2212,24 +2203,22 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   range={usageRangeQuery}
                   receivedAt={lastRefreshedAt}
                   loading={!error || error === 'COSTS_BUSY'}
-                  enterReady={overviewEnterReady}
                   firstReveal={overviewFirstReveal}
                   refreshRevision={overviewChartRefresh?.revision}
                 />
 
                 <RecentActivityPanel
-                  activity={activity}
-                  loading={activityLoading}
+                  activity={apiKeyFilterReady ? activity : null}
+                  loading={activityDisplayLoading}
                   error={activityError}
                   window={activityWindow}
                   windowIsCurrent={activityWindowIsCurrent}
                   requestIdentity={activityRequestIdentity}
-                  enterReady={overviewEnterReady}
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)}
-                    failed={Boolean(comparisonsError) && comparisonsError !== 'COSTS_BUSY'} enterReady={overviewEnterReady} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={apiKeyFilterReady ? (overviewComparisons ?? undefined) : undefined} loading={comparisonsDisplayLoading}
+                    failed={Boolean(comparisonsError) && comparisonsError !== 'COSTS_BUSY'} />
                 </ChartLifecycleProvider>
               </>
             )}

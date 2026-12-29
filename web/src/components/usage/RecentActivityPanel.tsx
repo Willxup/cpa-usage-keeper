@@ -26,12 +26,11 @@ export interface RecentActivityPanelProps {
   window: UsageActivityWindow | null;
   windowIsCurrent: boolean;
   requestIdentity: string;
-  enterReady?: boolean;
   onWindowChange: (window: UsageActivityWindow) => void;
 }
 
 export function RecentActivityPanel({
-  activity, loading, error, window, windowIsCurrent, requestIdentity, enterReady = true, onWindowChange,
+  activity, loading, error, window, windowIsCurrent, requestIdentity, onWindowChange,
 }: RecentActivityPanelProps) {
   const { t, i18n } = useTranslation();
   const headingId = useId();
@@ -43,9 +42,9 @@ export function RecentActivityPanel({
 
   return (
     <section
-      className={`keeper-card-surface ${styles.panel} ${enterReady ? styles.overviewEnterStep1 : styles.overviewEnterPending}`}
+      className={`keeper-card-surface ${styles.panel} ${styles.overviewEnterStep1}`}
       aria-labelledby={headingId}
-      data-section-enter={enterReady ? 'ready' : 'pending'}
+      data-section-enter="ready"
     >
       <SectionToolbar
         title={t('usage_stats.recent_activity_title')}
