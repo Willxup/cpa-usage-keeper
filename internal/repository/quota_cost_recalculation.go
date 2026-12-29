@@ -87,7 +87,7 @@ func markQuotaCyclesCostStaleInTx(tx *gorm.DB, changedEventIDs []int64) error {
 	formattedNow := timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now()))
 	for start := 0; start < len(affectedCycleIDs); start += quotaCycleUpdateIDBatchSize {
 		end := min(start+quotaCycleUpdateIDBatchSize, len(affectedCycleIDs))
-		if err := tx.Model(&entities.QuotaCycle{}).
+		if err := tx.Table("quota_cycles").
 			Where("id IN ?", affectedCycleIDs[start:end]).
 			Updates(map[string]any{
 				"cost_stale": true,

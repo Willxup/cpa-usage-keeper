@@ -165,13 +165,30 @@ func TestOpenDatabaseConfiguresSQLiteRuntime(t *testing.T) {
 		t.Fatalf("expected WAL journal mode, got %q", journalMode)
 	}
 
-	for pragma, want := range map[string]int{"busy_timeout": 15000, "synchronous": 1, "foreign_keys": 1} {
+	for pragma, want := range map[string]int{
+		"busy_timeout":       15000,
+		"synchronous":        1,
+		"foreign_keys":       1,
+		"cache_size":         -64000,
+		"temp_store":         2,
+		"wal_autocheckpoint": 4000,
+		"journal_size_limit": 67108864,
+	} {
 		var got int
 		if err := db.Raw("PRAGMA " + pragma).Scan(&got).Error; err != nil {
 			t.Fatalf("read %s: %v", pragma, err)
 		}
 		if got != want {
 			t.Errorf("%s=%d, want %d", pragma, got, want)
+		}
+	}
+	if ^uint(0)>>63 == 1 {
+		var mmapSize int64
+		if err := db.Raw("PRAGMA mmap_size").Scan(&mmapSize).Error; err != nil {
+			t.Fatalf("read mmap_size: %v", err)
+		}
+		if mmapSize != 134217728 {
+			t.Errorf("mmap_size=%d, want 134217728", mmapSize)
 		}
 	}
 
@@ -271,14 +288,22 @@ func TestOpenReadDatabaseConfiguresBoundedReadOnlyPool(t *testing.T) {
 		}
 		connections = append(connections, connection)
 	}
-	// 断言：_query_only 必须通过 DSN 应用到每条物理连接，而不是只配置第一条连接。
+	// 断言：_query_only、cache_size、temp_store、foreign_keys 必须通过 DSN/ConnectHook 应用到每条物理连接。
 	for index, connection := range connections {
-		var queryOnly int
-		if err := connection.QueryRowContext(context.Background(), "PRAGMA query_only").Scan(&queryOnly); err != nil {
-			t.Fatalf("read query_only from connection %d: %v", index, err)
-		}
-		if queryOnly != 1 {
-			t.Fatalf("expected connection %d to be query-only, got %d", index, queryOnly)
+		for pragma, want := range map[string]int{
+			"query_only":   1,
+			"cache_size":   -16000,
+			"temp_store":   2,
+			"foreign_keys": 0,
+			"synchronous":  1,
+		} {
+			var got int
+			if err := connection.QueryRowContext(context.Background(), "PRAGMA "+pragma).Scan(&got); err != nil {
+				t.Fatalf("read %s from connection %d: %v", pragma, index, err)
+			}
+			if got != want {
+				t.Fatalf("expected connection %d %s=%d, got %d", index, pragma, want, got)
+			}
 		}
 	}
 	// 执行：归还全部连接，让 MaxIdleConns 保留已经预热的 reader。

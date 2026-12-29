@@ -330,7 +330,7 @@ func applyCodexMainQuotaObservation(tx *gorm.DB, observation repositorydto.Codex
 			"observation_count": gorm.Expr("observation_count + ?", observation.ObservationCount),
 			"updated_at":        timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
 		}
-		if err := tx.Model(&entities.QuotaPercentSegment{}).Where("id = ?", tail.ID).Updates(updates).Error; err != nil {
+		if err := tx.Table("quota_percent_segments").Where("id = ?", tail.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("update quota percent segment: %w", err)
 		}
 	} else {
@@ -419,7 +419,7 @@ func correctQuotaPercentTail(tx *gorm.DB, cycle entities.QuotaCycle, observation
 			"observation_count": gorm.Expr("observation_count + ?", observation.ObservationCount),
 			"updated_at":        timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
 		}
-		if err := tx.Model(&entities.QuotaPercentSegment{}).Where("id = ?", target.ID).Updates(updates).Error; err != nil {
+		if err := tx.Table("quota_percent_segments").Where("id = ?", target.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("update corrected quota percent segment: %w", err)
 		}
 	}
@@ -510,7 +510,7 @@ func upgradeQuotaCycleBoundary(tx *gorm.DB, cycle *entities.QuotaCycle, observat
 		"dirty_version":     gorm.Expr("dirty_version + 1"),
 		"updated_at":        timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
 	}
-	if err := tx.Model(&entities.QuotaCycle{}).Where("id = ?", cycle.ID).Updates(updates).Error; err != nil {
+	if err := tx.Table("quota_cycles").Where("id = ?", cycle.ID).Updates(updates).Error; err != nil {
 		return fmt.Errorf("upgrade quota cycle boundary: %w", err)
 	}
 	cycle.ResetAtSource = entities.QuotaResetAtSource(observation.ResetAtSource)
@@ -534,7 +534,7 @@ func markQuotaCycleBoundaryDirty(tx *gorm.DB, cycleID int64) error {
 	if cycleID <= 0 {
 		return nil
 	}
-	return tx.Model(&entities.QuotaCycle{}).
+	return tx.Table("quota_cycles").
 		Where("id = ?", cycleID).
 		Updates(map[string]any{
 			"dirty":            true,
@@ -546,7 +546,7 @@ func markQuotaCycleBoundaryDirty(tx *gorm.DB, cycleID int64) error {
 
 // markOverlappingSiblingQuotaCyclesDirty 标记同账号同角色中有效右边界可能受影响的周期。
 func markOverlappingSiblingQuotaCyclesDirty(tx *gorm.DB, provider, authIndex, quotaKey string, excludeCycleID int64, minResetAfter time.Time) error {
-	query := tx.Model(&entities.QuotaCycle{}).
+	query := tx.Table("quota_cycles").
 		Where("provider = ? AND auth_index = ? AND quota_key = ? AND reset_at > ?",
 			provider, authIndex, quotaKey, timeutil.FormatSortableStorageTime(minResetAfter))
 	if excludeCycleID > 0 {
@@ -570,7 +570,7 @@ func updateQuotaCycleObservedTimes(tx *gorm.DB, cycle entities.QuotaCycle, obser
 		"last_observed_at":  timeutil.FormatSortableStorageTime(observation.LastObservedAt),
 		"updated_at":        timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(time.Now())),
 	}
-	if err := tx.Model(&entities.QuotaCycle{}).Where("id = ?", cycle.ID).Updates(updates).Error; err != nil {
+	if err := tx.Table("quota_cycles").Where("id = ?", cycle.ID).Updates(updates).Error; err != nil {
 		return fmt.Errorf("update quota cycle observed times: %w", err)
 	}
 	return nil
