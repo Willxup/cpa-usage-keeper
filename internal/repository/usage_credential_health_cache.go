@@ -1,13 +1,10 @@
 package repository
 
 import (
-	"fmt"
 	"math"
 	"time"
 
-	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/timeutil"
-	"gorm.io/gorm"
 )
 
 const (
@@ -87,75 +84,6 @@ func (c *UsageRecentEventCache) CredentialHealth(authType, authIndex string, now
 	snapshot := buildCredentialHealthSnapshot(buckets, now)
 	c.mu.RUnlock()
 	return snapshot, true
-}
-
-func loadCredentialHealthCacheRowsBatched(db *gorm.DB, start, anchor time.Time, batchSize int, handle func([]credentialHealthLoadRow) error) error {
-	if batchSize <= 0 {
-		batchSize = credentialHealthStartupBatchSize
-	}
-	read := usageEventTimeReadSince(start, anchor)
-	rows, err := read.query(db.Model(&entities.UsageEvent{})).
-		Select("auth_type, auth_index, timestamp, failed, input_tokens, cache_read_tokens").
-		Order("timestamp asc, id asc").
-		Rows()
-	if err != nil {
-		return fmt.Errorf("load credential health cache rows: %w", err)
-	}
-	defer rows.Close()
-
-	batch := make([]credentialHealthLoadRow, 0, batchSize)
-	for rows.Next() {
-		var (
-			row          credentialHealthLoadRow
-			rawTimestamp any
-		)
-		// 直接使用 database/sql rows.Scan 避开 GORM ScanRows 的逐行反射开销。
-		if err := rows.Scan(&row.AuthType, &row.AuthIndex, &rawTimestamp, &row.Failed, &row.InputTokens, &row.CacheReadTokens); err != nil {
-			return fmt.Errorf("scan credential health cache row: %w", err)
-		}
-		ts, err := parseScannedStorageTimestamp(rawTimestamp)
-		if err != nil {
-			return fmt.Errorf("parse credential health cache timestamp: %w", err)
-		}
-		row.Timestamp = ts
-		if !read.contains(row.Timestamp) {
-			continue
-		}
-		batch = append(batch, row)
-		if len(batch) < batchSize {
-			continue
-		}
-		// flush 后重新分配小批次切片，避免回调方误持有时被后续扫描覆盖。
-		if err := handle(batch); err != nil {
-			return fmt.Errorf("handle credential health cache batch: %w", err)
-		}
-		batch = make([]credentialHealthLoadRow, 0, batchSize)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate credential health cache rows: %w", err)
-	}
-	if len(batch) == 0 {
-		return nil
-	}
-	if err := handle(batch); err != nil {
-		return fmt.Errorf("handle credential health cache batch: %w", err)
-	}
-	return nil
-}
-
-func credentialHealthRowsFromUsageEvents(events []entities.UsageEvent) []credentialHealthLoadRow {
-	rows := make([]credentialHealthLoadRow, 0, len(events))
-	for _, event := range events {
-		rows = append(rows, credentialHealthLoadRow{
-			AuthType:        event.AuthType,
-			AuthIndex:       event.AuthIndex,
-			Timestamp:       event.Timestamp,
-			Failed:          event.Failed,
-			InputTokens:     event.InputTokens,
-			CacheReadTokens: event.CacheReadTokens,
-		})
-	}
-	return rows
 }
 
 func (c *UsageRecentEventCache) appendCredentialHealthRowsLocked(rows []credentialHealthLoadRow) map[credentialHealthKey]struct{} {

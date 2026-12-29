@@ -352,56 +352,35 @@ func TestUsageRecentEventCacheAccumulatesCredentialHealthCacheTokens(t *testing.
 	}
 }
 
-func TestCredentialHealthStartupLoadStreamsRowsInBatches(t *testing.T) {
+func TestCredentialHealthStartupCountsFullBatchAndRemainder(t *testing.T) {
 	withRepositoryTestLocation(t, "UTC")
 	db := openTestDatabase(t)
 
 	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
-	events := make([]entities.UsageEvent, 0, 25)
-	for index := 0; index < 25; index++ {
-		events = append(events, entities.UsageEvent{
+	// 全部落在 5 小时健康窗口内、最近 70 分钟之外，单独覆盖健康数据满批和尾批。
+	start := now.Add(-4 * time.Hour)
+	events := make([]entities.UsageEvent, 10_001)
+	for i := range events {
+		events[i] = entities.UsageEvent{
 			EventKey:  "health-stream",
 			AuthType:  "oauth",
 			AuthIndex: "streamed-auth",
-			Timestamp: now.Add(-time.Duration(index) * time.Minute),
-			Failed:    index%3 == 0,
-		})
+			Timestamp: start.Add(time.Duration(i) * time.Second),
+			Failed:    i == len(events)-1,
+		}
 	}
 	if _, _, err := InsertUsageEvents(db, events); err != nil {
 		t.Fatalf("InsertUsageEvents returned error: %v", err)
 	}
 
-	var batchSizes []int
-	err := loadCredentialHealthCacheRowsBatched(db, now.Add(-5*time.Hour), now, 10, func(rows opaqueCredentialHealthRows) error {
-		batchSizes = append(batchSizes, len(rows))
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("loadCredentialHealthCacheRowsBatched returned error: %v", err)
-	}
-
-	totalRows := 0
-	for _, size := range batchSizes {
-		if size > 10 {
-			t.Fatalf("expected startup batch size <= 10, got %v", batchSizes)
-		}
-		totalRows += size
-	}
-	if len(batchSizes) != 3 || totalRows != 25 {
-		t.Fatalf("expected all 25 rows in three batches, got %v", batchSizes)
-	}
 	cache, err := NewUsageRecentEventCache(db, UsageRecentEventCacheOptions{Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatalf("load credential health cache: %v", err)
 	}
 	t.Cleanup(cache.Close)
 	health, ok := cache.CredentialHealth("oauth", "streamed-auth", now)
-	if !ok {
-		t.Fatal("expected loaded credential health")
-	}
-	failures := health.TotalFailure
-	if failures != 9 {
-		t.Fatalf("expected 9 failed rows, got %d", failures)
+	if !ok || health.TotalSuccess != 10_000 || health.TotalFailure != 1 {
+		t.Fatalf("expected 10000 successes and 1 failure, got ok=%t success=%d failure=%d", ok, health.TotalSuccess, health.TotalFailure)
 	}
 }
 
