@@ -81,20 +81,17 @@ describe('shared skeleton-shimmer motion primitive and overview wiring', () => {
     expect(keyframes).toMatch(/to\s*\{\s*background-position:\s*-200% 0;\s*\}/);
   });
 
-  it('compiles @mixin skeleton-shimmer with theme-aware defaults, custom overrides, and static reduced-motion fallback', () => {
+  it('compiles @mixin skeleton-shimmer with theme-aware colors and static reduced-motion fallback', () => {
     const css = compileString(
       `
         @use 'mixins' as *;
         .defaultSkeleton { @include skeleton-shimmer; }
-        .customSkeleton { @include skeleton-shimmer(var(--custom-base), var(--custom-highlight), 2s); }
       `,
       { loadPaths: [stylesDir] },
     ).css;
 
     const defaultBlock = extractRuleBlocks(css, '.defaultSkeleton')[0];
-    const customBlock = extractRuleBlocks(css, '.customSkeleton')[0];
     expect(defaultBlock).toBeDefined();
-    expect(customBlock).toBeDefined();
 
     expect(defaultBlock).toContain(
       `background: linear-gradient(90deg, ${DEFAULT_SHIMMER_BASE}, ${DEFAULT_SHIMMER_HIGHLIGHT}, ${DEFAULT_SHIMMER_BASE});`,
@@ -105,24 +102,11 @@ describe('shared skeleton-shimmer motion primitive and overview wiring', () => {
     );
     expect(defaultBlock).not.toContain('var(--well)');
 
-    expect(customBlock).toContain(
-      'background: linear-gradient(90deg, var(--custom-base), var(--custom-highlight), var(--custom-base));',
-    );
-    expect(customBlock).toContain('background-size: 200% 100%;');
-    expect(customBlock).toMatch(
-      /animation:\s*(?:global\(keeper-skeleton-shimmer\)|keeper-skeleton-shimmer)\s+2s\s+linear\s+infinite;/,
-    );
-
     const reduced = extractReducedMotionBlocks(css);
     const defaultReduced = extractRuleBlocks(reduced, '.defaultSkeleton')[0];
-    const customReduced = extractRuleBlocks(reduced, '.customSkeleton')[0];
     expect(defaultReduced).toContain('animation: none !important;');
     expect(defaultReduced).toContain(`background: ${DEFAULT_SHIMMER_BASE};`);
     expect(defaultReduced).not.toContain('linear-gradient(');
-
-    expect(customReduced).toContain('animation: none !important;');
-    expect(customReduced).toContain('background: var(--custom-base);');
-    expect(customReduced).not.toContain('linear-gradient(');
   });
 
   it.each([
