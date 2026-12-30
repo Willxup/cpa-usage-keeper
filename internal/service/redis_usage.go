@@ -433,7 +433,8 @@ func decodeWhitelistedQuotaHeaders(raw json.RawMessage, provider string) (http.H
 func isWhitelistedQuotaHeaderKey(provider, key string) bool {
 	switch provider {
 	case "codex":
-		return hasASCIICaseInsensitivePrefix(key, "x-codex-")
+		// 套餐由本地凭证和主动查询确定，跳过响应头中的套餐值。
+		return hasASCIICaseInsensitivePrefix(key, "x-codex-") && !strings.EqualFold(key, "X-Codex-Plan-Type")
 	case "claude":
 		return strings.EqualFold(key, "Anthropic-Ratelimit-Unified-5h-Utilization") ||
 			strings.EqualFold(key, "Anthropic-Ratelimit-Unified-5h-Reset") ||
@@ -489,11 +490,6 @@ func containsASCIICaseInsensitive(haystack []byte, lowerNeedle string) bool {
 		}
 	}
 	return false
-}
-
-// decodeRedisUsageResponseHeaders 仅供内部零分配回归测试 linkname 调用。
-func decodeRedisUsageResponseHeaders(raw json.RawMessage) (http.Header, bool) {
-	return decodeWhitelistedQuotaHeaders(raw, "codex")
 }
 
 func rawJSONMessageIsEmptyOrNull(raw json.RawMessage) bool {

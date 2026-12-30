@@ -139,10 +139,18 @@ func codexSnapshotPrimaryUsedPercent(snapshot *quota.UsageHeaderSnapshot) (float
 	return result.Usage.RateLimit.PrimaryWindow.UsedPercent, true
 }
 
-func TestDecodeRedisUsageResponseHeadersSkipsNullWithoutAllocating(t *testing.T) {
+func TestDecodeWhitelistedQuotaHeadersSkipsCodexPlanType(t *testing.T) {
+	raw := json.RawMessage(`{"x-codex-plan-type":["pro"],"X-Codex-Primary-Used-Percent":["4"]}`)
+	headers, ok := decodeWhitelistedQuotaHeaders(raw, "codex")
+	if !ok || len(headers) != 1 || headers.Get("X-Codex-Primary-Used-Percent") != "4" {
+		t.Fatalf("expected only quota progress, got %v", headers)
+	}
+}
+
+func TestDecodeWhitelistedQuotaHeadersSkipsNullWithoutAllocating(t *testing.T) {
 	raw := json.RawMessage(" \nnull\t")
 	allocs := testing.AllocsPerRun(1000, func() {
-		headers, ok := decodeRedisUsageResponseHeaders(raw)
+		headers, ok := decodeWhitelistedQuotaHeaders(raw, "codex")
 		if ok || headers != nil {
 			t.Fatalf("expected null response_headers to be skipped, got ok=%v headers=%+v", ok, headers)
 		}
@@ -211,7 +219,7 @@ func TestDecodeRedisUsageMessageReportsOnlyMessageError(t *testing.T) {
 	}
 }
 
-// 直接保留空 Header 的零分配检查，完整解码入口还包含 JSON/事件自身分配。
+// 直接验证采集层的过滤和分配，避免后续额度快照再次过滤掩盖回归。
 //
-//go:linkname decodeRedisUsageResponseHeaders cpa-usage-keeper/internal/service.decodeRedisUsageResponseHeaders
-func decodeRedisUsageResponseHeaders(raw json.RawMessage) (http.Header, bool)
+//go:linkname decodeWhitelistedQuotaHeaders cpa-usage-keeper/internal/service.decodeWhitelistedQuotaHeaders
+func decodeWhitelistedQuotaHeaders(raw json.RawMessage, provider string) (http.Header, bool)
