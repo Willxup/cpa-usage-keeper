@@ -873,6 +873,7 @@ func (c *UsageRecentEventCache) appendOneCompactEventLocked(event compactRecentU
 	if c.maxEvents > 0 && activeLen >= c.maxEvents {
 		// 触及内存硬上限：释放事件投影并关闭事件读回退 DB，健康桶保持正常运行。
 		c.clearEventsLocked()
+		c.events = nil
 		c.eventReadsValid = false
 		return
 	}

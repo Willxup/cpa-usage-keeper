@@ -516,6 +516,9 @@ func TestUsageRecentEventCacheEnforcesMaxEventsCapAndPreservesCredentialHealth(t
 	if _, ok := cache.UsedAPIKeys(now.Add(-10*time.Minute), now, true, false); ok {
 		t.Fatal("expected UsedAPIKeys to fall back to DB after exceeding MaxEvents cap")
 	}
+	if retained := recentCacheFieldValue(cache, "events").Cap(); retained != 0 {
+		t.Fatalf("cache retained %d event slots after overflow", retained)
+	}
 	health, ok := cache.CredentialHealth("oauth", "auth-cap", now)
 	if !ok || health.TotalSuccess != 5 || health.TotalFailure != 1 {
 		t.Fatalf("expected credential health to stay intact after event cap overflow, got ok=%t health=%+v", ok, health)
