@@ -483,14 +483,23 @@ func TestUsageRecentEventCacheEnforcesMaxEventsCapAndPreservesCredentialHealth(t
 
 	appendRecentCacheEvents(cache, []entities.UsageEvent{
 		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-4 * time.Minute)},
-		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-3 * time.Minute)},
+		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-10 * time.Minute)},
 		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-2 * time.Minute)},
 	})
 	if events, ok := cache.Events(now.Add(-10*time.Minute), now, true, ""); !ok || len(events) != 3 {
 		t.Fatalf("expected 3 events at cap, ok=%t len=%d", ok, len(events))
 	}
 
-	// 第 4 条触发硬上限溢出：事件读路径降级回退 DB，健康桶仍继续累计。
+	// 中间的乱序事件过期后，下一条应复用它的名额，不能提前降级。
+	now = now.Add(time.Minute)
+	appendRecentCacheEvents(cache, []entities.UsageEvent{
+		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-2 * time.Minute)},
+	})
+	if events, ok := cache.EventsSince(now.Add(-10*time.Minute), ""); !ok || len(events) != 3 {
+		t.Fatalf("expected expired event to free a slot, ok=%t len=%d", ok, len(events))
+	}
+
+	// 有效事件超过上限才降级，健康桶仍累计所有请求。
 	appendRecentCacheEvents(cache, []entities.UsageEvent{
 		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-time.Minute), Failed: true},
 	})
@@ -504,7 +513,7 @@ func TestUsageRecentEventCacheEnforcesMaxEventsCapAndPreservesCredentialHealth(t
 		t.Fatal("expected UsedAPIKeys to fall back to DB after exceeding MaxEvents cap")
 	}
 	health, ok := cache.CredentialHealth("oauth", "auth-cap", now)
-	if !ok || health.TotalSuccess != 3 || health.TotalFailure != 1 {
+	if !ok || health.TotalSuccess != 4 || health.TotalFailure != 1 {
 		t.Fatalf("expected credential health to stay intact after event cap overflow, got ok=%t health=%+v", ok, health)
 	}
 }

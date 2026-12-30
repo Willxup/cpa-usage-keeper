@@ -641,9 +641,12 @@ func (c *UsageRecentEventCache) appendProjectedItems(items []recentUsageAppendIt
 	}
 	now := timeutil.NormalizeStorageTime(c.now())
 	c.mu.Lock()
-	// 先按最新时钟剪枝过期事件，避免旧槽位占满容量上限导致误触发溢出降级。
-	c.pruneLocked(now)
 	if c.eventReadsValid {
+		// 仅在可能扩容或超出有效事件上限时提前清理，平时留到追加后统一处理乱序和过期。
+		nextLen := len(c.events) + len(items)
+		if nextLen > cap(c.events) || nextLen-c.eventHead > c.maxEvents {
+			c.pruneLocked(now)
+		}
 		for index := range items {
 			c.appendOneCompactEventLocked(items[index].event)
 			if !c.eventReadsValid {
