@@ -119,8 +119,10 @@ func (sketch *Sketch) MarshalBinary() ([]byte, error) {
 	if sketch == nil {
 		return nil, fmt.Errorf("sketch is nil")
 	}
-	encoded := []byte{FormatVersion}
 	keys := sketch.sortedKeys()
+	// 桶号与计数通常共占 3～4 字节，更长的变长整数仍可按需扩容。
+	encoded := make([]byte, 1, 1+binary.MaxVarintLen64+4*len(keys))
+	encoded[0] = FormatVersion
 	encoded = binary.AppendUvarint(encoded, uint64(len(keys)))
 	for _, key := range keys {
 		count := sketch.bins[key]
@@ -135,7 +137,9 @@ func (sketch *Sketch) MarshalBinary() ([]byte, error) {
 
 // UnmarshalSketch 严格解析当前版本，拒绝未知版本、乱序、重复、截断和溢出。
 func UnmarshalSketch(encoded []byte) (*Sketch, error) {
-	sketch := NewSketch()
+	// 只限制预留空间，实际桶数和编码校验沿用 walkSketch。
+	capacity := min(len(encoded)/3, 2048)
+	sketch := &Sketch{bins: make(map[int64]uint64, capacity)}
 	count, err := walkSketch(encoded, func(key int64, count uint64) {
 		sketch.bins[key] = count
 	})
