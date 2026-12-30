@@ -167,6 +167,7 @@ func (r *RedisErrorIngestRunner) receive(ctx *ingestContext, subscription ErrorS
 		if err := batchSink.StoreErrorEvents(ctx.write, payloads, receivedAts); err != nil {
 			r.logEventFailure(err)
 		}
+		clear(payloads) // 等待下一批时释放旧报文引用，保留切片供复用。
 		if recvErr != nil {
 			return recvErr
 		}
