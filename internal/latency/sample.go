@@ -136,7 +136,9 @@ func (samples *SampleSet) MarshalBinary() ([]byte, error) {
 	if len(points) > MaxSamplePoints {
 		return nil, fmt.Errorf("new sample encoding count %d exceeds limit %d", len(points), MaxSamplePoints)
 	}
-	encoded := []byte{FormatVersion}
+	// 每点的四个变长整数通常占 16～20 字节，按较大值预留，超出时仍可追加。
+	encoded := make([]byte, 1, 1+binary.MaxVarintLen64+20*len(points))
+	encoded[0] = FormatVersion
 	encoded = binary.AppendUvarint(encoded, uint64(len(points)))
 	for _, point := range points {
 		encoded = binary.AppendUvarint(encoded, uint64(point.EventID))
@@ -149,7 +151,9 @@ func (samples *SampleSet) MarshalBinary() ([]byte, error) {
 
 // UnmarshalSampleSet 严格验证版本、边界、顺序、priority 和重复 event ID。
 func UnmarshalSampleSet(encoded []byte) (*SampleSet, error) {
-	samples := NewSampleSet()
+	// 只用字节数估算初始容量，实际点数和旧格式上限仍由 walkSampleSet 校验。
+	capacity := min(len(encoded)/16, MaxEncodedSamplePoints)
+	samples := &SampleSet{points: make(map[int64]SamplePoint, capacity)}
 	_, err := walkSampleSet(encoded, func(point SamplePoint) {
 		samples.points[point.EventID] = point
 	})

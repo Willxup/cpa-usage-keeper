@@ -105,13 +105,15 @@ func LoadUsageAggregationEventPage(ctx context.Context, db *gorm.DB, afterID, ta
 	}
 	defer rows.Close()
 
-	events := make([]entities.UsageEvent, 0, min(limit, 256))
+	// 小增量按 ID 范围缩小预留，空号较多时仍沿用原上限，实际行数由查询决定。
+	pageCap := int(min(targetID-afterID, int64(limit), 256))
+	events := make([]entities.UsageEvent, 0, pageCap)
 	// 用连续值 slab 承接每页可选字段，消除每行 4 次独立指针堆分配。
-	modelAliases := make([]string, 0, min(limit, 64))
-	generates := make([]bool, 0, min(limit, 256))
-	ttfts := make([]int64, 0, min(limit, 256))
-	costs := make([]float64, 0, min(limit, 256))
-	costAvails := make([]bool, 0, min(limit, 256))
+	modelAliases := make([]string, 0, min(pageCap, 64))
+	generates := make([]bool, 0, pageCap)
+	ttfts := make([]int64, 0, pageCap)
+	costs := make([]float64, 0, pageCap)
+	costAvails := make([]bool, 0, pageCap)
 
 	type ptrFixup struct {
 		eventIdx     int
@@ -121,7 +123,7 @@ func LoadUsageAggregationEventPage(ctx context.Context, db *gorm.DB, afterID, ta
 		costIdx      int
 		costAvailIdx int
 	}
-	fixups := make([]ptrFixup, 0, min(limit, 256))
+	fixups := make([]ptrFixup, 0, pageCap)
 
 	for rows.Next() {
 		var (
