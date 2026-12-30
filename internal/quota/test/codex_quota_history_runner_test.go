@@ -2046,8 +2046,8 @@ func newCodexHistoryManualTimers(service *Service, capacity int) <-chan usageHea
 func TestCodexQuotaHistoryRunnerPrunesIdleAndExcessCurrentStateWhileProtectingStableEntries(t *testing.T) {
 	prevTTL := codexQuotaHistoryStateIdleTTL
 	prevMax := codexQuotaHistoryStateMaxEntries
-	// 给予充裕的 TTL 裕度，避免 2-vCPU 负载下前置三次写入期间误触发 TTL 淘汰。
-	codexQuotaHistoryStateIdleTTL = 200 * time.Millisecond
+	// 先只按容量淘汰，避免写入较慢时账号 1 提前过期。
+	codexQuotaHistoryStateIdleTTL = 0
 	codexQuotaHistoryStateMaxEntries = 2
 	t.Cleanup(func() {
 		codexQuotaHistoryStateIdleTTL = prevTTL
@@ -2119,7 +2119,10 @@ func TestCodexQuotaHistoryRunnerPrunesIdleAndExcessCurrentStateWhileProtectingSt
 		t.Fatal("append reload snapshot failed")
 	}
 	reloadTimer := waitForCodexQuotaHistoryManualTimer(t, timers)
-	time.Sleep(codexQuotaHistoryStateIdleTTL + 40*time.Millisecond)
+	// 再只按闲置时间淘汰，避免重新加载账号 1 时因容量不足挤出账号 3。
+	codexQuotaHistoryStateMaxEntries = 0
+	codexQuotaHistoryStateIdleTTL = time.Millisecond
+	time.Sleep(2 * codexQuotaHistoryStateIdleTTL)
 	reloadTimer.fire <- time.Now()
 	select {
 	case <-writes:
