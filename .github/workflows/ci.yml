@@ -109,6 +109,10 @@ jobs:
     if: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.other == 'true' }}
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 20
+    env:
+      # 测试库用完即弃，不需要断电持久性。关闭 SQLite 的 fsync 可避免 7 万多次磁盘刷写，
+      # Windows runner 上尤其慢。仅影响 CI 测试，发布构建不使用此参数。
+      CGO_CFLAGS: -O2 -g -DSQLITE_NO_SYNC
     strategy:
       fail-fast: false
       matrix:
