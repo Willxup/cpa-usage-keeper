@@ -543,10 +543,14 @@ func TestSyncMetadataConfigSnapshotSingleGetETagSkipAndFallback(t *testing.T) {
 		t.Fatalf("expected partial snapshot warning, got %v", err)
 	}
 
-	// 清空缓存后遇到无 ETag 的完整快照，也必须应用最新 Key。
+	// 无 ETag 的完整快照只更换 Key 时，应更新实时展示，无需补算身份。
+	beforeKeyChange, beforeIdentityCalls := liveNotifier.CommitGeneration(), aggNotifier.identityCalls
 	fetcher.snapshot = makeFullConfigSnapshot("", []string{"sk-no-etag-123456"}, "codex-v2")
 	if err := syncer.SyncMetadata(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if gen := liveNotifier.CommitGeneration(); gen == beforeKeyChange || aggNotifier.identityCalls != beforeIdentityCalls {
+		t.Fatalf("key-only change: live generation %d -> %d, identity notifications %d -> %d", beforeKeyChange, gen, beforeIdentityCalls, aggNotifier.identityCalls)
 	}
 	if _, err := repository.FindActiveCPAAPIKeyByValue(db, "sk-no-etag-123456"); err != nil {
 		t.Fatalf("key from untagged snapshot missing: %v", err)
