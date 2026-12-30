@@ -457,7 +457,7 @@ func TestSyncMetadataConfigSnapshotSingleGetETagSkipAndFallback(t *testing.T) {
 		t.Fatalf("snapshot API keys = %+v, err=%v", apiKeys, err)
 	}
 
-	// 2. ETag 未变化且无凭据变更时跳过 API key 与 provider DB 写入，且不再唤醒聚合。
+	// 2. ETag 和凭据均未变化时，跳过重复写入，不唤醒聚合，也不刷新实时元数据。
 	var apiKeyWrites, identityWrites int
 	if err := db.Callback().Update().Before("gorm:update").Register("test:count_etag_skip_writes", func(tx *gorm.DB) {
 		switch tx.Statement.Table {
@@ -470,12 +470,16 @@ func TestSyncMetadataConfigSnapshotSingleGetETagSkipAndFallback(t *testing.T) {
 		t.Fatalf("register write counter: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Callback().Update().Remove("test:count_etag_skip_writes") })
+	beforeHit := liveNotifier.CommitGeneration()
 	currentNow = now.Add(time.Minute)
 	if err := syncer.SyncMetadata(context.Background()); err != nil {
 		t.Fatalf("ETag hit SyncMetadata: %v", err)
 	}
 	if apiKeyWrites != 0 || identityWrites != 0 || aggNotifier.identityCalls != 1 {
 		t.Fatalf("expected zero DB writes and no identity notify on ETag hit, got apiKeyWrites=%d identityWrites=%d notify=%d", apiKeyWrites, identityWrites, aggNotifier.identityCalls)
+	}
+	if got := liveNotifier.CommitGeneration(); got != beforeHit {
+		t.Fatalf("ETag hit invalidated live metadata: generation %d -> %d", beforeHit, got)
 	}
 
 	// 3. ETag 变更后应用新的 API key 与 provider，唤醒聚合。
@@ -486,6 +490,9 @@ func TestSyncMetadataConfigSnapshotSingleGetETagSkipAndFallback(t *testing.T) {
 	}
 	if aggNotifier.identityCalls != 2 {
 		t.Fatalf("expected 2 identity notifications after ETag change, got %d", aggNotifier.identityCalls)
+	}
+	if liveNotifier.CommitGeneration() == beforeHit {
+		t.Fatal("changed config did not invalidate live metadata")
 	}
 	apiKeys, err = repository.ListActiveCPAAPIKeys(db)
 	if err != nil || len(apiKeys) != 1 || apiKeys[0].APIKey != "sk-snap-v2-123456" {
