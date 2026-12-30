@@ -366,9 +366,9 @@ func TestUsageEventsNotifierRingBufferContiguousFilteringAndFallback(t *testing.
 	if !ok2 || len(rows2) != 1 || rows2[0].ID != 22 {
 		t.Fatalf("filtered failed read = (ok=%v, rows=%+v)", ok2, rows2)
 	}
-	// 无效费用事件必须清空环形缓冲。
+	// 检查此前可读的 21、22，避免因 23 本身未入缓存而误判已清空。
 	notifier.NotifyUsageEventsCommitted([]entities.UsageEvent{{ID: 23, Timestamp: base}})
-	if notifier.CoversIDRange(20, 23, 10) {
+	if notifier.CoversIDRange(20, 22, 10) {
 		t.Fatal("invalid cost commit must clear ring buffer")
 	}
 	// 超过 4096 条验证环形覆写。

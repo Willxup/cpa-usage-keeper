@@ -94,8 +94,7 @@ func (n *UsageEventsNotifier) NotifyUsageEventsCommitted(events []entities.Usage
 	n.commitGen++
 	if !allValidCosts {
 		// 存在缺少有效落库费用的事件时清空环形缓冲，确保读取回退数据库以暴露真实异常。
-		n.ringHead = 0
-		n.ringCount = 0
+		n.resetRingLocked()
 	} else if len(prepared) > 0 {
 		n.appendRingEntriesLocked(prepared)
 	}
@@ -105,6 +104,13 @@ func (n *UsageEventsNotifier) NotifyUsageEventsCommitted(events []entities.Usage
 		default:
 		}
 	}
+}
+
+// resetRingLocked 释放已失效的事件，下一批有效事件到达时再分配缓冲。
+func (n *UsageEventsNotifier) resetRingLocked() {
+	n.ring = nil
+	n.ringHead = 0
+	n.ringCount = 0
 }
 
 func (n *UsageEventsNotifier) appendRingEntriesLocked(entries []usageEventRingEntry) {
@@ -148,8 +154,7 @@ func (n *UsageEventsNotifier) InvalidateBuffer() {
 		return
 	}
 	n.mu.Lock()
-	n.ringHead = 0
-	n.ringCount = 0
+	n.resetRingLocked()
 	n.commitGen++
 	n.mu.Unlock()
 }
