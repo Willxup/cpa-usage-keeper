@@ -309,7 +309,7 @@ func sqliteDSN(path string) string {
 	if strings.Contains(trimmed, "?") {
 		return trimmed
 	}
-	return trimmed + "?_busy_timeout=15000&_foreign_keys=on&_synchronous=NORMAL&_cache_size=-8192&_stmt_cache_size=64"
+	return trimmed + "?_busy_timeout=15000&_foreign_keys=on&_synchronous=NORMAL&_cache_size=-8192&_stmt_cache_size=16"
 }
 
 // sqliteReadDSN 把文件路径规范化为 SQLite URI，并强制底层只读模式与连接级 query_only 保护。
