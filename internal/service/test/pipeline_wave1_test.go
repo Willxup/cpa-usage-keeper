@@ -366,19 +366,24 @@ func TestUsageEventsNotifierRingBufferContiguousFilteringAndFallback(t *testing.
 	if !ok2 || len(rows2) != 1 || rows2[0].ID != 22 {
 		t.Fatalf("filtered failed read = (ok=%v, rows=%+v)", ok2, rows2)
 	}
-	// 检查此前可读的 21、22，避免因 23 本身未入缓存而误判已清空。
-	notifier.NotifyUsageEventsCommitted([]entities.UsageEvent{{ID: 23, Timestamp: base}})
-	if notifier.CoversIDRange(20, 22, 10) {
-		t.Fatal("invalid cost commit must clear ring buffer")
-	}
-	// 超过 4096 条验证环形覆写。
+	// 已有 21、22，再追加超过容量的批次，环形覆写后应恰好保留 104～4199。
 	wrapBatch := make([]entities.UsageEvent, 4100)
 	for i := range wrapBatch {
 		wrapBatch[i] = entities.UsageEvent{ID: int64(100 + i), Timestamp: base, Model: "m", CostUSD: &cost, CostAvailable: &avail}
 	}
 	notifier.NotifyUsageEventsCommitted(wrapBatch)
-	if !notifier.CoversIDRange(4190, 4199, 20) || notifier.CoversIDRange(99, 105, 10) {
+	if !notifier.CoversIDRange(103, 4199, 4096) || notifier.CoversIDRange(102, 103, 1) {
 		t.Fatal("expected ring buffer wraparound to keep tail and evict head")
+	}
+
+	// 下一批首条不在保留范围内，但费用缺失仍须清空旧缓冲，整批回退数据库。
+	for i := range wrapBatch {
+		wrapBatch[i].ID += int64(len(wrapBatch))
+	}
+	wrapBatch[0].CostUSD = nil
+	notifier.NotifyUsageEventsCommitted(wrapBatch)
+	if notifier.CoversIDRange(4198, 4199, 1) || notifier.CoversIDRange(8298, 8299, 1) {
+		t.Fatal("invalid cost in the discarded prefix must invalidate the entire buffer")
 	}
 }
 

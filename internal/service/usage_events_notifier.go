@@ -71,6 +71,11 @@ func (n *UsageEventsNotifier) NotifyUsageEventsCommitted(events []entities.Usage
 
 	var prepared []usageEventRingEntry
 	if allValidCosts && validCount > 0 {
+		// 整批费用校验通过且 ID 全部有效、严格递增时，前缀一定会被环形缓冲覆盖。
+		if sortedAsc && validCount == len(events) && validCount > usageEventsRingCapacity {
+			events = events[validCount-usageEventsRingCapacity:]
+			validCount = len(events)
+		}
 		prepared = make([]usageEventRingEntry, 0, validCount)
 		for i := range events {
 			if events[i].ID <= 0 {
