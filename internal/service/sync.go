@@ -94,6 +94,7 @@ type SyncService struct {
 	// identityTypeMu 缓存已确认存在的 (auth_type, identity) -> type 映射（只缓存非空命中，metadata 变更即失效）。
 	identityTypeMu    sync.RWMutex
 	identityTypeCache map[usageEventIdentityKey]string
+	identityTypeGen   uint64
 }
 
 // InvalidateIdentityTypeCache 清空进程内身份类型缓存；metadata 同步或身份写操作变更时调用。
@@ -102,6 +103,7 @@ func (s *SyncService) InvalidateIdentityTypeCache() {
 		return
 	}
 	s.identityTypeMu.Lock()
+	s.identityTypeGen++
 	clear(s.identityTypeCache)
 	s.identityTypeMu.Unlock()
 }
@@ -1063,6 +1065,7 @@ func (s *SyncService) buildUsageEventTypeResolverByIndexes(ctx context.Context, 
 	// 先读取进程内有界身份类型缓存；只缓存已命中的非空映射，未命中键回退 SQLite 批量查询。
 	var uncachedKeys []usageEventIdentityKey
 	s.identityTypeMu.RLock()
+	cacheGen := s.identityTypeGen
 	if len(s.identityTypeCache) > 0 {
 		for _, key := range keys {
 			if usageType, ok := s.identityTypeCache[key]; ok {
@@ -1103,11 +1106,13 @@ func (s *SyncService) buildUsageEventTypeResolverByIndexes(ctx context.Context, 
 			resolver.byIdentity[key] = usageType
 		}
 		s.identityTypeMu.Lock()
-		if s.identityTypeCache == nil || len(s.identityTypeCache)+len(loaded) > usageIdentityTypeCacheMaxEntries {
-			s.identityTypeCache = make(map[usageEventIdentityKey]string, len(loaded))
-		}
-		for key, usageType := range loaded {
-			s.identityTypeCache[key] = usageType
+		if s.identityTypeGen == cacheGen {
+			if s.identityTypeCache == nil || len(s.identityTypeCache)+len(loaded) > usageIdentityTypeCacheMaxEntries {
+				s.identityTypeCache = make(map[usageEventIdentityKey]string, len(loaded))
+			}
+			for key, usageType := range loaded {
+				s.identityTypeCache[key] = usageType
+			}
 		}
 		s.identityTypeMu.Unlock()
 	}

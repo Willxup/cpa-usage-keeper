@@ -14,6 +14,7 @@ import (
 	repodto "cpa-usage-keeper/internal/repository/dto"
 	"cpa-usage-keeper/internal/service"
 	"github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 func TestDecodeRedisUsageMessageBytesWithHeadersFastPathAndPluginFlag(t *testing.T) {
@@ -485,6 +486,87 @@ func TestSyncServiceIdentityTypeCacheHitsAndInvalidates(t *testing.T) {
 	}
 	if *lookupCount != 2 {
 		t.Fatalf("expected 2nd identity type query after invalidation, got %d", *lookupCount)
+	}
+}
+
+func TestSyncServiceIdentityTypeCacheSkipsStaleFillAfterInvalidation(t *testing.T) {
+	db := openUsageServiceTestDatabase(t)
+	if err := db.Create(&entities.UsageIdentity{
+		Identity: "legacy-auth-race", Name: "legacy.json", Type: "claude",
+		AuthType: entities.UsageIdentityAuthTypeCredential,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	lookupCount := registerTokenIdentityTypeLookupCallback(t, db, nil)
+	syncSvc := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{
+		PricingCatalog: emptyPricingCatalogForTest(),
+	})
+
+	// 模拟查询返回旧类型之后、写回缓存之前发生元数据变更与缓存失效。
+	invalidated := false
+	callbackName := "test:invalidate_identity_cache_mid_lookup"
+	if err := db.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if invalidated || tx.Statement == nil || tx.Statement.Table != "usage_identities" {
+			return
+		}
+		if !strings.Contains(strings.Join(tx.Statement.Selects, ","), "auth_type, identity, type, is_deleted") {
+			return
+		}
+		invalidated = true
+		if err := db.Session(&gorm.Session{NewDB: true}).Model(&entities.UsageIdentity{}).
+			Where("identity = ?", "legacy-auth-race").Update("type", "codex").Error; err != nil {
+			t.Errorf("update identity type mid-lookup: %v", err)
+			return
+		}
+		syncSvc.InvalidateIdentityTypeCache()
+	}); err != nil {
+		t.Fatalf("register after-query callback: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(callbackName) })
+
+	makeLegacy := func(reqID string) []byte {
+		// claude 规则会把 cache_read 并入 input(100->110)，codex 规则保持 input=100。
+		return []byte(`{
+			"timestamp":"2026-06-15T10:00:00Z",
+			"provider":"custom",
+			"model":"test-model",
+			"auth_type":"oauth",
+			"auth_index":"legacy-auth-race",
+			"api_key":"sk-legacy",
+			"execution_id":"exec-` + reqID + `",
+			"request_id":"` + reqID + `",
+			"tokens":{"input_tokens":100,"output_tokens":20,"cache_read_tokens":10,"total_tokens":130}
+		}`)
+	}
+
+	if _, err := syncSvc.ProcessRawUsageBatch(context.Background(), "http_pull", [][]byte{makeLegacy("race-1")}); err != nil {
+		t.Fatalf("first legacy batch: %v", err)
+	}
+	if !invalidated {
+		t.Fatal("expected mid-lookup invalidation callback to run")
+	}
+
+	// 第二批不应命中被污染的旧 claude 缓存，应重新查库并按最新 codex 规则归一化。
+	if _, err := syncSvc.ProcessRawUsageBatch(context.Background(), "http_pull", [][]byte{makeLegacy("race-2")}); err != nil {
+		t.Fatalf("second legacy batch: %v", err)
+	}
+	if *lookupCount != 2 {
+		t.Fatalf("expected 2nd identity type query because stale fill was skipped, got %d", *lookupCount)
+	}
+	var second entities.UsageEvent
+	if err := db.Where("request_id = ?", "race-2").First(&second).Error; err != nil {
+		t.Fatalf("load second event: %v", err)
+	}
+	if second.InputTokens != 100 {
+		t.Fatalf("expected codex normalization input_tokens=100, got %d (stale claude cache published)", second.InputTokens)
+	}
+
+	// 第三批应正常命中第二批写入的新缓存，不额外查库。
+	if _, err := syncSvc.ProcessRawUsageBatch(context.Background(), "http_pull", [][]byte{makeLegacy("race-3")}); err != nil {
+		t.Fatalf("third legacy batch: %v", err)
+	}
+	if *lookupCount != 2 {
+		t.Fatalf("expected cached codex lookup to stay at 2 queries, got %d", *lookupCount)
 	}
 }
 
