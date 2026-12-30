@@ -460,8 +460,11 @@ func TestUsageRecentEventCachePruneClearsRemovedBackingSlots(t *testing.T) {
 	appendRecentCacheEvents(cache, []entities.UsageEvent{
 		{APIGroupKey: "active-key-a", AuthType: "oauth", Source: "active-a@example.com", AuthIndex: "active-a", Model: "gpt-5", Timestamp: now.Add(-2 * time.Minute), TTFTMS: &activeTTFT},
 		{APIGroupKey: "active-key-b", AuthType: "apikey", Provider: "Active Provider", AuthIndex: "active-b", Model: "claude-sonnet", Timestamp: now.Add(-1 * time.Minute)},
-		{APIGroupKey: "expired-key", AuthType: "oauth", Source: "expired@example.com", AuthIndex: "expired-auth", Model: "expired-model", Timestamp: now.Add(-20 * time.Minute), TTFTMS: &expiredTTFT},
+		{APIGroupKey: "expired-key", AuthType: "oauth", Source: "expired@example.com", AuthIndex: "expired-auth", Model: "expired-model", Timestamp: now.Add(-10 * time.Minute), TTFTMS: &expiredTTFT},
 	})
+	// 让末尾记录在缓存中过期，再用一条历史补录触发清理，避免新事件覆盖旧槽位。
+	now = now.Add(time.Minute)
+	appendRecentCacheEvents(cache, []entities.UsageEvent{{Timestamp: now.Add(-time.Hour)}})
 
 	activeLen, dirtySlots := recentCacheClearedTailCount(cache)
 	if activeLen != 2 {
@@ -490,9 +493,10 @@ func TestUsageRecentEventCacheEnforcesMaxEventsCapAndPreservesCredentialHealth(t
 		t.Fatalf("expected 3 events at cap, ok=%t len=%d", ok, len(events))
 	}
 
-	// 中间的乱序事件过期后，下一条应复用它的名额，不能提前降级。
+	// 旧事件过期后腾出一个名额，补录的历史记录只计入健康统计。
 	now = now.Add(time.Minute)
 	appendRecentCacheEvents(cache, []entities.UsageEvent{
+		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-2 * time.Hour)},
 		{APIGroupKey: "k1", AuthType: "oauth", AuthIndex: "auth-cap", Timestamp: now.Add(-2 * time.Minute)},
 	})
 	if events, ok := cache.EventsSince(now.Add(-10*time.Minute), ""); !ok || len(events) != 3 {
@@ -513,7 +517,7 @@ func TestUsageRecentEventCacheEnforcesMaxEventsCapAndPreservesCredentialHealth(t
 		t.Fatal("expected UsedAPIKeys to fall back to DB after exceeding MaxEvents cap")
 	}
 	health, ok := cache.CredentialHealth("oauth", "auth-cap", now)
-	if !ok || health.TotalSuccess != 4 || health.TotalFailure != 1 {
+	if !ok || health.TotalSuccess != 5 || health.TotalFailure != 1 {
 		t.Fatalf("expected credential health to stay intact after event cap overflow, got ok=%t health=%+v", ok, health)
 	}
 }

@@ -647,7 +647,12 @@ func (c *UsageRecentEventCache) appendProjectedItems(items []recentUsageAppendIt
 		if nextLen > cap(c.events) || nextLen-c.eventHead > c.maxEvents {
 			c.pruneLocked(now)
 		}
+		// 历史补录仍参与下方的健康统计，但不能占用最近事件的名额。
+		cutoff := now.Add(-c.window)
 		for index := range items {
+			if items[index].event.timestamp.Before(cutoff) {
+				continue
+			}
 			c.appendOneCompactEventLocked(items[index].event)
 			if !c.eventReadsValid {
 				break
