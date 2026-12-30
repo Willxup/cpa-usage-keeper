@@ -336,12 +336,16 @@ func (c *Client) observeCPAVersionHeader(headers http.Header) {
 	}
 }
 
+var streamIdleAfterFunc = time.AfterFunc
+
 type idleTimeoutReadCloser struct {
 	body    io.ReadCloser
 	timeout time.Duration
 
 	mu       sync.Mutex
 	timer    *time.Timer
+	timerGen uint64
+	inRead   bool
 	timedOut bool
 	closed   bool
 }
@@ -373,8 +377,11 @@ func (r *idleTimeoutReadCloser) Read(p []byte) (int, error) {
 		return body.Read(p)
 	}
 	// 复用单一定时器监控单次 Read 空闲超时，避免每个字节块都起 goroutine + channel + timer。
+	r.inRead = true
 	if r.timer == nil {
-		r.timer = time.AfterFunc(timeout, r.onIdleTimeout)
+		r.timerGen++
+		gen := r.timerGen
+		r.timer = streamIdleAfterFunc(timeout, func() { r.onIdleTimeout(gen) })
 	} else {
 		r.timer.Reset(timeout)
 	}
@@ -383,8 +390,11 @@ func (r *idleTimeoutReadCloser) Read(p []byte) (int, error) {
 	n, err := body.Read(p)
 
 	r.mu.Lock()
-	if r.timer != nil {
-		r.timer.Stop()
+	r.inRead = false
+	if r.timer != nil && !r.timer.Stop() {
+		// 回调可能已触发并在等待锁，递增代际并丢弃旧 timer，避免误关后续健康读取。
+		r.timer = nil
+		r.timerGen++
 	}
 	timedOut := r.timedOut
 	r.mu.Unlock()
@@ -395,9 +405,9 @@ func (r *idleTimeoutReadCloser) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (r *idleTimeoutReadCloser) onIdleTimeout() {
+func (r *idleTimeoutReadCloser) onIdleTimeout(gen uint64) {
 	r.mu.Lock()
-	if r.closed {
+	if r.closed || !r.inRead || gen != r.timerGen {
 		r.mu.Unlock()
 		return
 	}
@@ -415,6 +425,8 @@ func (r *idleTimeoutReadCloser) Close() error {
 	}
 	r.mu.Lock()
 	r.closed = true
+	r.inRead = false
+	r.timerGen++
 	if r.timer != nil {
 		r.timer.Stop()
 		r.timer = nil
