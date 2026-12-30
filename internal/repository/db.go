@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"cpa-usage-keeper/internal/repository/dto"
 	"cpa-usage-keeper/internal/repository/migration"
 	"cpa-usage-keeper/internal/timeutil"
+	"github.com/mattn/go-sqlite3"
 	"github.com/sirupsen/logrus"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -24,6 +27,9 @@ import (
 )
 
 const (
+	// go-sqlite3 的 DSN 不支持 mmap_size，读写池分别在物理连接创建时设置。
+	sqliteWriterDriverName = "sqlite3_keeper"
+	sqliteReaderDriverName = "sqlite3_keeper_reader"
 	// sqliteWriterMaxOpenConnections 保证整个应用同一时刻只有一条 SQLite 写连接。
 	sqliteWriterMaxOpenConnections = 1
 	// sqliteWriterMaxIdleConnections 常驻唯一 writer，避免写事务反复创建物理连接。
@@ -32,7 +38,42 @@ const (
 	sqliteReaderMaxOpenConnections = 8
 	// sqliteReaderMaxIdleConnections 允许已经按需建立的四条 reader 在空闲后继续复用。
 	sqliteReaderMaxIdleConnections = 4
+	// 仅 64 位读连接映射文件，每条最多 32 MiB，避免启动扫描在 writer 上保留映射。
+	sqliteReaderMmapSize = 32 << 20
+	// sqliteWALAutoCheckpointPages 把自动 checkpoint 间隔放宽到 4000 页（约 16 MiB），减少写入抖动。
+	sqliteWALAutoCheckpointPages = 4000
+	// sqliteJournalSizeLimitBytes 限制 checkpoint 后保留的 WAL 上限为 64 MiB，避免磁盘无界膨胀。
+	sqliteJournalSizeLimitBytes = 67108864
 )
+
+func init() {
+	sql.Register(sqliteWriterDriverName, &sqlite3.SQLiteDriver{ConnectHook: sqliteConnectionHook(0)})
+	sql.Register(sqliteReaderDriverName, &sqlite3.SQLiteDriver{ConnectHook: sqliteConnectionHook(sqliteReaderMmapSize)})
+}
+
+func sqliteConnectionHook(mmapSize int) func(*sqlite3.SQLiteConn) error {
+	return func(conn *sqlite3.SQLiteConn) error {
+		if _, err := conn.Exec("PRAGMA temp_store = MEMORY", nil); err != nil {
+			return fmt.Errorf("set sqlite temp_store: %w", err)
+		}
+		if strconv.IntSize == 64 {
+			if _, err := conn.Exec(fmt.Sprintf("PRAGMA mmap_size = %d", mmapSize), nil); err != nil {
+				return fmt.Errorf("set sqlite mmap_size: %w", err)
+			}
+		}
+		return nil
+	}
+}
+
+func newSQLiteGORMConfig() *gorm.Config {
+	return &gorm.Config{
+		Logger:  logging.NewGORMLogger(),
+		NowFunc: func() time.Time { return timeutil.NormalizeStorageTime(time.Now()) },
+		// 项目内无 savepoint 局部回滚语义，且多语句写入均已显式使用 db.Transaction；关闭默认事务和嵌套 savepoint 减少往返。
+		DisableNestedTransaction: true,
+		SkipDefaultTransaction:   true,
+	}
+}
 
 // OpenDatabasePools 为文件库注册 GORM 官方读写路由，并保持旧内存库的单池语义。
 func OpenDatabasePools(cfg config.Config) (*gorm.DB, *gorm.DB, error) {
@@ -151,25 +192,32 @@ func RunDatabaseMigrationsWithBackup(ctx context.Context, writer, backupSource *
 		return fmt.Errorf("open database migration backup source: %w", err)
 	}
 	migrationBackupWriter := backup.NewWriter(backupDir)
-	return migration.Run(writer.WithContext(ctx), migration.RunOptions{BeforeDestructiveMigration: func(hookCtx context.Context, version string) error {
+	beforeDestructiveMigration := func(hookCtx context.Context, version string) error {
 		backupPath, err := migrationBackupWriter.WriteDatabase(hookCtx, sqlDB, time.Now())
 		if err != nil {
 			return err
 		}
 		logrus.WithFields(logrus.Fields{"version": version, "backup_path": backupPath}).Info("database backed up before destructive migration")
 		return nil
-	}})
+	}
+	writer = writer.WithContext(ctx)
+	if err := migration.Run(writer, migration.RunOptions{BeforeDestructiveMigration: beforeDestructiveMigration}); err != nil {
+		return err
+	}
+	// 旧库保护和迁移都成功后再为最终索引更新查询统计，优化失败不阻断启动。
+	_ = writer.Clauses(dbresolver.Write).Exec("PRAGMA optimize").Error
+	return nil
 }
 
 // OpenDatabaseConnection 只打开唯一 writer 并设置连接级 SQLite 约束，不执行建表或业务迁移。
 func OpenDatabaseConnection(cfg config.Config) (*gorm.DB, error) {
-	// SQLite DSN 统一补齐 busy_timeout/foreign_keys，调用方只需要传项目配置里的路径。
+	// SQLite DSN 统一补齐 busy_timeout/foreign_keys/synchronous/cache_size/stmt_cache_size，调用方只需要传项目配置里的路径。
 	dsn := sqliteDSN(cfg.SQLitePath)
 	// GORM 自动时间也先落到项目 TZ，再由 storageTime serializer 输出统一字符串。
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
-		Logger:  logging.NewGORMLogger(),
-		NowFunc: func() time.Time { return timeutil.NormalizeStorageTime(time.Now()) },
-	})
+	db, err := gorm.Open(sqlite.New(sqlite.Config{
+		DriverName: sqliteWriterDriverName,
+		DSN:        dsn,
+	}), newSQLiteGORMConfig())
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database %s: %w", filepath.Clean(cfg.SQLitePath), err)
 	}
@@ -200,11 +248,12 @@ func OpenDatabaseConnection(cfg config.Config) (*gorm.DB, error) {
 	if !sqliteDatabaseRequiresSinglePool(cfg.SQLitePath) && !strings.EqualFold(strings.TrimSpace(journalMode), "wal") {
 		return nil, fmt.Errorf("enable sqlite WAL: journal mode is %q", journalMode)
 	}
-	if err := db.Exec("PRAGMA busy_timeout=15000").Error; err != nil {
-		return nil, fmt.Errorf("set sqlite busy timeout: %w", err)
+	// writer 连接级 WAL checkpoint 与日志上限；busy_timeout/foreign_keys/synchronous/cache_size 已由 DSN 生效，不再重复执行。
+	if err := db.Exec(fmt.Sprintf("PRAGMA wal_autocheckpoint=%d", sqliteWALAutoCheckpointPages)).Error; err != nil {
+		return nil, fmt.Errorf("set sqlite wal_autocheckpoint: %w", err)
 	}
-	if err := db.Exec("PRAGMA foreign_keys=ON").Error; err != nil {
-		return nil, fmt.Errorf("enable sqlite foreign keys: %w", err)
+	if err := db.Exec(fmt.Sprintf("PRAGMA journal_size_limit=%d", sqliteJournalSizeLimitBytes)).Error; err != nil {
+		return nil, fmt.Errorf("set sqlite journal_size_limit: %w", err)
 	}
 
 	// 未迁移连接交给调用方；初始化身份、备份和历史 schema 均由后续阶段显式控制。
@@ -220,11 +269,11 @@ func OpenReadDatabase(cfg config.Config) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build sqlite read database DSN %s: %w", filepath.Clean(cfg.SQLitePath), err)
 	}
-	// reader 使用与 writer 相同的项目时区 NowFunc，保证查询参数和 GORM 时间处理语义一致。
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
-		Logger:  logging.NewGORMLogger(),
-		NowFunc: func() time.Time { return timeutil.NormalizeStorageTime(time.Now()) },
-	})
+	// reader 沿用项目时区，文件映射按读池的上限单独设置。
+	db, err := gorm.Open(sqlite.New(sqlite.Config{
+		DriverName: sqliteReaderDriverName,
+		DSN:        dsn,
+	}), newSQLiteGORMConfig())
 	// 只读文件或 DSN 无法打开时直接终止 App 初始化，禁止静默退回 writer 连接。
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite read database %s: %w", filepath.Clean(cfg.SQLitePath), err)
@@ -260,7 +309,7 @@ func sqliteDSN(path string) string {
 	if strings.Contains(trimmed, "?") {
 		return trimmed
 	}
-	return trimmed + "?_busy_timeout=15000&_foreign_keys=on"
+	return trimmed + "?_busy_timeout=15000&_foreign_keys=on&_synchronous=NORMAL&_cache_size=-8192&_stmt_cache_size=16"
 }
 
 // sqliteReadDSN 把文件路径规范化为 SQLite URI，并强制底层只读模式与连接级 query_only 保护。
@@ -276,10 +325,12 @@ func sqliteReadDSN(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse sqlite query parameters: %w", err)
 	}
-	// 无自定义 query 时沿用 writer 的连接级默认值；显式参数则保持旧 DSN 的覆盖语义。
+	// 无自定义 query 时补齐只读连接默认参数；硬只读连接不需要 _foreign_keys 检查。
 	if !hasQuery {
 		query.Set("_busy_timeout", "15000")
-		query.Set("_foreign_keys", "on")
+		query.Set("_synchronous", "NORMAL")
+		query.Set("_cache_size", "-4096")
+		query.Set("_stmt_cache_size", "64")
 	}
 	// Set 会删除同名冲突值，保证调用方不能用参数顺序关闭 reader 的两层保护。
 	query.Set("mode", "ro")
@@ -342,7 +393,16 @@ func sqliteDatabaseHasTables(db *gorm.DB) (bool, error) {
 	return count > 0, nil
 }
 
-// InsertUsageEvents 按 Redis inbox 消费结果逐条落库；request_id/event_key 重复也保留为独立事件。
+// usageEventInsertColumns 与 entities.UsageEventStorageColumns 除主键 id 外逐列对齐；
+// 多行参数化 INSERT ... RETURNING id 兼容 SQLite 3.35+ 与 PostgreSQL，避免热入库走 GORM 逐字段反射。
+const (
+	usageEventInsertColumnsWithoutID = "event_key, api_group_key, is_native_key, access_provider, provider, endpoint, auth_type, request_id, execution_id, trace_id, session_id, parent_session_id, node_kind, is_fork, is_compaction, client_ip, x_forwarded_for, user_agent, model, model_alias, response_model, reasoning_effort, service_tier, effective_service_tier, response_service_tier, executor_type, timestamp, source, auth_index, failed, status_code, generate, stream, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available, created_at, cache_creation_short_tokens, cache_creation_long_tokens"
+	usageEventInsertColumnCount      = 47
+	usageEventInsertRowPlaceholder   = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+	usageEventInsertWithIDRowHolder  = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+)
+
+// InsertUsageEvents 按 Redis inbox 消费结果批量落库；request_id/event_key 重复也保留为独立事件。
 func InsertUsageEvents(db *gorm.DB, events []entities.UsageEvent) (int, int, error) {
 	if db == nil {
 		return 0, 0, fmt.Errorf("database is nil")
@@ -353,23 +413,45 @@ func InsertUsageEvents(db *gorm.DB, events []entities.UsageEvent) (int, int, err
 
 	// 仍保留 deduped 返回位是为了兼容上层结果结构；当前语义固定为不去重。
 	inserted := 0
+	// 使用直接多行参数化 SQL 写入热表；若调用方注册了自定义 GORM Create 回调则回退 GORM 路径以维持回调契约。
+	useDirectSQL := !hasCustomGORMCallbacks(db.Callback().Create())
+	batchSize := min(maxRepositoryInsertBatchSize, sqliteVariableLimit/(usageEventInsertColumnCount+1))
+	if !useDirectSQL {
+		batchSize = insertBatchSize(entities.UsageEvent{})
+	}
+	defaultCreatedAt := timeutil.NormalizeStorageTime(time.Now())
 
 	err := db.Transaction(func(tx *gorm.DB) error {
-		// 按仓储默认批次拆分写入，避免单条 INSERT 的 SQLite 变量数量过多。
-		for start := 0; start < len(events); start += insertBatchSize(entities.UsageEvent{}) {
-			end := min(start+insertBatchSize(entities.UsageEvent{}), len(events))
+		ctx := databaseContext(tx)
+		// 按仓储安全批次拆分写入，避免单条 INSERT 的 SQLite 变量数量超过预算。
+		for start := 0; start < len(events); start += batchSize {
+			end := min(start+batchSize, len(events))
 			batch := events[start:end]
 			// 入库前统一规范时间，确保 storageTime 字符串比较和后续增量聚合使用同一时区语义。
 			for index := range batch {
 				batch[index].Timestamp = timeutil.NormalizeStorageTime(batch[index].Timestamp)
+				if batch[index].CreatedAt.IsZero() {
+					batch[index].CreatedAt = defaultCreatedAt
+				} else {
+					batch[index].CreatedAt = timeutil.NormalizeStorageTime(batch[index].CreatedAt)
+				}
 			}
 
-			// Redis 队列是消费型数据源，同 request_id/event_key 的消息也代表独立消费记录。
-			result := tx.Create(&batch)
-			if result.Error != nil {
-				return fmt.Errorf("insert usage events: %w", result.Error)
+			if !useDirectSQL || tx.Statement == nil || tx.Statement.ConnPool == nil {
+				// Redis 队列是消费型数据源，同 request_id/event_key 的消息也代表独立消费记录。
+				result := tx.Create(&batch)
+				if result.Error != nil {
+					return fmt.Errorf("insert usage events: %w", result.Error)
+				}
+				inserted += int(result.RowsAffected)
+				continue
 			}
-			inserted += int(result.RowsAffected)
+
+			count, err := insertUsageEventsBatchDirect(ctx, tx.Statement.ConnPool, batch)
+			if err != nil {
+				return fmt.Errorf("insert usage events: %w", err)
+			}
+			inserted += count
 		}
 		return nil
 	})
@@ -378,6 +460,132 @@ func InsertUsageEvents(db *gorm.DB, events []entities.UsageEvent) (int, int, err
 	}
 
 	return inserted, 0, nil
+}
+
+// scanInsertedIDs 依次扫描多行 INSERT ... RETURNING id 的结果并回填主键切片。
+func scanInsertedIDs(rows *sql.Rows, expected int, assign func(index int, id int64)) (int, error) {
+	defer rows.Close()
+	scanned := 0
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return scanned, err
+		}
+		if scanned < expected {
+			assign(scanned, id)
+		}
+		scanned++
+	}
+	if err := rows.Err(); err != nil {
+		return scanned, err
+	}
+	if scanned != expected {
+		return scanned, fmt.Errorf("expected %d inserted rows, got %d", expected, scanned)
+	}
+	return scanned, nil
+}
+
+// insertUsageEventsBatchDirect 用单条多行参数化 INSERT ... RETURNING id 落库并回填主键 ID。
+func insertUsageEventsBatchDirect(ctx context.Context, conn gorm.ConnPool, batch []entities.UsageEvent) (int, error) {
+	includeID := false
+	for index := range batch {
+		if batch[index].ID > 0 {
+			includeID = true
+			break
+		}
+	}
+
+	columns := usageEventInsertColumnsWithoutID
+	rowPlaceholder := usageEventInsertRowPlaceholder
+	colCount := usageEventInsertColumnCount
+	if includeID {
+		columns = "id, " + usageEventInsertColumnsWithoutID
+		rowPlaceholder = usageEventInsertWithIDRowHolder
+		colCount++
+	}
+
+	var builder strings.Builder
+	builder.Grow(len("INSERT INTO usage_events () VALUES  RETURNING id") + len(columns) + len(batch)*(len(rowPlaceholder)+1))
+	builder.WriteString("INSERT INTO usage_events (")
+	builder.WriteString(columns)
+	builder.WriteString(") VALUES ")
+	args := make([]any, 0, len(batch)*colCount)
+	for index := range batch {
+		if index > 0 {
+			builder.WriteByte(',')
+		}
+		builder.WriteString(rowPlaceholder)
+		event := &batch[index]
+		if includeID {
+			if event.ID > 0 {
+				args = append(args, event.ID)
+			} else {
+				args = append(args, nil)
+			}
+		}
+		generate := true
+		if event.Generate != nil {
+			generate = *event.Generate
+		}
+		args = append(args,
+			event.EventKey,
+			event.APIGroupKey,
+			event.IsNativeKey,
+			event.AccessProvider,
+			event.Provider,
+			event.Endpoint,
+			event.AuthType,
+			event.RequestID,
+			event.ExecutionID,
+			event.TraceID,
+			event.SessionID,
+			event.ParentSessionID,
+			event.NodeKind,
+			event.IsFork,
+			event.IsCompaction,
+			event.ClientIP,
+			event.XForwardedFor,
+			event.UserAgent,
+			event.Model,
+			event.ModelAlias,
+			event.ResponseModel,
+			event.ReasoningEffort,
+			event.ServiceTier,
+			event.EffectiveServiceTier,
+			event.ResponseServiceTier,
+			event.ExecutorType,
+			timeutil.FormatStorageTime(event.Timestamp),
+			event.Source,
+			event.AuthIndex,
+			event.Failed,
+			event.StatusCode,
+			generate,
+			event.Stream,
+			event.LatencyMS,
+			event.TTFTMS,
+			event.InputTokens,
+			event.OutputTokens,
+			event.ReasoningTokens,
+			event.CachedTokens,
+			event.CacheReadTokens,
+			event.CacheCreationTokens,
+			event.TotalTokens,
+			event.CostUSD,
+			event.CostAvailable,
+			timeutil.FormatStorageTime(event.CreatedAt),
+			event.CacheCreationShortTokens,
+			event.CacheCreationLongTokens,
+		)
+	}
+	builder.WriteString(" RETURNING id")
+
+	rows, err := conn.QueryContext(ctx, builder.String(), args...)
+	if err != nil {
+		return 0, err
+	}
+	return scanInsertedIDs(rows, len(batch), func(index int, id int64) {
+		batch[index].ID = id
+	})
 }
 
 const usageEventsRetentionDays = 90
@@ -415,18 +623,22 @@ func CleanupStorage(db *gorm.DB, now time.Time, rawRetentionDays int) (dto.Stora
 	if err != nil {
 		return result, err
 	}
+	// 每日维护完成后尽力收缩 WAL 并更新查询优化器统计，不让只读/内存测试环境因非关键 PRAGMA 失败。
+	writeDB := db.Clauses(dbresolver.Write)
+	_ = writeDB.Exec("PRAGMA wal_checkpoint(TRUNCATE)").Error
+	_ = writeDB.Exec("PRAGMA optimize").Error
 	return result, nil
 }
 
-func usageEventAggregationsCaughtUp(tx *gorm.DB) (bool, error) {
+func usageEventAggregationsCaughtUp(tx *gorm.DB) (int64, bool, error) {
 	// 当前最大 event ID 是三个全局 checkpoint 和每行 Identity cursor 的共同安全目标。
 	var maxEventID int64
 	if err := tx.Model(&entities.UsageEvent{}).Select("COALESCE(MAX(id), 0)").Scan(&maxEventID).Error; err != nil {
-		return false, fmt.Errorf("load usage event archive watermark: %w", err)
+		return 0, false, fmt.Errorf("load usage event archive watermark: %w", err)
 	}
 	// 空 hot 表没有待聚合数据，也没有需要归档的事件。
 	if maxEventID == 0 {
-		return true, nil
+		return 0, true, nil
 	}
 
 	// 同一事务内一次读取三行，避免分别查询时观察到不一致水位。
@@ -437,7 +649,7 @@ func usageEventAggregationsCaughtUp(tx *gorm.DB) (bool, error) {
 		entities.UsageAggregationCheckpointLatency,
 	}
 	if err := tx.Where("name IN ?", names).Find(&checkpoints).Error; err != nil {
-		return false, fmt.Errorf("load usage aggregation archive watermarks: %w", err)
+		return 0, false, fmt.Errorf("load usage aggregation archive watermarks: %w", err)
 	}
 	// 缺行、重复异常或任一 cursor 落后都必须保守保留 raw events。
 	ready := make(map[entities.UsageAggregationCheckpointName]bool, len(names))
@@ -446,17 +658,17 @@ func usageEventAggregationsCaughtUp(tx *gorm.DB) (bool, error) {
 	}
 	for _, name := range names {
 		if !ready[name] {
-			return false, nil
+			return maxEventID, false, nil
 		}
 	}
 
 	// Identity 没有全局 checkpoint；复用兼容追赶的同一 EXISTS 判断，但保持在当前 archive 事务内读取。
 	pendingIdentity, err := hasPendingUsageIdentityAggregation(tx)
 	if err != nil {
-		return false, fmt.Errorf("check identity archive watermark: %w", err)
+		return 0, false, fmt.Errorf("check identity archive watermark: %w", err)
 	}
 	// 任一 active/deleted identity 仍有 delta 时都禁止事件离开 hot 表。
-	return !pendingIdentity, nil
+	return maxEventID, !pendingIdentity, nil
 }
 
 func usageEventsArchiveCutoff(now time.Time) time.Time {

@@ -6,6 +6,7 @@ import (
 
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/helper"
+	"cpa-usage-keeper/internal/timeutil"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -62,8 +63,9 @@ func SyncCPAAPIKeys(db *gorm.DB, keys []string, syncedAt time.Time) error {
 				fields["is_deleted"] = false
 			}
 			if len(fields) > 0 {
-				fields["last_synced_at"] = &syncedAt
-				fields["updated_at"] = syncedAt
+				formattedSyncedAt := timeutil.FormatStorageTime(syncedAt)
+				fields["last_synced_at"] = formattedSyncedAt
+				fields["updated_at"] = formattedSyncedAt
 				toUpdate = append(toUpdate, keyUpdate{id: row.ID, fields: fields})
 			}
 			continue
@@ -90,7 +92,7 @@ func SyncCPAAPIKeys(db *gorm.DB, keys []string, syncedAt time.Time) error {
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		for _, change := range toUpdate {
-			if err := tx.Model(&entities.CPAAPIKey{}).Where("id = ? AND source_type = ?", change.id, entities.CPAAPIKeySourceNative).Updates(change.fields).Error; err != nil {
+			if err := tx.Table("cpa_api_keys").Where("id = ? AND source_type = ?", change.id, entities.CPAAPIKeySourceNative).Updates(change.fields).Error; err != nil {
 				return err
 			}
 		}
@@ -106,7 +108,12 @@ func SyncCPAAPIKeys(db *gorm.DB, keys []string, syncedAt time.Time) error {
 		if err := tx.Where("cpa_api_key_id IN ?", staleIDs).Delete(&entities.CPAAPIKeyIdentity{}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&entities.CPAAPIKey{}).Where("id IN ? AND source_type = ?", staleIDs, entities.CPAAPIKeySourceNative).Updates(map[string]any{"is_deleted": true, "updated_at": syncedAt, "can_view_identity_detail": false, "can_refresh_quota": false}).Error
+		return tx.Table("cpa_api_keys").Where("id IN ? AND source_type = ?", staleIDs, entities.CPAAPIKeySourceNative).Updates(map[string]any{
+			"is_deleted":               true,
+			"updated_at":               timeutil.FormatStorageTime(syncedAt),
+			"can_view_identity_detail": false,
+			"can_refresh_quota":        false,
+		}).Error
 	})
 }
 

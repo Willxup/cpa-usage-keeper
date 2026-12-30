@@ -84,14 +84,18 @@ type App struct {
 	CostReadGate      *service.CostReadGate
 	PricingCatalog    *pricing.Catalog
 	PricingService    PricingTaskWaiter
+	SessionManager    *auth.SessionManager
 	LogCloser         io.Closer
 
-	backgroundCancel  context.CancelFunc
-	backgroundContext context.Context
-	backgroundWG      sync.WaitGroup
-	ingestBridge      *UsageIngestBridge
-	serveStartup      bool
-	ingestStarted     bool
+	backgroundCancel    context.CancelFunc
+	backgroundContext   context.Context
+	backgroundWG        sync.WaitGroup
+	cpaClient           *cpa.Client
+	ingestBridge        *UsageIngestBridge
+	normalIngestWriter  poller.RedisInboxWriter
+	inboxPendingTracker *poller.InboxPendingTracker
+	serveStartup        bool
+	ingestStarted       bool
 }
 
 // newUsageRecentEventCache 是最近事件缓存构造入口，测试可替换它来覆盖缓存初始化失败路径。
@@ -123,7 +127,7 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 }
 
 // buildReadyApp 只在首次迁移数据完成后构造完整业务对象，不负责打开或关闭启动阶段的数据库池。
-func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, lifecycleCtx context.Context, ingestRunner *poller.RedisIngestRunner) (*App, error) {
+func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, lifecycleCtx context.Context, ingestRunner *poller.RedisIngestRunner, cpaClient *cpa.Client, inboxPendingTracker *poller.InboxPendingTracker) (*App, error) {
 	// M8 必须先成功加载共享费用缓存；重算结束要在同一对象重载，不能以 nil 伪装业务就绪。
 	recentUsageCache, err := newUsageRecentEventCache(db, repository.UsageRecentEventCacheOptions{})
 	if err != nil {
@@ -141,7 +145,16 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 
 	// 单 writer aggregation runner 维护 rollups、Identity 与限额历史持久化，并在 App.Run 时主动追平。
 	usageAggregationRunner := poller.NewUsageAggregationRunner(db)
-	cpaClient := cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify)
+	if cpaClient == nil {
+		cpaClient = cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify)
+	}
+	if inboxPendingTracker == nil {
+		inboxPendingTracker = &poller.InboxPendingTracker{}
+	}
+	// 启动时仅查一次持久化 inbox 是否残留待消费行；只递增代际，不覆盖引导期并发写入标记。
+	if pendingRows, pendingErr := repository.ListPendingRedisUsageInbox(db, 1); pendingErr != nil || len(pendingRows) > 0 {
+		inboxPendingTracker.MarkPending()
+	}
 	quotaService := quota.NewServiceWithOptions(db, cpaClient, quota.ServiceOptions{
 		RefreshWorkerLimit:            cfg.QuotaRefreshWorkerLimit,
 		QuotaUpstreamResponsesEnabled: cfg.QuotaUpstreamResponsesEnabled,
@@ -156,6 +169,7 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 		}
 	}()
 	pluginAPIKeyRunner := poller.NewPluginAPIKeyRunner(db)
+	pluginAPIKeyRunner.SetOnRegistered(usageEventsLive.InvalidateMetadata)
 	// 同一个版本协调器连接后台快照与所有凭据修改入口，网络调用仍使用原有路径锁。
 	credentialMetadata := &service.CredentialMetadataCoordinator{}
 	// syncService 仍然是 metadata 和 usage 处理共享的业务服务入口。
@@ -178,8 +192,25 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 	// metadataSyncRunner 提前创建，保证控制消息和后台任务使用同一个调度器实例。
 	metadataSyncRunner := NewMetadataSyncRunner(syncService, cfg.MetadataSyncInterval)
 	// 同一接收 runner 在迁移与业务阶段存活；桥接的 writer/observer 在库就绪后一次移交。
-	// redisProcessRunner 仍然只处理本地 inbox 到 usage_events 的消费。
+	// redisProcessRunner 启用事件驱动空闲休眠，并用原子代际号避免排空回调误清中途并发溢写。
 	redisProcessRunner := poller.NewRedisProcessRunner(syncService)
+	redisProcessRunner.EnableEventDriven()
+	redisProcessRunner.SetInboxPendingTracker(inboxPendingTracker)
+	redisProcessRunner.SetOnDrained(func() {
+		usageAggregationRunner.NotifyInboxDrained()
+		pluginAPIKeyRunner.NotifyInboxDrained()
+	})
+	inboxPendingCheck := func(context.Context) (bool, error) {
+		return inboxPendingTracker.HasPending(), nil
+	}
+	usageAggregationRunner.SetInboxPendingCheck(inboxPendingCheck)
+	pluginAPIKeyRunner.SetInboxPendingCheck(inboxPendingCheck)
+	// 常态使用直写优先 writer：健康批次直接提交 usage_events，暂停或异常时溢写 inbox 并唤醒 process runner。
+	normalIngestWriter := poller.NewDirectUsageIngestWriter(syncService, redisProcessRunner, func(hasPending bool) {
+		if hasPending {
+			inboxPendingTracker.MarkPending()
+		}
+	})
 	// errorEventService 同时承担 Errors runner 的直接写入和详情 API 的分页读取。
 	errorEventService := service.NewErrorEventService(db)
 	// Errors 使用独立 RESP source，固定订阅 errors channel，不修改或复用 Usage subscriber 生命周期。
@@ -196,15 +227,17 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 	backgroundPoller := poller.NewRedisPoller(ingestRunner, redisProcessRunner)
 	var backupMaintenance *DatabaseBackupRunner
 	if cfg.BackupEnabled {
-		// 备份继续借用唯一 writer 连接，保持旧版串行快照语义，避免独立连接持续写入时反复重启在线备份。
-		sqlDB, err := db.DB()
-		// 无法取得 writer 底层池时，M8 失败但外层仍持有数据库与接收生命周期。
+		// 备份优先使用独立只读池（WAL 快照固定同一时刻），不阻塞唯一 SQLite writer；内存库单池时回退 DB。
+		backupDB := readDB
+		if backupDB == nil {
+			backupDB = db
+		}
+		sqlDB, err := backupDB.DB()
+		// 无法取得底层池时，M8 失败但外层仍持有数据库与接收生命周期。
 		if err != nil {
 			return nil, fmt.Errorf("initialize database backup maintenance: %w", err)
 		}
-		// 备份期间其它写入继续在 writer 池外排队；页面查询仍可使用独立 reader，不恢复旧版的全局读阻塞。
 		backupStore := newDatabaseBackupStore(sqlDB, cfg.BackupDir)
-		// runner 继续沿用原调度、备份内容与保留策略，本次不改变任何文件结果。
 		backupMaintenance = NewDatabaseBackupRunner(backupStore, backupStore, cfg.BackupInterval, cfg.BackupRetentionDays)
 	}
 
@@ -216,8 +249,14 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 	requestLogService := service.NewRequestLogService(db, cpaClient)
 	usageIdentityService := service.NewUsageIdentityServiceWithOptions(db, recentUsageCache, service.UsageIdentityServiceOptions{
 		OnDisplayNameChanged: quotaService.UpdateUsageIdentityDisplayNameSnapshot,
+		OnMetadataChanged: func() {
+			syncService.InvalidateIdentityTypeCache()
+			usageEventsLive.InvalidateMetadata()
+		},
 	})
-	cpaAPIKeyService := service.NewCPAAPIKeyService(db)
+	cpaAPIKeyService := service.NewCPAAPIKeyServiceWithOptions(db, service.CPAAPIKeyServiceOptions{
+		OnMetadataChanged: usageEventsLive.InvalidateMetadata,
+	})
 	// 单条凭证开关成功后立即与 CPA 对齐；runner 自带合并窗口和 nil 保护。
 	credentialMutationLocks := &service.CredentialMutationLocks{}
 	credentialsManagementService := service.NewCredentialsManagementService(cpaClient, metadataSyncRunner, credentialMutationLocks, credentialMetadata)
@@ -229,6 +268,7 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 	pricingService := service.NewPricingServiceWithRecalculation(db, pricingCatalog, service.PricingRecalculationDependencies{
 		LifecycleCtx: lifecycleCtx, Sync: syncService, Aggregation: usageAggregationRunner,
 		CostReadGate: costReadGate, Recent: recentUsageCache, Quota: quotaService,
+		UsageEventsLive: usageEventsLive,
 	}, cpaClient)
 	authConfig := appAuthConfig(cfg)
 	if cfg.OIDC.Enabled {
@@ -266,21 +306,25 @@ func buildReadyApp(cfg config.Config, db, readDB *gorm.DB, logCloser io.Closer, 
 		ReadDB: readDB,
 		Poller: backgroundPoller,
 		// Redis ingest/process 分成两个后台 runner，避免远端订阅拉取和本地 SQLite 处理互相等待。
-		RedisIngest:       ingestRunner,
-		RedisProcess:      redisProcessRunner,
-		CPAErrors:         redisErrorIngestRunner,
-		UsageAggregation:  usageAggregationRunner,
-		PluginAPIKeys:     pluginAPIKeyRunner,
-		Maintenance:       NewStorageCleanupRunner(syncService),
-		MetadataSync:      metadataSyncRunner,
-		QuotaService:      quotaService,
-		QuotaAutoRefresh:  quotaService,
-		BackupMaintenance: backupMaintenance,
-		RecentUsageCache:  recentUsageCache,
-		CostReadGate:      costReadGate,
-		PricingCatalog:    pricingCatalog,
-		PricingService:    pricingService,
-		LogCloser:         logCloser,
+		RedisIngest:         ingestRunner,
+		RedisProcess:        redisProcessRunner,
+		CPAErrors:           redisErrorIngestRunner,
+		UsageAggregation:    usageAggregationRunner,
+		PluginAPIKeys:       pluginAPIKeyRunner,
+		Maintenance:         NewStorageCleanupRunner(syncService),
+		MetadataSync:        metadataSyncRunner,
+		QuotaService:        quotaService,
+		QuotaAutoRefresh:    quotaService,
+		BackupMaintenance:   backupMaintenance,
+		RecentUsageCache:    recentUsageCache,
+		CostReadGate:        costReadGate,
+		PricingCatalog:      pricingCatalog,
+		PricingService:      pricingService,
+		SessionManager:      sessionManager,
+		LogCloser:           logCloser,
+		cpaClient:           cpaClient,
+		normalIngestWriter:  normalIngestWriter,
+		inboxPendingTracker: inboxPendingTracker,
 		Router: api.NewRouter(
 			webui.Static,
 			backgroundPoller,
@@ -379,6 +423,11 @@ func (a *App) Close() error {
 	if a.RecentUsageCache != nil {
 		a.RecentUsageCache.Close()
 		a.RecentUsageCache = nil
+	}
+	if a.SessionManager != nil {
+		// 先排空会话活动异步写入，避免与随后的数据库连接池关闭竞争。
+		a.SessionManager.Close()
+		a.SessionManager = nil
 	}
 
 	var closeErr error

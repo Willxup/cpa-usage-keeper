@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"cpa-usage-keeper/internal/pricing"
 	"cpa-usage-keeper/internal/repository"
 	repodto "cpa-usage-keeper/internal/repository/dto"
 	servicedto "cpa-usage-keeper/internal/service/dto"
@@ -77,4 +78,17 @@ func (s *usageService) LiveTimeBatch(ctx context.Context, filter servicedto.Usag
 	}
 	rows, nextTime, nextID, scanned, err := repository.UsageEventsLiveTimeBatch(s.db.WithContext(ctx), query, high, from, until, lastTime, lastID, limit, s.pricing.Snapshot())
 	return liveRecords(rows), nextTime, nextID, scanned, err
+}
+
+// LivePricingSnapshot 供实时流内存环形缓冲按当前价格目录补齐 PricingStyle。
+func (s *usageService) LivePricingSnapshot() *pricing.Snapshot {
+	if s == nil || s.pricing == nil {
+		return nil
+	}
+	return s.pricing.Snapshot()
+}
+
+// ResolveLiveAPIGroupKey 解析实时流按 APIKeyID 筛选对应的 api_group_key，保持与 LiveIDBatch 一致的校验语义。
+func (s *usageService) ResolveLiveAPIGroupKey(ctx context.Context, apiKeyID string) (string, error) {
+	return s.resolveAPIGroupKey(ctx, apiKeyID)
 }

@@ -160,3 +160,33 @@ func TestFinishPricingRecalculationRefreshesCachesBeforeReleasingRealPermits(t *
 		})
 	}
 }
+
+func TestFinishPricingRecalculationInvalidatesLiveUsageNotifierBuffer(t *testing.T) {
+	db := openSyncTestDatabase(t)
+	now := time.Now().UTC()
+	explicitNotifier := service.NewUsageEventsNotifier()
+
+	cost, available := 0.25, true
+	seedEvent := entities.UsageEvent{
+		ID: 1, EventKey: "live-buf-1", Model: "gpt-5", APIGroupKey: "key",
+		Timestamp: now, CostUSD: &cost, CostAvailable: &available,
+	}
+	explicitNotifier.NotifyUsageEventsCommitted([]entities.UsageEvent{seedEvent})
+	if !explicitNotifier.CoversIDRange(0, 1, 10) {
+		t.Fatal("expected explicit notifier buffer to cover event 1 before finish")
+	}
+
+	released := false
+	if err := service.FinishPricingRecalculation(context.Background(), db, nil, nil, func() {
+		// 释放前 notifier 的环形缓冲必须已经失效，防止重算旧费用泄漏给 SSE 订阅者。
+		if explicitNotifier.CoversIDRange(0, 1, 10) {
+			t.Error("explicit notifier buffer remained populated before release")
+		}
+		released = true
+	}, explicitNotifier); err != nil {
+		t.Fatalf("FinishPricingRecalculation returned error: %v", err)
+	}
+	if !released {
+		t.Fatal("expected release callback to run")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
@@ -299,10 +300,6 @@ func (s *Service) validateRefreshAuthIndex(ctx context.Context, authIndex string
 	}
 }
 
-func (s *Service) ensureRefreshTask(authIndex string, source RefreshSource) (*RefreshTaskRecord, bool) {
-	return s.ensureRefreshTaskWithIdentity(authIndex, source, entities.UsageIdentity{Identity: authIndex})
-}
-
 func (s *Service) UpdateUsageIdentityDisplayNameSnapshot(identity entities.UsageIdentity) {
 	if s == nil {
 		return
@@ -365,29 +362,65 @@ func (s *Service) ensureRefreshTaskWithIdentityAtGeneration(authIndex string, so
 
 // dispatchRefreshTasks 按入队时的任务实例派发，旧轮次不能借同 auth_index 接管新任务。
 func (s *Service) dispatchRefreshTasks(tasks []*RefreshTaskRecord) {
+	s.dispatchRefreshTasksAndWait(tasks, false)
+}
+
+// dispatchRefreshTasksAndWait 按入队时的任务实例派发；wait 为 true 时等待本轮所有已派发 worker 结束。
+func (s *Service) dispatchRefreshTasksAndWait(tasks []*RefreshTaskRecord, wait bool) {
 	// dispatcher 顺序处理本次入队列表，避免为每个 queued 任务创建一个等待 token 的 goroutine。
 	refreshDone := s.refreshContextSnapshot().Done()
+	var roundWG sync.WaitGroup
+dispatchLoop:
 	for index, task := range tasks {
 		// 等待 worker slot 时同时监听 refreshContext，确保应用关闭时 queued 任务可以快速失败。
 		select {
 		// worker token 控制全局并发，防止一次批量刷新同时压垮 CPA/上游接口。
 		case s.refreshWorkerTokens <- struct{}{}:
+			if wait {
+				roundWG.Add(1)
+			}
 			// 拿到 worker slot 后再启动真正执行 provider 调用的 worker goroutine。
 			if !s.startRefreshGoroutine(func() {
+				if wait {
+					defer roundWG.Done()
+				}
 				s.runRefreshTaskWithWorker(task)
 			}) {
+				if wait {
+					roundWG.Done()
+				}
 				// 关闭期间如果拿到 token 后无法启动 worker，需要释放 token 并让当前及剩余 queued 任务失败。
 				<-s.refreshWorkerTokens
 				s.markQueuedRefreshTasksFailed(tasks[index:], context.Canceled)
-				return
+				break dispatchLoop
 			}
 		// refreshContext 取消说明应用正在关闭或刷新服务停止。
 		case <-refreshDone:
 			// 当前任务和剩余任务都还没有调用 provider，需要一起标记失败避免 queued 记录永久占位。
 			s.markQueuedRefreshTasksFailed(tasks[index:], context.Canceled)
 			// 当前 dispatcher 退出，已标记失败的任务会按普通失败 TTL 清理。
-			return
+			break dispatchLoop
 		}
+	}
+	if wait {
+		roundWG.Wait()
+	}
+}
+
+// waitRefreshCooldown 在保持测试 hook 兼容的同时，默认使用可响应关闭信号的 timer，避免关停被冷却卡住。
+func (s *Service) waitRefreshCooldown(delay time.Duration) {
+	if delay <= 0 {
+		return
+	}
+	if s.refreshCooldown != nil {
+		s.refreshCooldown(delay)
+		return
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-s.refreshContextSnapshot().Done():
+	case <-timer.C:
 	}
 }
 
@@ -397,8 +430,8 @@ func (s *Service) runRefreshTaskWithWorker(task *RefreshTaskRecord) {
 	// 已失效的排队任务只归还 slot；只有实际开始查询上游的任务才占用 provider 冷却时间。
 	defer func() {
 		if started {
-			// 冷却在释放 slot 之前，维持每个实际刷新任务结束后的节流。
-			s.refreshCooldown(RefreshTaskCooldown)
+			// 冷却在释放 slot 之前，维持每个实际刷新任务结束后的节流，同时允许关闭立即中止等待。
+			s.waitRefreshCooldown(RefreshTaskCooldown)
 		}
 		// 释放 worker token，让队列中的下一个任务可以继续执行。
 		<-s.refreshWorkerTokens

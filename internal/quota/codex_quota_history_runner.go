@@ -80,6 +80,8 @@ type codexQuotaHistoryCurrentState struct {
 	LastObservedAt time.Time
 	// LastMaterializedAt 是本进程最近成功写入该账号角色的墙钟时间，只用于五分钟稳定采样。
 	LastMaterializedAt time.Time
+	// LastTouchedAt 记录最近一次访问该账号缓存的墙钟时间，仅用于长期闲置条目淘汰。
+	LastTouchedAt time.Time
 	// PendingIndex 指向 pending 切片中可继续合并的当前尾段；-1 表示尾段已落库或尚不存在。
 	PendingIndex int
 }

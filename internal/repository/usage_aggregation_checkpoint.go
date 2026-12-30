@@ -9,7 +9,6 @@ import (
 	"cpa-usage-keeper/internal/timeutil"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"gorm.io/plugin/dbresolver"
 )
 
@@ -100,30 +99,35 @@ func AdvanceUsageAggregationCheckpoint(ctx context.Context, tx *gorm.DB, name en
 		return fmt.Errorf("invalid usage aggregation checkpoint advance %q: %d -> %d", name, expectedCursor, nextCursor)
 	}
 	normalizedNow := timeutil.NormalizeStorageTime(now)
-	// 首次推进时在同一事务内补零水位行；已有行由 ON CONFLICT 保持不变。
-	checkpoint := entities.UsageAggregationCheckpoint{
-		Name:                       name,
-		LastAggregatedUsageEventID: 0,
-		CreatedAt:                  normalizedNow,
-		UpdatedAt:                  normalizedNow,
-	}
-	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&checkpoint).Error; err != nil {
-		return fmt.Errorf("ensure usage aggregation checkpoint %q: %w", name, err)
-	}
-	// name + expectedCursor 是唯一并发保护；rows 与 cursor 由外层事务共同提交或回滚。
-	result := tx.WithContext(ctx).Model(&entities.UsageAggregationCheckpoint{}).
-		Where("name = ? AND last_aggregated_usage_event_id = ?", name, expectedCursor).
-		Updates(map[string]any{
-			"last_aggregated_usage_event_id": nextCursor,
-			"stats_updated_at":               timeutil.FormatStorageTime(normalizedNow),
-			"updated_at":                     timeutil.FormatStorageTime(normalizedNow),
-		})
+	formattedNow := timeutil.FormatStorageTime(normalizedNow)
+	// 热路径先做单条条件 UPDATE（兼容标准 SQL），绕过 GORM Model+map 时间解析开销和稳态下的冗余 INSERT。
+	result := tx.WithContext(ctx).Exec(
+		`UPDATE usage_aggregation_checkpoints
+		 SET last_aggregated_usage_event_id = ?, stats_updated_at = ?, updated_at = ?
+		 WHERE name = ? AND last_aggregated_usage_event_id = ?`,
+		nextCursor, formattedNow, formattedNow, name, expectedCursor,
+	)
 	if result.Error != nil {
 		return fmt.Errorf("advance usage aggregation checkpoint %q: %w", name, result.Error)
 	}
-	// 没有恰好更新一行表示调用方基于过期快照，必须让外层事务回滚 rows。
-	if result.RowsAffected != 1 {
-		return fmt.Errorf("usage aggregation checkpoint %q conflict: expected cursor %d", name, expectedCursor)
+	if result.RowsAffected == 1 {
+		return nil
 	}
-	return nil
+	// 仅在首次推进（expectedCursor == 0）且尚未建行时插入；ON CONFLICT DO NOTHING 兼容 SQLite 3.24+ 与 PostgreSQL。
+	if expectedCursor == 0 {
+		insertResult := tx.WithContext(ctx).Exec(
+			`INSERT INTO usage_aggregation_checkpoints (name, last_aggregated_usage_event_id, stats_updated_at, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT(name) DO NOTHING`,
+			name, nextCursor, formattedNow, formattedNow, formattedNow,
+		)
+		if insertResult.Error != nil {
+			return fmt.Errorf("ensure usage aggregation checkpoint %q: %w", name, insertResult.Error)
+		}
+		if insertResult.RowsAffected == 1 {
+			return nil
+		}
+	}
+	// 没有恰好推进一行表示调用方基于过期快照，必须让外层事务回滚 rows。
+	return fmt.Errorf("usage aggregation checkpoint %q conflict: expected cursor %d", name, expectedCursor)
 }

@@ -32,7 +32,7 @@ func (b *UsageIngestBridge) Insert(ctx context.Context, source string, messages 
 	return b.writer.Insert(ctx, source, messages, receivedAt)
 }
 
-// ActivateNormalWriter 等旧批提交后改用标准 source 列；控制消息此后才触发业务 metadata。
+// ActivateNormalWriter 等旧批提交后切换写入目标，迁移完成即可同步 Key 和凭据，无需等待用量通道连通。
 func (b *UsageIngestBridge) ActivateNormalWriter(writer poller.RedisInboxWriter, observer poller.RedisControlMessageObserver) error {
 	if writer == nil || observer == nil {
 		return fmt.Errorf("normal usage ingest dependencies are missing")

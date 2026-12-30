@@ -295,6 +295,8 @@ type SessionManager struct {
 	sessions              map[string]Session
 	pendingActivity       map[string]sessionActivityUpdate
 	activityWriterRunning bool
+	closing               bool
+	activityWG            sync.WaitGroup
 	oidcPolicy            OIDCSessionPolicy
 }
 
@@ -442,10 +444,11 @@ func (m *SessionManager) Touch(token, lastSeenIP string) bool {
 	m.sessions[token] = session
 
 	startWriter := false
-	if m.store != nil {
+	if m.store != nil && !m.closing {
 		m.pendingActivity[token] = sessionActivityUpdate{token: token, lastSeenIP: lastSeenIP, lastSeenAt: now}
 		if !m.activityWriterRunning {
 			m.activityWriterRunning = true
+			m.activityWG.Add(1)
 			startWriter = true
 		}
 	}
@@ -457,10 +460,29 @@ func (m *SessionManager) Touch(token, lastSeenIP string) bool {
 	return true
 }
 
+// Close 阻止新的异步活动写入并等待在途持久化结束，避免早于底层数据库连接池退出。
+func (m *SessionManager) Close() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.closing = true
+	clear(m.pendingActivity)
+	m.mu.Unlock()
+	m.activityWG.Wait()
+}
+
 // writePendingActivity 串行写入并按 token 合并更新，避免请求等待 SQLite writer。
 func (m *SessionManager) writePendingActivity() {
+	defer m.activityWG.Done()
 	for {
 		m.mu.Lock()
+		if m.closing {
+			clear(m.pendingActivity)
+			m.activityWriterRunning = false
+			m.mu.Unlock()
+			return
+		}
 		var update sessionActivityUpdate
 		found := false
 		for token, pending := range m.pendingActivity {

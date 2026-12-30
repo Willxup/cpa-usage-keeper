@@ -19,6 +19,13 @@ const (
 	codexQuotaHistoryHeartbeatInterval = 5 * time.Minute
 )
 
+var (
+	// codexQuotaHistoryStateIdleTTL 淘汰长期无新观测且无待写稳定尾段的内存缓存，下次命中自动从 DB 恢复。
+	codexQuotaHistoryStateIdleTTL = 7 * 24 * time.Hour
+	// codexQuotaHistoryStateMaxEntries 限制 runner 内存状态上限，避免账号长期更替导致无界增长。
+	codexQuotaHistoryStateMaxEntries = 2048
+)
+
 // codexQuotaHistoryDeferredStable 只保存一个账号角色尚未物化的最新稳定尾段。
 type codexQuotaHistoryDeferredStable struct {
 	// Observation 合并相同整数百分比的首尾观察时间与次数。
@@ -27,7 +34,7 @@ type codexQuotaHistoryDeferredStable struct {
 	Immediate bool
 }
 
-// codexQuotaHistoryRunnerState 由唯一 runner goroutine 串行持有，不需要额外锁或容量限制。
+// codexQuotaHistoryRunnerState 由唯一 runner goroutine 串行持有，每批写入后清理闲置状态。
 type codexQuotaHistoryRunnerState struct {
 	// Current 保存每个账号角色最近接受的周期和百分比，用于减少重复数据库恢复。
 	Current map[codexQuotaHistoryStateKey]codexQuotaHistoryCurrentState
@@ -154,6 +161,56 @@ func (s *Service) processCodexQuotaHistoryCandidateBatch(state *codexQuotaHistor
 	// 每次 runner 被唤醒都顺带收集已经到五分钟的稳定尾段；shutdown 则收集全部尾段。
 	stableKeys := s.appendDueCodexQuotaHistoryStable(state, &pending, now, flushAllStable)
 	s.flushCodexQuotaHistory(state, pending, stableKeys, codexQuotaHistoryCandidateSourceSummary(sourceCandidates), now)
+	// 物化后按墙钟活跃时间清理过期或超限的非稳定缓存条目，不影响历史时间戳语义。
+	pruneCodexQuotaHistoryCurrentState(state, now, codexQuotaHistoryStateIdleTTL, codexQuotaHistoryStateMaxEntries)
+}
+
+// pruneCodexQuotaHistoryCurrentState 只基于墙钟活跃时间淘汰不在 Stable 队列中的闲置条目。
+func pruneCodexQuotaHistoryCurrentState(state *codexQuotaHistoryRunnerState, now time.Time, idleTTL time.Duration, maxEntries int) {
+	if state == nil || len(state.Current) == 0 {
+		return
+	}
+	if idleTTL > 0 {
+		for key, current := range state.Current {
+			if _, hasStable := state.Stable[key]; hasStable {
+				continue
+			}
+			if !current.LastTouchedAt.IsZero() && now.Sub(current.LastTouchedAt) > idleTTL {
+				delete(state.Current, key)
+			}
+		}
+	}
+	if maxEntries <= 0 || len(state.Current) <= maxEntries {
+		return
+	}
+	type evictCandidate struct {
+		key       codexQuotaHistoryStateKey
+		touchedAt time.Time
+	}
+	candidates := make([]evictCandidate, 0, len(state.Current))
+	for key, current := range state.Current {
+		if _, hasStable := state.Stable[key]; hasStable {
+			continue
+		}
+		candidates = append(candidates, evictCandidate{key: key, touchedAt: current.LastTouchedAt})
+	}
+	sort.Slice(candidates, func(left, right int) bool {
+		if !candidates[left].touchedAt.Equal(candidates[right].touchedAt) {
+			return candidates[left].touchedAt.Before(candidates[right].touchedAt)
+		}
+		if candidates[left].key.Provider != candidates[right].key.Provider {
+			return candidates[left].key.Provider < candidates[right].key.Provider
+		}
+		if candidates[left].key.AuthIndex != candidates[right].key.AuthIndex {
+			return candidates[left].key.AuthIndex < candidates[right].key.AuthIndex
+		}
+		return candidates[left].key.WindowRole < candidates[right].key.WindowRole
+	})
+	excess := len(state.Current) - maxEntries
+	for index := 0; index < len(candidates) && excess > 0; index++ {
+		delete(state.Current, candidates[index].key)
+		excess--
+	}
 }
 
 // codexQuotaHistoryCandidateCohortKey 用账号和观察时刻关联同一次响应里的 Primary/Secondary。
@@ -278,8 +335,9 @@ func (s *Service) verifyCodexQuotaHistoryCandidates(state *codexQuotaHistoryRunn
 			if current.Found && current.HasTail {
 				current.LastMaterializedAt = now
 			}
-			state.Current[key] = current
 		}
+		current.LastTouchedAt = now
+		state.Current[key] = current
 		if !candidate.IdentityVerified && current.HasTail && candidate.Observation.LastObservedAt.Before(current.LastObservedAt) {
 			continue
 		}
@@ -441,9 +499,11 @@ func (s *Service) mergeCodexQuotaHistoryObservation(state *codexQuotaHistoryRunn
 
 // appendCodexQuotaHistoryChange 把新周期、真实下降或可信纠错追加到本批，并推进当前比较状态。
 func (s *Service) appendCodexQuotaHistoryChange(state *codexQuotaHistoryRunnerState, key codexQuotaHistoryStateKey, current *codexQuotaHistoryCurrentState, pending *[]repositorydto.CodexMainQuotaObservation, observation repositorydto.CodexMainQuotaObservation) {
+	touchedAt := current.LastTouchedAt
 	*pending = append(*pending, observation)
 	if !current.Found || current.WindowSeconds != observation.WindowSeconds || !codexQuotaHistorySameCycle(*current, observation) {
 		*current = codexQuotaHistoryStateFromObservation(observation)
+		current.LastTouchedAt = touchedAt
 	} else {
 		current.HasTail = true
 		current.RemainingPercent = observation.RemainingPercent
@@ -585,6 +645,7 @@ func (s *Service) flushCodexQuotaHistory(state *codexQuotaHistoryRunnerState, pe
 			continue
 		}
 		current.LastMaterializedAt = now
+		current.LastTouchedAt = now
 		current.PendingIndex = -1
 		state.Current[key] = current
 	}

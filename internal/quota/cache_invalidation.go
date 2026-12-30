@@ -17,7 +17,7 @@ func (s *Service) InvalidateStoredCostCache() {
 	s.inspectionRoundAuthIndexSet = nil
 	// 锁顺序固定为 refreshMu → usageHeaderMu，防止清理与 Header 入队互相交错。
 	s.usageHeaderMu.Lock()
-	s.usageHeaderPending = make(map[string]*UsageHeaderSnapshot, usageHeaderPendingIdentityLimit)
+	s.usageHeaderPending = nil
 	s.usageHeaderMu.Unlock()
 	s.refreshMu.Unlock()
 }

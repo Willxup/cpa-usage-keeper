@@ -21,12 +21,21 @@ type CPAAPIKeyProvider interface {
 	UpdateCPAAPIKeyAlias(ctx context.Context, id int64, keyAlias string) (entities.CPAAPIKey, error)
 }
 
+type CPAAPIKeyServiceOptions struct {
+	OnMetadataChanged func()
+}
+
 type cpaAPIKeyService struct {
-	db *gorm.DB
+	db                *gorm.DB
+	onMetadataChanged func()
 }
 
 func NewCPAAPIKeyService(db *gorm.DB) CPAAPIKeyProvider {
-	return &cpaAPIKeyService{db: db}
+	return NewCPAAPIKeyServiceWithOptions(db, CPAAPIKeyServiceOptions{})
+}
+
+func NewCPAAPIKeyServiceWithOptions(db *gorm.DB, options CPAAPIKeyServiceOptions) CPAAPIKeyProvider {
+	return &cpaAPIKeyService{db: db, onMetadataChanged: options.OnMetadataChanged}
 }
 
 func (s *cpaAPIKeyService) ListCPAAPIKeys(ctx context.Context) ([]entities.CPAAPIKey, error) {
@@ -56,5 +65,12 @@ func (s *cpaAPIKeyService) UpdateCPAAPIKeyAlias(_ context.Context, id int64, key
 	if err := repository.UpdateCPAAPIKeyAlias(s.db, id, keyAlias); err != nil {
 		return entities.CPAAPIKey{}, err
 	}
-	return repository.FindActiveCPAAPIKeyByID(s.db.Clauses(dbresolver.Write), id)
+	updated, err := repository.FindActiveCPAAPIKeyByID(s.db.Clauses(dbresolver.Write), id)
+	if err != nil {
+		return entities.CPAAPIKey{}, err
+	}
+	if s.onMetadataChanged != nil {
+		s.onMetadataChanged()
+	}
+	return updated, nil
 }

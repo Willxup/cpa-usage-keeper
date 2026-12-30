@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	usageCostRecalculationPageSize = 1000
-	usageCostRecalculationIDChunk  = 900 // 留在 SQLite 旧版 999 参数限制之内。
-	usageCostRecalculationKey      = "bucket_start = ? AND api_group_key = ? AND model = ? AND auth_index = ? AND service_tier = ? AND reasoning_effort = ?"
+	usageCostRecalculationPageSize    = 1000
+	usageCostRecalculationIDChunk     = 900 // 留在 SQLite 旧版 999 参数限制之内。
+	usageCostRecalculationUpdateChunk = 500 // 每行 5 个绑定参数（2 组 CASE + 1 个 IN），500 行占 2500 变量。
+	usageCostRecalculationKey         = "bucket_start = ? AND api_group_key = ? AND model = ? AND auth_index = ? AND service_tier = ? AND reasoning_effort = ?"
 	// 与 overview 的 strings.TrimSpace 所用 Unicode White_Space 集合一致，不能退化成 SQLite 默认只去 ASCII 空格的 TRIM。
 	usageCostRecalculationSpace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 	// SQLite 直接解析 .999999999 会舍入到下秒；去掉 fraction 后得到精确整秒，再按绝对小时分组。
@@ -144,6 +145,7 @@ func ApplyUsageCostRecalculationBatch(ctx context.Context, writer *gorm.DB, scop
 		hourly := make(map[overview.BucketKey]usageCostRecalculationDelta)
 		daily := make(map[overview.BucketKey]usageCostRecalculationDelta)
 		changedEventIDs := make([]int64, 0)
+		useDirectBatchUpdate := !hasCustomGORMCallbacks(tx.Callback().Update())
 		for _, event := range events {
 			old, exists := oldFees[event.ID]
 			if !exists || old.CostUSD == nil || old.CostAvailable == nil || !finiteUsageRecalculationCost(*old.CostUSD) {
@@ -171,13 +173,20 @@ func ApplyUsageCostRecalculationBatch(ctx context.Context, writer *gorm.DB, scop
 			if err := addUsageRecalculationDelta(daily, dayKey, delta, unavailableDelta); err != nil {
 				return err
 			}
-			result := tx.Model(&entities.UsageEvent{}).Where("id = ?", event.ID).
-				UpdateColumns(map[string]any{"cost_usd": newFee.cost, "cost_available": newFee.available})
-			if result.Error != nil {
-				return fmt.Errorf("write usage event %d recalculated fee: %w", event.ID, result.Error)
+			if !useDirectBatchUpdate {
+				result := tx.Table("usage_events").Where("id = ?", event.ID).
+					UpdateColumns(map[string]any{"cost_usd": newFee.cost, "cost_available": newFee.available})
+				if result.Error != nil {
+					return fmt.Errorf("write usage event %d recalculated fee: %w", event.ID, result.Error)
+				}
+				if result.RowsAffected != 1 {
+					return fmt.Errorf("usage event %d disappeared during recalculation", event.ID)
+				}
 			}
-			if result.RowsAffected != 1 {
-				return fmt.Errorf("usage event %d disappeared during recalculation", event.ID)
+		}
+		if useDirectBatchUpdate {
+			if err := writeUsageRecalculationEventFeesBatch(tx, events, fees); err != nil {
+				return err
 			}
 		}
 		for _, grain := range []struct {
@@ -201,6 +210,45 @@ type usageCostRecalculationOldFee struct {
 	ID            int64
 	CostUSD       *float64
 	CostAvailable *bool
+}
+
+// writeUsageRecalculationEventFeesBatch 用标准 SQL CASE 表达式按块回写事件重算费用，把千条逐行 UPDATE 合并为 2 条语句。
+func writeUsageRecalculationEventFeesBatch(tx *gorm.DB, events []entities.UsageEvent, fees map[int64]usageCostRecalculationFee) error {
+	for start := 0; start < len(events); start += usageCostRecalculationUpdateChunk {
+		end := min(start+usageCostRecalculationUpdateChunk, len(events))
+		chunk := events[start:end]
+		args := make([]any, 0, len(chunk)*5)
+		var sqlBuilder strings.Builder
+		sqlBuilder.Grow(128 + len(chunk)*32)
+		sqlBuilder.WriteString("UPDATE usage_events SET cost_usd = CASE id")
+		for _, event := range chunk {
+			sqlBuilder.WriteString(" WHEN ? THEN ?")
+			args = append(args, event.ID, fees[event.ID].cost)
+		}
+		sqlBuilder.WriteString(" ELSE cost_usd END, cost_available = CASE id")
+		for _, event := range chunk {
+			sqlBuilder.WriteString(" WHEN ? THEN ?")
+			args = append(args, event.ID, fees[event.ID].available)
+		}
+		sqlBuilder.WriteString(" ELSE cost_available END WHERE id IN (")
+		for index, event := range chunk {
+			if index > 0 {
+				sqlBuilder.WriteByte(',')
+			}
+			sqlBuilder.WriteByte('?')
+			args = append(args, event.ID)
+		}
+		sqlBuilder.WriteByte(')')
+
+		result := tx.Exec(sqlBuilder.String(), args...)
+		if result.Error != nil {
+			return fmt.Errorf("write usage events recalculated fee batch [%d:%d]: %w", start, end, result.Error)
+		}
+		if result.RowsAffected != int64(len(chunk)) {
+			return fmt.Errorf("usage event batch [%d:%d] disappeared during recalculation: affected %d of %d", start, end, result.RowsAffected, len(chunk))
+		}
+	}
+	return nil
 }
 
 // loadUsageRecalculationOldFees 在 writer 事务中重读实际旧费用，IN 列表分片避开 999 参数上限。

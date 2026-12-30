@@ -28,7 +28,7 @@ func (responsesInclusiveHandler) Normalize(context normalizationContext) handler
 	}
 	authority := totalAuthorityZeroOnly
 	if len(violations) == 0 && context.resolution.evidenceStrength == EvidenceParserContract &&
-		!context.clamped.hasAny("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_creation_tokens") {
+		!context.clamped.has(tokenFieldInput|tokenFieldOutput|tokenFieldReasoning|tokenFieldCacheRead|tokenFieldCacheCreation) {
 		// 已知 Codex/xAI executor 才证明 Input/Output 已含子项，允许 final reconciler 强校验 Total。
 		authority = totalAuthorityCanonical
 	}
@@ -37,12 +37,8 @@ func (responsesInclusiveHandler) Normalize(context normalizationContext) handler
 }
 
 func matchesLegacyCodexCachedOnlyShape(context normalizationContext) bool {
-	// 该判断只保护 Keeper 已上线的旧结果，不宣称 payload 能唯一证明 additional-model 来源。
-	if context.resolution.evidenceStrength != EvidenceParserContract || normalizeRegistryAlias(context.resolution.executorType) != "codexexecutor" {
-		return false
-	}
-	// 任一参与字段曾由负数清零时都不是已验证的旧形态，不能借兼容分支隐藏损坏数据。
-	if context.clamped.hasAny("input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens", "cache_read_tokens", "cache_creation_tokens", "total_tokens") {
+	// 任一参与字段曾由负数清零或父级非零时直接退出，避免常规路径执行字符串比较。
+	if context.clamped != 0 || context.resolution.evidenceStrength != EvidenceParserContract {
 		return false
 	}
 	// 必须读取 cache alias 执行前的非负快照，避免 read 已回填后反向制造命中条件。
@@ -56,12 +52,17 @@ func matchesLegacyCodexCachedOnlyShape(context normalizationContext) bool {
 		return false
 	}
 	// normalizeUsageDetailTotal 无法从零父级补值，只有 usageQueuePlugin.HandleUsage 会退到 cached，因此 Total 必须精确等于 cached。
-	return tokens.TotalTokens == tokens.CachedTokens
+	if tokens.TotalTokens != tokens.CachedTokens {
+		return false
+	}
+	// 该判断只保护 Keeper 已上线的旧结果，不宣称 payload 能唯一证明 additional-model 来源。
+	executorType := context.resolution.executorType
+	return executorType == "CodexExecutor" || normalizeRegistryAlias(executorType) == "codexexecutor"
 }
 
 func matchesResponsesTotalOnlyShape(context normalizationContext) bool {
 	// 使用 alias 前快照，且不把负数清零后的损坏字段当成合法的缺失明细。
-	if len(context.clamped) != 0 {
+	if context.clamped != 0 {
 		return false
 	}
 	tokens := context.nonNegative

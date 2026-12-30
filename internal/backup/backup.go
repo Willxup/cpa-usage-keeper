@@ -64,6 +64,8 @@ func (w *Writer) WriteDatabase(ctx context.Context, db *sql.DB, backupAt time.Ti
 	return fullPath, nil
 }
 
+const backupPagesPerStep = 1024
+
 // copySQLiteDatabase 在源连接上固定读快照，避免并发 inbox 写入使分步备份反复从头复制。
 // 备份句柄先关闭，随后回滚只读事务并归还源连接；writer 池调用也沿用同一路径。
 func copySQLiteDatabase(ctx context.Context, sourceDB *sql.DB, destPath string) (copyErr error) {
@@ -73,6 +75,17 @@ func copySQLiteDatabase(ctx context.Context, sourceDB *sql.DB, destPath string) 
 	}
 	defer sourceConn.Close()
 
+	// 在独立作用域内完成读快照与备份复制，确保只读事务释放后再尝试尽力 PASSIVE WAL checkpoint。
+	if err := copySQLiteDatabaseSnapshot(ctx, sourceConn, destPath); err != nil {
+		return err
+	}
+	// 若 sourceDB 为可写连接，释放读快照后尽力触发非阻塞 PASSIVE checkpoint 回收备份期间积攒的 WAL；
+	// 只读连接（mode=ro/query_only=1）会安全忽略错误，不影响备份结果。
+	_, _ = sourceConn.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)
+	return nil
+}
+
+func copySQLiteDatabaseSnapshot(ctx context.Context, sourceConn *sql.Conn, destPath string) (copyErr error) {
 	readTx, err := sourceConn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return fmt.Errorf("begin source backup snapshot: %w", err)
@@ -119,7 +132,7 @@ func copySQLiteDatabase(ctx context.Context, sourceDB *sql.DB, destPath string) 
 					backupErr = err
 					break
 				}
-				done, err := backup.Step(100)
+				done, err := backup.Step(backupPagesPerStep)
 				if err != nil {
 					backupErr = fmt.Errorf("copy sqlite backup: %w", err)
 					break

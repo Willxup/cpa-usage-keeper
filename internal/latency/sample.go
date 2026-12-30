@@ -32,8 +32,8 @@ func NewSampleSet() *SampleSet {
 	return &SampleSet{points: make(map[int64]SamplePoint)}
 }
 
-// Add 加入一条真实配对点；冲突 event ID 返回错误以保持合并顺序无关。
-func (samples *SampleSet) Add(eventID, ttftMS, latencyMS int64) error {
+// AddDeferred 加入一条真实配对点但不立即裁剪，供 BuildRows 整批加入后统一执行一次 Trim。
+func (samples *SampleSet) AddDeferred(eventID, ttftMS, latencyMS int64) error {
 	if samples == nil {
 		return fmt.Errorf("sample set is nil")
 	}
@@ -44,7 +44,19 @@ func (samples *SampleSet) Add(eventID, ttftMS, latencyMS int64) error {
 		samples.points = make(map[int64]SamplePoint)
 	}
 	point := SamplePoint{EventID: eventID, Priority: splitMix64(uint64(eventID)), TTFTMS: ttftMS, LatencyMS: latencyMS}
-	if err := samples.addPoint(point); err != nil {
+	return samples.addPoint(point)
+}
+
+// Trim 将样本集合按固定全局优先级裁剪到 MaxSamplePoints 上限。
+func (samples *SampleSet) Trim() {
+	if samples != nil {
+		samples.trim()
+	}
+}
+
+// Add 加入一条真实配对点；冲突 event ID 返回错误以保持合并顺序无关。
+func (samples *SampleSet) Add(eventID, ttftMS, latencyMS int64) error {
+	if err := samples.AddDeferred(eventID, ttftMS, latencyMS); err != nil {
 		return err
 	}
 	samples.trim()
@@ -124,7 +136,9 @@ func (samples *SampleSet) MarshalBinary() ([]byte, error) {
 	if len(points) > MaxSamplePoints {
 		return nil, fmt.Errorf("new sample encoding count %d exceeds limit %d", len(points), MaxSamplePoints)
 	}
-	encoded := []byte{FormatVersion}
+	// 每点的四个变长整数通常占 16～20 字节，按较大值预留，超出时仍可追加。
+	encoded := make([]byte, 1, 1+binary.MaxVarintLen64+20*len(points))
+	encoded[0] = FormatVersion
 	encoded = binary.AppendUvarint(encoded, uint64(len(points)))
 	for _, point := range points {
 		encoded = binary.AppendUvarint(encoded, uint64(point.EventID))
@@ -137,7 +151,9 @@ func (samples *SampleSet) MarshalBinary() ([]byte, error) {
 
 // UnmarshalSampleSet 严格验证版本、边界、顺序、priority 和重复 event ID。
 func UnmarshalSampleSet(encoded []byte) (*SampleSet, error) {
-	samples := NewSampleSet()
+	// 只用字节数估算初始容量，实际点数和旧格式上限仍由 walkSampleSet 校验。
+	capacity := min(len(encoded)/16, MaxEncodedSamplePoints)
+	samples := &SampleSet{points: make(map[int64]SamplePoint, capacity)}
 	_, err := walkSampleSet(encoded, func(point SamplePoint) {
 		samples.points[point.EventID] = point
 	})

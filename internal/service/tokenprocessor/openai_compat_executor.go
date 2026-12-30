@@ -47,21 +47,26 @@ func validateOpenAICompatibilityRules() error {
 
 func (openAICompatibilityHandler) Normalize(context normalizationContext) handlerResult {
 	// compatibility 仍是非 Claude，先保留 cached→read；规则 Match 始终读取未改写 non-negative snapshot。
-	tokens, actions, cacheViolations := normalizeNonClaudeCacheRead(context)
-	violations := append([]Violation(nil), cacheViolations...)
+	tokens, actions, violations := normalizeNonClaudeCacheRead(context)
 	// #272 必须在任何 Total 重算前判断 separated reasoning；顺序错误会让可见 Output 归零并使 Gemini-compatible speed_tps 回归为 null。
 	for _, rule := range openAICompatibilityRules {
 		// 每条 Match 只读取原始快照与证据，不能看到前一条规则改写后的 Total。
 		matched, matchViolations := rule.Match(context)
-		violations = append(violations, matchViolations...)
+		if len(matchViolations) > 0 {
+			violations = append(violations, matchViolations...)
+		}
 		if !matched {
 			continue
 		}
 		// first-match-wins 保证方言规则互斥；命中后不再让后续规则重复修改同一字段。
 		updated, ruleActions, applyViolations := rule.Apply(tokens, context)
 		tokens = updated
-		actions = append(actions, ruleActions...)
-		violations = append(violations, applyViolations...)
+		if len(ruleActions) > 0 {
+			actions = append(actions, ruleActions...)
+		}
+		if len(applyViolations) > 0 {
+			violations = append(violations, applyViolations...)
+		}
 		break
 	}
 	// OpenAI Compatibility 只保留 zero-only Total 权限；#272 命中时原 Total 已与 fold 后 canonical 值一致。
@@ -75,7 +80,7 @@ func (issue272SeparatedReasoningRule) Name() string { return "issue_272_separate
 
 func (issue272SeparatedReasoningRule) Match(context normalizationContext) (bool, []Violation) {
 	// #272 的四个依赖字段任一被负数 clamp，都可能制造伪等式，必须直接拒绝。
-	if context.clamped.hasAny("input_tokens", "output_tokens", "reasoning_tokens", "total_tokens") {
+	if context.clamped.has(tokenFieldInput | tokenFieldOutput | tokenFieldReasoning | tokenFieldTotal) {
 		return false, []Violation{{Code: ViolationAmbiguousTotalMismatch, Fields: []string{"input_tokens", "output_tokens", "reasoning_tokens", "total_tokens"}, Reason: "#272 decision depends on clamped fields"}}
 	}
 	tokens := context.nonNegative

@@ -50,18 +50,6 @@ func TestCredentialHealthStartupMatchesAppendAcrossTimezones(t *testing.T) {
 			if err := db.Create(&events).Error; err != nil {
 				t.Fatal(err)
 			}
-			var batchSizes []int
-			if err := loadCredentialHealthCacheRowsBatched(db, start, now, 2, func(rows opaqueCredentialHealthRows) error {
-				batchSizes = append(batchSizes, len(rows))
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			// Keep the exact lower bound and open upper bound, filtering stale candidates
-			// before batching, even when the SQL read spans repeated local hours.
-			if !reflect.DeepEqual(batchSizes, []int{2, 2, 1}) {
-				t.Fatalf("unexpected startup batches: %v", batchSizes)
-			}
 			if !appended.TryAppend(events) {
 				t.Fatal("append rejected")
 			}

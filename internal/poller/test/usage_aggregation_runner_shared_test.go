@@ -318,41 +318,143 @@ func TestUsageAggregationRunnerSkipsEmptyIdentityTurnBetweenRollupPages(t *testi
 }
 
 func TestUsageAggregationRunnerStopsBetweenRollupWritesWhenCPAInboxAppears(t *testing.T) {
-	// Overview 提交期间新出现的 CPA inbox 必须阻止后续 Activity/Latency，占用 writer 的优先级更高。
+	// 首页单事务提交期间新出现的 CPA inbox 必须立即阻止下一页聚合，保证 CPA 写入优先级更高。
 	db := openUsageAggregationRunnerDatabase(t)
 	now := time.Date(2026, 7, 26, 12, 30, 0, 0, time.UTC)
 	generate := true
 	ttftMS := int64(100)
-	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{{
-		EventKey: "inbox-between-writes", APIGroupKey: "provider-a", Model: "model-a", Timestamp: now, Generate: &generate, TTFTMS: &ttftMS, LatencyMS: 900,
-	}})); err != nil {
-		t.Fatalf("insert inbox-priority event: %v", err)
+	events := make([]entities.UsageEvent, 0, 1001)
+	for index := 1; index <= 1001; index++ {
+		events = append(events, entities.UsageEvent{
+			EventKey: fmt.Sprintf("inbox-between-pages-%04d", index), APIGroupKey: "provider-a", Model: "model-a", Timestamp: now, Generate: &generate, TTFTMS: &ttftMS, LatencyMS: 900,
+		})
+	}
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents(events)); err != nil {
+		t.Fatalf("insert inbox-priority events: %v", err)
 	}
 
-	// SQLite trigger 与 Overview checkpoint 同事务插入 pending inbox，不需要回调重入或第二条 writer 连接。
-	if err := db.Exec(`CREATE TRIGGER insert_inbox_after_overview_checkpoint
-		AFTER UPDATE OF last_aggregated_usage_event_id ON usage_aggregation_checkpoints
+	// SQLite trigger 在首页 Overview 水位落盘（首次 INSERT 或后续 UPDATE）时写入待处理 inbox，下一页开始前必须让路。
+	if err := db.Exec(`CREATE TRIGGER insert_inbox_after_overview_checkpoint_insert
+		AFTER INSERT ON usage_aggregation_checkpoints
 		WHEN NEW.name = 'overview'
 		BEGIN
 			INSERT INTO redis_usage_inboxes
 				(source, message_hash, raw_message, status, attempt_count, last_error, usage_event_key, popped_at, created_at, updated_at)
 			VALUES
-				('redis_pull:usage', 'between-write', '{}', 'pending', 0, '', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+				('redis_pull:usage', 'between-write-' || NEW.last_aggregated_usage_event_id, '{}', 'pending', 0, '', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 		END`).Error; err != nil {
-		t.Fatalf("create between-write inbox trigger: %v", err)
+		t.Fatalf("create between-page inbox trigger: %v", err)
 	}
 
 	runner := newUsageAggregationRunnerAt(db, now, 0)
-	result, err := runner.RunOnce(context.Background())
+	firstPage, err := runner.RunOnce(context.Background())
 	if err != nil {
-		t.Fatalf("run inbox-priority turn: %v", err)
+		t.Fatalf("run first coalesced rollup page: %v", err)
 	}
-	if !result.Processed || !result.DeferredForInbox {
-		t.Fatalf("expected partial rollup then inbox defer, got %+v", result)
+	if !firstPage.Processed || firstPage.DeferredForInbox {
+		t.Fatalf("expected first coalesced page to commit atomically, got %+v", firstPage)
 	}
-	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointOverview, 1)
-	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointActivity, 0)
-	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointLatency, 0)
+	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointOverview, 1000)
+	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointActivity, 1000)
+	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointLatency, 1000)
+
+	// 确认 trigger 已将 pending inbox 写入库中，随后下一 turn 立即检测到并让路。
+	var pendingCount int64
+	if err := db.Model(&entities.RedisUsageInbox{}).Where("status = ?", repository.RedisUsageInboxStatusPending).Count(&pendingCount).Error; err != nil || pendingCount != 1 {
+		t.Fatalf("expected trigger to insert 1 pending inbox row, got count=%d err=%v", pendingCount, err)
+	}
+	secondTurn, err := runner.RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("run deferred second turn: %v", err)
+	}
+	if secondTurn.Processed || !secondTurn.DeferredForInbox {
+		t.Fatalf("expected next turn to defer for newly arrived CPA inbox, got %+v", secondTurn)
+	}
+	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointOverview, 1000)
+	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointActivity, 1000)
+	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointLatency, 1000)
+}
+
+func TestUsageAggregationRunnerSharedTurnCoalescesAndSupportsInboxHookAndCancel(t *testing.T) {
+	db := openUsageAggregationRunnerDatabase(t)
+	now := time.Date(2026, 7, 26, 12, 30, 0, 0, time.UTC)
+	generate := true
+	ttftMS := int64(110)
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{
+		{EventKey: "coalesce-1", APIGroupKey: "provider-a", Model: "model-a", Timestamp: now, Generate: &generate, TTFTMS: &ttftMS, LatencyMS: 850, TotalTokens: 12},
+	})); err != nil {
+		t.Fatalf("insert coalesce event: %v", err)
+	}
+
+	var inboxPending atomic.Bool
+	inboxPending.Store(true)
+	var inboxHookCalls atomic.Int64
+	var dbInboxQueries atomic.Int64
+	const inboxCallback = "test:count_db_inbox_queries_when_hook_injected"
+	if err := db.Callback().Row().Before("gorm:row").Register(inboxCallback, func(tx *gorm.DB) {
+		if tx.Statement.Table == "redis_usage_inboxes" {
+			dbInboxQueries.Add(1)
+		}
+	}); err != nil {
+		t.Fatalf("register inbox query counter: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Row().Remove(inboxCallback) })
+
+	runner := newUsageAggregationRunnerAt(db, now, 10*time.Millisecond)
+	runner.SetInboxPendingCheck(func(context.Context) (bool, error) {
+		inboxHookCalls.Add(1)
+		return inboxPending.Load(), nil
+	})
+	res, err := runner.RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("RunOnce with injected pending inbox: %v", err)
+	}
+	if !res.DeferredForInbox || res.Processed {
+		t.Fatalf("expected injected hook to defer rollup turn, got %+v", res)
+	}
+	if dbInboxQueries.Load() != 0 {
+		t.Fatalf("expected 0 DB inbox queries when hook is injected, got %d", dbInboxQueries.Load())
+	}
+
+	// 启动后台 runner 并放行 inbox + NotifyInboxDrained，应立刻在单事务内推进全部三类水位。
+	stop := startUsageAggregationTestRunner(t, runner)
+	inboxPending.Store(false)
+	runner.NotifyInboxDrained()
+	waitForUsageAggregationRunnerCondition(t, time.Second, func() bool {
+		return usageAggregationCheckpointCursor(t, db, entities.UsageAggregationCheckpointOverview) == 1 &&
+			usageAggregationCheckpointCursor(t, db, entities.UsageAggregationCheckpointActivity) == 1 &&
+			usageAggregationCheckpointCursor(t, db, entities.UsageAggregationCheckpointLatency) == 1
+	})
+	stop()
+	if inboxHookCalls.Load() < 2 || dbInboxQueries.Load() != 0 {
+		t.Fatalf("unexpected inbox checks: hook=%d db=%d", inboxHookCalls.Load(), dbInboxQueries.Load())
+	}
+
+	// 验证父 context 取消能立即中止在途 turn（不再被 WithoutCancel 吞掉）。
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{
+		{EventKey: "cancel-inflight", APIGroupKey: "provider-a", Model: "model-a", Timestamp: now.Add(time.Minute), TotalTokens: 1},
+	})); err != nil {
+		t.Fatalf("insert cancel-inflight event: %v", err)
+	}
+	var second entities.UsageEvent
+	if err := db.Where("event_key = ?", "cancel-inflight").Take(&second).Error; err != nil {
+		t.Fatalf("load cancel-inflight event: %v", err)
+	}
+	cancelRunner := newUsageAggregationRunnerAt(db, now, 10*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	var hookCount atomic.Int32
+	cancelRunner.SetInboxPendingCheck(func(checkCtx context.Context) (bool, error) {
+		if hookCount.Add(1) == 2 {
+			// 在进入单事务前的检查点取消父 context，验证事务 context 同步失效。
+			cancel()
+			return false, checkCtx.Err()
+		}
+		return false, nil
+	})
+	cancelRunner.NotifyUsageEventsCommitted([]entities.UsageEvent{second})
+	if _, err := cancelRunner.RunOnce(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected parent context cancellation to propagate into turn, got %v", err)
+	}
 }
 
 func TestUsageAggregationRunnerAlternatesOneRollupPageWithOneIdentityPage(t *testing.T) {
@@ -620,6 +722,237 @@ func TestUsageAggregationRunnerPersistentRollupFailureDoesNotFreezeHealthyRollup
 	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointOverview, second.ID)
 	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointActivity, 0)
 	assertUsageAggregationCheckpointValue(t, db, entities.UsageAggregationCheckpointLatency, second.ID)
+}
+
+func TestUsageAggregationRunnerDirtyIdentityDeltaFastPathAndFallback(t *testing.T) {
+	db := openUsageAggregationRunnerDatabase(t)
+	now := time.Date(2026, 7, 26, 13, 0, 0, 0, time.UTC)
+	touched := entities.UsageIdentity{Name: "Touched", AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auth-touched", Type: "codex"}
+	apiProvider := entities.UsageIdentity{Name: "API Provider", AuthType: entities.UsageIdentityAuthTypeAIProvider, Identity: "provider-touched", Type: "codex"}
+	untouched := entities.UsageIdentity{Name: "Untouched", AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auth-untouched", Type: "codex"}
+	if err := db.Create(&[]entities.UsageIdentity{touched, apiProvider, untouched}).Error; err != nil {
+		t.Fatalf("seed identities: %v", err)
+	}
+	ttft1 := int64(120)
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{{
+		EventKey: "delta-1", APIGroupKey: "provider-a", Model: "gpt-5",
+		AuthType: "oauth", AuthIndex: "auth-touched", Timestamp: now,
+		InputTokens: 10, OutputTokens: 5, TotalTokens: 15, LatencyMS: 450, TTFTMS: &ttft1,
+	}})); err != nil {
+		t.Fatalf("seed initial event: %v", err)
+	}
+
+	runner := newUsageAggregationRunnerAt(db, now, 10*time.Millisecond)
+	stop := startUsageAggregationTestRunner(t, runner)
+	waitForUsageAggregationRunnerCondition(t, 2*time.Second, func() bool {
+		var row entities.UsageIdentity
+		return db.Where("identity = ?", "auth-touched").Take(&row).Error == nil && row.LastAggregatedUsageEventID == 1
+	})
+
+	// 1. 稳态事件到达后走脏身份增量快路径：合并 oauth/apikey、成功/失败、乱序事件并忽略无效字段，不触发全表扫描。
+	var fullIdentityScans atomic.Int64
+	var dirtyIdentityQueries atomic.Int64
+	const scanCb = "test:count_identity_full_scans"
+	if err := db.Callback().Query().After("gorm:query").Register(scanCb, func(tx *gorm.DB) {
+		if tx.Statement.Table == "usage_identities" && tx.Statement.SQL.String() != "" {
+			sqlStr := tx.Statement.SQL.String()
+			if containsAll(sqlStr, "usage_identities", "ORDER BY") {
+				if containsAll(sqlStr, "identity IN") {
+					dirtyIdentityQueries.Add(1)
+				} else {
+					fullIdentityScans.Add(1)
+				}
+			}
+		}
+	}); err != nil {
+		t.Fatalf("register scan counter: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(scanCb) })
+
+	ttft2 := int64(240)
+	event2Time := now.Add(time.Minute)
+	event3Time := now.Add(30 * time.Second)
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{
+		{
+			EventKey: "delta-2", APIGroupKey: "provider-a", Model: "gpt-5",
+			AuthType: "oauth", AuthIndex: "auth-touched", Timestamp: event2Time,
+			InputTokens: 20, OutputTokens: 15, TotalTokens: 35, LatencyMS: 900, TTFTMS: &ttft2,
+		},
+		{
+			EventKey: "delta-3", APIGroupKey: "provider-a", Model: "gpt-5",
+			AuthType: "oauth", AuthIndex: "auth-touched", Timestamp: event3Time,
+			Failed: true, InputTokens: 5, OutputTokens: 0, TotalTokens: 5,
+		},
+		{
+			EventKey: "delta-4", APIGroupKey: "provider-a", Model: "gpt-5",
+			AuthType: "apikey", AuthIndex: "provider-touched", Timestamp: event2Time,
+			InputTokens: 8, OutputTokens: 4, TotalTokens: 12,
+		},
+	})); err != nil {
+		t.Fatalf("insert steady-state events: %v", err)
+	}
+	var batchEvents []entities.UsageEvent
+	if err := db.Where("event_key IN ?", []string{"delta-2", "delta-3", "delta-4"}).Order("id desc").Find(&batchEvents).Error; err != nil {
+		t.Fatalf("load steady-state events: %v", err)
+	}
+	// 逆序传入同批事件并混入非法/空白 auth，覆盖 min/max ID、乱序时间戳与忽略分支。
+	batchEvents = append(batchEvents,
+		entities.UsageEvent{ID: 0, AuthType: "oauth", AuthIndex: "ignored"},
+		entities.UsageEvent{ID: 99999, AuthType: "unknown", AuthIndex: "ignored"},
+		entities.UsageEvent{ID: 99999, AuthType: "oauth", AuthIndex: "   "},
+	)
+	maxBatchID := batchEvents[0].ID
+	runner.NotifyUsageEventsCommitted(batchEvents)
+
+	waitForUsageAggregationRunnerCondition(t, 2*time.Second, func() bool {
+		var oauthRow, apiRow entities.UsageIdentity
+		return db.Where("identity = ?", "auth-touched").Take(&oauthRow).Error == nil &&
+			oauthRow.TotalRequests == 3 &&
+			db.Where("identity = ?", "provider-touched").Take(&apiRow).Error == nil &&
+			apiRow.TotalRequests == 1 &&
+			usageAggregationCheckpointCursor(t, db, entities.UsageAggregationCheckpointLatency) >= maxBatchID
+	})
+	if scans := fullIdentityScans.Load(); scans != 0 {
+		t.Fatalf("expected steady-state dirty-key fast path to avoid full usage_identities scan, got %d scans", scans)
+	}
+	if dirtyQueries := dirtyIdentityQueries.Load(); dirtyQueries == 0 {
+		t.Fatal("expected dirty-key lookup query (identity IN) to run")
+	}
+	var updatedTouched, updatedAPI, updatedUntouched entities.UsageIdentity
+	if err := db.Where("identity = ?", "auth-touched").Take(&updatedTouched).Error; err != nil {
+		t.Fatalf("load touched identity: %v", err)
+	}
+	if err := db.Where("identity = ?", "provider-touched").Take(&updatedAPI).Error; err != nil {
+		t.Fatalf("load api provider identity: %v", err)
+	}
+	if err := db.Where("identity = ?", "auth-untouched").Take(&updatedUntouched).Error; err != nil {
+		t.Fatalf("load untouched identity: %v", err)
+	}
+	if updatedTouched.TotalRequests != 3 || updatedTouched.SuccessCount != 2 || updatedTouched.FailureCount != 1 || updatedTouched.InputTokens != 35 || updatedTouched.OutputTokens != 20 || updatedTouched.TotalTokens != 55 {
+		t.Fatalf("touched identity delta stats mismatch: %+v", updatedTouched)
+	}
+	if updatedAPI.TotalRequests != 1 || updatedAPI.TotalTokens != 12 {
+		t.Fatalf("api provider identity delta stats mismatch: %+v", updatedAPI)
+	}
+	if updatedUntouched.TotalRequests != 0 || updatedUntouched.LastAggregatedUsageEventID != 0 {
+		t.Fatalf("untouched identity should remain unchanged: %+v", updatedUntouched)
+	}
+	var latencyRows int64
+	if err := db.Model(&entities.UsageLatencyStat{}).Count(&latencyRows).Error; err != nil || latencyRows == 0 {
+		t.Fatalf("expected zero-triple-decode latency rollup rows, count=%d err=%v", latencyRows, err)
+	}
+
+	// 2. deferForInbox 让路时不得丢失已入队的脏身份键，排空后必须完整汇总（同时覆盖 StatsResetAt 精确切分）。
+	resetAt := now.Add(75 * time.Second)
+	if err := db.Model(&entities.UsageIdentity{}).Where("identity = ?", "auth-touched").Update("stats_reset_at", resetAt).Error; err != nil {
+		t.Fatalf("set stats_reset_at: %v", err)
+	}
+	var blockInbox atomic.Bool
+	blockInbox.Store(true)
+	runner.SetInboxPendingCheck(func(context.Context) (bool, error) {
+		return blockInbox.Load(), nil
+	})
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{
+		{
+			EventKey: "delta-defer-pre-reset", APIGroupKey: "provider-a", Model: "gpt-5",
+			AuthType: "oauth", AuthIndex: "auth-touched", Timestamp: resetAt.Add(-5 * time.Second),
+			InputTokens: 4, OutputTokens: 2, TotalTokens: 6,
+		},
+		{
+			EventKey: "delta-defer-post-reset", APIGroupKey: "provider-a", Model: "gpt-5",
+			AuthType: "oauth", AuthIndex: "auth-touched", Timestamp: resetAt.Add(5 * time.Second),
+			InputTokens: 11, OutputTokens: 3, TotalTokens: 14,
+		},
+	})); err != nil {
+		t.Fatalf("insert deferred reset events: %v", err)
+	}
+	var postResetEvent entities.UsageEvent
+	if err := db.Where("event_key = ?", "delta-defer-post-reset").Take(&postResetEvent).Error; err != nil {
+		t.Fatalf("load post-reset event: %v", err)
+	}
+	// 仅通知后一条事件制造 gap，验证基于行游标的脏键汇总仍能无遗漏覆盖中间未通知的 pre-reset 事件。
+	runner.NotifyUsageEventsCommitted([]entities.UsageEvent{postResetEvent})
+	time.Sleep(35 * time.Millisecond)
+	blockInbox.Store(false)
+	runner.NotifyInboxDrained()
+	waitForUsageAggregationRunnerCondition(t, 2*time.Second, func() bool {
+		var row entities.UsageIdentity
+		return db.Where("identity = ?", "auth-touched").Take(&row).Error == nil &&
+			row.LastAggregatedUsageEventID == postResetEvent.ID
+	})
+	var afterReset entities.UsageIdentity
+	if err := db.Where("identity = ?", "auth-touched").Take(&afterReset).Error; err != nil {
+		t.Fatalf("load identity after deferred reset batch: %v", err)
+	}
+	// 总计 5 条事件（55+6+14=75），其中 resetAt 之前新增的 pre-reset 事件必须计入 ResetTotalRequests/ResetTotalTokens。
+	if afterReset.TotalRequests != 5 || afterReset.TotalTokens != 75 || afterReset.ResetTotalRequests != 1 || afterReset.ResetTotalTokens != 6 {
+		t.Fatalf("deferred + StatsResetAt + gap stats mismatch: %+v", afterReset)
+	}
+	runner.SetInboxPendingCheck(nil)
+
+	// 3. 脏身份事务写入失败时必须升级回全表扫描，并在故障解除后不丢失增量。
+	if err := db.Exec(`CREATE TRIGGER fail_delta_identity_once
+		BEFORE UPDATE ON usage_identities
+		BEGIN SELECT RAISE(ABORT, 'forced delta identity failure'); END`).Error; err != nil {
+		t.Fatalf("create delta failure trigger: %v", err)
+	}
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{{
+		EventKey: "delta-fail-recover", APIGroupKey: "provider-a", Model: "gpt-5",
+		AuthType: "apikey", AuthIndex: "provider-touched", Timestamp: now.Add(90 * time.Second),
+		InputTokens: 9, OutputTokens: 1, TotalTokens: 10,
+	}})); err != nil {
+		t.Fatalf("insert recovery event: %v", err)
+	}
+	var recoverEvent entities.UsageEvent
+	if err := db.Where("event_key = ?", "delta-fail-recover").Take(&recoverEvent).Error; err != nil {
+		t.Fatalf("load recovery event: %v", err)
+	}
+	runner.NotifyUsageEventsCommitted([]entities.UsageEvent{recoverEvent})
+	// 等待快路径失败后卸载 trigger，验证升级的全表扫描自动补平该事件。
+	time.Sleep(40 * time.Millisecond)
+	if err := db.Exec(`DROP TRIGGER fail_delta_identity_once`).Error; err != nil {
+		t.Fatalf("drop delta failure trigger: %v", err)
+	}
+	runner.NotifyUsageEventsCommitted([]entities.UsageEvent{recoverEvent})
+	waitForUsageAggregationRunnerCondition(t, 2*time.Second, func() bool {
+		var row entities.UsageIdentity
+		return db.Where("identity = ?", "provider-touched").Take(&row).Error == nil && row.TotalRequests == 2 && row.TotalTokens == 22
+	})
+
+	// 4. 新身份晚于事件入库时，NotifyUsageIdentitiesChanged 必须回退到全量分页补算并追平历史统计。
+	if _, _, err := repository.InsertUsageEvents(db, priceRunnerFixtureEvents([]entities.UsageEvent{{
+		EventKey: "late-identity-event", APIGroupKey: "provider-a", Model: "gpt-5",
+		AuthType: "oauth", AuthIndex: "auth-late", Timestamp: now.Add(2 * time.Minute),
+		InputTokens: 7, OutputTokens: 3, TotalTokens: 10,
+	}})); err != nil {
+		t.Fatalf("insert late identity event: %v", err)
+	}
+	late := entities.UsageIdentity{Name: "Late", AuthType: entities.UsageIdentityAuthTypeCredential, Identity: "auth-late", Type: "codex"}
+	if err := db.Create(&late).Error; err != nil {
+		t.Fatalf("seed late identity: %v", err)
+	}
+	runner.NotifyUsageIdentitiesChanged()
+	waitForUsageAggregationRunnerCondition(t, 2*time.Second, func() bool {
+		var row entities.UsageIdentity
+		return db.Where("identity = ?", "auth-late").Take(&row).Error == nil && row.TotalRequests == 1 && row.TotalTokens == 10
+	})
+	stop()
+}
+
+func containsAll(haystack string, needles ...string) bool {
+	for _, needle := range needles {
+		found := false
+		for i := 0; i+len(needle) <= len(haystack); i++ {
+			if haystack[i:i+len(needle)] == needle {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func assertUsageAggregationCheckpointValue(t *testing.T, db *gorm.DB, name entities.UsageAggregationCheckpointName, want int64) {

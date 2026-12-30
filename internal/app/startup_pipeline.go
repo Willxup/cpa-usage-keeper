@@ -44,7 +44,11 @@ func (a *App) Initialize(ctx context.Context) error {
 	if err := repository.EnsurePricingBootstrapInbox(ctx, db); err != nil {
 		return fmt.Errorf("prepare durable usage inbox: %w", err)
 	}
-	ingest, bridge := newPricingBootstrapIngestRunner(*a.Config, db)
+	cpaClient := cpa.NewClient(a.Config.CPABaseURL, a.Config.CPAManagementKey, a.Config.RequestTimeout, a.Config.TLSSkipVerify)
+	a.cpaClient = cpaClient
+	inboxPendingTracker := &poller.InboxPendingTracker{}
+	a.inboxPendingTracker = inboxPendingTracker
+	ingest, bridge := newPricingBootstrapIngestRunner(*a.Config, db, cpaClient, inboxPendingTracker.MarkPending)
 	a.ingestBridge = bridge
 	a.RedisIngest = ingest
 	if a.serveStartup {
@@ -85,12 +89,16 @@ func (a *App) Initialize(ctx context.Context) error {
 	if err := repository.RunDatabaseMigrationsWithBackup(ctx, db, reader, a.Config.BackupDir); err != nil {
 		return fmt.Errorf("run remaining database migrations: %w", err)
 	}
-	ready, err := buildReadyApp(*a.Config, db, reader, a.LogCloser, a.backgroundContext, ingest)
+	ready, err := buildReadyApp(*a.Config, db, reader, a.LogCloser, a.backgroundContext, ingest, cpaClient, inboxPendingTracker)
 	if err != nil {
 		return fmt.Errorf("prepare business services: %w", err)
 	}
 	a.installReadyApp(ready)
-	if err := bridge.ActivateNormalWriter(poller.NewRedisInboxWriter(db), a.MetadataSync); err != nil {
+	normalWriter := a.normalIngestWriter
+	if normalWriter == nil {
+		normalWriter = poller.NewRedisInboxWriter(db)
+	}
+	if err := bridge.ActivateNormalWriter(normalWriter, a.MetadataSync); err != nil {
 		return fmt.Errorf("activate normal usage ingest: %w", err)
 	}
 	return nil
@@ -106,6 +114,10 @@ func (a *App) installReadyApp(ready *App) {
 	a.MetadataSync, a.QuotaService, a.QuotaAutoRefresh = ready.MetadataSync, ready.QuotaService, ready.QuotaAutoRefresh
 	a.BackupMaintenance, a.RecentUsageCache = ready.BackupMaintenance, ready.RecentUsageCache
 	a.CostReadGate, a.PricingCatalog, a.PricingService = ready.CostReadGate, ready.PricingCatalog, ready.PricingService
+	a.SessionManager = ready.SessionManager
+	a.cpaClient = ready.cpaClient
+	a.normalIngestWriter = ready.normalIngestWriter
+	a.inboxPendingTracker = ready.inboxPendingTracker
 	a.Router = ready.Router
 }
 
@@ -157,10 +169,13 @@ func (a *App) RunContext(ctx context.Context) error {
 			logrus.WithError(err).Error("activate business router")
 			_ = a.StartupShell.Publish(api.StartupPhaseFailed, nil)
 		} else {
-			// 就绪后只检查一次，版本提示不参与迁移、收数或本地历史读取的门禁。
+			// 就绪后只检查一次，复用共享 CPA 客户端并优先采用被动观察到的版本头，不参与迁移、收数或本地历史读取的门禁。
 			a.startBackgroundTask(func() {
-				client := cpa.NewClient(a.Config.CPABaseURL, a.Config.CPAManagementKey, a.Config.RequestTimeout, a.Config.TLSSkipVerify)
-				if _, err := client.CheckMinimumVersion(a.backgroundContext); err != nil && a.backgroundContext.Err() == nil {
+				client := a.cpaClient
+				if client == nil {
+					client = cpa.NewClient(a.Config.CPABaseURL, a.Config.CPAManagementKey, a.Config.RequestTimeout, a.Config.TLSSkipVerify)
+				}
+				if _, err := cpa.CheckMinimumVersionWithClient(a.backgroundContext, client); err != nil && a.backgroundContext.Err() == nil {
 					logrus.Warn(err)
 				}
 			})

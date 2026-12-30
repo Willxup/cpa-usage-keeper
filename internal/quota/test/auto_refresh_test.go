@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
@@ -140,50 +141,72 @@ func TestStartAutoRefreshRunsAfterInitialConfiguredDelay(t *testing.T) {
 	}
 }
 
-func TestStartAutoRefreshSkipsWhenScheduleIsMissing(t *testing.T) {
-	db := openQuotaTestDatabase(t)
-	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "auth-1", Provider: "claude", Type: "unknown-type", AuthType: entities.UsageIdentityAuthTypeCredential})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	called := make(chan struct{}, 1)
-	handler := &refreshHandlerStub{
-		output: ProviderOutput{Result: ClaudeResult{Usage: &ClaudeUsagePayload{FiveHour: &ClaudeUsageWindow{Utilization: 25}}}},
-		onCheck: func() {
-			select {
-			case called <- struct{}{}:
-			default:
-			}
-			cancel()
-		},
-	}
-	service := newQuotaServiceWithRegistry(t, db, NewProviderRegistry(map[string]ProviderHandler{"claude": handler}))
-	service.SetRefreshContext(ctx)
-	setRefreshCooldown(service, func(time.Duration) {})
-	delayCalls := 0
-	setAutoRefreshDelay(service, func(context.Context, time.Duration) bool {
-		delayCalls++
-		if delayCalls == 1 {
-			return true
-		}
+func TestStartAutoRefreshStopsWhileDisabled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := newQuotaServiceWithRegistry(t, openQuotaTestDatabase(t), NewProviderRegistry(nil))
+		setAutoRefreshDelay(service, func(context.Context, time.Duration) bool {
+			t.Error("disabled scheduler armed a polling timer")
+			return false
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- service.StartAutoRefresh(ctx) }()
+		synctest.Wait()
 		cancel()
-		return false
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	})
+}
 
-	if err := service.StartAutoRefresh(ctx); err != nil {
-		t.Fatalf("StartAutoRefresh returned error: %v", err)
-	}
-	service.WaitRefreshTasks()
-	select {
-	case <-called:
-		t.Fatal("expected missing auto refresh schedule to skip the scheduled refresh task")
-	default:
-	}
-	if delayCalls != 2 {
-		t.Fatalf("expected scheduler to re-check settings after missing schedule, got %d delay calls", delayCalls)
-	}
-	if lastRoundAt := lastAutoRefreshRoundAt(service); !lastRoundAt.IsZero() {
-		t.Fatalf("expected missing auto refresh schedule not to start a round, got last round at %s", lastRoundAt)
-	}
+func TestStartAutoRefreshWakesWhenEnabled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := openQuotaTestDatabase(t)
+		seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "auth-1", Provider: "claude", AuthType: entities.UsageIdentityAuthTypeCredential})
+		handler := &refreshHandlerStub{
+			output: ProviderOutput{Result: ClaudeResult{Usage: &ClaudeUsagePayload{FiveHour: &ClaudeUsageWindow{Utilization: 25}}}},
+		}
+		service := newQuotaServiceWithRegistry(t, db, NewProviderRegistry(map[string]ProviderHandler{"claude": handler}))
+
+		// 虚拟时钟只替代系统休眠定时器，设置保存和调度唤醒走实际路径。
+		setAutoRefreshDelay(service, func(ctx context.Context, delay time.Duration) bool {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(delay):
+				return true
+			}
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		service.SetRefreshContext(ctx)
+		go func() {
+			if err := service.StartAutoRefresh(ctx); err != nil {
+				t.Errorf("StartAutoRefresh: %v", err)
+			}
+		}()
+		synctest.Wait()
+		if !lastAutoRefreshRoundAt(service).IsZero() {
+			t.Fatal("disabled scheduler started a refresh round")
+		}
+
+		if _, err := service.UpdateAutoRefreshSettings(ctx, AutoRefreshSettings{
+			Enabled:  true,
+			Schedule: &AutoRefreshSchedule{Unit: AutoRefreshScheduleUnitMinute, Value: 2},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2*time.Minute - time.Second)
+		synctest.Wait()
+		if got := handler.callCount(); got != 0 {
+			t.Fatalf("expected no refresh before the saved schedule, got %d", got)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if got := handler.callCount(); got != 1 {
+			t.Fatalf("expected one scheduled refresh after enabling, got %d", got)
+		}
+	})
 }
 
 func TestStartAutoRefreshWakesWhenSettingsChange(t *testing.T) {
@@ -454,6 +477,7 @@ func TestNextAutoRefreshDelayUsesScheduleAndRoundState(t *testing.T) {
 		{name: "daily midnight", now: time.Date(2026, 5, 26, 10, 30, 0, 0, time.Local), schedule: AutoRefreshSchedule{Unit: AutoRefreshScheduleUnitDay, Value: 1}, want: 13*time.Hour + 30*time.Minute},
 		{name: "first 30-day run", now: time.Date(2026, 5, 26, 23, 55, 0, 0, time.Local), schedule: AutoRefreshSchedule{Unit: AutoRefreshScheduleUnitDay, Value: 30}, want: 5 * time.Minute},
 		{name: "Tuesday midnight", now: time.Date(2026, 5, 25, 10, 30, 0, 0, time.Local), schedule: AutoRefreshSchedule{Unit: AutoRefreshScheduleUnitWeek, Value: 2}, want: 13*time.Hour + 30*time.Minute},
+		{name: "weekly anchored next Tuesday", now: time.Date(2026, 5, 26, 10, 30, 0, 0, time.Local), schedule: AutoRefreshSchedule{Unit: AutoRefreshScheduleUnitWeek, Value: 2}, roundAge: new(time.Hour), want: 6*24*time.Hour + 13*time.Hour + 30*time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			service := newQuotaServiceWithRegistry(t, nil, NewProviderRegistry(nil))
@@ -480,5 +504,25 @@ func TestNextAutoRefreshDelaySkipsWhenSettingsDisabledOrEmpty(t *testing.T) {
 		if delay := nextAutoRefreshDelay(service, settings, time.Date(2026, 5, 26, 12, 0, 0, 0, time.Local)); delay <= 0 {
 			t.Fatalf("disabled or empty settings did not wait: %s for %+v", delay, settings)
 		}
+	}
+}
+
+func TestStopRefreshTasksCancelsDefaultRefreshCooldownImmediately(t *testing.T) {
+	db := openQuotaTestDatabase(t)
+	seedUsageIdentity(t, db, entities.UsageIdentity{Identity: "auth-cooldown", Provider: "claude", Type: "claude", AuthType: entities.UsageIdentityAuthTypeCredential})
+	handler := &refreshHandlerStub{
+		output: ProviderOutput{Result: ClaudeResult{Usage: &ClaudeUsagePayload{FiveHour: &ClaudeUsageWindow{Utilization: 20}}}},
+	}
+	// 使用默认（未覆盖）的 ctx-aware cooldown，验证刷新完成后进入 1s 冷却期间 StopRefreshTasks 可立刻返回。
+	service := NewServiceWithRegistry(db, NewProviderRegistry(map[string]ProviderHandler{"claude": handler}))
+	if _, err := service.Refresh(context.Background(), RefreshRequest{AuthIndexes: []string{"auth-cooldown"}, Source: RefreshSourceManual}); err != nil {
+		t.Fatalf("Refresh returned error: %v", err)
+	}
+	waitForRefreshTask(t, service, "auth-cooldown", RefreshTaskStatusCompleted)
+
+	started := time.Now()
+	service.StopRefreshTasks()
+	if elapsed := time.Since(started); elapsed > 400*time.Millisecond {
+		t.Fatalf("expected StopRefreshTasks to cancel refresh cooldown promptly, took %s", elapsed)
 	}
 }
