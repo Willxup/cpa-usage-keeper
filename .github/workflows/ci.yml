@@ -63,6 +63,7 @@ jobs:
               - 'README.zh.md'
               - 'assets/keeper-logo-light.svg'
               - 'assets/keeper-logo-dark.svg'
+              - '.github/workflows/release-binaries.yml'
               - '.github/workflows/release.yml'
               - '.github/workflows/ci.yml'
             container:
