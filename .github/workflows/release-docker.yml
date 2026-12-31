@@ -1,5 +1,6 @@
 name: Release · Publish Docker image
 
+# 各架构镜像由 build-docker.yml 在同一次运行中构建，这里只写入标签。
 on:
   workflow_call:
 
@@ -13,18 +14,8 @@ jobs:
       contents: read
     uses: ./.github/workflows/release-policy.yml
 
-  build:
-    needs: release-policy
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/build-docker.yml
-    with:
-      version: ${{ github.ref_name }}
-      label-tags: type=semver,pattern={{version}}
-
   docker:
-    needs: [release-policy, build]
+    needs: release-policy
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

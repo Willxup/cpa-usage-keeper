@@ -18,15 +18,36 @@ jobs:
     with:
       full: true
 
+  # 构建与 CI 并行，只产出安装包和不带标签的镜像 digest；对外发布仍需等待 CI 全部通过。
+  build-docker:
+    needs: demo-policy
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-docker.yml
+    with:
+      version: ${{ github.ref_name }}
+      label-tags: type=semver,pattern={{version}}
+
+  build-binaries:
+    needs: demo-policy
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-binaries.yml
+    with:
+      version: ${{ github.ref_name }}
+      package-version: ${{ github.ref_name }}
+      artifact-prefix: cpa-usage-keeper-${{ github.ref_name }}
+
   docker:
-    needs: ci
+    needs: [ci, build-docker]
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/release-docker.yml
 
   binaries:
-    needs: ci
+    needs: [ci, build-binaries]
     permissions:
       contents: write
     uses: ./.github/workflows/release-binaries.yml

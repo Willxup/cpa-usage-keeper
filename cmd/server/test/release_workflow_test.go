@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ type releaseWorkflow struct {
 	On   map[string]yaml.Node `yaml:"on"`
 	Jobs map[string]struct {
 		Uses  string         `yaml:"uses"`
+		If    string         `yaml:"if"`
 		Needs yaml.Node      `yaml:"needs"`
 		With  map[string]any `yaml:"with"`
 		Steps []struct {
@@ -115,7 +117,11 @@ func TestReleasePublishersWaitForOneFullCI(t *testing.T) {
 	if ci := workflow.Jobs["ci"]; ciCalls != 1 || ci.Uses != "./.github/workflows/ci.yml" || ci.With["full"] != true {
 		t.Fatal("release must run exactly one complete CI matrix")
 	}
-	for _, name := range []string{"release-docker.yml", "release-binaries.yml"} {
+	// 构建可以与 CI 并行，但发布必须同时等待 CI 和对应构建。
+	for name, build := range map[string]string{"release-docker.yml": "build-docker", "release-binaries.yml": "build-binaries"} {
+		if job := workflow.Jobs[build]; job.Uses != "./.github/workflows/"+build+".yml" {
+			t.Errorf("release must build through %s.yml, got %q", build, job.Uses)
+		}
 		publisher := readReleaseWorkflow(t, name)
 		if _, callable := publisher.On["workflow_call"]; !callable || len(publisher.On) != 1 {
 			t.Errorf("%s has a trigger that can bypass release CI", name)
@@ -126,13 +132,41 @@ func TestReleasePublishersWaitForOneFullCI(t *testing.T) {
 				continue
 			}
 			calls++
-			var dependency string
-			if err := job.Needs.Decode(&dependency); err != nil || dependency != "ci" {
-				t.Errorf("publisher %s must depend on CI success", id)
+			var dependencies []string
+			if err := job.Needs.Decode(&dependencies); err != nil || !slices.Contains(dependencies, "ci") || !slices.Contains(dependencies, build) {
+				t.Errorf("publisher %s must depend on CI and %s success, got %v", id, build, dependencies)
+			}
+			if job.If != "" {
+				t.Errorf("publisher %s must not override the default success condition", id)
 			}
 		}
 		if calls != 1 {
 			t.Errorf("expected one call to %s, got %d", name, calls)
+		}
+	}
+}
+
+// 构建在 CI 结束前运行，因此不得创建 Release、写入镜像标签或获得仓库写权限。
+func TestReleaseBuildsDoNotPublish(t *testing.T) {
+	for _, name := range []string{"build-docker.yml", "build-binaries.yml"} {
+		content, err := os.ReadFile(filepath.Join("..", "..", "..", ".github", "workflows", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{"contents: write", "action-gh-release", "imagetools create"} {
+			if strings.Contains(string(content), forbidden) {
+				t.Errorf("%s runs before CI passes and must not contain %q", name, forbidden)
+			}
+		}
+	}
+	for _, job := range readReleaseWorkflow(t, "build-docker.yml").Jobs {
+		for _, step := range job.Steps {
+			if !strings.HasPrefix(step.Uses, "docker/build-push-action@") {
+				continue
+			}
+			if step.With["tags"] != "" || step.With["push"] != "" || !strings.Contains(step.With["outputs"], "push-by-digest=true") {
+				t.Error("release images must be pushed by digest without tags before CI passes")
+			}
 		}
 	}
 }
