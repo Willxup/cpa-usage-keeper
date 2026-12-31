@@ -67,23 +67,9 @@ jobs:
             go-test-${{ matrix.runs-on }}-${{ steps.go.outputs.go-version }}-
             go-test-${{ matrix.runs-on }}-
 
-      - name: Set up MSYS2
-        if: ${{ runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true' }}
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: false
-          cache: true
-          path-type: inherit
-          install: mingw-w64-ucrt-x86_64-gcc
-
       - name: Compile test packages
-        if: ${{ runner.os != 'Windows' && steps.cache.outputs.cache-hit != 'true' }}
-        run: go test -run '^$' ./cmd/... ./internal/...
-
-      - name: Compile test packages
-        if: ${{ runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true' }}
-        shell: msys2 {0}
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: bash
         run: go test -run '^$' ./cmd/... ./internal/...
 
       # 该工具仅在 Linux 测试中通过 go run 使用，build tag 会让 SQLite 重新编译一次。

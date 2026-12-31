@@ -149,25 +149,14 @@ jobs:
             go-test-${{ matrix.runs-on }}-${{ steps.go.outputs.go-version }}-
             go-test-${{ matrix.runs-on }}-
 
-      - name: Set up MSYS2
-        if: ${{ runner.os == 'Windows' }}
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: false
-          cache: true
-          path-type: inherit
-          install: mingw-w64-ucrt-x86_64-gcc
-
       # 共享缓存只复用编译结果。-count=1 确保每次都真正执行测试：部分测试通过 go run 调用
       # 仓库代码，Go 无法追踪这类依赖，会误用旧的通过结果。
+      # Windows 使用镜像自带的 gcc；临时目录放在工作盘，避免 RUNNER~1 短路径。
       - name: Run backend tests
-        if: ${{ runner.os != 'Windows' }}
-        run: go test -count=1 ./cmd/... ./internal/...
-
-      - name: Run backend tests
-        if: ${{ runner.os == 'Windows' }}
-        shell: msys2 {0}
+        shell: bash
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: go test -count=1 ./cmd/... ./internal/...
 
   frontend:
