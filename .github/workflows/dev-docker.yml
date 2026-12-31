@@ -13,8 +13,10 @@ permissions:
   packages: write
 
 jobs:
-  docker-dev:
+  resolve-dev-tag:
     runs-on: ubuntu-24.04
+    outputs:
+      specific_tag: ${{ steps.dev_tag.outputs.specific_tag }}
     steps:
       - name: Validate branch ref
         if: ${{ !startsWith(github.ref, 'refs/heads/') || github.ref_name == 'main' }}
@@ -54,9 +56,20 @@ jobs:
           echo "specific_tag=$specific_tag" >> "$GITHUB_OUTPUT"
           echo "Using specific Docker tag: $specific_tag"
 
-      - name: Checkout repository
-        uses: actions/checkout@v6
+  build:
+    needs: resolve-dev-tag
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-docker.yml
+    with:
+      label-tags: type=raw,value=dev
 
+  docker-dev:
+    needs: [resolve-dev-tag, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -71,7 +84,7 @@ jobs:
           images: ${{ steps.repo.outputs.image }}
           tags: |
             type=raw,value=dev
-            type=raw,value=${{ steps.dev_tag.outputs.specific_tag }}
+            type=raw,value=${{ needs.resolve-dev-tag.outputs.specific_tag }}
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
@@ -80,16 +93,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v7
+      - name: Download image digests
+        uses: actions/download-artifact@v8
         with:
-          context: .
-          file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
-          pull: true
-          push: true
-          build-args: |
-            NODE_IMAGE=node:24-alpine3.24
-            GO_IMAGE=golang:1.26-alpine3.24
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          pattern: docker-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - name: Publish multi-platform image
+        env:
+          IMAGE: ${{ steps.repo.outputs.image }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/digests"
+          digests=(*)
+          if [[ "${#digests[@]}" != 2 ]]; then
+            echo "Expected amd64 and arm64 digests, got: ${digests[*]}" >&2
+            exit 1
+          fi
+          args=()
+          while IFS= read -r tag; do
+            args+=(--tag "$tag")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "${digests[@]/#/$IMAGE@sha256:}"
