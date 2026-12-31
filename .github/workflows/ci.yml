@@ -48,6 +48,7 @@ jobs:
               - 'go.sum'
               - 'web/static.go'
               - '.github/workflows/release-binaries.yml'
+              - '.github/workflows/release-docker.yml'
               - '.github/workflows/dev-binaries.yml'
               - '.github/workflows/release.yml'
               - '.github/workflows/ci.yml'
