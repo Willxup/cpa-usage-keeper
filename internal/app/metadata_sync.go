@@ -24,8 +24,10 @@ type MetadataSyncRunner struct {
 	refreshDebounce time.Duration
 	// refreshRequests 用单元素缓冲合并密集 refresh 通知。
 	refreshRequests chan struct{}
-	// connectedRequests 用单元素缓冲接收 ingest 连接成功信号，避免连接建立时阻塞 ingest。
+	// connectedRequests 合并业务就绪和用量通道连接时的同步通知。
 	connectedRequests chan struct{}
+	// modeChanged 用单元素缓冲通知 Run 启停轮询 timer，避免通知模式或未激活阶段空转唤醒。
+	modeChanged chan struct{}
 	// onStart 只给测试确认后台 runner 已启动，生产逻辑不依赖它。
 	onStart func()
 	// now 允许测试控制 debounce 时间判断，生产使用 time.Now。
@@ -37,7 +39,7 @@ type MetadataSyncRunner struct {
 	running bool
 	// notificationMode 表示 CPA 已支持通知，周期 tick 应该 no-op。
 	notificationMode bool
-	// activated 表示 ingest 至少成功建立过一次连接；首次连接前周期 tick 不执行同步。
+	// activated 表示已收到首次同步通知，此后才开启周期同步和刷新防抖。
 	activated bool
 	// lastRefreshRequestedAt 记录最后一条 refresh=true 的收到时间。
 	lastRefreshRequestedAt time.Time
@@ -51,11 +53,12 @@ func NewMetadataSyncRunner(syncer MetadataSyncer, interval time.Duration) *Metad
 		refreshDebounce:   metadataSyncRefreshDebounceDefault,
 		refreshRequests:   make(chan struct{}, 1),
 		connectedRequests: make(chan struct{}, 1),
+		modeChanged:       make(chan struct{}, 1),
 		now:               time.Now,
 	}
 }
 
-// Run 启动独立 metadata 同步任务：等待 ingest 首次连接后激活；默认轮询，收到 CPA 控制消息后进入通知模式。
+// Run 在业务就绪后首次同步 metadata，默认轮询，收到 CPA 控制消息后进入通知模式。
 func (r *MetadataSyncRunner) Run(ctx context.Context) error {
 	// 启动前统一校验依赖和补齐测试可能清空的可选字段。
 	if err := r.validate(); err != nil {
@@ -72,10 +75,32 @@ func (r *MetadataSyncRunner) Run(ctx context.Context) error {
 		r.onStart()
 	}
 
-	// periodic 负责默认轮询模式的固定周期 tick。
-	periodic := time.NewTimer(r.interval)
+	// periodic 仅在已激活且处于轮询模式时创建，通知模式与未激活阶段零定时唤醒。
+	var periodic *time.Timer
+	var periodicC <-chan time.Time
+	stopPeriodic := func() {
+		if periodic != nil {
+			stopAndDrainTimer(periodic)
+			periodic = nil
+			periodicC = nil
+		}
+	}
+	reconcilePeriodic := func(resetExisting bool) {
+		if !r.isActivated() || r.isNotificationMode() {
+			stopPeriodic()
+			return
+		}
+		if periodic == nil {
+			periodic = time.NewTimer(r.interval)
+			periodicC = periodic.C
+			return
+		}
+		if resetExisting {
+			resetTimer(periodic, r.interval)
+		}
+	}
 	// Run 退出时释放周期 timer。
-	defer periodic.Stop()
+	defer stopPeriodic()
 	// debounce 只在收到 refresh=true 后创建。
 	var debounce *time.Timer
 	// debounceC 为 nil 时 select 不会监听 debounce 分支。
@@ -93,28 +118,33 @@ func (r *MetadataSyncRunner) Run(ctx context.Context) error {
 			// 应用关闭是正常退出，不返回错误。
 			return nil
 		case <-r.connectedRequests:
-			// 连接成功是首次同步的门闩；无论当前是否通知模式，都执行一次。
-			// 关停优先于连接触发的同步，避免应用退出时再发起外部请求。
+			// 业务就绪和后续连接都触发同步，关停时不再发起外部请求。
 			if ctx.Err() != nil {
 				return nil
 			}
-			// 首次消费连接信号后解锁周期同步和后续 refresh debounce。
 			r.markActivated()
-			// 连接事件只触发一次同步，失败由后续连接、周期或 refresh 调度再次处理。
 			r.runSync(ctx)
-			// 连接触发的同步完成后重新开始周期计时，避免紧接着又执行一次轮询。
-			resetTimer(periodic, r.interval)
-		case <-periodic.C:
+			// 仅轮询模式重新开始周期计时，避免紧接着又执行一次轮询；通知模式保持停表。
+			reconcilePeriodic(true)
+		case <-r.modeChanged:
+			if ctx.Err() != nil {
+				return nil
+			}
+			// 模式切换后立即停表（通知模式）或补建轮询表（降级回轮询模式）。
+			reconcilePeriodic(false)
+		case <-periodicC:
+			// 周期 tick 已触发，先清空句柄，后续仅在仍处轮询模式时重新挂载。
+			periodic = nil
+			periodicC = nil
 			// 周期 tick 到达后再检查一次 context，避免关停时多同步。
 			if ctx.Err() != nil {
 				return nil
 			}
-			// 首次连接前不访问 metadata；非订阅（轮询）模式继续按 interval 同步。
+			// 仅在激活后的轮询模式下按 interval 同步。
 			if r.isActivated() && !r.isNotificationMode() {
 				r.runSync(ctx)
 			}
-			// 无论是否 no-op，都继续维持 tick，方便降级回轮询后恢复节奏。
-			periodic.Reset(r.interval)
+			reconcilePeriodic(false)
 		case <-r.refreshRequests:
 			// 首个 refresh 请求创建 debounce timer。
 			if debounce == nil {
@@ -142,6 +172,8 @@ func (r *MetadataSyncRunner) Run(ctx context.Context) error {
 			// 同步完成后释放 debounce 状态，等待下一轮 refresh 创建新 timer。
 			debounce = nil
 			debounceC = nil
+			// 上游 refresh=true 可能在本次同步前刚切入通知模式，顺带对齐周期 timer 状态。
+			reconcilePeriodic(false)
 		}
 	}
 }
@@ -149,6 +181,7 @@ func (r *MetadataSyncRunner) Run(ctx context.Context) error {
 func (r *MetadataSyncRunner) MarkRefreshSupported() {
 	// support_refresh=true 只切到通知模式，不立即同步 metadata。
 	if r.setNotificationMode(true) {
+		r.notifyModeChanged()
 		// CPA 明确支持 refresh 通知后，记录一次模式切换。
 		logrus.WithField("source", "support_refresh").Info("metadata sync switched to notification mode")
 	}
@@ -172,11 +205,12 @@ func (r *MetadataSyncRunner) requestMetadataRefresh(upstreamNotification bool) {
 	// 两类刷新共用防抖队列；只有真实上游通知允许改变同步模式。
 	changed, activated := r.recordRefreshRequest(upstreamNotification)
 	if changed {
+		r.notifyModeChanged()
 		// refresh=true 也能证明 CPA 通知可用，首次进入通知模式时记录。
 		logrus.WithField("source", "refresh").Info("metadata sync switched to notification mode")
 	}
 	if !activated {
-		// 首次连接同步会读取最新 metadata，连接信号消费前无需再排队一次 refresh。
+		// 首次同步会读取最新 metadata，激活前无需再排队一次 refresh。
 		return
 	}
 	// channel 已满时说明已有 refresh 待处理，时间戳已更新即可。
@@ -189,6 +223,7 @@ func (r *MetadataSyncRunner) requestMetadataRefresh(upstreamNotification bool) {
 func (r *MetadataSyncRunner) MarkRefreshPollingRequired(reason string) {
 	// usage ingest 降级或失败后必须回到轮询，等待下一条控制消息再进通知模式。
 	if r.setNotificationMode(false) {
+		r.notifyModeChanged()
 		// 回到轮询只是模式切换，真实错误由 usage ingest 自己记录。
 		logrus.WithField("reason", reason).Info("metadata sync switched to polling mode")
 	}
@@ -218,6 +253,10 @@ func (r *MetadataSyncRunner) validate() error {
 	// 测试可能清空连接信号 channel，运行前恢复单缓冲队列。
 	if r.connectedRequests == nil {
 		r.connectedRequests = make(chan struct{}, 1)
+	}
+	// 测试可能清空模式切换 channel，运行前恢复单缓冲队列。
+	if r.modeChanged == nil {
+		r.modeChanged = make(chan struct{}, 1)
 	}
 	// 测试可能清空时钟函数，运行前恢复生产时钟。
 	if r.now == nil {
@@ -282,7 +321,7 @@ func (r *MetadataSyncRunner) setNotificationMode(enabled bool) bool {
 
 func (r *MetadataSyncRunner) recordRefreshRequest(upstreamNotification bool) (changed, activated bool) {
 	// refresh 请求需要在同一把锁内更新通知模式、激活状态和 debounce 时间。
-	// changed 表示通知模式是否切换；activated 表示首次连接信号是否已被消费。
+	// changed 表示通知模式是否切换；activated 表示首次同步通知是否已被消费。
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if upstreamNotification {
@@ -291,7 +330,7 @@ func (r *MetadataSyncRunner) recordRefreshRequest(upstreamNotification bool) (ch
 	}
 	activated = r.activated
 	if activated {
-		// 激活前的 refresh 由首次连接同步覆盖，不污染后续 debounce 起点。
+		// 激活前的 refresh 由首次同步覆盖，不影响后续 debounce 起点。
 		r.lastRefreshRequestedAt = r.currentTimeLocked()
 	}
 	return changed, activated
@@ -346,20 +385,32 @@ func (r *MetadataSyncRunner) currentTimeLocked() time.Time {
 	return time.Now()
 }
 
+func (r *MetadataSyncRunner) notifyModeChanged() {
+	if r == nil || r.modeChanged == nil {
+		return
+	}
+	select {
+	case r.modeChanged <- struct{}{}:
+	default:
+	}
+}
+
+func stopAndDrainTimer(timer *time.Timer) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+}
+
 func resetTimer(timer *time.Timer, delay time.Duration) {
 	// timer 不接受负等待时间，负值统一按立即触发处理。
 	if delay < 0 {
 		delay = 0
 	}
 	// Reset 前必须 Stop 并清空可能已经触发的事件，避免 timer 旧事件串入新窗口。
-	if !timer.Stop() {
-		select {
-		case <-timer.C:
-			// 旧事件已被清空，可以安全 Reset。
-		default:
-			// 没有旧事件时直接 Reset。
-		}
-	}
+	stopAndDrainTimer(timer)
 	// 使用新的等待时间启动或延后 debounce timer。
 	timer.Reset(delay)
 }

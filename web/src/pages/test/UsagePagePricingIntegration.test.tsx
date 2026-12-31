@@ -47,6 +47,7 @@ vi.mock('@/lib/api', async (original) => ({
   fetchUsageQuotaResetCredits: async () => ({}),
 }))
 
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { UsagePage } from '../UsagePage'
 
 const pricingConfig: ModelPricingConfig = {
@@ -65,6 +66,7 @@ describe('UsagePage complete pricing integration', () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     await i18n.changeLanguage('en')
+    useNotificationStore.getState().clear()
     localStorage.clear()
     window.history.replaceState(null, '', '/models')
     api.fetchAvailableModels.mockReset().mockResolvedValue({ object: 'list', data: [{ id: 'model-a', owned_by: 'openai' }] })
@@ -161,6 +163,19 @@ describe('UsagePage complete pricing integration', () => {
     expect(api.fetchPricingModels).toHaveBeenCalledTimes(2)
   })
 
+  it('uses the page status while a running task locks pricing and reports completion once', async () => {
+    api.fetchCurrentPricingRecalculation.mockResolvedValueOnce({ task_id: 'task', status: 'running', stage: 'events', processed_count: 5, total_count: 10 })
+    await act(async () => root.render(<UsagePage />))
+    expect(container.textContent).toContain(i18n.t('notification.costs_updating'))
+    const section = container.querySelector('section[aria-label="Model Pricing Settings"]')!
+    expect(section.textContent).toContain('50%')
+    expect(section.textContent).not.toContain(i18n.t('notification.costs_updating'))
+    api.fetchCurrentPricingRecalculation.mockResolvedValue({ task_id: 'task', status: 'completed' })
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    expect(container.textContent).not.toContain(i18n.t('notification.costs_updating'))
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'success', message: i18n.t('usage_stats.pricing_recalculation_done') }])
+  })
+
   it('recovers synced prices on returning to Models when the post-sync read failed', async () => {
     const updated = { ...pricingConfig, base_prices: { ...pricingConfig.base_prices, input: 4.5 } }
     api.fetchPricingSync.mockResolvedValue({
@@ -182,15 +197,35 @@ describe('UsagePage complete pricing integration', () => {
     expect(api.applyPricingSync).toHaveBeenCalledOnce()
     const pricing = () => container.querySelector('section[aria-label="Model Pricing Settings"]')
     expect(pricing()?.textContent).toContain('$1')
-    expect(pricing()?.textContent).toContain('list unavailable')
+    const refreshFailed = () => container.textContent!.includes(i18n.t('notification.refresh_failed'))
+    const [warning] = useNotificationStore.getState().toasts
+    expect(warning).toMatchObject({ kind: 'warning', message: 'Saved. Refresh failed', action: { label: i18n.t('common.retry') } })
+    expect(refreshFailed()).toBe(false)
+    await act(async () => useNotificationStore.getState().dismiss(warning.id))
+    expect(refreshFailed()).toBe(true)
+    expect(container.textContent).not.toContain('list unavailable')
 
     api.fetchPricingModels.mockResolvedValueOnce({ models: [updated], config_revision: 4 })
     await act(async () => container.querySelector<HTMLAnchorElement>('a[href^="/credentials"]')!.click())
     await act(async () => container.querySelector<HTMLAnchorElement>('a[href^="/models"]')!.click())
     expect(pricing()?.textContent).toContain('$4.5')
-    expect(pricing()?.textContent).not.toContain('list unavailable')
+    expect(refreshFailed()).toBe(false)
     expect(api.fetchPricingModels).toHaveBeenCalledTimes(3)
     expect(api.fetchAvailableModels).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the catalog and flags the failed refresh in the toolbar', async () => {
+    await act(async () => root.render(<UsagePage />))
+    const catalog = () => container.querySelector('section[aria-label="Models"]')
+    api.fetchAvailableModels.mockRejectedValueOnce(new Error('upstream secret'))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    expect(catalog()?.textContent).toContain('model-a')
+    expect(catalog()?.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe(i18n.t('notification.refresh_failed'))
+    expect(container.textContent).not.toContain('upstream secret')
+
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click())
+    expect(container.textContent).not.toContain(i18n.t('notification.refresh_failed'))
   })
 
   it('rereads complete model pricing through the existing page refresh action after returning to Models', async () => {
@@ -224,7 +259,10 @@ describe('UsagePage complete pricing integration', () => {
     expect(links.findIndex((link) => link.textContent === 'Models')).toBe(links.findIndex((link) => link.textContent === 'Settings') - 1)
     await act(async () => container.querySelector<HTMLAnchorElement>('a[href^="/models"]')!.click())
     expect(container.querySelector('section[aria-label="Models"] [aria-busy="true"]')).not.toBeNull()
-    expect(container.querySelector('section[aria-label="Model Pricing Settings"]')?.textContent).toContain(i18n.t('common.loading'))
+    const pricePanel = container.querySelector('section[aria-label="Model Pricing Settings"]')!
+    expect(pricePanel.querySelector('[data-load-pending]')?.textContent).toBe(i18n.t('common.loading'))
+    expect(pricePanel.querySelector('[data-load-pending] .loading-spinner')).not.toBeNull()
+    expect(pricePanel.querySelector('h2')?.nextElementSibling).toBeNull()
     await act(async () => {
       catalogRequest.resolve({ data: [{ id: 'model-a', owned_by: 'openai' }] })
       pricingRequest.resolve({ models: [pricingConfig], config_revision: 3 })
@@ -244,7 +282,7 @@ describe('UsagePage complete pricing integration', () => {
     await act(async () => { await refresh })
     expect(api.fetchUsageEvents).toHaveBeenCalledTimes(2)
     expect(container.textContent).toContain('historic-fee-model')
-    expect(container.textContent).toContain('Cost statistics are being updated')
+    expect(container.textContent).toContain('Costs are updating')
   })
 
   it('keeps same-range analysis cost through costs_busy while latency refreshes independently', async () => {
@@ -255,6 +293,6 @@ describe('UsagePage complete pricing integration', () => {
     api.fetchAnalysisLatency.mockResolvedValueOnce({ total_points: 4 })
     await act(async () => triggerHeaderRefresh())
     expect(container.querySelector('[data-analysis-cost]')?.textContent).toBe('4.25:4')
-    expect(container.textContent).toContain('Cost statistics are being updated')
+    expect(container.textContent).toContain('Costs are updating')
   })
 })

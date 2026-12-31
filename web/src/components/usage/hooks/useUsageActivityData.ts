@@ -83,8 +83,6 @@ export function useUsageActivityData({
     };
     activeRequestRef.current = activeRequest;
     setLoading(true);
-    setError('');
-    setErrorQueryKey('');
     activeRequest.promise = (async () => {
       try {
         const next = viewer === 'key'
@@ -96,6 +94,8 @@ export function useUsageActivityData({
         setResponseQueryKey(queryKey);
         setResponseQueryScope(queryScope);
         setLoading(false);
+        setError('');
+        setErrorQueryKey('');
       } catch (nextError) {
         if (controller.signal.aborted || activeRequestRef.current !== activeRequest) return;
         let message = 'ACTIVITY_LOAD_FAILED';

@@ -1,207 +1,142 @@
-@use '../../styles/variables' as *;
 @use '../../styles/mixins' as *;
 
-.hint {
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-align: center;
-  padding: 16px;
-}
-
-.detailsFixedCard {
-  display: flex;
-  flex-direction: column;
-  height: 520px;
-  overflow: hidden;
-  overflow: clip;
-
-  @include mobile {
-    height: 420px;
-  }
-}
-
-.apiKeySettingsBody[data-scroll-boundary-contained='true'] {
-  overscroll-behavior-y: contain;
-}
-
-.apiKeySettingsCard:global(.card) {
+.panel:global(.card) {
   @include section-enter(1);
-  height: auto;
-  min-height: auto;
-  overflow: visible;
+  container: key-panel / inline-size;
+  min-width: 0;
+  overflow: clip;
 }
+
+.filters, .source, .key, .apiKeySettingsKeyActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.filters {
+  gap: 12px;
+  input { width: 200px; border-radius: var(--keeper-radius-pill); }
+}
+
+.count {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  padding: 2px 7px;
+  background: var(--count-badge-bg);
+  border-radius: var(--keeper-radius-pill);
+}
+
+.apiKeySettingsBody[data-scroll-boundary-contained='true'] { overscroll-behavior-y: contain; }
 
 .apiKeySettingsBody {
   container: api-key-settings / inline-size;
-  flex: 0 0 auto;
   max-height: var(--settings-list-scroll-height);
-  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 4px;
-  padding-bottom: 4px;
-  -webkit-overflow-scrolling: touch;
+  background: color-mix(in srgb, var(--bg-secondary) 80%, var(--bg-primary));
+  color: var(--text-secondary);
+  font-size: 12px;
+  ul { margin: 0; padding: 0; list-style: none; }
 }
 
-.apiKeySettingsList {
+.head, .apiKeySettingsItem {
   display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(154px, 1fr) 115px 130px;
   gap: 16px;
-  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding-inline: var(--keeper-card-header-padding-x);
 }
 
-// 按卡片区域的可用宽度响应，Settings 窄容器不受外部屏幕宽度影响。
-@container api-key-settings (min-width: 720px) {
-  .apiKeySettingsList {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@container api-key-settings (min-width: 1100px) {
-  .apiKeySettingsList {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 37px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .apiKeySettingsItem {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid color-mix(in srgb, var(--border-color) 86%, transparent);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
-  @include settings-card-hover-lift;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .apiKeySettingsList {
-    // 为卡片上移与阴影预留紧凑边界空间，避免滚动容器裁切或留白过大。
-    padding: 4px 2px 8px;
+  position: relative;
+  min-height: 80px;
+  padding-block: 11px;
+  &:hover { background: color-mix(in srgb, var(--bg-tertiary) 39%, transparent); }
+  & + &::before {
+    content: '';
+    height: 1px;
+    position: absolute;
+    inset: 0 var(--keeper-card-header-padding-x) auto;
+    background: var(--border-color);
   }
 }
 
-.apiKeySettingsHeader,
-.apiKeySettingsKeyActions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.identity { min-width: 0; container-type: inline-size; }
+.name { display: flex; min-height: 32px; align-items: center; color: var(--text-primary); font-size: 14px; font-weight: 700; }
+.plugin, .native {
+  display: inline-block;
+  flex: none;
+  margin-left: 7px;
+  border-radius: var(--keeper-radius-pill);
+  background: color-mix(in srgb, var(--source-color) 12%, var(--bg-secondary));
+  color: color-mix(in srgb, var(--source-color) 68%, var(--text-primary));
+  font-size: 10px;
+  line-height: 1.6;
+  padding: 1px 7px;
+  vertical-align: middle;
+  white-space: nowrap;
 }
-
-.apiKeySettingsHeader {
-  justify-content: space-between;
-  min-height: 28px;
-}
-
-.apiKeySettingsName {
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.5;
-}
-
+.plugin { --source-color: #9462f3; }
+.native { --source-color: #377fea; }
 .apiKeySettingsText {
-  display: block;
+  display: inline-block;
+  vertical-align: middle;
   min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+}
+@container (max-width: 248px) {
+  .name:has(input) :is(.plugin, .native) { display: none; }
+}
+.key { min-height: 28px; font: 11.5px/1.5 ui-monospace, monospace; }
+.revealed { overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; min-width: 0; }
+.apiKeySettingsKeyActions { flex: none; gap: 0; }
+.apiKeySettingsCopyIconButtonCopied { color: var(--success-color); }
+.sync { font-variant-numeric: tabular-nums; }
+.head > span:last-child { text-align: center; }
+.summary { display: flex; align-items: center; min-width: 0; }
+.grants { display: flex; flex-wrap: wrap; flex-direction: column; gap: 4px 10px; }
+.permissions { font-size: 11px; color: var(--text-secondary); }
+.summary strong { margin-left: 8px; color: var(--text-primary); }
+.summary > span + span { margin-left: -4px; }
+.apiKeySettingsItem .access { justify-self: center; background: var(--bg-secondary); border-color: var(--border-primary); }
+.hint { padding: 24px; text-align: center; }
 
-  &:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 2px;
+@container key-panel (max-width: 640px) {
+  .panel:global(.card) > :global(.card-header) { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px; }
+  .filters {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+    input { width: 0; min-width: 122px; flex: 1; }
   }
 }
-
-.apiKeySettingsKey {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+@container api-key-settings (max-width: 790px) {
+  .head, .apiKeySettingsItem { grid-template-columns: minmax(0, 1.4fr) minmax(136px, 1fr) 130px; gap: 12px; }
+  .sync { display: none; }
 }
-
-.apiKeySettingsKeySpace {
-  height: 3lh;
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.apiKeySettingsRevealedKey {
-  display: block;
-  height: 100%;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
-  &:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: -2px;
-  }
-}
-
-.apiKeySettingsCopyIconButtonCopied {
-  &,
-  &:hover:not(:disabled) {
-    color: var(--success-color);
-  }
-}
-
-.apiKeySettingsMeta {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  line-height: 1.5;
-  height: calc(4lh + 6px);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-
-.apiKeySettingsFooter {
-  height: 1lh;
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.apiKeySettingsSource {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px;
-  min-width: 0;
-}
-
-.apiKeyAliasModalForm {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.apiKeyAliasModalName {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.sessionSettingsSource {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  max-width: 100%;
-  padding: 2px 6px;
-  border-radius: $radius-full;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.sessionSettingsSourceStandard {
-  background: color-mix(in srgb, #3b82f6 12%, var(--bg-primary));
-  color: #3b82f6;
-}
-
-.apiKeySettingsPluginBadge {
-  background: color-mix(in srgb, #7c3aed 12%, var(--bg-primary));
-  color: #7c3aed;
+@container api-key-settings (max-width: 590px) {
+  .head { display: none; }
+  .apiKeySettingsItem { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 16px; gap: 5px; }
+  .grants { grid-column: 1 / -1; flex-direction: row; align-items: center; font-size: 11px; }
+  .apiKeySettingsItem .access { grid-area: 1 / 2; align-self: start; padding-inline: 9px; font-size: 11px; }
+  .identity:only-child, .identity:has(.source) { grid-column: 1 / -1; }
+  .identity:has(.source) + .grants { display: none; }
 }

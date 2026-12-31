@@ -2,6 +2,7 @@ package activitystore
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
@@ -10,63 +11,71 @@ import (
 	"gorm.io/gorm"
 )
 
-// ApplyRows 用统一 upsert 语义把内存 Activity rows 累加到 SQLite。
-func ApplyRows(tx *gorm.DB, rows []entities.UsageActivityStat, now time.Time) error {
-	// migration 和运行时都逐行调用同一个实现，字段集合不能分叉。
-	for _, row := range rows {
-		// 任一 row 写入失败都交给调用方事务整体回滚。
-		if err := applyRow(tx, row, now); err != nil {
-			return err
-		}
-	}
-	// 所有 rows 写入成功后返回，由调用方在同一事务推进自己的 checkpoint。
-	return nil
-}
+const (
+	// 每行 14 个绑定参数；900 行占 12600 个参数，远低于 SQLite 16000 变量预算。
+	activityUpsertBatchSize = 900
+	activityUpsertColCount  = 14
+	activityUpsertColumns   = "grain, bucket_start, bucket_end, api_group_key, success_count, failure_count, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, created_at, updated_at"
+	activityUpsertRowHolder = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+	// 兼容 SQLite 3.24+ / PostgreSQL 的批量 UPSERT；bucket_end 对同一桶不变，冲突更新时跳过以减少二级索引写放大。
+	activityUpsertConflictSuffix = ` ON CONFLICT(grain, bucket_start, api_group_key) DO UPDATE SET
+		success_count = usage_activity_stats.success_count + excluded.success_count,
+		failure_count = usage_activity_stats.failure_count + excluded.failure_count,
+		input_tokens = usage_activity_stats.input_tokens + excluded.input_tokens,
+		output_tokens = usage_activity_stats.output_tokens + excluded.output_tokens,
+		reasoning_tokens = usage_activity_stats.reasoning_tokens + excluded.reasoning_tokens,
+		cache_read_tokens = usage_activity_stats.cache_read_tokens + excluded.cache_read_tokens,
+		cache_creation_tokens = usage_activity_stats.cache_creation_tokens + excluded.cache_creation_tokens,
+		total_tokens = usage_activity_stats.total_tokens + excluded.total_tokens,
+		updated_at = excluded.updated_at`
+)
 
-func applyRow(tx *gorm.DB, row entities.UsageActivityStat, now time.Time) error {
-	// 先按最终唯一键尝试增量 UPDATE，避免依赖 SQLite 专属 upsert 语法。
-	updates := map[string]any{
-		// bucket_end 始终刷新为统一 helper 计算出的真实终点。
-		"bucket_end": timeutil.FormatSortableStorageTime(row.BucketEnd),
-		// 成功请求数按当前 batch 增量累加。
-		"success_count": gorm.Expr("success_count + ?", row.SuccessCount),
-		// 失败请求数按当前 batch 增量累加。
-		"failure_count": gorm.Expr("failure_count + ?", row.FailureCount),
-		// canonical input_tokens 按当前 batch 增量累加。
-		"input_tokens": gorm.Expr("input_tokens + ?", row.InputTokens),
-		// canonical output_tokens 按当前 batch 增量累加。
-		"output_tokens": gorm.Expr("output_tokens + ?", row.OutputTokens),
-		// canonical reasoning_tokens 按当前 batch 增量累加。
-		"reasoning_tokens": gorm.Expr("reasoning_tokens + ?", row.ReasoningTokens),
-		// canonical cache_read_tokens 按当前 batch 增量累加。
-		"cache_read_tokens": gorm.Expr("cache_read_tokens + ?", row.CacheReadTokens),
-		// canonical cache_creation_tokens 按当前 batch 增量累加。
-		"cache_creation_tokens": gorm.Expr("cache_creation_tokens + ?", row.CacheCreationTokens),
-		// canonical total_tokens 按当前 batch 增量累加。
-		"total_tokens": gorm.Expr("total_tokens + ?", row.TotalTokens),
-		// updated_at 使用本次聚合固定 now。
-		"updated_at": timeutil.FormatStorageTime(now),
-	}
-	// sortableTime serializer 落库为固定 UTC 字符串，因此唯一键查询也使用同一格式。
-	result := tx.Model(&entities.UsageActivityStat{}).
-		Where("grain = ? AND bucket_start = ? AND api_group_key = ?", row.Grain, timeutil.FormatSortableStorageTime(row.BucketStart), row.APIGroupKey).
-		Updates(updates)
-	// UPDATE 失败时禁止继续 INSERT，避免掩盖数据库错误。
-	if result.Error != nil {
-		return fmt.Errorf("update usage activity row: %w", result.Error)
-	}
-	// 已有行累计成功后当前 row 已完成。
-	if result.RowsAffected > 0 {
+// ApplyRows 用统一批量参数化 UPSERT 把内存 Activity rows 累加到数据库。
+func ApplyRows(tx *gorm.DB, rows []entities.UsageActivityStat, now time.Time) error {
+	if len(rows) == 0 {
 		return nil
 	}
+	formattedNow := timeutil.FormatStorageTime(timeutil.NormalizeStorageTime(now))
+	for start := 0; start < len(rows); start += activityUpsertBatchSize {
+		end := min(start+activityUpsertBatchSize, len(rows))
+		batch := rows[start:end]
 
-	// 新 key 首次出现时显式记录统一聚合时间。
-	row.CreatedAt = timeutil.NormalizeStorageTime(now)
-	row.UpdatedAt = timeutil.NormalizeStorageTime(now)
-	// 任何约束或 trigger 错误都返回给上层事务。
-	if err := tx.Create(&row).Error; err != nil {
-		return fmt.Errorf("insert usage activity row: %w", err)
+		var sqlBuilder strings.Builder
+		sqlBuilder.Grow(len("INSERT INTO usage_activity_stats () VALUES ") + len(activityUpsertColumns) + len(batch)*(len(activityUpsertRowHolder)+1) + len(activityUpsertConflictSuffix))
+		sqlBuilder.WriteString("INSERT INTO usage_activity_stats (")
+		sqlBuilder.WriteString(activityUpsertColumns)
+		sqlBuilder.WriteString(") VALUES ")
+
+		args := make([]any, 0, len(batch)*activityUpsertColCount)
+		for index, row := range batch {
+			if index > 0 {
+				sqlBuilder.WriteByte(',')
+			}
+			sqlBuilder.WriteString(activityUpsertRowHolder)
+			// sortableTime serializer 落库为固定宽度 UTC 字符串，批量 UPSERT 保持完全一致格式。
+			args = append(args,
+				row.Grain,
+				timeutil.FormatSortableStorageTime(row.BucketStart),
+				timeutil.FormatSortableStorageTime(row.BucketEnd),
+				row.APIGroupKey,
+				row.SuccessCount,
+				row.FailureCount,
+				row.InputTokens,
+				row.OutputTokens,
+				row.ReasoningTokens,
+				row.CacheReadTokens,
+				row.CacheCreationTokens,
+				row.TotalTokens,
+				formattedNow,
+				formattedNow,
+			)
+		}
+		sqlBuilder.WriteString(activityUpsertConflictSuffix)
+
+		// 直接走底层 ConnPool.ExecContext 绕过 GORM clause.Expr.Build 逐字符解析与分配。
+		if _, err := tx.Statement.ConnPool.ExecContext(tx.Statement.Context, sqlBuilder.String(), args...); err != nil {
+			return fmt.Errorf("upsert usage activity rows [%d:%d]: %w", start, end, err)
+		}
 	}
-	// 新行创建成功，当前 row 的累计完成。
 	return nil
 }

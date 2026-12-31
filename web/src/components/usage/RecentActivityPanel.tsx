@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { InlineNotice, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
+import { LoadState, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
 import { IconChartLine, IconLayoutDashboard, IconSidebarUsage } from '@/components/ui/icons';
 import type { UsageActivityWindow } from '@/lib/types';
 import { formatCompactNumber } from '@/utils/usage';
@@ -26,12 +26,11 @@ export interface RecentActivityPanelProps {
   window: UsageActivityWindow | null;
   windowIsCurrent: boolean;
   requestIdentity: string;
-  enterReady?: boolean;
   onWindowChange: (window: UsageActivityWindow) => void;
 }
 
 export function RecentActivityPanel({
-  activity, loading, error, window, windowIsCurrent, requestIdentity, enterReady = true, onWindowChange,
+  activity, loading, error, window, windowIsCurrent, requestIdentity, onWindowChange,
 }: RecentActivityPanelProps) {
   const { t, i18n } = useTranslation();
   const headingId = useId();
@@ -43,9 +42,9 @@ export function RecentActivityPanel({
 
   return (
     <section
-      className={`keeper-card-surface ${styles.panel} ${enterReady ? styles.overviewEnterStep1 : styles.overviewEnterPending}`}
+      className={`keeper-card-surface ${styles.panel} ${styles.overviewEnterStep1}`}
       aria-labelledby={headingId}
-      data-section-enter={enterReady ? 'ready' : 'pending'}
+      data-section-enter="ready"
     >
       <SectionToolbar
         title={t('usage_stats.recent_activity_title')}
@@ -86,14 +85,14 @@ export function RecentActivityPanel({
           </div>
         )}
       />
-      {displayError && <InlineNotice variant="danger" className={styles.notice}>{displayError}</InlineNotice>}
       <div className={styles.body} aria-busy={loading}>
         {activity && series && activity.total_success + activity.total_failure > 0 ? (
           <ActivityGrid activity={activity} series={series} view={view} requestIdentity={requestIdentity} />
+        ) : displayError && !activity ? (
+          <LoadState className={styles.empty} failure={displayError} />
         ) : loading && !activity ? (
           <div className={styles.skeleton} aria-label={t('common.loading')} />
         ) : !activity ? (
-          // 请求失败时原因已在上方说明，这里不能写成没有活动。
           <div className={styles.empty}>—</div>
         ) : (
           <div className={styles.empty}><IconChartLine size={28} />{t('usage_stats.recent_activity_empty')}</div>

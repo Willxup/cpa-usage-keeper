@@ -166,7 +166,7 @@ describe('buildQuotaRefreshTaskErrorUpdate', () => {
 
 describe('quotaResetDisplayError', () => {
   it('always returns the generic localized reset failure message', () => {
-    expect(quotaResetDisplayError()).toBe('Quota reset failed. Please try again later.')
+    expect(quotaResetDisplayError()).toBe('Quota reset failed')
   })
 })
 
@@ -215,7 +215,7 @@ describe('runQuotaResetForAuthIndex', () => {
       },
     })
 
-    expect(outcome).toEqual({ kind: 'error', message: 'Quota reset failed. Please try again later.' })
+    expect(outcome).toEqual({ kind: 'error', message: 'Quota reset failed' })
     expect(refreshCalls).toEqual([])
   })
 
@@ -230,7 +230,7 @@ describe('runQuotaResetForAuthIndex', () => {
       },
     })
 
-    expect(outcome).toEqual({ kind: 'error', message: 'Quota reset failed. Please try again later.' })
+    expect(outcome).toEqual({ kind: 'error', message: 'Quota reset failed' })
     expect(refreshCalls).toEqual([])
   })
 
@@ -242,7 +242,7 @@ describe('runQuotaResetForAuthIndex', () => {
       refreshQuotaForAuthIndex: async () => undefined,
     })
 
-    expect(outcome).toEqual({ kind: 'error', message: 'Quota reset failed. Please try again later.' })
+    expect(outcome).toEqual({ kind: 'error', message: 'Quota reset failed' })
   })
 })
 
@@ -273,7 +273,7 @@ describe('Claude manual quota reset outcomes', () => {
     })
     expect(refreshed).toBe(false)
     expect(outcome.result?.code).toBe('unknown')
-    expect('message' in outcome ? outcome.message : '').toContain('check quota before deciding whether to submit again')
+    expect('message' in outcome ? outcome.message : '').toContain('Check quota before retrying')
   })
   it('uses the existing recovery warning and single-row refresh after confirmed success', async () => {
     const calls: string[] = []

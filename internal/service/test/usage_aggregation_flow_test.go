@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"cpa-usage-keeper/internal/cpa/dto/credentials"
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/quota"
 	"cpa-usage-keeper/internal/repository"
@@ -140,9 +141,13 @@ func TestProcessRedisUsageInboxEmptyBatchKeepsLegacyCatchUpWithoutNotifier(t *te
 func TestSyncMetadataNotifiesIdentityAggregationWithoutRunningCatchUp(t *testing.T) {
 	db := openUsageServiceTestDatabase(t)
 	notifier := &recordingUsageAggregationNotifier{}
+	fetcher := newMetadataTestFetcher()
+	fetcher.setCredentials([]credentials.Credential{
+		{AuthIndex: "auth-notify-1", Email: "notify@example.com", Type: "codex", Provider: "Codex"},
+	})
 	syncService := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{PricingCatalog: emptyPricingCatalogForTest(),
 		BaseURL:                  "https://cpa.example.com",
-		MetadataFetcher:          newMetadataTestFetcher(),
+		MetadataFetcher:          fetcher,
 		UsageAggregationNotifier: notifier,
 	})
 

@@ -6,7 +6,7 @@ import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
 import { formatQuotaErrorDisplay, formatQuotaResetDuration, formatQuotaResetLabel, formatQuotaWindowUsageAriaLabel } from '../quota/quotaPresentation'
 import { QuotaInspectionModal } from '../inspection/QuotaInspectionModal'
 import { INSPECTION_RESULT_PAGE_SIZE_OPTIONS, buildInspectionResultsPage, buildInvalidInspectionAccountFileNames, formatInspectionCompletedAt, formatInspectionProgressPercent, inspectionIndicatorTone, invertInvalidInspectionAccountFileNames, isInspectionStartDisabled, isQuotaInspectionCloseDisabled, isSelectableInspectionStatusFilter, nextInspectionResultStatusFilter, selectAllInvalidInspectionAccountFileNames } from '../inspection/quotaInspectionModel'
-import { QuotaAutoRefreshSettingsForm, buildQuotaAutoRefreshSettings, isAutoRefreshSettingsControlDisabled, isAutoRefreshSettingsSaveDisabled, resolveQuotaAutoRefreshSettingsLoadFailure } from '../inspection/QuotaAutoRefreshSettingsModal'
+import { QuotaAutoRefreshSettingsForm, buildQuotaAutoRefreshSettings, isAutoRefreshSettingsControlDisabled, isAutoRefreshSettingsSaveDisabled } from '../inspection/QuotaAutoRefreshSettingsModal'
 import { createCredentialSectionProps } from './credentialSectionFixtures'
 import type { CredentialRow, DisplayQuota } from '../credentialViewModels'
 import type { UsageQuotaInspectionResult, UsageQuotaInspectionResultStatus } from '@/lib/types'
@@ -370,7 +370,9 @@ describe('CredentialsSection quota usage mode rendering', () => {
 
     const renderState = (overrides: Partial<CredentialRow>) => renderToStaticMarkup(createElement(CredentialQuotaPanel, { row: { ...metaRow, ...overrides }, quotaUsageMode: 'current' }))
     expect(renderState({ displayQuotas: [] })).toContain('usage_stats.credentials_quota_unavailable')
-    expect(renderState({ quotaLoading: true })).toContain('usage_stats.credentials_quota_loading')
+    const checking = renderState({ quotaLoading: true })
+    expect(checking).toContain('usage_stats.credentials_quota_loading')
+    expect(checking).toContain('loading-spinner')
     expect(renderState({ quotaError: 'HTTP 401' })).toContain('401')
   })
 
@@ -630,8 +632,7 @@ describe('CredentialsSection inspection controls', () => {
   it('labels the auto refresh settings gear with an accessible title', () => {
     const html = renderToStaticMarkup(createElement(QuotaInspectionModal, {
       open: true,
-      status: null,
-      loading: false,
+      status: { total: 0, cached: 0, running: false, completed: false, normal: 0, limit_reached: 0, unauthorized_401: 0, payment_required_402: 0, unauthorized_401_402: 0, other_failed: 0, unknown: 0, results: [] },
       starting: false,
       error: '',
       onClose: () => undefined,
@@ -682,15 +683,6 @@ describe('CredentialsSection inspection controls', () => {
     expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: true, loaded: true })).toBe(true)
     expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: false, loaded: false })).toBe(true)
     expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: false, loaded: true })).toBe(false)
-  })
-
-  it('allows fallback auto refresh settings to be saved after a load failure', () => {
-    const fallback = resolveQuotaAutoRefreshSettingsLoadFailure(new Error('settings table missing'), 'load failed')
-
-    expect(fallback.settings).toEqual({ enabled: false, schedule: null })
-    expect(fallback.error).toBe('settings table missing')
-    expect(isAutoRefreshSettingsControlDisabled({ loading: false, saving: false, loaded: fallback.loaded })).toBe(false)
-    expect(isAutoRefreshSettingsSaveDisabled({ loading: false, saving: false, loaded: fallback.loaded })).toBe(false)
   })
 
   it('renders the enabled auto refresh frequency form', () => {
@@ -761,7 +753,7 @@ describe('CredentialsSection inspection results', () => {
     const html = renderToStaticMarkup(createElement(QuotaInspectionModal, {
       open: true,
       status: { total: 1, cached: 1, running: false, completed: true, normal: 1, limit_reached: 0, unauthorized_401: 0, payment_required_402: 0, unauthorized_401_402: 0, other_failed: 0, unknown: 0, results: [result] },
-      loading: false, starting: false, error: '',
+      starting: false, error: '',
       onClose: () => undefined, onStart: async () => undefined, onRefreshStatus: async () => undefined,
     }))
     expect(html).toContain('data-provider-brand-icon="muse"')

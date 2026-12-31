@@ -2,9 +2,9 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
+import { notify } from '@/stores'
 import { deleteCredentials, setCredentialsDisabled } from '@/lib/api'
 import styles from './QuotaInspection.module.scss'
-import shared from '../CredentialSections.module.scss'
 import { selectAllInvalidInspectionAccountFileNames, invertInvalidInspectionAccountFileNames } from './quotaInspectionModel'
 
 export type InvalidInspectionAccountSession = { action: 'disable' | 'delete'; fileNamesSnapshot: string[] }
@@ -21,7 +21,6 @@ export function InvalidInspectionAccountsModal({ session, onClose, onRefreshStat
   const submittingRef = useRef(false)
   const listRef = useRef<HTMLDivElement>(null)
   useScrollBoundaryContainment(listRef)
-  const [error, setError] = useState('')
   const onCancel = () => { if (!submittingRef.current) onClose() }
   const onToggleFileName = (fileName: string, checked: boolean) => setSelectedFileNames((current) => checked
     ? current.includes(fileName) ? current : [...current, fileName]
@@ -32,14 +31,14 @@ export function InvalidInspectionAccountsModal({ session, onClose, onRefreshStat
     if (submittingRef.current || selectedFileNames.length === 0) return
     submittingRef.current = true
     setSubmitting(true)
-    setError('')
     try {
       if (action === 'disable') await setCredentialsDisabled(selectedFileNames, true)
       else await deleteCredentials(selectedFileNames)
       await Promise.all([onRefreshStatus(), onAfterInvalidAccountAction?.()])
       onClose()
-    } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : t('usage_stats.credentials_inspection_invalid_accounts_failed'))
+      notify.success(t(action === 'disable' ? 'usage_stats.credentials_inspection_accounts_disabled' : 'usage_stats.credentials_inspection_accounts_deleted', { total: selectedFileNames.length }), { key: 'inspection-accounts' })
+    } catch {
+      notify.error(t('usage_stats.credentials_inspection_invalid_accounts_failed'), { key: 'inspection-accounts' })
     } finally {
       submittingRef.current = false
       setSubmitting(false)
@@ -63,7 +62,6 @@ export function InvalidInspectionAccountsModal({ session, onClose, onRefreshStat
       <div className={styles.credentialInvalidAccountPanel}>
         <p>{t(action === 'delete' ? 'usage_stats.credentials_inspection_delete_invalid_confirm' : 'usage_stats.credentials_inspection_disable_invalid_confirm')}</p>
         <div className={styles.credentialInvalidAccountTip}>{t('usage_stats.credentials_inspection_invalid_accounts_sync_tip')}</div>
-        {error && <div className={shared.credentialInlineError}>{error}</div>}
         <div className={styles.credentialInvalidAccountToolbar}>
           <span>{selectedFileNames.length} / {fileNames.length}</span>
           <div className={styles.credentialInvalidAccountToolbarActions}>

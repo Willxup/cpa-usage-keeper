@@ -490,16 +490,6 @@ textarea {
   }
 }
 
-.error-box {
-  background: rgba($error-color, 0.1);
-  border: 1px solid rgba($error-color, 0.4);
-  border-radius: $radius-md;
-  padding: $spacing-sm $spacing-md;
-  color: $error-color;
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 .hint {
   color: var(--text-secondary);
 }
@@ -512,5 +502,14 @@ textarea {
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes keeper-skeleton-shimmer {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: -200% 0;
   }
 }

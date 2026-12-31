@@ -237,20 +237,6 @@ $mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation 
   }
 }
 
-.errorBanner {
-  margin: 12px 20px 0;
-}
-
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: $spacing-sm;
-  min-height: 360px;
-  padding: $spacing-xl;
-  color: var(--text-tertiary);
-}
-
 .footer {
   display: flex;
   flex-wrap: wrap;

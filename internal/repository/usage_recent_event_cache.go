@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"strings"
@@ -18,6 +19,17 @@ const (
 	usageRecentEventCacheDefaultWindow = 70 * time.Minute
 	// 队列按写入批次计数，100 个槽位可承接短时突发，又避免无界缓存批次拖垮内存。
 	usageRecentEventCacheDefaultQueueSize = 100
+	// 默认硬上限 25 万条（约 25-35 MiB）；超高突发溢出时主动禁用事件缓存读回退 DB，健康桶继续工作。
+	usageRecentEventCacheDefaultMaxEvents = 250000
+	// 头指针前移超过此阈值且占总长度一半以上时压缩底层数组，兼顾摊还 O(1) 剪枝与内存及时回收。
+	usageRecentEventCacheCompactMinHead = 1024
+	// 启动和费用重载共用投影。历史可空列沿用 GORM 零值，TTFT 和费用保留缺失语义。
+	recentEventColumns = `COALESCE(api_group_key, ''), COALESCE(provider, ''), COALESCE(auth_type, ''),
+		COALESCE(model, ''), COALESCE(model_alias, ''), timestamp, COALESCE(source, ''), COALESCE(auth_index, ''),
+		COALESCE(failed, 0), generate, COALESCE(latency_ms, 0), ttft_ms,
+		COALESCE(input_tokens, 0), COALESCE(output_tokens, 0), COALESCE(reasoning_tokens, 0),
+		COALESCE(cached_tokens, 0), cache_read_tokens, cache_creation_tokens, COALESCE(total_tokens, 0),
+		cost_usd, cost_available`
 )
 
 // RecentUsageIdentityKind 是最近事件缓存里的身份 fallback 类型。
@@ -30,6 +42,15 @@ const (
 	RecentUsageIdentityCredential
 	// RecentUsageIdentityAIProvider 表示 auth_type=apikey，fallback label 使用 provider。
 	RecentUsageIdentityAIProvider
+)
+
+const (
+	compactEventFlagFailed uint8 = 1 << iota
+	compactEventFlagGenerate
+	compactEventFlagHasTTFT
+	compactEventFlagHasCostUSD
+	compactEventFlagHasCostAvailable
+	compactEventFlagCostAvailable
 )
 
 // RecentUsageEvent 是 Overview 边界补偿和 realtime 共用的最近事件最小投影。
@@ -69,7 +90,71 @@ type RecentUsageEvent struct {
 	CostAvailable *bool
 }
 
-// UsageRecentEventCacheOptions 控制最近事件缓存的时钟、窗口和投递队列大小。
+// compactRecentUsageEvent 在缓存内部以无指针值类型保存事件，避免每条事件额外分配 3 个堆指针（TTFT/CostUSD/CostAvailable）。
+type compactRecentUsageEvent struct {
+	timestamp             time.Time
+	apiGroupKey           string
+	model                 string
+	modelAlias            string
+	authIndex             string
+	identityFallbackLabel string
+	latencyMS             int64
+	ttftMS                int64
+	inputTokens           int64
+	outputTokens          int64
+	reasoningTokens       int64
+	cachedTokens          int64
+	cacheReadTokens       int64
+	cacheCreationTokens   int64
+	totalTokens           int64
+	costUSD               float64
+	identityFallbackKind  RecentUsageIdentityKind
+	flags                 uint8
+}
+
+// recentUsageAppendItem 是 TryAppend 提前投影后的轻量批次条目，避免队列里克隆完整 entities.UsageEvent。
+type recentUsageAppendItem struct {
+	event      compactRecentUsageEvent
+	healthAuth string
+	healthIdx  string
+}
+
+func (e compactRecentUsageEvent) toPublic() RecentUsageEvent {
+	out := RecentUsageEvent{
+		Timestamp:             e.timestamp,
+		APIGroupKey:           e.apiGroupKey,
+		Model:                 e.model,
+		ModelAlias:            e.modelAlias,
+		AuthIndex:             e.authIndex,
+		IdentityFallbackKind:  e.identityFallbackKind,
+		IdentityFallbackLabel: e.identityFallbackLabel,
+		Failed:                e.flags&compactEventFlagFailed != 0,
+		Generate:              e.flags&compactEventFlagGenerate != 0,
+		LatencyMS:             e.latencyMS,
+		InputTokens:           e.inputTokens,
+		OutputTokens:          e.outputTokens,
+		ReasoningTokens:       e.reasoningTokens,
+		CachedTokens:          e.cachedTokens,
+		CacheReadTokens:       e.cacheReadTokens,
+		CacheCreationTokens:   e.cacheCreationTokens,
+		TotalTokens:           e.totalTokens,
+	}
+	if e.flags&compactEventFlagHasTTFT != 0 {
+		v := e.ttftMS
+		out.TTFTMS = &v
+	}
+	if e.flags&compactEventFlagHasCostUSD != 0 {
+		v := e.costUSD
+		out.CostUSD = &v
+	}
+	if e.flags&compactEventFlagHasCostAvailable != 0 {
+		v := e.flags&compactEventFlagCostAvailable != 0
+		out.CostAvailable = &v
+	}
+	return out
+}
+
+// UsageRecentEventCacheOptions 控制最近事件缓存的时钟、窗口、容量上限和投递队列大小。
 type UsageRecentEventCacheOptions struct {
 	// Now 允许测试固定时钟；生产默认 time.Now 并统一走 timeutil.NormalizeStorageTime。
 	Now func() time.Time
@@ -77,14 +162,21 @@ type UsageRecentEventCacheOptions struct {
 	Window time.Duration
 	// QueueSize 控制异步投递缓冲；为空时使用小队列默认值。
 	QueueSize int
+	// MaxEvents 控制内存中保留的最近事件硬上限；<=0 时使用默认 250000。
+	MaxEvents int
 }
 
 // UsageRecentEventCache 保存最近窗口内 usage_events 的最小投影。
 type UsageRecentEventCache struct {
 	// mu 保护 events 和字符串池；读路径可并发，追加/剪枝独占。
 	mu sync.RWMutex
-	// events 按追加顺序保存最近 usage event 的瘦身投影。
-	events []RecentUsageEvent
+	// events 以头指针 + 紧凑值类型保存最近 usage event 投影，配合惰性压缩实现摊还 O(1) 剪枝。
+	events       []compactRecentUsageEvent
+	eventHead    int
+	maxEventTime time.Time
+	outOfOrder   bool
+	// maxEvents 为内存中允许保留的最大事件数；超过时主动降级事件读回退 DB，保护内存有界。
+	maxEvents int
 	// eventReadsValid 为 false 时费用事件读路径回退 DB，健康桶和追加仍照常工作。
 	eventReadsValid bool
 	// pool 复用重复的 model/api/auth 字符串，降低 10w 级事件缓存内存。
@@ -96,8 +188,8 @@ type UsageRecentEventCache struct {
 	// now 只用于启动加载和剪枝，不参与 Overview 边界是否 fallback 的判断。
 	now func() time.Time
 
-	// appendCh 接收事务提交后的非阻塞增量事件投递。
-	appendCh chan []entities.UsageEvent
+	// appendCh 接收事务提交后的非阻塞紧凑投影投递，不再克隆完整 entities.UsageEvent。
+	appendCh chan []recentUsageAppendItem
 	// appendSlots 在复制事件前预留队列槽位，队列满时直接丢弃，避免满队列还复制整批事件。
 	appendSlots chan struct{}
 	// appendStateMu 保护成功投递和完成处理的批次水位，以及等待排空的通知通道。
@@ -113,31 +205,6 @@ type UsageRecentEventCache struct {
 	closeOnce sync.Once
 }
 
-type recentUsageEventLoadRow struct {
-	// 这个结构只列出缓存真正需要的列，避免启动加载把 usage_events 大字段读进内存。
-	APIGroupKey         string
-	Provider            string
-	AuthType            string
-	Model               string
-	ModelAlias          string `gorm:"column:model_alias"`
-	Timestamp           time.Time
-	Source              string
-	AuthIndex           string
-	Failed              bool
-	Generate            bool
-	LatencyMS           int64
-	TTFTMS              *int64 `gorm:"column:ttft_ms"`
-	InputTokens         int64
-	OutputTokens        int64
-	ReasoningTokens     int64
-	CachedTokens        int64
-	CacheReadTokens     int64
-	CacheCreationTokens int64
-	TotalTokens         int64
-	CostUSD             *float64 `gorm:"column:cost_usd"`
-	CostAvailable       *bool    `gorm:"column:cost_available"`
-}
-
 type recentUsageStringPool struct {
 	// values 以字符串内容为 key，保存当前缓存窗口内仍被引用的唯一字符串。
 	values map[string]*recentUsageInternedString
@@ -150,7 +217,7 @@ type recentUsageInternedString struct {
 	refs int
 }
 
-// NewUsageRecentEventCache 从数据库加载最近窗口投影，并启动异步增量写入 worker。
+// NewUsageRecentEventCache 用单次流式扫描同时水合最近 5h 健康桶与最近窗口事件投影，并启动异步增量 worker。
 func NewUsageRecentEventCache(db *gorm.DB, opts UsageRecentEventCacheOptions) (*UsageRecentEventCache, error) {
 	// 先创建空缓存和 worker；如果后续初始化失败，会 Close 掉避免 goroutine 泄漏。
 	cache := newEmptyUsageRecentEventCache(opts)
@@ -159,39 +226,173 @@ func NewUsageRecentEventCache(db *gorm.DB, opts UsageRecentEventCacheOptions) (*
 		cache.Close()
 		return nil, fmt.Errorf("database is nil")
 	}
-	// 启动加载基于缓存自己的时钟，仅用于确定“最近 70 分钟”初始窗口。
+	// 启动加载基于缓存自己的时钟，合并健康图 5h 与事件窗口为一次范围扫描，避免重复扫表和 GORM ScanRows 反射。
 	now := timeutil.NormalizeStorageTime(cache.now())
-	// start 是初始化查询左边界，窗口之外的历史事件不进入纯内存缓存。
-	start := now.Add(-cache.window)
-	// 只读取 Overview/realtime 需要的列，避免 event_key/request_id 等无关字段占内存。
-	rows, err := loadUsageRecentEventCacheRows(context.Background(), db, start, now)
-	if err != nil {
-		// 初始化失败表示缓存对象不可用，必须关闭 worker 并把错误交给调用方。
+	eventStart := now.Add(-cache.window)
+	healthStart := now.Add(-credentialHealthWindow)
+	if err := cache.hydrateStartupSinglePass(context.Background(), db, eventStart, healthStart, now); err != nil {
 		cache.Close()
 		return nil, err
 	}
-	// 初始化写入 events 和字符串池需要独占锁，避免 worker 同时追加。
-	cache.mu.Lock()
-	// 将 DB row 转成缓存投影，同时做字符串池复用和身份 fallback 预计算。
-	cache.appendRecentEventsLocked(rows)
-	// 再剪一次窗口，防止初始化查询和当前时间之间有极小漂移。
-	cache.pruneLocked(now)
-	// 初始化完成后释放锁，后续读写正常并发。
-	cache.mu.Unlock()
-	// 健康图保留 5h，可能覆盖高流量账号的百万级请求；按批流式加载，避免启动峰值内存跟行数线性增长。
-	if err := loadCredentialHealthCacheRowsBatched(db, now.Add(-credentialHealthWindow), now, credentialHealthStartupBatchSize, func(rows []credentialHealthLoadRow) error {
-		cache.mu.Lock()
-		cache.appendCredentialHealthRowsLocked(rows)
-		cache.mu.Unlock()
-		return nil
-	}); err != nil {
-		cache.Close()
-		return nil, err
-	}
-	cache.mu.Lock()
-	cache.pruneCredentialHealthLocked(now, nil)
-	cache.mu.Unlock()
 	return cache, nil
+}
+
+// hydrateStartupSinglePass 一次流式扫描 [min(healthStart, eventStart), +inf) 并直接 rows.Scan 填充健康桶与最近事件缓存。
+func (c *UsageRecentEventCache) hydrateStartupSinglePass(ctx context.Context, db *gorm.DB, eventStart, healthStart, now time.Time) error {
+	scanStart := healthStart
+	if eventStart.Before(scanStart) {
+		scanStart = eventStart
+	}
+	scanRead := usageEventTimeReadSince(scanStart, now)
+	eventRead := usageEventTimeReadSince(eventStart, now)
+	healthRead := usageEventTimeReadSince(healthStart, now)
+
+	rows, err := scanRead.query(db.WithContext(ctx).Model(&entities.UsageEvent{})).
+		Select(recentEventColumns).
+		Order("timestamp asc, id asc").
+		Rows()
+	if err != nil {
+		return fmt.Errorf("load usage recent event cache rows: %w", err)
+	}
+	defer rows.Close()
+
+	healthBatch := make([]credentialHealthLoadRow, 0, credentialHealthStartupBatchSize)
+	eventBatch := make([]compactRecentUsageEvent, 0, 1024)
+	flushBatches := func() {
+		if len(healthBatch) == 0 && len(eventBatch) == 0 {
+			return
+		}
+		c.mu.Lock()
+		if len(healthBatch) > 0 {
+			c.appendCredentialHealthRowsLocked(healthBatch)
+		}
+		if len(eventBatch) > 0 {
+			c.appendCompactEventsLocked(eventBatch)
+		}
+		c.mu.Unlock()
+		healthBatch = healthBatch[:0]
+		eventBatch = eventBatch[:0]
+	}
+
+	for rows.Next() {
+		scanned, authType, authIndex, err := scanRecentCacheStartupRow(rows)
+		if err != nil {
+			return fmt.Errorf("scan usage recent event cache row: %w", err)
+		}
+		if healthRead.contains(scanned.timestamp) {
+			healthBatch = append(healthBatch, credentialHealthLoadRow{
+				AuthType:        authType,
+				AuthIndex:       authIndex,
+				Timestamp:       scanned.timestamp,
+				Failed:          scanned.flags&compactEventFlagFailed != 0,
+				InputTokens:     scanned.inputTokens,
+				CacheReadTokens: scanned.cacheReadTokens,
+			})
+		}
+		if eventRead.contains(scanned.timestamp) {
+			eventBatch = append(eventBatch, scanned)
+		}
+		if len(healthBatch) >= credentialHealthStartupBatchSize || len(eventBatch) >= 4096 {
+			flushBatches()
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate usage recent event cache rows: %w", err)
+	}
+	flushBatches()
+
+	c.mu.Lock()
+	c.pruneLocked(now)
+	c.pruneCredentialHealthLocked(now, nil)
+	c.mu.Unlock()
+	return nil
+}
+
+func scanRecentCacheStartupRow(rows *sql.Rows) (compactRecentUsageEvent, string, string, error) {
+	var (
+		apiGroupKey, provider, authType, model, modelAlias, source, authIndex string
+		rawTimestamp                                                          any
+		failed, generate                                                      bool
+		latencyMS                                                             int64
+		ttftMS                                                                sql.NullInt64
+		inputTokens, outputTokens, reasoningTokens                            int64
+		cachedTokens, cacheReadTokens, cacheCreationTokens, totalTokens       int64
+		costUSD                                                               sql.NullFloat64
+		costAvailable                                                         sql.NullBool
+	)
+	if err := rows.Scan(
+		&apiGroupKey, &provider, &authType, &model, &modelAlias,
+		&rawTimestamp, &source, &authIndex, &failed, &generate, &latencyMS, &ttftMS,
+		&inputTokens, &outputTokens, &reasoningTokens, &cachedTokens, &cacheReadTokens, &cacheCreationTokens, &totalTokens,
+		&costUSD, &costAvailable,
+	); err != nil {
+		return compactRecentUsageEvent{}, "", "", err
+	}
+	ts, err := parseScannedStorageTimestamp(rawTimestamp)
+	if err != nil {
+		return compactRecentUsageEvent{}, "", "", err
+	}
+	identityKind, fallbackLabel := usageRecentIdentityFallback(authType, source, provider)
+	var flags uint8
+	if failed {
+		flags |= compactEventFlagFailed
+	}
+	if generate {
+		flags |= compactEventFlagGenerate
+	}
+	if ttftMS.Valid {
+		flags |= compactEventFlagHasTTFT
+	}
+	if costUSD.Valid {
+		flags |= compactEventFlagHasCostUSD
+	}
+	if costAvailable.Valid {
+		flags |= compactEventFlagHasCostAvailable
+		if costAvailable.Bool {
+			flags |= compactEventFlagCostAvailable
+		}
+	}
+	return compactRecentUsageEvent{
+		timestamp:             ts,
+		apiGroupKey:           strings.TrimSpace(apiGroupKey),
+		model:                 strings.TrimSpace(model),
+		modelAlias:            strings.TrimSpace(modelAlias),
+		authIndex:             strings.TrimSpace(authIndex),
+		identityFallbackLabel: fallbackLabel,
+		latencyMS:             latencyMS,
+		ttftMS:                ttftMS.Int64,
+		inputTokens:           inputTokens,
+		outputTokens:          outputTokens,
+		reasoningTokens:       reasoningTokens,
+		cachedTokens:          cachedTokens,
+		cacheReadTokens:       cacheReadTokens,
+		cacheCreationTokens:   cacheCreationTokens,
+		totalTokens:           totalTokens,
+		costUSD:               costUSD.Float64,
+		identityFallbackKind:  identityKind,
+		flags:                 flags,
+	}, authType, authIndex, nil
+}
+
+func parseScannedStorageTimestamp(raw any) (time.Time, error) {
+	switch value := raw.(type) {
+	case time.Time:
+		return timeutil.NormalizeStorageTime(value), nil
+	case string:
+		parsed, err := timeutil.ParseStorageTime(value)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return timeutil.NormalizeStorageTime(parsed), nil
+	case []byte:
+		parsed, err := timeutil.ParseStorageTime(string(value))
+		if err != nil {
+			return time.Time{}, err
+		}
+		return timeutil.NormalizeStorageTime(parsed), nil
+	default:
+		return time.Time{}, fmt.Errorf("unsupported scanned timestamp type %T", raw)
+	}
 }
 
 // newEmptyUsageRecentEventCache 创建空缓存，供启动加载和增量追加共用。
@@ -211,9 +412,14 @@ func newEmptyUsageRecentEventCache(opts UsageRecentEventCacheOptions) *UsageRece
 	if queueSize <= 0 {
 		queueSize = usageRecentEventCacheDefaultQueueSize
 	}
+	maxEvents := opts.MaxEvents
+	if maxEvents <= 0 {
+		maxEvents = usageRecentEventCacheDefaultMaxEvents
+	}
 	// 初始化空事件切片和字符串池，避免首次 append/read 遇到 nil map。
 	cache := &UsageRecentEventCache{
-		events:          []RecentUsageEvent{},
+		events:          []compactRecentUsageEvent{},
+		maxEvents:       maxEvents,
 		eventReadsValid: true,
 		pool:            recentUsageStringPool{values: map[string]*recentUsageInternedString{}},
 		credentialHealth: credentialHealthCache{
@@ -221,7 +427,7 @@ func newEmptyUsageRecentEventCache(opts UsageRecentEventCacheOptions) *UsageRece
 		},
 		window:      window,
 		now:         now,
-		appendCh:    make(chan []entities.UsageEvent, queueSize),
+		appendCh:    make(chan []recentUsageAppendItem, queueSize),
 		appendSlots: make(chan struct{}, queueSize),
 		stopCh:      make(chan struct{}),
 		doneCh:      make(chan struct{}),
@@ -254,11 +460,10 @@ func (c *UsageRecentEventCache) run() {
 	defer close(c.doneCh)
 	for {
 		select {
-		case events := <-c.appendCh:
+		case items := <-c.appendCh:
 			// worker 已经取出一个批次，立即释放队列槽位，让后续写入可继续投递。
 			c.releaseAppendSlot()
-			// 复用同步追加路径，保证测试追加和异步追加的剪枝/池化语义一致。
-			c.appendEvents(events)
+			c.appendProjectedItems(items)
 			c.appendStateMu.Lock()
 			c.completedAppends++
 			if c.appendProgressCh != nil {
@@ -283,7 +488,7 @@ func (c *UsageRecentEventCache) TryAppend(events []entities.UsageEvent) bool {
 		// 队列满只说明这批增量没有进入缓存，不能把整个缓存标记为坏。
 		return false
 	}
-	clonedEvents := cloneUsageEventsForRecentCache(events)
+	projected := projectUsageEventsForRecentCache(events)
 	// 投递与水位递增保持同一顺序；并发调用不能让后投递批次先计数。
 	c.appendStateMu.Lock()
 	defer c.appendStateMu.Unlock()
@@ -294,7 +499,7 @@ func (c *UsageRecentEventCache) TryAppend(events []entities.UsageEvent) bool {
 	default:
 	}
 	select {
-	case c.appendCh <- clonedEvents:
+	case c.appendCh <- projected:
 		// 投递成功即可返回，真正写入缓存由 worker 异步完成。
 		c.acceptedAppends++
 		return true
@@ -369,7 +574,7 @@ func (c *UsageRecentEventCache) ReloadStoredCostEvents(ctx context.Context, db *
 		return err
 	}
 	for _, row := range rows {
-		if row.CostUSD == nil || row.CostAvailable == nil || math.IsNaN(*row.CostUSD) || math.IsInf(*row.CostUSD, 0) {
+		if row.flags&compactEventFlagHasCostUSD == 0 || row.flags&compactEventFlagHasCostAvailable == 0 || math.IsNaN(row.costUSD) || math.IsInf(row.costUSD, 0) {
 			c.invalidateEventReads()
 			return fmt.Errorf("recent event stored cost is incomplete or non-finite")
 		}
@@ -385,14 +590,10 @@ func (c *UsageRecentEventCache) ReloadStoredCostEvents(ctx context.Context, db *
 		c.eventReadsValid = false
 		return err
 	}
-	for index, event := range c.events {
-		c.releaseEventStringsLocked(event)
-		c.events[index] = RecentUsageEvent{}
-	}
-	c.events = c.events[:0]
-	c.appendRecentEventsLocked(rows)
-	c.pruneLocked(timeutil.NormalizeStorageTime(c.now()))
+	c.clearEventsLocked()
 	c.eventReadsValid = true
+	c.appendCompactEventsLocked(rows)
+	c.pruneLocked(timeutil.NormalizeStorageTime(c.now()))
 	return nil
 }
 
@@ -426,54 +627,73 @@ func (c *UsageRecentEventCache) releaseAppendSlot() {
 	}
 }
 
-// appendEvents 同步写入缓存事件，启动加载和异步 worker 都复用这条瘦身/池化路径。
+// appendEvents 同步写入缓存事件，供测试直接追加和内部复用。
 func (c *UsageRecentEventCache) appendEvents(events []entities.UsageEvent) {
-	// nil cache 或空事件直接返回，保持测试和异步 worker 路径都可安全调用。
 	if c == nil || len(events) == 0 {
 		return
 	}
-	// 先把实体转成和 DB 启动加载一致的 row，后续只维护一套投影转换逻辑。
-	rows := make([]recentUsageEventLoadRow, 0, len(events))
-	for _, event := range events {
-		// 这里刻意不带 event_key/request_id，它们不参与 Overview/realtime 计算。
-		rows = append(rows, recentUsageEventLoadRow{
-			APIGroupKey: event.APIGroupKey,
-			Provider:    event.Provider,
-			AuthType:    event.AuthType,
-			Model:       event.Model,
-			ModelAlias: func() string {
-				if event.ModelAlias == nil {
-					return ""
-				}
-				return *event.ModelAlias
-			}(),
-			Timestamp:           event.Timestamp,
-			Source:              event.Source,
-			AuthIndex:           event.AuthIndex,
-			Failed:              event.Failed,
-			Generate:            usageEventGenerateEnabled(event.Generate),
-			LatencyMS:           event.LatencyMS,
-			TTFTMS:              cloneInt64Ptr(event.TTFTMS),
-			InputTokens:         event.InputTokens,
-			OutputTokens:        event.OutputTokens,
-			ReasoningTokens:     event.ReasoningTokens,
-			CachedTokens:        event.CachedTokens,
-			CacheReadTokens:     event.CacheReadTokens,
-			CacheCreationTokens: event.CacheCreationTokens,
-			TotalTokens:         event.TotalTokens,
-			CostUSD:             event.CostUSD,
-			CostAvailable:       event.CostAvailable,
-		})
+	c.appendProjectedItems(projectUsageEventsForRecentCache(events))
+}
+
+func (c *UsageRecentEventCache) appendProjectedItems(items []recentUsageAppendItem) {
+	if c == nil || len(items) == 0 {
+		return
 	}
-	// 剪枝时间来自缓存时钟，只决定保留窗口，不影响 Overview 当前边界选择。
 	now := timeutil.NormalizeStorageTime(c.now())
-	// 追加、剪枝、字符串池引用计数必须在同一把锁下完成。
 	c.mu.Lock()
-	c.appendRecentEventsLocked(rows)
-	touchedHealthKeys := c.appendCredentialHealthRowsLocked(credentialHealthRowsFromUsageEvents(events))
+	if c.eventReadsValid {
+		// 仅在可能扩容或超出有效事件上限时提前清理，平时留到追加后统一处理乱序和过期。
+		nextLen := len(c.events) + len(items)
+		if nextLen > cap(c.events) || nextLen-c.eventHead > c.maxEvents {
+			c.pruneLocked(now)
+		}
+		// 历史补录仍参与下方的健康统计，但不能占用最近事件的名额。
+		cutoff := now.Add(-c.window)
+		for index := range items {
+			if items[index].event.timestamp.Before(cutoff) {
+				continue
+			}
+			c.appendOneCompactEventLocked(items[index].event)
+			if !c.eventReadsValid {
+				break
+			}
+		}
+	}
+	touchedHealthKeys := c.appendCredentialHealthProjectedLocked(items)
 	c.pruneLocked(now)
 	c.pruneCredentialHealthLocked(now, touchedHealthKeys)
 	c.mu.Unlock()
+}
+
+func (c *UsageRecentEventCache) appendCredentialHealthProjectedLocked(items []recentUsageAppendItem) map[credentialHealthKey]struct{} {
+	if c.credentialHealth.bucketsByCredential == nil {
+		c.credentialHealth.bucketsByCredential = map[credentialHealthKey]map[int64]credentialHealthBucketCounts{}
+	}
+	touched := map[credentialHealthKey]struct{}{}
+	for index := range items {
+		item := &items[index]
+		key, ok := newCredentialHealthKey(item.healthAuth, item.healthIdx)
+		if !ok {
+			continue
+		}
+		bucketUnix := credentialHealthBucketUnix(item.event.timestamp)
+		buckets := c.credentialHealth.bucketsByCredential[key]
+		if buckets == nil {
+			buckets = map[int64]credentialHealthBucketCounts{}
+			c.credentialHealth.bucketsByCredential[key] = buckets
+		}
+		counts := buckets[bucketUnix]
+		if item.event.flags&compactEventFlagFailed != 0 {
+			counts.failure++
+		} else {
+			counts.success++
+		}
+		counts.inputTokens = saturatingAddCredentialHealthTokens(counts.inputTokens, max(item.event.inputTokens, 0))
+		counts.cacheReadTokens = saturatingAddCredentialHealthTokens(counts.cacheReadTokens, max(item.event.cacheReadTokens, 0))
+		buckets[bucketUnix] = counts
+		touched[key] = struct{}{}
+	}
+	return touched
 }
 
 // Events 返回缓存中落在指定窗口内的事件；覆盖判断由调用方按 queryNow 统一调度。
@@ -497,28 +717,27 @@ func (c *UsageRecentEventCache) Events(start, end time.Time, includeEnd bool, ap
 	}
 	// API Group 过滤在缓存内完成，KeyOverview 和 Overview 共用同一份缓存。
 	apiGroupKey = strings.TrimSpace(apiGroupKey)
+	active := c.events[c.eventHead:]
 	result := make([]RecentUsageEvent, 0)
-	for _, event := range c.events {
-		// 每条事件再归一化一次，防止测试直接构造的时间没有走入库规范化。
-		timestamp := timeutil.NormalizeStorageTime(event.Timestamp)
+	for index := range active {
+		event := active[index]
 		// 左边界始终是闭区间。
-		if timestamp.Before(start) {
+		if event.timestamp.Before(start) {
 			continue
 		}
 		// DB 历史边界需要尊重 includeEnd；当前右边界会走 EventsSince。
 		if includeEnd {
-			if timestamp.After(end) {
+			if event.timestamp.After(end) {
 				continue
 			}
-		} else if !timestamp.Before(end) {
+		} else if !event.timestamp.Before(end) {
 			continue
 		}
 		// 有 API Key 限定时，只返回对应 API Group 的事件。
-		if apiGroupKey != "" && event.APIGroupKey != apiGroupKey {
+		if apiGroupKey != "" && event.apiGroupKey != apiGroupKey {
 			continue
 		}
-		// 返回副本，避免调用方修改 TTFT 指针影响缓存内部状态。
-		result = append(result, cloneRecentUsageEvent(event))
+		result = append(result, event.toPublic())
 	}
 	return result, true
 }
@@ -536,15 +755,17 @@ func (c *UsageRecentEventCache) UsedAPIKeys(start, end time.Time, includeEnd, op
 		return nil, false
 	}
 	keys := make(map[string]struct{})
-	for _, event := range c.events {
-		if event.Timestamp.Before(start) {
+	active := c.events[c.eventHead:]
+	for index := range active {
+		event := active[index]
+		if event.timestamp.Before(start) {
 			continue
 		}
-		if !openEnd && (event.Timestamp.After(end) || (!includeEnd && event.Timestamp.Equal(end))) {
+		if !openEnd && (event.timestamp.After(end) || (!includeEnd && event.timestamp.Equal(end))) {
 			continue
 		}
-		if event.APIGroupKey != "" {
-			keys[event.APIGroupKey] = struct{}{}
+		if event.apiGroupKey != "" {
+			keys[event.apiGroupKey] = struct{}{}
 		}
 	}
 	return keys, true
@@ -566,19 +787,19 @@ func (c *UsageRecentEventCache) EventsSince(start time.Time, apiGroupKey string)
 	}
 	// API Group 过滤在缓存层完成。
 	apiGroupKey = strings.TrimSpace(apiGroupKey)
+	active := c.events[c.eventHead:]
 	result := make([]RecentUsageEvent, 0)
-	for _, event := range c.events {
+	for index := range active {
+		event := active[index]
 		// 当前右边界只要求 timestamp >= start，不添加 end 上限。
-		timestamp := timeutil.NormalizeStorageTime(event.Timestamp)
-		if timestamp.Before(start) {
+		if event.timestamp.Before(start) {
 			continue
 		}
 		// KeyOverview 只读取当前 API Key 对应的事件。
-		if apiGroupKey != "" && event.APIGroupKey != apiGroupKey {
+		if apiGroupKey != "" && event.apiGroupKey != apiGroupKey {
 			continue
 		}
-		// 返回副本，避免外部修改指针字段污染缓存。
-		result = append(result, cloneRecentUsageEvent(event))
+		result = append(result, event.toPublic())
 	}
 	return result, true
 }
@@ -593,95 +814,167 @@ func (c *UsageRecentEventCache) Window() time.Duration {
 	return c.window
 }
 
-func loadUsageRecentEventCacheRows(ctx context.Context, db *gorm.DB, start, anchor time.Time) ([]recentUsageEventLoadRow, error) {
-	var rows []recentUsageEventLoadRow
+func loadUsageRecentEventCacheRows(ctx context.Context, db *gorm.DB, start, anchor time.Time) ([]compactRecentUsageEvent, error) {
 	read := usageEventTimeReadSince(start, anchor)
-	// 只 select 最近缓存和 realtime 必需字段，避免大字段进入 70 分钟内存窗口。
-	if err := read.query(db.WithContext(ctx).Model(&entities.UsageEvent{})).
-		Select("api_group_key, provider, auth_type, model, model_alias, timestamp, source, auth_index, failed, generate, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available").
-		// 按时间排序让后续剪枝和调试输出更直观。
-		Order("timestamp asc").
-		Find(&rows).Error; err != nil {
+	query := read.query(db.WithContext(ctx).Model(&entities.UsageEvent{})).
+		Select(recentEventColumns).
+		Order("timestamp asc, id asc")
+	// 若调用方注册了自定义 GORM Query 回调（例如测试故障注入），走 Find 路径以触发 Query 回调而非仅 Row 回调。
+	if hasCustomGORMCallbacks(db.Callback().Query()) {
+		var entitiesRows []entities.UsageEvent
+		if err := query.Select("api_group_key, provider, auth_type, model, model_alias, timestamp, source, auth_index, failed, generate, latency_ms, ttft_ms, input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, cache_creation_tokens, total_tokens, cost_usd, cost_available").Find(&entitiesRows).Error; err != nil {
+			return nil, fmt.Errorf("load usage recent event cache rows: %w", err)
+		}
+		projected := projectUsageEventsForRecentCache(entitiesRows)
+		result := make([]compactRecentUsageEvent, 0, len(projected))
+		for index := range projected {
+			if read.contains(projected[index].event.timestamp) {
+				result = append(result, projected[index].event)
+			}
+		}
+		return result, nil
+	}
+	rows, err := query.Rows()
+	if err != nil {
 		return nil, fmt.Errorf("load usage recent event cache rows: %w", err)
 	}
-	kept := rows[:0]
-	for _, row := range rows {
-		if read.contains(row.Timestamp) {
-			kept = append(kept, row)
+	defer rows.Close()
+
+	result := make([]compactRecentUsageEvent, 0, 256)
+	for rows.Next() {
+		event, _, _, err := scanRecentCacheStartupRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan usage recent event cache row: %w", err)
+		}
+		if read.contains(event.timestamp) {
+			result = append(result, event)
 		}
 	}
-	clear(rows[len(kept):])
-	rows = kept
-	return rows, nil
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate usage recent event cache rows: %w", err)
+	}
+	return result, nil
 }
 
-func (c *UsageRecentEventCache) appendRecentEventsLocked(rows []recentUsageEventLoadRow) {
-	for _, row := range rows {
-		// 单条 row 先做投影瘦身、字符串池化和身份 fallback 预计算。
-		event := c.recentEventFromRowLocked(row)
-		// 缓存只追加最近投影，不回写数据库，也不影响 usage_events 入库事务。
-		c.events = append(c.events, event)
+func (c *UsageRecentEventCache) appendCompactEventsLocked(events []compactRecentUsageEvent) {
+	if !c.eventReadsValid {
+		return
+	}
+	for index := range events {
+		c.appendOneCompactEventLocked(events[index])
+		if !c.eventReadsValid {
+			return
+		}
 	}
 }
 
-func (c *UsageRecentEventCache) recentEventFromRowLocked(row recentUsageEventLoadRow) RecentUsageEvent {
-	// auth_type 决定 fallback label 的来源：credential 用 source，ai provider 用 provider。
-	identityKind, fallbackLabel := usageRecentIdentityFallback(row.AuthType, row.Source, row.Provider)
-	return RecentUsageEvent{
-		// timestamp 进入缓存前统一到项目存储时区。
-		Timestamp: timeutil.NormalizeStorageTime(row.Timestamp),
-		// 高频重复字符串通过池化复用，降低缓存内存占用。
-		APIGroupKey:           c.pool.intern(strings.TrimSpace(row.APIGroupKey)),
-		Model:                 c.pool.intern(strings.TrimSpace(row.Model)),
-		ModelAlias:            c.pool.intern(strings.TrimSpace(row.ModelAlias)),
-		AuthIndex:             c.pool.intern(strings.TrimSpace(row.AuthIndex)),
-		IdentityFallbackKind:  identityKind,
-		IdentityFallbackLabel: c.pool.intern(fallbackLabel),
-		Failed:                row.Failed,
-		Generate:              row.Generate,
-		LatencyMS:             row.LatencyMS,
-		TTFTMS:                cloneInt64Ptr(row.TTFTMS),
-		InputTokens:           row.InputTokens,
-		OutputTokens:          row.OutputTokens,
-		ReasoningTokens:       row.ReasoningTokens,
-		CachedTokens:          row.CachedTokens,
-		CacheReadTokens:       row.CacheReadTokens,
-		CacheCreationTokens:   row.CacheCreationTokens,
-		TotalTokens:           row.TotalTokens,
-		CostUSD:               cloneFloat64Ptr(row.CostUSD),
-		CostAvailable:         cloneBoolPtr(row.CostAvailable),
+func (c *UsageRecentEventCache) appendOneCompactEventLocked(event compactRecentUsageEvent) {
+	activeLen := len(c.events) - c.eventHead
+	if c.maxEvents > 0 && activeLen >= c.maxEvents {
+		// 触及内存硬上限：释放事件投影并关闭事件读回退 DB，健康桶保持正常运行。
+		c.clearEventsLocked()
+		c.events = nil
+		c.eventReadsValid = false
+		return
 	}
+	event.timestamp = timeutil.NormalizeStorageTime(event.timestamp)
+	if len(c.events) > c.eventHead {
+		if event.timestamp.Before(c.maxEventTime) {
+			c.outOfOrder = true
+		} else {
+			c.maxEventTime = event.timestamp
+		}
+	} else {
+		c.maxEventTime = event.timestamp
+		c.outOfOrder = false
+	}
+	event.apiGroupKey = c.pool.intern(event.apiGroupKey)
+	event.model = c.pool.intern(event.model)
+	event.modelAlias = c.pool.intern(event.modelAlias)
+	event.authIndex = c.pool.intern(event.authIndex)
+	event.identityFallbackLabel = c.pool.intern(event.identityFallbackLabel)
+	c.events = append(c.events, event)
+}
+
+func (c *UsageRecentEventCache) clearEventsLocked() {
+	for index := c.eventHead; index < len(c.events); index++ {
+		c.releaseEventStringsLocked(c.events[index])
+		c.events[index] = compactRecentUsageEvent{}
+	}
+	c.events = c.events[:0]
+	c.eventHead = 0
+	c.maxEventTime = time.Time{}
+	c.outOfOrder = false
 }
 
 func (c *UsageRecentEventCache) pruneLocked(now time.Time) {
-	// cutoff 是当前缓存窗口左边界，早于它的事件会被移出内存。
+	if c.eventHead >= len(c.events) {
+		c.events = c.events[:0]
+		c.eventHead = 0
+		c.maxEventTime = time.Time{}
+		c.outOfOrder = false
+		return
+	}
 	cutoff := now.Add(-c.window)
-	// 复用原切片底层数组，避免每次剪枝产生额外分配。
-	kept := c.events[:0]
-	for _, event := range c.events {
-		// 过期事件释放字符串引用后跳过，不再进入 kept。
-		if timeutil.NormalizeStorageTime(event.Timestamp).Before(cutoff) {
-			c.releaseEventStringsLocked(event)
-			continue
+	// 快路径：先推进有序前缀头指针，避免绝大多数有序场景复制整段数组。
+	for c.eventHead < len(c.events) && c.events[c.eventHead].timestamp.Before(cutoff) {
+		c.releaseEventStringsLocked(c.events[c.eventHead])
+		c.events[c.eventHead] = compactRecentUsageEvent{}
+		c.eventHead++
+	}
+	if c.eventHead >= len(c.events) {
+		c.events = c.events[:0]
+		c.eventHead = 0
+		c.maxEventTime = time.Time{}
+		c.outOfOrder = false
+		return
+	}
+	// 仅在追加出现过乱序时间戳时才扫描尾部，正常单调到达场景保持 O(过期前缀) 零全表扫描。
+	if c.outOfOrder {
+		write := c.eventHead
+		var maxTS time.Time
+		stillOutOfOrder := false
+		for read := c.eventHead; read < len(c.events); read++ {
+			ts := c.events[read].timestamp
+			if ts.Before(cutoff) {
+				c.releaseEventStringsLocked(c.events[read])
+				c.events[read] = compactRecentUsageEvent{}
+				continue
+			}
+			if write > c.eventHead && ts.Before(maxTS) {
+				stillOutOfOrder = true
+			} else if write == c.eventHead || ts.After(maxTS) {
+				maxTS = ts
+			}
+			if write != read {
+				c.events[write] = c.events[read]
+				c.events[read] = compactRecentUsageEvent{}
+			}
+			write++
 		}
-		// 未过期事件保留原投影对象。
-		kept = append(kept, event)
+		c.events = c.events[:write]
+		c.maxEventTime = maxTS
+		c.outOfOrder = stillOutOfOrder
 	}
-	// 复用底层数组时，len 之外的旧槽位仍会持有字符串/指针引用；必须清零才能让 GC 回收。
-	for index := len(kept); index < len(c.events); index++ {
-		c.events[index] = RecentUsageEvent{}
+	// 头指针跳过大量死槽位时回搬到数组头部并清零尾部，防止底层数组持续漂移扩容。
+	if c.eventHead >= usageRecentEventCacheCompactMinHead && c.eventHead*2 >= len(c.events) {
+		activeCount := len(c.events) - c.eventHead
+		copy(c.events[:activeCount], c.events[c.eventHead:])
+		for index := activeCount; index < len(c.events); index++ {
+			c.events[index] = compactRecentUsageEvent{}
+		}
+		c.events = c.events[:activeCount]
+		c.eventHead = 0
 	}
-	// 重新指向保留后的窗口数据。
-	c.events = kept
 }
 
-func (c *UsageRecentEventCache) releaseEventStringsLocked(event RecentUsageEvent) {
+func (c *UsageRecentEventCache) releaseEventStringsLocked(event compactRecentUsageEvent) {
 	// 每个池化字段都按引用计数释放，计数归零后才删除底层字符串。
-	c.pool.release(event.APIGroupKey)
-	c.pool.release(event.Model)
-	c.pool.release(event.ModelAlias)
-	c.pool.release(event.AuthIndex)
-	c.pool.release(event.IdentityFallbackLabel)
+	c.pool.release(event.apiGroupKey)
+	c.pool.release(event.model)
+	c.pool.release(event.modelAlias)
+	c.pool.release(event.authIndex)
+	c.pool.release(event.identityFallbackLabel)
 }
 
 func usageRecentIdentityFallback(authType, source, provider string) (RecentUsageIdentityKind, string) {
@@ -746,28 +1039,65 @@ func (p *recentUsageStringPool) release(value string) {
 	}
 }
 
-func cloneUsageEventsForRecentCache(events []entities.UsageEvent) []entities.UsageEvent {
-	// 异步投递必须复制切片，避免调用方复用或修改原始 batch。
-	result := make([]entities.UsageEvent, len(events))
+func projectUsageEventsForRecentCache(events []entities.UsageEvent) []recentUsageAppendItem {
+	// 入队前直接投影为紧凑无指针值结构，消除队列克隆整批 entities.UsageEvent 与 5 个堆指针的分配。
+	result := make([]recentUsageAppendItem, len(events))
 	for index := range events {
-		// 结构体浅拷贝覆盖大多数字段。
-		result[index] = events[index]
-		// 指针字段需要深拷贝避免跨 goroutine 共享。
-		result[index].ModelAlias = cloneStringPtr(events[index].ModelAlias)
-		result[index].Generate = cloneBoolPtr(events[index].Generate)
-		result[index].TTFTMS = cloneInt64Ptr(events[index].TTFTMS)
-		result[index].CostUSD = cloneFloat64Ptr(events[index].CostUSD)
-		result[index].CostAvailable = cloneBoolPtr(events[index].CostAvailable)
+		event := &events[index]
+		identityKind, fallbackLabel := usageRecentIdentityFallback(event.AuthType, event.Source, event.Provider)
+		var modelAlias string
+		if event.ModelAlias != nil {
+			modelAlias = strings.TrimSpace(*event.ModelAlias)
+		}
+		var flags uint8
+		if event.Failed {
+			flags |= compactEventFlagFailed
+		}
+		if usageEventGenerateEnabled(event.Generate) {
+			flags |= compactEventFlagGenerate
+		}
+		var ttftMS int64
+		if event.TTFTMS != nil {
+			flags |= compactEventFlagHasTTFT
+			ttftMS = *event.TTFTMS
+		}
+		var costUSD float64
+		if event.CostUSD != nil {
+			flags |= compactEventFlagHasCostUSD
+			costUSD = *event.CostUSD
+		}
+		if event.CostAvailable != nil {
+			flags |= compactEventFlagHasCostAvailable
+			if *event.CostAvailable {
+				flags |= compactEventFlagCostAvailable
+			}
+		}
+		result[index] = recentUsageAppendItem{
+			event: compactRecentUsageEvent{
+				timestamp:             timeutil.NormalizeStorageTime(event.Timestamp),
+				apiGroupKey:           strings.TrimSpace(event.APIGroupKey),
+				model:                 strings.TrimSpace(event.Model),
+				modelAlias:            modelAlias,
+				authIndex:             strings.TrimSpace(event.AuthIndex),
+				identityFallbackLabel: fallbackLabel,
+				latencyMS:             event.LatencyMS,
+				ttftMS:                ttftMS,
+				inputTokens:           event.InputTokens,
+				outputTokens:          event.OutputTokens,
+				reasoningTokens:       event.ReasoningTokens,
+				cachedTokens:          event.CachedTokens,
+				cacheReadTokens:       event.CacheReadTokens,
+				cacheCreationTokens:   event.CacheCreationTokens,
+				totalTokens:           event.TotalTokens,
+				costUSD:               costUSD,
+				identityFallbackKind:  identityKind,
+				flags:                 flags,
+			},
+			healthAuth: event.AuthType,
+			healthIdx:  event.AuthIndex,
+		}
 	}
 	return result
-}
-
-func cloneRecentUsageEvent(event RecentUsageEvent) RecentUsageEvent {
-	// 返回事件前复制 TTFT 与费用指针，调用方修改结果不能污染缓存。
-	event.TTFTMS = cloneInt64Ptr(event.TTFTMS)
-	event.CostUSD = cloneFloat64Ptr(event.CostUSD)
-	event.CostAvailable = cloneBoolPtr(event.CostAvailable)
-	return event
 }
 
 func cloneFloat64Ptr(value *float64) *float64 {
@@ -820,15 +1150,6 @@ func cloneInt64Ptr(value *int64) *int64 {
 		return nil
 	}
 	// 非 nil 时复制数值，避免调用方通过指针修改缓存内容。
-	cloned := *value
-	return &cloned
-}
-
-func cloneStringPtr(value *string) *string {
-	// nil 表示原始事件没有该可选字段，必须原样保留。
-	if value == nil {
-		return nil
-	}
 	cloned := *value
 	return &cloned
 }

@@ -67,6 +67,12 @@ func newSuspendAwareTimer(delay time.Duration) (<-chan time.Time, func(), error)
 //go:linkname sortInspectionResults cpa-usage-keeper/internal/quota.sortInspectionResults
 func sortInspectionResults(results []quota.InspectionResult)
 
+//go:linkname codexQuotaHistoryStateIdleTTL cpa-usage-keeper/internal/quota.codexQuotaHistoryStateIdleTTL
+var codexQuotaHistoryStateIdleTTL time.Duration
+
+//go:linkname codexQuotaHistoryStateMaxEntries cpa-usage-keeper/internal/quota.codexQuotaHistoryStateMaxEntries
+var codexQuotaHistoryStateMaxEntries int
+
 func quotaServiceField(service *quota.Service, name string) reflect.Value {
 	value := reflect.ValueOf(service).Elem().FieldByName(name)
 	return reflect.NewAt(value.Type(), unsafe.Pointer(value.UnsafeAddr())).Elem()

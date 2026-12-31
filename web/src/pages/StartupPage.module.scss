@@ -40,11 +40,10 @@
 .indicator { width: 9px; height: 9px; border-radius: 50%; background: var(--primary-color); }
 .phase[data-phase='failed'] .indicator { background: var(--failure-badge-text, #c74646); }
 .card h1 { margin: 12px 0 0; color: var(--text-primary); font-size: clamp(26px, 5vw, 38px); line-height: 1.2; }
-.description, .nextStep, .connection { margin: 16px 0 0; color: var(--text-secondary); line-height: 1.7; }
+.description, .nextStep { margin: 16px 0 0; color: var(--text-secondary); line-height: 1.7; }
 .progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 28px 0 0; color: var(--text-primary); font-size: 13px; font-weight: 600; }
 .track { flex: 1 0 180px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--bg-secondary); }
 .track span { display: block; height: 100%; border-radius: inherit; background: var(--primary-color); }
-.connection { color: var(--failure-badge-text, #c74646); }
 .card > button { margin-top: 24px; }
 
 @media (max-width: 480px) {

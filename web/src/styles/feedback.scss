@@ -1,0 +1,46 @@
+// 操作提示、状态标签和容器内提示共用的语义色与玻璃高光；底色始终中性，状态只由图标颜色表达。
+@mixin accent($kind) {
+  @if $kind == 'success' {
+    --feedback-accent: color-mix(in srgb, var(--success-color) 80%, var(--text-primary));
+  } @else if $kind == 'warning' {
+    --feedback-accent: var(--keeper-notice-warning-text);
+  } @else if $kind == 'error' {
+    --feedback-accent: color-mix(in srgb, var(--danger-color) 80%, var(--text-primary));
+  } @else {
+    --feedback-accent: var(--text-secondary);
+  }
+}
+
+@mixin highlight($shadows...) {
+  --feedback-highlight: light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 22%));
+
+  box-shadow:
+    $shadows,
+    inset 0 1px 1px var(--feedback-highlight),
+    inset 0 -1px 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+
+@mixin action {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--keeper-radius-pill);
+  background: light-dark(var(--floating-surface), var(--bg-hover));
+  box-shadow: 0 1px 4px rgb(33 40 57 / 16%);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover { background: var(--bg-hover); }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+  }
+
+  @media (pointer: coarse) { min-height: 44px; }
+}

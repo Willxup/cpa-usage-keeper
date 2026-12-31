@@ -11,10 +11,27 @@ class DemoWorkflowTest(unittest.TestCase):
         text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
         self.assertIn('uses: ./.github/workflows/release-policy.yml', text)
         self.assertIn('needs: [binaries, demo-policy]', text)
-        self.assertIn("if: ${{ !cancelled() && needs.demo-policy.outputs.latest == 'true'", text)
+        self.assertIn("if: ${{ !cancelled() && needs.binaries.outputs.publish_result == 'success' && needs.demo-policy.outputs.latest == 'true'", text)
+        self.assertNotIn('needs.binaries.result', text)
         self.assertIn("!startsWith(github.ref_name, 'v1.')", text)
         self.assertNotIn("startsWith(github.ref_name, 'v2.')", text)
         self.assertIn('tag: ${{ github.ref_name }}', text)
+
+        binaries = (ROOT / '.github/workflows/release-binaries.yml').read_text(encoding='utf-8')
+        call, jobs = binaries.split('\njobs:', 1)
+        self.assertIn('    outputs:\n      publish_result:', call)
+        self.assertIn('value: ${{ jobs.publish-release.outputs.result }}', call)
+        publish = jobs.split('\n  publish-release:', 1)[1].split('\n    steps:', 1)[0]
+        self.assertIn('    outputs:\n      result: ${{ job.status }}', publish)
+
+    def test_pages_upload_and_deploy_share_the_run_attempt_artifact(self):
+        text = (ROOT / '.github/workflows/demo.yml').read_text(encoding='utf-8')
+        config, steps = text.split('    steps:', 1)
+        self.assertIn('PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}', config)
+        upload = steps.split('actions/upload-pages-artifact@', 1)[1].split('      - name:', 1)[0]
+        deploy = steps.split('actions/deploy-pages@', 1)[1]
+        self.assertIn('          name: ${{ env.PAGES_ARTIFACT_NAME }}', upload)
+        self.assertIn('          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}', deploy)
 
     def test_deployment_accepts_v2_plus_semver_and_rejects_v1_or_prereleases(self):
         text = (ROOT / '.github/workflows/demo.yml').read_text(encoding='utf-8')

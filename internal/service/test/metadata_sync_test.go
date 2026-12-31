@@ -12,7 +12,9 @@ import (
 	"cpa-usage-keeper/internal/cpa/dto/providerconfig"
 	"cpa-usage-keeper/internal/cpa/dto/response"
 	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/poller"
 	"cpa-usage-keeper/internal/repository"
+	"cpa-usage-keeper/internal/service"
 	"gorm.io/gorm"
 )
 
@@ -275,5 +277,282 @@ func TestSyncMetadataInteractionsRestoreCatchesUpOnlyNewHistoricalEvents(t *test
 	repeated := repeatedRows[metadataIdentityKey(entities.UsageIdentityAuthTypeAIProvider, "interactions-history")]
 	if repeated.TotalRequests != 2 || repeated.InputTokens != 10 || repeated.OutputTokens != 16 || repeated.TotalTokens != 26 || repeated.LastAggregatedUsageEventID != restored.LastAggregatedUsageEventID {
 		t.Fatalf("repeated Interactions stats = %+v", repeated)
+	}
+}
+
+func TestSyncMetadataPartialFailureStillCountsCommittedIdentityHistory(t *testing.T) {
+	for _, authType := range []string{"oauth", "apikey"} {
+		t.Run(authType, func(t *testing.T) {
+			db := openMetadataTestDatabase(t, "partial.db")
+			event := storedUsageEventFee(entities.UsageEvent{
+				EventKey: "before-metadata", Timestamp: time.Now(), Model: "gpt-5",
+				AuthType: authType, AuthIndex: "new-identity", TotalTokens: 126,
+			}, 0.01, true)
+			if _, _, err := repository.InsertUsageEvents(db, []entities.UsageEvent{event}); err != nil {
+				t.Fatal(err)
+			}
+			// 先完成启动扫描，后续只能靠已提交的身份变更唤醒补算。
+			runner := poller.NewUsageAggregationRunner(db)
+			runUsageImportAggregation(t, runner)
+			fetcher := newMetadataTestFetcher()
+			if authType == "oauth" {
+				fetcher.setCredentials([]credentials.Credential{{AuthIndex: event.AuthIndex, Type: "codex"}})
+				fetcher.managementAPIKeysErr = errors.New("management unavailable")
+			} else {
+				fetcher.standardResults["codex"].Payload = []providerconfig.ProviderKeyConfig{{APIKey: "provider-key", AuthIndex: event.AuthIndex}}
+				fetcher.credentialsErr = errors.New("credentials unavailable")
+			}
+			syncer := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{
+				BaseURL: "https://cpa.example.com", MetadataFetcher: fetcher, UsageAggregationNotifier: runner,
+			})
+			if err := syncer.SyncMetadata(t.Context()); err == nil || !strings.Contains(err.Error(), "unavailable") {
+				t.Fatalf("expected partial sync error, got %v", err)
+			}
+			runUsageImportAggregation(t, runner)
+			var identity entities.UsageIdentity
+			if err := db.Where("identity = ?", event.AuthIndex).First(&identity).Error; err != nil {
+				t.Fatal(err)
+			}
+			if identity.TotalRequests != 1 || identity.TotalTokens != event.TotalTokens {
+				t.Fatalf("historical requests = %d, tokens = %d", identity.TotalRequests, identity.TotalTokens)
+			}
+		})
+	}
+}
+
+func TestSyncMetadataSkipsUsageIdentityNotificationWhenUnchanged(t *testing.T) {
+	db := openMetadataTestDatabase(t, "skip-noop-identity-notify.db")
+	firstNow := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
+	currentNow := firstNow
+	fetcher := newMetadataTestFetcher()
+	notifier := &recordingUsageAggregationNotifier{}
+	syncer := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{
+		PricingCatalog:           emptyPricingCatalogForTest(),
+		BaseURL:                  "https://cpa.example.com",
+		MetadataFetcher:          fetcher,
+		Now:                      func() time.Time { return currentNow },
+		UsageAggregationNotifier: notifier,
+	})
+
+	// 空库且远端无任何身份变化时，不应空唤醒后台聚合。
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("empty SyncMetadata: %v", err)
+	}
+	if notifier.identityCalls != 0 {
+		t.Fatalf("expected 0 identity notifications on empty no-op sync, got %d", notifier.identityCalls)
+	}
+
+	// 新增凭据后必须唤醒一次。
+	fetcher.setCredentials([]credentials.Credential{{AuthIndex: "auth-1", Email: "one@example.com", Type: "codex", Provider: "codex"}})
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("create SyncMetadata: %v", err)
+	}
+	if notifier.identityCalls != 1 {
+		t.Fatalf("expected 1 identity notification after create, got %d", notifier.identityCalls)
+	}
+
+	// 推进时钟但远端元数据完全未变化，不得再次唤醒后台聚合。
+	currentNow = firstNow.Add(time.Minute)
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("unchanged repeat SyncMetadata: %v", err)
+	}
+	if notifier.identityCalls != 1 {
+		t.Fatalf("expected unchanged repeat sync not to notify, got %d", notifier.identityCalls)
+	}
+
+	// 凭据字段变更后必须再次唤醒。
+	currentNow = firstNow.Add(2 * time.Minute)
+	fetcher.setCredentials([]credentials.Credential{{AuthIndex: "auth-1", Email: "renamed@example.com", Type: "codex", Provider: "codex"}})
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("update SyncMetadata: %v", err)
+	}
+	if notifier.identityCalls != 2 {
+		t.Fatalf("expected 2 identity notifications after update, got %d", notifier.identityCalls)
+	}
+
+	// 凭据软删除后必须再次唤醒。
+	currentNow = firstNow.Add(3 * time.Minute)
+	fetcher.setCredentials([]credentials.Credential{})
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("stale SyncMetadata: %v", err)
+	}
+	if notifier.identityCalls != 3 {
+		t.Fatalf("expected 3 identity notifications after stale delete, got %d", notifier.identityCalls)
+	}
+}
+
+type configSnapshotMetadataTestFetcher struct {
+	*metadataTestFetcher
+	snapshot    *response.ConfigSnapshotResult
+	snapshotErr error
+}
+
+func (f *configSnapshotMetadataTestFetcher) FetchConfigSnapshot(context.Context) (*response.ConfigSnapshotResult, error) {
+	f.recordCall("config-snapshot")
+	return f.snapshot, f.snapshotErr
+}
+
+func makeFullConfigSnapshot(etag string, apiKeys []string, codexAuthIndex string) *response.ConfigSnapshotResult {
+	providers := map[string]*response.ProviderKeyConfigResult{
+		"codex":               {StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{}},
+		"xai":                 {StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{}},
+		"gemini":              {StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{}},
+		"gemini-interactions": {StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{}},
+		"claude":              {StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{}},
+		"vertex":              {StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{}},
+		"meta":                {StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{}},
+	}
+	if codexAuthIndex != "" {
+		providers["codex"] = &response.ProviderKeyConfigResult{
+			StatusCode: 200,
+			Payload:    []providerconfig.ProviderKeyConfig{{APIKey: "codex-key-" + codexAuthIndex, Name: "Codex " + codexAuthIndex, AuthIndex: codexAuthIndex}},
+		}
+	}
+	return &response.ConfigSnapshotResult{
+		StatusCode:          200,
+		ETag:                etag,
+		APIKeys:             &response.ManagementAPIKeysResult{StatusCode: 200, Payload: cpaapikeys.ManagementAPIKeysResponse{APIKeys: apiKeys}},
+		Providers:           providers,
+		OpenAICompatibility: &response.OpenAICompatibilityResult{StatusCode: 200, Payload: []providerconfig.OpenAICompatibilityConfig{}},
+	}
+}
+
+func TestSyncMetadataConfigSnapshotSingleGetETagSkipAndFallback(t *testing.T) {
+	db := openMetadataTestDatabase(t, "config-snapshot-etag.db")
+	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
+	currentNow := now
+	base := newMetadataTestFetcher()
+	base.setCredentials([]credentials.Credential{{AuthIndex: "auth-1", Email: "one@example.com", Type: "codex", Provider: "codex"}})
+	fetcher := &configSnapshotMetadataTestFetcher{
+		metadataTestFetcher: base,
+		snapshot:            makeFullConfigSnapshot(`"etag-v1"`, []string{"sk-snap-v1-123456"}, "codex-v1"),
+	}
+	aggNotifier := &recordingUsageAggregationNotifier{}
+	liveNotifier := service.NewUsageEventsNotifier()
+	syncer := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{
+		PricingCatalog:           emptyPricingCatalogForTest(),
+		BaseURL:                  "https://cpa.example.com",
+		MetadataFetcher:          fetcher,
+		Now:                      func() time.Time { return currentNow },
+		UsageAggregationNotifier: aggNotifier,
+		UsageEventsLive:          liveNotifier,
+	})
+
+	// 1. 首次同步走单次 FetchConfigSnapshot（9→1），零个单端拉取。
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("first snapshot SyncMetadata: %v", err)
+	}
+	if fetcher.callCount("config-snapshot") != 1 || fetcher.callCount("management-api-keys") != 0 || fetcher.callCount("codex") != 0 || fetcher.callCount("openai") != 0 {
+		t.Fatalf("expected single config snapshot without legacy endpoints, calls=%+v", fetcher.calls)
+	}
+	if aggNotifier.identityCalls != 1 {
+		t.Fatalf("expected 1 identity notification after initial snapshot, got %d", aggNotifier.identityCalls)
+	}
+	identities := loadMetadataIdentityMap(t, db)
+	if row, ok := identities[metadataIdentityKey(entities.UsageIdentityAuthTypeAIProvider, "codex-v1")]; !ok || row.Name != "Codex codex-v1" {
+		t.Fatalf("missing snapshot provider identity: %+v", identities)
+	}
+	apiKeys, err := repository.ListActiveCPAAPIKeys(db)
+	if err != nil || len(apiKeys) != 1 || apiKeys[0].APIKey != "sk-snap-v1-123456" {
+		t.Fatalf("snapshot API keys = %+v, err=%v", apiKeys, err)
+	}
+
+	// 2. ETag 和凭据均未变化时，跳过重复写入，不唤醒聚合，也不刷新实时元数据。
+	var apiKeyWrites, identityWrites int
+	if err := db.Callback().Update().Before("gorm:update").Register("test:count_etag_skip_writes", func(tx *gorm.DB) {
+		switch tx.Statement.Table {
+		case "cpa_api_keys":
+			apiKeyWrites++
+		case "usage_identities":
+			identityWrites++
+		}
+	}); err != nil {
+		t.Fatalf("register write counter: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Update().Remove("test:count_etag_skip_writes") })
+	beforeHit := liveNotifier.CommitGeneration()
+	currentNow = now.Add(time.Minute)
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("ETag hit SyncMetadata: %v", err)
+	}
+	if apiKeyWrites != 0 || identityWrites != 0 || aggNotifier.identityCalls != 1 {
+		t.Fatalf("expected zero DB writes and no identity notify on ETag hit, got apiKeyWrites=%d identityWrites=%d notify=%d", apiKeyWrites, identityWrites, aggNotifier.identityCalls)
+	}
+	if got := liveNotifier.CommitGeneration(); got != beforeHit {
+		t.Fatalf("ETag hit invalidated live metadata: generation %d -> %d", beforeHit, got)
+	}
+
+	// 3. ETag 变更后应用新的 API key 与 provider，唤醒聚合。
+	currentNow = now.Add(2 * time.Minute)
+	fetcher.snapshot = makeFullConfigSnapshot(`"etag-v2"`, []string{"sk-snap-v2-123456"}, "codex-v2")
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("ETag changed SyncMetadata: %v", err)
+	}
+	if aggNotifier.identityCalls != 2 {
+		t.Fatalf("expected 2 identity notifications after ETag change, got %d", aggNotifier.identityCalls)
+	}
+	if liveNotifier.CommitGeneration() == beforeHit {
+		t.Fatal("changed config did not invalidate live metadata")
+	}
+	apiKeys, err = repository.ListActiveCPAAPIKeys(db)
+	if err != nil || len(apiKeys) != 1 || apiKeys[0].APIKey != "sk-snap-v2-123456" {
+		t.Fatalf("updated snapshot API keys = %+v, err=%v", apiKeys, err)
+	}
+
+	// 4. 完整快照失败，回退至独立接口并写入另一组 Key。
+	currentNow = now.Add(3 * time.Minute)
+	previous := fetcher.snapshot
+	fetcher.snapshot = nil
+	fetcher.snapshotErr = errors.New("config snapshot unsupported")
+	base.managementAPIKeysResult = &response.ManagementAPIKeysResult{StatusCode: 200, Payload: cpaapikeys.ManagementAPIKeysResponse{APIKeys: []string{"sk-fallback-123456"}}}
+	base.standardResults["codex"] = &response.ProviderKeyConfigResult{StatusCode: 200, Payload: []providerconfig.ProviderKeyConfig{{APIKey: "codex-fallback", Name: "Codex Fallback", AuthIndex: "codex-fallback"}}}
+	if err := syncer.SyncMetadata(context.Background()); err != nil {
+		t.Fatalf("fallback SyncMetadata: %v", err)
+	}
+	if fetcher.callCount("management-api-keys") != 1 || fetcher.callCount("codex") != 1 || fetcher.callCount("openai") != 1 {
+		t.Fatalf("expected fallback to legacy endpoints, calls=%+v", fetcher.calls)
+	}
+	apiKeys, err = repository.ListActiveCPAAPIKeys(db)
+	if err != nil || len(apiKeys) != 1 || apiKeys[0].APIKey != "sk-fallback-123456" {
+		t.Fatalf("fallback API keys = %+v, err=%v", apiKeys, err)
+	}
+	identities = loadMetadataIdentityMap(t, db)
+	if _, ok := identities[metadataIdentityKey(entities.UsageIdentityAuthTypeAIProvider, "codex-fallback")]; !ok {
+		t.Fatalf("expected fallback provider identity, got %+v", identities)
+	}
+
+	// 5. CPA 恢复回退前的同一份配置，必须重新应用，不能继续允许回退期间的 Key 登录。
+	currentNow = now.Add(4 * time.Minute)
+	fetcher.snapshot, fetcher.snapshotErr = previous, nil
+	if err := syncer.SyncMetadata(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.FindActiveCPAAPIKeyByValue(db, "sk-snap-v2-123456"); err != nil {
+		t.Fatalf("restored key missing: %v", err)
+	}
+	if _, err := repository.FindActiveCPAAPIKeyByValue(db, "sk-fallback-123456"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("revoked fallback key lookup = %v", err)
+	}
+
+	// 6. 快照含分段错误时不缓存 ETag，返回局部 warning 并允许下轮重试。
+	currentNow = now.Add(5 * time.Minute)
+	partial := makeFullConfigSnapshot(`"etag-v3-partial"`, []string{"sk-snap-v2-123456"}, "codex-v2")
+	partial.ProviderErrs = map[string]error{"gemini": errors.New("partial gemini decode error")}
+	fetcher.snapshot = partial
+	if err := syncer.SyncMetadata(context.Background()); err == nil || !strings.Contains(err.Error(), "partial gemini decode error") {
+		t.Fatalf("expected partial snapshot warning, got %v", err)
+	}
+
+	// 无 ETag 的完整快照只更换 Key 时，应更新实时展示，无需补算身份。
+	beforeKeyChange, beforeIdentityCalls := liveNotifier.CommitGeneration(), aggNotifier.identityCalls
+	fetcher.snapshot = makeFullConfigSnapshot("", []string{"sk-no-etag-123456"}, "codex-v2")
+	if err := syncer.SyncMetadata(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if gen := liveNotifier.CommitGeneration(); gen == beforeKeyChange || aggNotifier.identityCalls != beforeIdentityCalls {
+		t.Fatalf("key-only change: live generation %d -> %d, identity notifications %d -> %d", beforeKeyChange, gen, beforeIdentityCalls, aggNotifier.identityCalls)
+	}
+	if _, err := repository.FindActiveCPAAPIKeyByValue(db, "sk-no-etag-123456"); err != nil {
+		t.Fatalf("key from untagged snapshot missing: %v", err)
 	}
 }

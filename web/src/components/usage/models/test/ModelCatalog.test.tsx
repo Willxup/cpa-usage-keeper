@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { ApiError } from '@/lib/api'
+import { useNotificationStore } from '@/stores'
 import { ModelCatalog as ModelCatalogView, type ModelCatalogHandle } from '../ModelCatalog'
 import { useModelCatalogData } from '../useModelCatalogData'
 import { loadModelProviderFilter, modelProvider, MODEL_CATALOG_PREFERENCES_KEY, normalizeCatalog } from '../modelCatalogUtils'
@@ -25,6 +26,7 @@ describe('model catalog', () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     await i18n.changeLanguage('en')
     localStorage.clear()
+    useNotificationStore.getState().clear()
     mocks.copy.mockReset().mockResolvedValue(undefined)
     mocks.fetch.mockReset().mockResolvedValue({ data: [
       { id: 'claude-model', owned_by: 'openai' }, { id: 'gpt-model', owned_by: 'anthropic' }, { id: 'alias', owned_by: 'custom' },
@@ -45,10 +47,10 @@ describe('model catalog', () => {
     expect(localStorage.getItem('cpa-usage-keeper-credentials-list-preferences-v1')).toBeNull()
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Copy claude-model"]')!.click())
     expect(mocks.copy).toHaveBeenCalledWith('claude-model')
-    const notice = document.body.querySelector<HTMLElement>('[role="status"]')
-    expect(notice?.textContent).toBe('Copied claude-model')
-    expect(notice?.parentElement).toBe(document.body)
-    expect(container.contains(notice)).toBe(false)
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'success', message: 'Model ID copied' }])
+    mocks.copy.mockRejectedValueOnce(new Error('blocked'))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Copy claude-model"]')!.click())
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Failed to copy model ID' }])
     await act(async () => root.unmount())
     root = createRoot(container)
     await act(async () => root.render(<ModelCatalog />))
@@ -163,7 +165,7 @@ describe('model catalog', () => {
     mocks.fetch.mockRejectedValueOnce(new Error('upstream secret'))
     await act(async () => ref.current!.refresh())
     expect(ids()).toEqual(['claude-model'])
-    expect(container.textContent).toContain('Showing the last loaded catalog')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(container.textContent).not.toContain('secret')
     expect(loadModelProviderFilter()).toBe('provider:claude')
   })
@@ -171,10 +173,13 @@ describe('model catalog', () => {
   it('handles auth expiry and a first-load error independently of pricing', async () => {
     const onAuthRequired = vi.fn()
     mocks.fetch.mockRejectedValueOnce(new ApiError('unauthenticated', 401))
-    await act(async () => root.render(<ModelCatalog onAuthRequired={onAuthRequired} />))
+    await act(async () => root.render(<ModelCatalog ref={ref} onAuthRequired={onAuthRequired} />))
     expect(onAuthRequired).toHaveBeenCalledOnce()
-    expect(container.textContent).toContain('Could not load the CPA model catalog')
-    await act(async () => button('Retry').click())
+    expect(container.querySelector('[data-load-failure]')?.textContent).toContain('Unable to load the CPA model catalog')
+    expect(button('Retry')).toBeUndefined()
+    expect(button('All').textContent).toBe('All')
+    await act(async () => ref.current!.refresh())
+    expect(button('All').textContent).toBe('All3')
     expect(ids()).toHaveLength(3)
   })
 

@@ -52,9 +52,12 @@ type errorEventPayload struct {
 	ModelRetryAfter *string `json:"model_retry_after,omitempty"`
 }
 
-// registerErrorEventRoutes 将 Errors 详情接口放在 admin protected group；API Key Viewer 无权读取凭证错误。
 func registerErrorEventRoutes(router gin.IRoutes, provider service.ErrorEventProvider) {
-	router.GET("/usage/identities/:id/errors", func(c *gin.Context) {
+	router.GET("/usage/identities/:id/errors", errorEventsHandler(provider))
+}
+
+func errorEventsHandler(provider service.ErrorEventProvider) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		identityID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
 		if err != nil || identityID <= 0 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid usage identity id"})
@@ -100,7 +103,7 @@ func registerErrorEventRoutes(router gin.IRoutes, provider service.ErrorEventPro
 			nextCursor = encodeUsageEventsCursor(last.Timestamp, last.ID)
 		}
 		c.JSON(http.StatusOK, errorEventsResponse{Events: events, NextCursor: nextCursor, HasMore: result.HasMore})
-	})
+	}
 }
 
 func mapErrorEventPayload(event entities.ErrorEvent, apiKey string) errorEventPayload {

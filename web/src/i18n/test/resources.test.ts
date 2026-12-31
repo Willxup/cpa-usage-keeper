@@ -22,10 +22,10 @@ const criticalMessages = [
   },
   {
     key: 'usage_stats.credentials_quota_reset_recovery_failed',
-    en: 'Quota was reset, but CPA account recovery failed. Recover the account in CPA; do not reset quota again.',
-    zh: '限额已重置，但 CPA 账号恢复失败。请在 CPA 中恢复账号，勿重复重置限额。',
-    'zh-TW': '限額已重置，但 CPA 帳號恢復失敗。請在 CPA 中恢復帳號，勿重複重置限額。',
-    ru: 'Лимит сброшен, но восстановить аккаунт в CPA не удалось. Восстановите аккаунт в CPA без повторного сброса лимита.',
+    en: 'Quota reset. Restore the account in CPA. Do not reset again',
+    zh: '限额已重置，勿重复。请在 CPA 手动恢复账号',
+    'zh-TW': '限額已重設，勿重複。請在 CPA 手動恢復帳號',
+    ru: 'Лимит сброшен. Восстановите аккаунт в CPA без повторного сброса',
   },
   {
     key: 'auth.session_expired',

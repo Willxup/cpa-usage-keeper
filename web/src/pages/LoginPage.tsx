@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { useScopedToast } from '@/hooks/useScopedToast';
 import { useThemeStore } from '@/stores';
 import type { Theme } from '@/types';
 import { BrandLink } from '@/components/BrandLink';
@@ -64,6 +65,7 @@ export function LoginPage({ loading = false, oidcEnabled = false, onOIDCLogin, a
   const [password, setPassword] = useState('');
   const [apiKey, setApiKey] = useState('');
   const activeError = getLoginErrorForMode(mode, { adminError, apiKeyError });
+  useScopedToast(!loading && activeError);
   const themeOptions = useMemo(
     () => THEME_OPTIONS.map((option) => ({ ...option, label: t(option.labelKey) })),
     [t]
@@ -148,7 +150,7 @@ export function LoginPage({ loading = false, oidcEnabled = false, onOIDCLogin, a
                 placeholder={t('auth.api_key_placeholder')}
                 value={apiKey}
                 onChange={(event) => setApiKey(event.target.value)}
-                error={activeError || undefined}
+                invalid={Boolean(activeError)}
                 disabled={loading}
               />
             ) : (
@@ -160,7 +162,7 @@ export function LoginPage({ loading = false, oidcEnabled = false, onOIDCLogin, a
                 placeholder={t('auth.password_placeholder')}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                error={activeError || undefined}
+                invalid={Boolean(activeError)}
                 disabled={loading}
               />
             )}

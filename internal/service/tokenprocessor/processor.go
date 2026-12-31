@@ -2,18 +2,12 @@ package tokenprocessor
 
 // Process 是生产 Token 处理的唯一入口；它只编排纯 Token 快照、协议 handler 和最终结果汇总。
 func Process(values TokenValues, resolution HandlerResolution) ProcessResult {
-	// 生成非负工作值时，clamp action 直接记录原值，clamped 集合保留字段曾经损坏的事实。
+	// 生成非负工作值时，clamp action 直接记录原值，clamped 位图保留字段曾经损坏的事实。
 	nonNegative, clampActions, clamped := clampTokenValues(values)
-	// 包外无法实现带私有标记的 resolution；nil 仍按 strict default 防御，绝不授予 parser contract。
-	resolved, ok := resolution.(handlerResolution)
-	if !ok {
-		resolved = handlerResolution{handlerID: HandlerStrictPassThrough, evidenceSource: EvidenceDefault, evidenceStrength: EvidenceUnknown}
-	}
-
-	// handler registry 只按 resolver 已选 HandlerID 取实现，不再次读取 executor/provider 名称做第二套路由。
+	// 包外无法构造私有字段；零值按 strict default 防御，绝不授予 parser contract。
+	resolved := resolution
 	handler, exists := tokenHandlers[resolved.handlerID]
 	if !exists {
-		// 静态 registry 理论上已阻止悬空引用；防御分支仍保持 strict，避免意外数据修改。
 		handler = strictPassThroughHandler{}
 		resolved.handlerID = HandlerStrictPassThrough
 		resolved.evidenceSource = EvidenceDefault
@@ -22,38 +16,64 @@ func Process(values TokenValues, resolution HandlerResolution) ProcessResult {
 
 	// handler 只看到 Token 快照和不可伪造的证据，不接触数据库、日志或完整 UsageEvent。
 	handled := handler.Normalize(normalizationContext{nonNegative: nonNegative, clamped: clamped, resolution: resolved})
-	// 负数清零是全局 ingress 动作，必须与协议 handler 的全部 action 一起保留。
-	actions := append(clampActions, handled.actions...)
 	// 所有 handler 都把 authority 交给同一个 final reconciler，禁止各协议私自实现第二份 Total helper。
 	tokens, totalActions, totalViolations := reconcileFinalTotal(handled.tokens, handled.authority, clamped, resolved)
-	actions = append(actions, totalActions...)
-	violations := append(handled.violations, totalViolations...)
+
+	actions := mergeActions(clampActions, handled.actions, totalActions)
+	violations := mergeViolations(handled.violations, totalViolations)
 
 	return ProcessResult{Tokens: tokens, Actions: actions, Violations: violations, Outcome: summarizeTokenOutcome(actions, violations)}
 }
 
-func clampTokenValues(values TokenValues) (TokenValues, []Action, tokenFieldSet) {
-	// 每个负数字段都单独记录 before/after，便于日志说明清零了什么且防止规则使用伪造等式。
-	clamped := tokenFieldSet{}
-	actions := make([]Action, 0)
-	clamp := func(field string, value *int64) {
+func mergeActions(clampActions, handlerActions, totalActions []Action) []Action {
+	// 常规有效事件三个切片都为空，直接返回 nil 避免零价值分配。
+	switch {
+	case len(clampActions) == 0 && len(totalActions) == 0:
+		return handlerActions
+	case len(clampActions) == 0 && len(handlerActions) == 0:
+		return totalActions
+	case len(handlerActions) == 0 && len(totalActions) == 0:
+		return clampActions
+	}
+	actions := append(clampActions, handlerActions...)
+	return append(actions, totalActions...)
+}
+
+func mergeViolations(handlerViolations, totalViolations []Violation) []Violation {
+	if len(handlerViolations) == 0 {
+		return totalViolations
+	}
+	if len(totalViolations) == 0 {
+		return handlerViolations
+	}
+	return append(handlerViolations, totalViolations...)
+}
+
+func clampTokenValues(values TokenValues) (TokenValues, []Action, tokenFieldMask) {
+	// 绝大多数事件全部字段非负，按位或检测符号位即可零分配快速返回。
+	if (values.InputTokens | values.OutputTokens | values.ReasoningTokens | values.CachedTokens | values.CacheReadTokens | values.CacheCreationTokens | values.TotalTokens) >= 0 {
+		return values, nil, 0
+	}
+	var clamped tokenFieldMask
+	var actions []Action
+	clamp := func(bit tokenFieldMask, field string, value *int64) {
 		if *value >= 0 {
 			return
 		}
 		before := *value
 		*value = 0
-		clamped[field] = struct{}{}
+		clamped |= bit
 		actions = append(actions, Action{Code: ActionClampNegativeToken, Field: field, Before: before, After: 0, EvidenceSource: EvidenceDefault, Rule: "non_negative_ingress", outcome: TokenOutcomeCorrected})
 	}
 
 	// 七个 Token 字段都必须在任何协议等式前 clamp，避免负值直接进入数据库或安全加法。
-	clamp("input_tokens", &values.InputTokens)
-	clamp("output_tokens", &values.OutputTokens)
-	clamp("reasoning_tokens", &values.ReasoningTokens)
-	clamp("cached_tokens", &values.CachedTokens)
-	clamp("cache_read_tokens", &values.CacheReadTokens)
-	clamp("cache_creation_tokens", &values.CacheCreationTokens)
-	clamp("total_tokens", &values.TotalTokens)
+	clamp(tokenFieldInput, "input_tokens", &values.InputTokens)
+	clamp(tokenFieldOutput, "output_tokens", &values.OutputTokens)
+	clamp(tokenFieldReasoning, "reasoning_tokens", &values.ReasoningTokens)
+	clamp(tokenFieldCached, "cached_tokens", &values.CachedTokens)
+	clamp(tokenFieldCacheRead, "cache_read_tokens", &values.CacheReadTokens)
+	clamp(tokenFieldCacheCreation, "cache_creation_tokens", &values.CacheCreationTokens)
+	clamp(tokenFieldTotal, "total_tokens", &values.TotalTokens)
 	return values, actions, clamped
 }
 

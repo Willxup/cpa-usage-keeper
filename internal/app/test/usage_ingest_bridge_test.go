@@ -46,7 +46,8 @@ func TestUsageIngestBridgeTransfersOnlyAfterAcceptedWrite(t *testing.T) {
 	}()
 	awaitAppSignal(t, oldStarted, "old inbox write did not begin")
 	observer := &bridgeControlObserver{}
-	bridge.MarkRefreshSupported() // 升级中的控制消息不会访问业务 metadata。
+	bridge.NotifyIngestConnected() // 引导期的连接由激活时的首次同步覆盖。
+	bridge.MarkRefreshSupported()  // 升级中的控制消息不会访问业务 metadata。
 	switchStarted := make(chan struct{})
 	switchDone := make(chan error, 1)
 	go func() {
@@ -75,6 +76,25 @@ func TestUsageIngestBridgeTransfersOnlyAfterAcceptedWrite(t *testing.T) {
 	bridge.RequestMetadataRefresh()
 	if oldWrites.Load() != 1 || newWrites.Load() != 1 || observer.connected.Load() != 1 || observer.refresh.Load() != 1 {
 		t.Fatalf("transfer lost writes or metadata boundary: old=%d new=%d connected=%d refresh=%d", oldWrites.Load(), newWrites.Load(), observer.connected.Load(), observer.refresh.Load())
+	}
+}
+
+func TestUsageIngestBridgeStartsMetadataSyncBeforeIngestConnects(t *testing.T) {
+	noopWriter := bridgeInboxWriter(func(_ context.Context, _ string, messages []string, _ time.Time) (int, error) {
+		return len(messages), nil
+	})
+	bridge := keeperapp.NewUsageIngestBridge(noopWriter)
+	observer := &bridgeControlObserver{}
+	if err := bridge.ActivateNormalWriter(noopWriter, observer); err != nil {
+		t.Fatal(err)
+	}
+	// CPA 管理接口可能已经可用，首次同步不能等待用量通道连通。
+	if got := observer.connected.Load(); got != 1 {
+		t.Fatalf("expected initial metadata sync before ingest connects, got %d notifications", got)
+	}
+	bridge.NotifyIngestConnected()
+	if got := observer.connected.Load(); got != 2 {
+		t.Fatalf("expected another sync when ingest connects, got %d notifications", got)
 	}
 }
 

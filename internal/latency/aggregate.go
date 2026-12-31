@@ -53,8 +53,42 @@ func RetentionBucketStartCutoff(bucketType entities.UsageLatencyBucketType, now 
 	}
 }
 
-// BuildRows 把有效 generate 事件同时聚合成同表 hour/day rows，输入切片只读。
-func BuildRows(events []entities.UsageEvent, now time.Time) ([]entities.UsageLatencyStat, error) {
+// RowState 保存单页内已聚合且裁剪完成的活对象，供存储层直接合并旧 BLOB 而无需先编码再解码。
+type RowState struct {
+	BucketType    entities.UsageLatencyBucketType
+	BucketStart   time.Time
+	APIGroupKey   string
+	SampleCount   int64
+	MaxTTFTMS     int64
+	MaxLatencyMS  int64
+	TTFTSketch    *Sketch
+	LatencySketch *Sketch
+	SamplePoints  *SampleSet
+}
+
+// Encode 将活聚合状态编码为持久化实体行，供无旧行直写或兼容路径使用。
+func (state RowState) Encode() (entities.UsageLatencyStat, error) {
+	ttftSketch, err := state.TTFTSketch.MarshalBinary()
+	if err != nil {
+		return entities.UsageLatencyStat{}, fmt.Errorf("encode TTFT sketch: %w", err)
+	}
+	latencySketch, err := state.LatencySketch.MarshalBinary()
+	if err != nil {
+		return entities.UsageLatencyStat{}, fmt.Errorf("encode latency sketch: %w", err)
+	}
+	samplePoints, err := state.SamplePoints.MarshalBinary()
+	if err != nil {
+		return entities.UsageLatencyStat{}, fmt.Errorf("encode latency sample points: %w", err)
+	}
+	return entities.UsageLatencyStat{
+		BucketType: state.BucketType, BucketStart: state.BucketStart, APIGroupKey: state.APIGroupKey,
+		SampleCount: state.SampleCount, MaxTTFTMS: state.MaxTTFTMS, MaxLatencyMS: state.MaxLatencyMS,
+		FormatVersion: FormatVersion, TTFTSketch: ttftSketch, LatencySketch: latencySketch, SamplePoints: samplePoints,
+	}, nil
+}
+
+// BuildRowStates 把有效 generate 事件聚合成已排序且每桶仅 Trim 一次的活对象集合。
+func BuildRowStates(events []entities.UsageEvent, now time.Time) ([]RowState, error) {
 	hourCutoff, err := RetentionBucketStartCutoff(entities.UsageLatencyBucketHour, now)
 	if err != nil {
 		return nil, err
@@ -95,37 +129,44 @@ func BuildRows(events []entities.UsageEvent, now time.Time) ([]entities.UsageLat
 		}
 	}
 
-	// map 转最终行时编码一次；同一页内不反复序列化中间状态。
-	rows := make([]entities.UsageLatencyStat, 0, len(builders))
+	states := make([]RowState, 0, len(builders))
 	for key, builder := range builders {
-		ttftSketch, err := builder.TTFTSketch.MarshalBinary()
-		if err != nil {
-			return nil, fmt.Errorf("encode TTFT sketch: %w", err)
-		}
-		latencySketch, err := builder.LatencySketch.MarshalBinary()
-		if err != nil {
-			return nil, fmt.Errorf("encode latency sketch: %w", err)
-		}
-		samplePoints, err := builder.SamplePoints.MarshalBinary()
-		if err != nil {
-			return nil, fmt.Errorf("encode latency sample points: %w", err)
-		}
-		rows = append(rows, entities.UsageLatencyStat{
+		// 整页所有事件累加完成后统一裁剪一次，消除每次 Add 的 O(1000) 建堆开销。
+		builder.SamplePoints.Trim()
+		states = append(states, RowState{
 			BucketType: key.BucketType, BucketStart: key.BucketStart, APIGroupKey: key.APIGroupKey,
 			SampleCount: builder.SampleCount, MaxTTFTMS: builder.MaxTTFTMS, MaxLatencyMS: builder.MaxLatencyMS,
-			FormatVersion: FormatVersion, TTFTSketch: ttftSketch, LatencySketch: latencySketch, SamplePoints: samplePoints,
+			TTFTSketch: builder.TTFTSketch, LatencySketch: builder.LatencySketch, SamplePoints: builder.SamplePoints,
 		})
 	}
 	// 固定写入顺序让 migration/runtime 和失败日志保持可复核。
-	sort.Slice(rows, func(left, right int) bool {
-		if rows[left].BucketType != rows[right].BucketType {
-			return rows[left].BucketType < rows[right].BucketType
+	sort.Slice(states, func(left, right int) bool {
+		if states[left].BucketType != states[right].BucketType {
+			return states[left].BucketType < states[right].BucketType
 		}
-		if !rows[left].BucketStart.Equal(rows[right].BucketStart) {
-			return rows[left].BucketStart.Before(rows[right].BucketStart)
+		if !states[left].BucketStart.Equal(states[right].BucketStart) {
+			return states[left].BucketStart.Before(states[right].BucketStart)
 		}
-		return rows[left].APIGroupKey < rows[right].APIGroupKey
+		return states[left].APIGroupKey < states[right].APIGroupKey
 	})
+	return states, nil
+}
+
+// BuildRows 把有效 generate 事件同时聚合成同表 hour/day rows，输入切片只读。
+func BuildRows(events []entities.UsageEvent, now time.Time) ([]entities.UsageLatencyStat, error) {
+	states, err := BuildRowStates(events, now)
+	if err != nil {
+		return nil, err
+	}
+	// map 转最终行时编码一次；同一页内不反复序列化中间状态。
+	rows := make([]entities.UsageLatencyStat, 0, len(states))
+	for _, state := range states {
+		row, err := state.Encode()
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
 	return rows, nil
 }
 
@@ -134,14 +175,14 @@ func localHourStart(timestamp time.Time) time.Time {
 }
 
 func (builder *aggregateRowBuilder) add(eventID, ttftMS, latencyMS int64) error {
-	// 三种表示必须共同成功；任一错误都让整页 BuildRows 失败并保持零写入。
+	// 三种表示必须共同成功；任一错误都让整页 BuildRowStates 失败并保持零写入。
 	if err := builder.TTFTSketch.Add(ttftMS); err != nil {
 		return err
 	}
 	if err := builder.LatencySketch.Add(latencyMS); err != nil {
 		return err
 	}
-	if err := builder.SamplePoints.Add(eventID, ttftMS, latencyMS); err != nil {
+	if err := builder.SamplePoints.AddDeferred(eventID, ttftMS, latencyMS); err != nil {
 		return err
 	}
 	builder.SampleCount++

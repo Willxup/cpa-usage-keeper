@@ -11,7 +11,11 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-const redisErrorEventLogInterval = time.Minute
+const (
+	redisErrorEventLogInterval   = time.Minute
+	redisErrorBatchMaxSize       = 64
+	redisErrorBatchCoalesceDelay = 50 * time.Millisecond
+)
 
 var redisErrorDefaultRetryDelays = []time.Duration{
 	10 * time.Second,
@@ -31,14 +35,16 @@ type ErrorEventSink interface {
 	StoreErrorEvent(context.Context, string, time.Time) error
 }
 
+// ErrorEventBatchSink 是可选的批量写入扩展接口；实现方将整批错误事件合并为单次 SQLite 事务。
+type ErrorEventBatchSink interface {
+	StoreErrorEvents(ctx context.Context, payloads []string, receivedAt []time.Time) error
+}
+
 // RedisErrorIngestRunnerOptions 只开放测试所需的时间依赖；生产使用固定五次重试策略。
 type RedisErrorIngestRunnerOptions struct {
-	// RetryDelays 是首次失败后的有限等待序列；nil 使用生产固定五档间隔，空切片表示不重试。
 	RetryDelays []time.Duration
-	// Now 生成 received_at 并控制事件失败日志限频；nil 使用 time.Now。
-	Now func() time.Time
-	// Sleep 等待下一次订阅重试并响应 context 取消；nil 使用 timer 实现。
-	Sleep func(context.Context, time.Duration) bool
+	Now         func() time.Time
+	Sleep       func(context.Context, time.Duration) bool
 }
 
 // RedisErrorIngestRunner 独立管理 CPA errors 订阅；任何失败都只停用本 runner，不向 App 传播。
@@ -77,12 +83,14 @@ func NewRedisErrorIngestRunnerWithOptions(source ErrorSubscriptionSource, sink E
 }
 
 // Run 持续接收直至 context 取消或有限重试耗尽；Errors 是可选能力，因此始终返回 nil。
-func (r *RedisErrorIngestRunner) Run(ctx context.Context) error {
+func (r *RedisErrorIngestRunner) Run(parent context.Context) error {
 	if r == nil || r.source == nil || r.sink == nil {
 		logrus.Error("CPA errors ingest disabled because dependencies are unavailable")
 		return nil
 	}
 	logrus.Info("CPA errors ingest started")
+	ctx, finish := newIngestContext(parent)
+	defer finish()
 	retryIndex := 0
 	for {
 		subscription, err := r.source.SubscribeErrors(ctx)
@@ -90,7 +98,6 @@ func (r *RedisErrorIngestRunner) Run(ctx context.Context) error {
 			err = fmt.Errorf("CPA errors subscription is nil")
 		}
 		if err == nil {
-			// 成功订阅即清零上一轮失败计数；未来断线重新获得完整五次重试机会。
 			retryIndex = 0
 			err = r.receive(ctx, subscription)
 			_ = subscription.Close()
@@ -109,7 +116,6 @@ func (r *RedisErrorIngestRunner) Run(ctx context.Context) error {
 
 		delay := r.retryDelays[retryIndex]
 		retryIndex++
-		// 只记录连接级失败和下一次尝试，不记录任何 Error Event payload 或身份字段。
 		logrus.WithFields(logrus.Fields{"retry": retryIndex, "retry_in": delay}).WithError(err).Warn("CPA errors subscription unavailable")
 		if !r.sleep(ctx, delay) {
 			return nil
@@ -117,16 +123,53 @@ func (r *RedisErrorIngestRunner) Run(ctx context.Context) error {
 	}
 }
 
-func (r *RedisErrorIngestRunner) receive(ctx context.Context, subscription ErrorSubscription) error {
+func (r *RedisErrorIngestRunner) receive(ctx *ingestContext, subscription ErrorSubscription) error {
+	batchSink, supportsBatch := r.sink.(ErrorEventBatchSink)
+	if !supportsBatch {
+		for {
+			payload, err := ctx.receive(ctx, subscription)
+			if err != nil {
+				return err
+			}
+			receivedAt := timeutil.NormalizeStorageTime(r.now())
+			if err := r.sink.StoreErrorEvent(ctx.write, payload, receivedAt); err != nil {
+				r.logEventFailure(err)
+			}
+		}
+	}
+
+	// 支持批量写入时，在收到首条错误后按短窗口（50ms / 64 条）聚合突发错误风暴，降低 SQLite 写锁争用。
+	payloads := make([]string, 0, redisErrorBatchMaxSize)
+	receivedAts := make([]time.Time, 0, redisErrorBatchMaxSize)
 	for {
-		payload, err := subscription.Receive(ctx)
+		first, err := ctx.receive(ctx, subscription)
 		if err != nil {
 			return err
 		}
-		receivedAt := timeutil.NormalizeStorageTime(r.now())
-		if err := r.sink.StoreErrorEvent(ctx, payload, receivedAt); err != nil {
-			// 无 Inbox 意味着本条写入失败后无法补偿；丢弃并继续读，避免 Errors 反向阻断订阅或主程序。
+		payloads = append(payloads[:0], first)
+		receivedAts = append(receivedAts[:0], timeutil.NormalizeStorageTime(r.now()))
+
+		windowCtx, cancel := context.WithTimeout(ctx, redisErrorBatchCoalesceDelay)
+		var recvErr error
+		for len(payloads) < redisErrorBatchMaxSize {
+			next, err := ctx.receive(windowCtx, subscription)
+			if err != nil {
+				if !errors.Is(err, context.DeadlineExceeded) {
+					recvErr = err
+				}
+				break
+			}
+			payloads = append(payloads, next)
+			receivedAts = append(receivedAts, timeutil.NormalizeStorageTime(r.now()))
+		}
+		cancel()
+
+		if err := batchSink.StoreErrorEvents(ctx.write, payloads, receivedAts); err != nil {
 			r.logEventFailure(err)
+		}
+		clear(payloads) // 等待下一批时释放旧报文引用，保留切片供复用。
+		if recvErr != nil {
+			return recvErr
 		}
 	}
 }

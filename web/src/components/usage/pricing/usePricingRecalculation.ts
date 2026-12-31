@@ -83,7 +83,10 @@ export function usePricingRecalculation(options: UsePricingRecalculationOptions 
       return { confirmed: true, task: current }
     } catch (readError) {
       if (currentRequestRef.current !== controller || controller.signal.aborted || !mountedRef.current || !enabledRef.current) return { confirmed: false, task: null }
-      if (readError instanceof ApiError && readError.status === 401) onAuthRequiredRef.current?.()
+      if (readError instanceof ApiError && readError.status === 401) {
+        onAuthRequiredRef.current?.()
+        return { confirmed: false, task: taskRef.current }
+      }
       setConnectionError(messageOf(readError))
       return { confirmed: false, task: taskRef.current }
     } finally {
@@ -118,7 +121,10 @@ export function usePricingRecalculation(options: UsePricingRecalculationOptions 
       return result
     } catch (startError) {
       if (startRequestRef.current !== controller || controller.signal.aborted || !mountedRef.current || !enabledRef.current) return null
-      if (startError instanceof ApiError && startError.status === 401) onAuthRequiredRef.current?.()
+      if (startError instanceof ApiError && startError.status === 401) {
+        onAuthRequiredRef.current?.()
+        return null
+      }
       const knownRejection = startError instanceof ApiError && startError.status >= 400 && startError.status < 500
       if (!knownRejection) {
         const observed = await loadCurrent(true)

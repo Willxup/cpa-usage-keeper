@@ -1,3 +1,5 @@
+@use '../../styles/mixins' as *;
+
 .container {
   container: stats / inline-size;
   min-width: 0;
@@ -188,16 +190,13 @@
   display: block;
   min-height: .9em;
   border-radius: var(--keeper-radius-sm);
-  background: linear-gradient(90deg, var(--well), var(--border-color), var(--well));
-  background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
+  @include skeleton-shimmer;
 }
 .card > .skeleton { width: 70%; }
 .status .skeleton { width: 4em; }
 .value .skeleton { width: 55%; }
 .bay.skeleton { width: 100%; min-height: 94px; border-radius: var(--keeper-subcard-radius); }
 .tokens .bay.skeleton { min-height: 290px; }
-@keyframes shimmer { to { background-position: -200% 0; } }
 
 // 总 Token 的累计轨迹和输入构成
 .tokenRow { gap: 10px 16px; }
@@ -330,7 +329,15 @@
 }
 
 .steps { top: 12px; left: 10px; width: calc(100% - 20px); height: calc(100% - 20px); }
-.band { top: 8px; left: 10px; width: calc(100% - 52px); height: calc(100% - 16px); }
+.band {
+  top: 8px;
+  left: 10px;
+  width: calc(100% - 52px);
+  height: calc(100% - 16px);
+
+  // 右侧上下限标签位于绘图区外侧，关闭描边避免相邻字形被 --well 描边遮挡。
+  text { stroke: none; }
+}
 .footer { margin-top: auto; font-size: 11px; color: var(--text-secondary); }
 .gauge {
   display: grid;
@@ -411,5 +418,5 @@
 @media (prefers-reduced-motion: reduce) {
   .card { transition: none; }
   .card:hover { transform: none; }
-  .skeleton, .trace { animation: none; }
+  .trace { animation: none; }
 }

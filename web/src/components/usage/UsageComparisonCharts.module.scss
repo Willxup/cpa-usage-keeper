@@ -1,3 +1,5 @@
+@use '../../styles/mixins' as *;
+
 .panel {
   container: usage-comparison / inline-size;
   min-width: 0;
@@ -66,11 +68,11 @@
 
 .skeleton {
   border-radius: 12px;
-  background: var(--keeper-surface-subtle);
+  @include skeleton-shimmer;
 }
 
-// 与统计卡、近期活动的图表一致，悬停读数时使用十字光标。
-.chart canvas { cursor: crosshair; }
+// 刷新失败时保留旧图。视口缩小后，离屏画布重绘前也不能撑出横向滚动条。
+.chart canvas { max-width: 100%; cursor: crosshair; }
 
 .chart canvas:focus-visible, .name:focus-visible {
   outline: 2px solid var(--primary-color);

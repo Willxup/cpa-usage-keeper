@@ -195,11 +195,9 @@ func NewServiceWithRegistryAndOptions(db *gorm.DB, registry ProviderRegistry, op
 		resetInFlight:                      make(map[string]struct{}),
 		refreshWorkerTokens:                make(chan struct{}, workerLimit),
 		refreshTaskTTL:                     RefreshTransientTaskTTL,
-		refreshCooldown:                    time.Sleep,
 		refreshContext:                     refreshContext,
 		refreshCancel:                      refreshCancel,
 		autoRefreshSettingsChanged:         make(chan struct{}, 1),
-		usageHeaderPending:                 make(map[string]*UsageHeaderSnapshot, usageHeaderPendingIdentityLimit),
 		usageHeaderWake:                    make(chan struct{}, 1),
 		usageHeaderStopCh:                  make(chan struct{}),
 		usageHeaderDoneCh:                  make(chan struct{}),
@@ -421,6 +419,12 @@ func (s *Service) check(ctx context.Context, request CheckRequest, beforeSubscri
 		}
 	}
 	return response, statsAttached, nil
+}
+
+// SupportsQuotaRefresh 与刷新入队共用当前服务的处理器和插件判定，不访问上游。
+func (s *Service) SupportsQuotaRefresh(identity entities.UsageIdentity) bool {
+	_, _, ok := s.resolveQuotaHandlerForIdentity(identity)
+	return ok
 }
 
 func (s *Service) resolveQuotaHandlerForIdentity(identity entities.UsageIdentity) (string, ProviderHandler, bool) {

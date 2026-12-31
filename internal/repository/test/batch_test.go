@@ -16,7 +16,7 @@ func TestInsertBatchSizeUsesModelColumnCount(t *testing.T) {
 	if usageIdentityBatchSize >= 900 {
 		t.Fatalf("expected wide usage identity model to reduce batch below %d, got %d", 900, usageIdentityBatchSize)
 	}
-	if usageIdentityBatchSize != 999/usageIdentityColumnCount {
+	if usageIdentityBatchSize != 16000/usageIdentityColumnCount {
 		t.Fatalf("expected usage identity batch size to use %d insert columns, got %d", usageIdentityColumnCount, usageIdentityBatchSize)
 	}
 

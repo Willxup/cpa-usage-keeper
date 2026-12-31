@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -165,9 +166,21 @@ func TestOpenDatabaseConfiguresSQLiteRuntime(t *testing.T) {
 		t.Fatalf("expected WAL journal mode, got %q", journalMode)
 	}
 
-	for pragma, want := range map[string]int{"busy_timeout": 15000, "synchronous": 1, "foreign_keys": 1} {
+	settings := map[string]int{
+		"busy_timeout":       15000,
+		"synchronous":        1,
+		"foreign_keys":       1,
+		"cache_size":         -8192,
+		"temp_store":         2,
+		"wal_autocheckpoint": 4000,
+		"journal_size_limit": 67108864,
+	}
+	if strconv.IntSize == 64 {
+		settings["mmap_size"] = 0
+	}
+	for pragma, want := range settings {
 		var got int
-		if err := db.Raw("PRAGMA " + pragma).Scan(&got).Error; err != nil {
+		if err := db.Raw("PRAGMA " + pragma).Row().Scan(&got); err != nil {
 			t.Fatalf("read %s: %v", pragma, err)
 		}
 		if got != want {
@@ -209,7 +222,9 @@ func TestOpenDatabaseClosesPoolWhenMigrationInitializationFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open migration failure seed database: %v", err)
 	}
-	if _, err := seedDB.Exec("CREATE TABLE schema_migrations (applied_at DATETIME NOT NULL)"); err != nil {
+	if _, err := seedDB.Exec(`
+		CREATE TABLE schema_migrations (applied_at DATETIME NOT NULL UNIQUE);
+		INSERT INTO schema_migrations VALUES (CURRENT_TIMESTAMP)`); err != nil {
 		_ = seedDB.Close()
 		t.Fatalf("create malformed schema migrations table: %v", err)
 	}
@@ -233,6 +248,11 @@ func TestOpenDatabaseClosesPoolWhenMigrationInitializationFails(t *testing.T) {
 		t.Fatalf("open database after failed initialization: %v", err)
 	}
 	defer verificationDB.Close()
+	// 旧表已有可分析的索引，迁移失败时不应提前生成 SQLite 查询统计。
+	var statsTables int
+	if err := verificationDB.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name = 'sqlite_stat1'").Scan(&statsTables); err != nil || statsTables != 0 {
+		t.Fatalf("planner statistics before migration completed = %d, %v", statsTables, err)
+	}
 	if _, err := verificationDB.Exec("DROP TABLE schema_migrations"); err != nil {
 		t.Fatalf("expected failed initialization to release database lock: %v", err)
 	}
@@ -271,14 +291,26 @@ func TestOpenReadDatabaseConfiguresBoundedReadOnlyPool(t *testing.T) {
 		}
 		connections = append(connections, connection)
 	}
-	// 断言：_query_only 必须通过 DSN 应用到每条物理连接，而不是只配置第一条连接。
+	// 读池扩容后，每条物理连接都应使用相同的只读保护、页缓存和映射上限。
+	settings := map[string]int{
+		"query_only":   1,
+		"cache_size":   -4096,
+		"temp_store":   2,
+		"foreign_keys": 0,
+		"synchronous":  1,
+	}
+	if strconv.IntSize == 64 {
+		settings["mmap_size"] = 32 << 20
+	}
 	for index, connection := range connections {
-		var queryOnly int
-		if err := connection.QueryRowContext(context.Background(), "PRAGMA query_only").Scan(&queryOnly); err != nil {
-			t.Fatalf("read query_only from connection %d: %v", index, err)
-		}
-		if queryOnly != 1 {
-			t.Fatalf("expected connection %d to be query-only, got %d", index, queryOnly)
+		for pragma, want := range settings {
+			var got int
+			if err := connection.QueryRowContext(context.Background(), "PRAGMA "+pragma).Scan(&got); err != nil {
+				t.Fatalf("read %s from connection %d: %v", pragma, index, err)
+			}
+			if got != want {
+				t.Fatalf("expected connection %d %s=%d, got %d", index, pragma, want, got)
+			}
 		}
 	}
 	// 执行：归还全部连接，让 MaxIdleConns 保留已经预热的 reader。
@@ -348,7 +380,7 @@ func TestOpenReadDatabaseOverridesConflictingDSNProtection(t *testing.T) {
 		t.Fatalf("OpenDatabase returned error: %v", err)
 	}
 	closeTestDatabase(t, writer)
-	readerPath := dbPath + "?mode=rwc&_query_only=off&_busy_timeout=2500&_foreign_keys=on"
+	readerPath := dbPath + "?mode=rwc&_query_only=off&_busy_timeout=2500&_foreign_keys=on&_cache_size=-1024"
 
 	// 执行：reader 必须解析并覆盖安全参数，不能把强制参数简单追加在调用方参数之后。
 	reader, err := repository.OpenReadDatabase(config.Config{SQLitePath: readerPath})
@@ -373,6 +405,10 @@ func TestOpenReadDatabaseOverridesConflictingDSNProtection(t *testing.T) {
 	}
 	if queryOnly != 1 {
 		t.Fatalf("expected forced query_only=1, got %d", queryOnly)
+	}
+	var cacheSize int
+	if err := connection.QueryRowContext(context.Background(), "PRAGMA cache_size").Scan(&cacheSize); err != nil || cacheSize != -1024 {
+		t.Fatalf("custom reader cache_size=%d, want -1024, err=%v", cacheSize, err)
 	}
 	// 执行：再次主动关闭第二层保护，单独验证冲突 mode=rwc 已被底层 mode=ro 覆盖。
 	if _, err := connection.ExecContext(context.Background(), "PRAGMA query_only=OFF"); err != nil {

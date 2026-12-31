@@ -299,10 +299,12 @@ export function Modal({
 
       if (event.key !== 'Tab') return;
 
+      // 读取失败的重试入口在弹窗外的顶部提示里，也要能从当前弹窗用键盘到达。
+      const action = document.querySelector<HTMLButtonElement>('[data-toast-viewport] [data-toast-action]');
       const focusableElements = getFocusableElements();
       if (focusableElements.length === 0) {
         event.preventDefault();
-        modalRef.current?.focus();
+        (action && document.activeElement !== action ? action : modalRef.current)?.focus();
         return;
       }
 
@@ -310,8 +312,8 @@ export function Modal({
       const lastElement = focusableElements[focusableElements.length - 1];
       const activeElement = document.activeElement as HTMLElement | null;
 
-      // 提交中的按钮变为禁用会让焦点掉到页面空白处；此时 Tab 拉回弹窗，避免进入背后的页面。
-      if (!activeElement || activeElement === document.body) {
+      // 提交中的按钮变为禁用会让焦点掉到页面空白处，点过全局提示后焦点也在弹窗外；此时 Tab 拉回弹窗，避免进入背后的页面。
+      if (!activeElement || activeElement === document.body || activeElement.closest('[data-toast-viewport]')) {
         event.preventDefault();
         (event.shiftKey ? lastElement : firstElement).focus();
         return;
@@ -320,14 +322,14 @@ export function Modal({
       if (event.shiftKey) {
         if (activeElement === firstElement || activeElement === modalRef.current) {
           event.preventDefault();
-          lastElement.focus();
+          (action ?? lastElement).focus();
         }
         return;
       }
 
       if (activeElement === lastElement) {
         event.preventDefault();
-        firstElement.focus();
+        (action ?? firstElement).focus();
       }
     };
 

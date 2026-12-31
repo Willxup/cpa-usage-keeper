@@ -29,12 +29,14 @@ type Options struct {
 	Jitter  func(time.Duration, time.Duration) time.Duration
 }
 type Service struct {
-	db          *gorm.DB
-	store       Settings
-	identity    IdentitySource
-	client      *Client
-	now         func() time.Time
-	jitter      func(time.Duration, time.Duration) time.Duration
+	db       *gorm.DB
+	store    Settings
+	identity IdentitySource
+	client   *Client
+	now      func() time.Time
+	jitter   func(time.Duration, time.Duration) time.Duration
+	// syncMu 串行化后台上报与手动 TriggerSync，避免重复并发上报；锁序固定为 syncMu -> mu。
+	syncMu      sync.Mutex
 	mu          sync.Mutex
 	wake        chan struct{}
 	triggerMu   sync.Mutex
@@ -294,6 +296,6 @@ func (s *Service) TriggerSync(ctx context.Context) error {
 	if !allowed {
 		return nil
 	}
-	_, _, err := s.syncRound(ctx)
+	_, err := s.syncRound(ctx)
 	return err
 }

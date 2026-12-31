@@ -3,25 +3,101 @@ package poller
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
+	"unsafe"
 
 	"cpa-usage-keeper/internal/repository"
+	servicedto "cpa-usage-keeper/internal/service/dto"
 	"gorm.io/gorm"
 )
 
+// InboxWorkNotifier 在新原始消息写入 inbox 后唤醒本地处理 runner，消除空闲 1s 轮询。
+type InboxWorkNotifier interface {
+	NotifyWork()
+}
+
+// DirectUsageBatchProcessor 定义直写优先、异常溢写 inbox 的批量处理接口，避免 poller 直接依赖 service。
+type DirectUsageBatchProcessor interface {
+	ProcessRawUsageBatch(ctx context.Context, source string, rawMessages [][]byte) (*servicedto.RedisBatchSyncResult, error)
+}
+
+// DirectUsageIngestWriter 在常态路径直接把远端原始 usage 批次送入 usage_events，
+// 仅在暂停（价格重算）或失败溢写回 redis_usage_inboxes 时置位挂起标记并唤醒 inbox 处理 runner。
+type DirectUsageIngestWriter struct {
+	processor      DirectUsageBatchProcessor
+	notifier       InboxWorkNotifier
+	onInboxChanged func(hasPending bool)
+}
+
+func NewDirectUsageIngestWriter(processor DirectUsageBatchProcessor, notifier InboxWorkNotifier, onInboxChanged func(hasPending bool)) *DirectUsageIngestWriter {
+	return &DirectUsageIngestWriter{
+		processor:      processor,
+		notifier:       notifier,
+		onInboxChanged: onInboxChanged,
+	}
+}
+
+func (w *DirectUsageIngestWriter) Insert(ctx context.Context, source string, messages []string, _ time.Time) (int, error) {
+	if len(messages) == 0 {
+		return 0, nil
+	}
+	if w == nil || w.processor == nil {
+		return 0, fmt.Errorf("direct usage batch processor is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	// 只读视图切片：ProcessRawUsageBatch 仅读取字节并在需要溢写时复制为 string，避免热路径二次拷贝。
+	rawBytes := make([][]byte, len(messages))
+	for i, msg := range messages {
+		if msg != "" {
+			rawBytes[i] = unsafe.Slice(unsafe.StringData(msg), len(msg))
+		}
+	}
+	result, err := w.processor.ProcessRawUsageBatch(ctx, source, rawBytes)
+	if result != nil && (result.Status == "spilled" || result.RetryPending) {
+		if w.onInboxChanged != nil {
+			w.onInboxChanged(true)
+		}
+		if w.notifier != nil {
+			w.notifier.NotifyWork()
+		}
+		// 批次已安全溢写至 durable inbox，不得返回写入失败以免触发订阅断开或暂停拉取。
+		return len(messages), nil
+	}
+	if err != nil && (result == nil || (result.Status != "completed" && result.Status != "completed_with_warnings" && result.Status != "empty")) {
+		return 0, err
+	}
+	return len(messages), nil
+}
+
 type RepositoryRedisInboxWriter struct {
-	// db 是 redis_usage_inboxes 的落库连接。
-	db *gorm.DB
+	db         *gorm.DB
+	mu         sync.RWMutex
+	notifier   InboxWorkNotifier
+	onInserted func()
 }
 
 // PricingBootstrapInboxWriter 仅供首次升级接收使用，按物理 inbox 列写原始消息。
-// 业务就绪后必须改用标准 RepositoryRedisInboxWriter，不把旧 queue_key 路径带到日常处理。
+// 业务就绪后必须改用标准业务 writer，不把旧 queue_key 路径带到日常处理。
 type PricingBootstrapInboxWriter struct {
-	db *gorm.DB
+	db         *gorm.DB
+	mu         sync.RWMutex
+	onInserted func()
 }
 
 func NewPricingBootstrapInboxWriter(db *gorm.DB) *PricingBootstrapInboxWriter {
 	return &PricingBootstrapInboxWriter{db: db}
+}
+
+func (w *PricingBootstrapInboxWriter) SetOnInserted(fn func()) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.onInserted = fn
+	w.mu.Unlock()
 }
 
 // Insert 只持久化原消息；列切换与历史 migration 使用同一个 writer 池串行执行。
@@ -32,57 +108,83 @@ func (w *PricingBootstrapInboxWriter) Insert(ctx context.Context, source string,
 	if w == nil || w.db == nil {
 		return 0, fmt.Errorf("pricing bootstrap inbox writer database is nil")
 	}
-	return repository.InsertPricingBootstrapInboxRawMessages(ctx, w.db, source, messages, receivedAt)
+	inserted, err := repository.InsertPricingBootstrapInboxRawMessages(ctx, w.db, source, messages, receivedAt)
+	if err == nil && inserted > 0 {
+		w.mu.RLock()
+		onInserted := w.onInserted
+		w.mu.RUnlock()
+		if onInserted != nil {
+			onInserted()
+		}
+	}
+	return inserted, err
 }
 
 func NewRedisInboxWriter(db *gorm.DB) *RepositoryRedisInboxWriter {
-	// writer 只保存依赖，不主动访问数据库。
 	return &RepositoryRedisInboxWriter{db: db}
 }
 
+func (w *RepositoryRedisInboxWriter) SetNotifier(notifier InboxWorkNotifier) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.notifier = notifier
+	w.mu.Unlock()
+}
+
+func (w *RepositoryRedisInboxWriter) SetOnInserted(fn func()) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.onInserted = fn
+	w.mu.Unlock()
+}
+
 func (w *RepositoryRedisInboxWriter) Insert(ctx context.Context, source string, messages []string, receivedAt time.Time) (int, error) {
-	// source 是最终写入 redis_usage_inboxes.source 的完整来源名，不再表示 Redis queue key。
 	if len(messages) == 0 {
-		// 空批次不落库，避免无意义事务和 updated_at 变化。
 		return 0, nil
 	}
 	if w == nil || w.db == nil {
-		// 数据库缺失是构造错误，必须显式返回。
 		return 0, fmt.Errorf("redis inbox writer database is nil")
 	}
 	if err := ctx.Err(); err != nil {
-		// 调用方已取消时不再写数据库。
 		return 0, err
 	}
-	// 来源名由 runner 传入，完整落库便于区分 subscribe、redis pull 和 HTTP pull。
 	rows, err := repository.InsertRedisUsageInboxRawMessages(w.db.WithContext(ctx), source, messages, receivedAt)
 	if err != nil {
-		// 插入失败交给 runner 记录 error 并进入对应失败路径。
 		return 0, err
 	}
-	// 返回实际插入行数，供状态机判断是否有数据。
+	if len(rows) > 0 {
+		w.mu.RLock()
+		onInserted := w.onInserted
+		notifier := w.notifier
+		w.mu.RUnlock()
+		if onInserted != nil {
+			onInserted()
+		}
+		if notifier != nil {
+			notifier.NotifyWork()
+		}
+	}
 	return len(rows), nil
 }
 
 type ControlAwareRedisInboxWriter struct {
-	// delegate 继续负责普通 usage raw message 的持久化。
 	delegate RedisInboxWriter
-	// observer 接收控制消息，不参与普通 usage 落库。
 	observer RedisControlMessageObserver
 }
 
 func NewControlAwareRedisInboxWriter(delegate RedisInboxWriter, observer RedisControlMessageObserver) *ControlAwareRedisInboxWriter {
-	// wrapper 只组合依赖，不主动访问数据库或启动同步。
 	return &ControlAwareRedisInboxWriter{delegate: delegate, observer: observer}
 }
 
 func (w *ControlAwareRedisInboxWriter) Insert(ctx context.Context, source string, messages []string, receivedAt time.Time) (int, error) {
-	// delegate 缺失会导致普通 usage 无法落库，必须显式失败。
 	if w == nil || w.delegate == nil {
 		return 0, fmt.Errorf("redis inbox writer delegate is nil")
 	}
 	if len(messages) == 0 {
-		// 空批次保持 no-op，不把空 slice 继续委托给底层 writer。
 		return 0, nil
 	}
 
@@ -90,18 +192,14 @@ func (w *ControlAwareRedisInboxWriter) Insert(ctx context.Context, source string
 	var usageMessages []string
 	filtered := false
 	for i, message := range messages {
-		// 空 payload/null 不是 usage，也不是控制通知；统一在 writer 层丢弃。
 		if isIgnorableRawPayload(message) {
 			if !filtered {
-				// 首次过滤时复制前面的 usage 前缀，后续只 append 保留项。
 				usageMessages = cloneUsagePrefix(messages, i)
 				filtered = true
 			}
 			continue
 		}
-		// 每条 raw message 先做轻量分类，再决定是通知还是落库。
 		control := ClassifyRedisControlMessage(message)
-		// 普通 usage、非法 JSON、未知结构都保持 passthrough，避免误丢数据。
 		if !control.IsControl {
 			if filtered {
 				usageMessages = append(usageMessages, message)
@@ -110,51 +208,40 @@ func (w *ControlAwareRedisInboxWriter) Insert(ctx context.Context, source string
 		}
 
 		if !filtered {
-			// 控制消息也需要从落库批次里移除，因此在这里启动过滤 slice。
 			usageMessages = cloneUsagePrefix(messages, i)
 			filtered = true
 		}
 		// 控制消息只驱动 metadata 调度状态，不进入 redis_usage_inboxes。
 		if w.observer != nil && control.SupportRefresh {
-			// support_refresh=true 让 metadata runner 进入通知模式。
 			w.observer.MarkRefreshSupported()
 		}
 		if w.observer != nil && control.Refresh {
-			// refresh=true 触发 metadata runner 的 debounce 同步请求。
 			w.observer.RequestMetadataRefresh()
 		}
 	}
 	if !filtered {
-		// usage-only 批次保持原 slice，减少高吞吐路径上的分配和 string header 拷贝。
 		return w.delegate.Insert(ctx, source, messages, receivedAt)
 	}
-	// 整批都是控制消息时不调用底层 writer，避免空事务。
 	if len(usageMessages) == 0 {
 		return 0, nil
 	}
 
-	// 非控制消息原样委托给原 writer，保持三种 usage 获取路径的落库语义。
 	return w.delegate.Insert(ctx, source, usageMessages, receivedAt)
 }
 
 func cloneUsagePrefix(messages []string, end int) []string {
-	// 预留原批次容量，避免后续保留消息 append 时多次扩容。
 	usageMessages := make([]string, end, len(messages))
 	copy(usageMessages, messages[:end])
 	return usageMessages
 }
 
 func isIgnorableRawPayload(raw string) bool {
-	// 只跳过 JSON 标准空白，保持和控制消息扫描一致且避免 TrimSpace 额外语义。
 	i := skipJSONWhitespace(raw, 0)
 	if i == len(raw) {
-		// 全空白 payload 不能进入 inbox。
 		return true
 	}
 	if !hasLiteralAt(raw, i, "null") {
-		// 普通 usage 热路径通常在这里快速返回。
 		return false
 	}
-	// null 后面只允许 JSON 空白，避免误丢 nullx 这类未知内容。
 	return skipJSONWhitespace(raw, i+len("null")) == len(raw)
 }

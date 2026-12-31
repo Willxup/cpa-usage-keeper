@@ -164,18 +164,18 @@ it('keeps requests and success rates in the table when every request failed with
 it('normalizes per visible bucket and keeps the last series visible without changing interval totals', async () => {
   await render(comparisons([item('a'), item('b', { total_tokens: 80, token_series: [20, 0, 60] })]));
   const interval = container.querySelector('tbody')!.textContent;
-  expect(points()).toEqual([[60, 0, 40], [20, 0, 60]]);
+  expect(points()).toEqual([[60, null, 40], [20, null, 60]]);
   expect(container.textContent).toContain('Sep 22 · Peak 100');
   await click('[aria-label="Show 100% share"]');
   expect(chart.options.scales?.y?.max).toBe(100);
-  expect(points()).toEqual([[75, 0, 40], [25, 0, 60]]);
+  expect(points()).toEqual([[75, null, 40], [25, null, 60]]);
   expect(container.textContent).not.toContain('Peak');
   await act(async () => container.querySelector('canvas')!.focus());
   expect(reading()?.textContent).toContain('a40.0%b60.0%');
   expect(reading()?.textContent).toContain('Total Tokens100');
   await click('tbody tr:last-child td:last-child');
   expect(chart.data.datasets[1].hidden).toBe(true);
-  expect(points()[0]).toEqual([100, 0, 100]);
+  expect(points()[0]).toEqual([100, null, 100]);
   expect(reading()?.textContent).not.toContain('b60.0%');
   await click('tbody tr:first-child button');
   expect(chart.data.datasets.map(series => series.hidden)).toEqual([false, true]);
@@ -189,6 +189,74 @@ it('normalizes per visible bucket and keeps the last series visible without chan
   await click('[data-dimension="api_keys"]');
   await click('[data-dimension="models"]');
   expect(chart.data.datasets.map(series => series.hidden)).toEqual([false, false]);
+});
+
+it('breaks idle buckets with null, marks isolated active hours with dots, and shows dashes in percent tooltips only on idle hours', async () => {
+  const buckets = [
+    '2026-11-24T16:00:00Z', // 00:00 active (a=60, b=0) -> contiguous with 01:00
+    '2026-11-24T17:00:00Z', // 01:00 active (a=40, b=20)
+    '2026-11-24T18:00:00Z', // 02:00 idle (0, 0)
+    '2026-11-24T19:00:00Z', // 03:00 isolated active (a=30, b=70)
+    '2026-11-24T20:00:00Z', // 04:00 idle (0, 0)
+  ];
+  await render({
+    ...comparisons([
+      item('a', { total_tokens: 130, token_series: [60, 40, 0, 30, 0] }),
+      item('b', { total_tokens: 90, token_series: [0, 20, 0, 70, 0] }),
+    ]),
+    buckets,
+    granularity: 'hourly',
+  });
+
+  // 活跃桶中 0 值的系列保持为 0（而非 null），真正空闲的桶发射 null 断开曲线。
+  expect(points()).toEqual([
+    [60, 40, null, 30, null],
+    [0, 20, null, 70, null],
+  ]);
+
+  const radiusAt = (datasetIndex: number, dataIndex: number) => {
+    const radius = chart.data.datasets[datasetIndex].pointRadius;
+    if (typeof radius === 'function') {
+      return radius({ dataIndex, datasetIndex } as never, {} as never);
+    }
+    return Array.isArray(radius) ? radius[dataIndex] : radius;
+  };
+  // 00:00 与 01:00 属于连续段，无孤立点圆标；03:00 为孤立活跃桶，给出可见圆标。
+  expect(radiusAt(0, 0)).toBe(0);
+  expect(radiusAt(0, 1)).toBe(0);
+  expect(radiusAt(0, 2)).toBe(0);
+  expect(radiusAt(0, 3)).toBeGreaterThan(0);
+  expect(radiusAt(1, 3)).toBeGreaterThan(0);
+  expect(radiusAt(0, 4)).toBe(0);
+
+  // 隐藏 a 后，00:00 失去全部可见用量变成空闲桶（null），01:00 成为孤立活跃桶。
+  await click('tbody tr:first-child button');
+  expect(points()[1]).toEqual([null, 20, null, 70, null]);
+  expect(radiusAt(1, 1)).toBeGreaterThan(0);
+  expect(radiusAt(1, 3)).toBeGreaterThan(0);
+  await click('tbody tr:first-child button');
+
+  // 100% 占比模式下：空闲桶（04:00）读数显示 —；活跃桶（00:00）里无用量的 b 仍显示 0.0%。
+  await click('[aria-label="Show 100% share"]');
+  expect(points()).toEqual([
+    [100, (40 / 60) * 100, null, 30, null],
+    [0, (20 / 60) * 100, null, 70, null],
+  ]);
+  await act(async () => container.querySelector('canvas')!.focus());
+  // 默认聚焦最后一桶（04:00 空闲桶）。
+  expect(reading()?.textContent).toContain('a—b—');
+  expect(reading()?.textContent).toContain('Total Tokens0');
+  await keyDown('Home');
+  // 00:00 活跃桶：a=100.0%, b=0.0%。
+  expect(reading()?.textContent).toContain('a100.0%b0.0%');
+  expect(reading()?.textContent).toContain('Total Tokens60');
+
+  // 堆叠模式下空闲桶读数仍安全显示 0，不出现 NaN 或空字符串。
+  await click('[aria-label="Show stacked usage"]');
+  await act(async () => container.querySelector('canvas')!.focus());
+  await keyDown('End');
+  expect(reading()?.textContent).toContain('a0b0');
+  expect(reading()?.textContent).toContain('Total Tokens0');
 });
 
 it('aligns sparse hours and their peak with the project clock, and Escape consumes only an open reading', async () => {
@@ -293,14 +361,24 @@ it('renders initial loading, empty data and a single centered point', async () =
   await act(async () => root.render(<UsageComparisonCharts loading />));
   expect(container.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Loading...');
   // 请求失败后没有数据也不再加载，不能说成没有用量或总量为 0。
-  await act(async () => root.render(<UsageComparisonCharts loading={false} />));
-  expect(container.textContent).toContain('— Tokens');
+  await act(async () => root.render(<UsageComparisonCharts loading={false} failed />));
+  expect(container.querySelector('[data-load-failure]')?.textContent).toBe('Unable to load the usage distribution.');
+  expect(container.textContent).not.toContain('— Tokens');
+  expect(container.textContent).not.toContain('0 Tokens');
+  expect(container.querySelector('[data-load-failure] button')).toBeNull();
   expect(container.textContent).not.toContain('No usage');
   await render(comparisons([]));
   expect(container.textContent).toContain('No usage for this metric');
   expect(container.querySelector('canvas')).toBeNull();
-  await render({ ...comparisons([item('one', { token_series: [100] })]), buckets: ['2026-09-18'] });
-  expect(chart.data.datasets[0].pointRadius).toBeGreaterThan(0);
+  await render({
+    ...comparisons([
+      item('one', { token_series: [100] }),
+      item('zero', { total_tokens: 0, token_series: [0] }),
+    ]),
+    buckets: ['2026-09-18'],
+  });
+  expect(chart.data.datasets[0].pointRadius).toEqual([4]);
+  expect(chart.data.datasets[1].pointRadius).toEqual([0]);
   expect(chart.data.datasets[0].pointBackgroundColor).toBe(chart.data.datasets[0].borderColor);
   expect(container.querySelector<HTMLElement>(`.${styles.peak}`)!.style.getPropertyValue('--x')).toBe('50%');
 });

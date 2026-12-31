@@ -1,6 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { notify } from '@/stores'
 import { IconCheck, IconChevronDown, IconRefreshCw } from '@/components/ui/icons'
 import { useAnchorPosition } from '@/hooks/useAnchorPosition'
 import { ApiError, setQuotaCyclePlan } from '@/lib/api'
@@ -9,12 +10,13 @@ import { resolveSubscriptionBadge, SubscriptionBadge } from '../shared/Subscript
 import styles from './QuotaCyclePlanEditor.module.scss'
 
 type Target = { cycle: CodexQuotaHistoryCycle; trigger: HTMLButtonElement }
-type Edit = { value: QuotaCyclePlan; saving?: boolean; failed?: boolean }
+type Edit = { value: QuotaCyclePlan; saving?: boolean }
 type Undo = Target & { previous: string | null }
 const noEdits: Record<number, Edit> = {}
 
 const Editor = createContext<{
   provider: string
+  readOnly: boolean
   menuId: string
   openId?: number
   disabled: boolean
@@ -25,13 +27,15 @@ const Editor = createContext<{
 } | null>(null)
 
 // 以账号和窗口为界共用一个菜单、一步撤销。仅更新套餐，不替换图表和明细使用的历史对象。
-export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequired, children }: {
+export function QuotaCyclePlanEditor({ authIndex, history, disabled, readOnly, onAuthRequired, children }: {
   authIndex: string
   history: CodexQuotaHistoryResponse
   disabled: boolean
+  readOnly: boolean
   onAuthRequired?: () => void
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const menuId = useId()
   const [active, setActive] = useState<Target | null>(null)
   const [lastEdit, setLastEdit] = useState<Undo | null>(null)
@@ -61,6 +65,7 @@ export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequi
     const update = (edit: Edit) => setEdits(previous => ({ ...previous, [id]: edit }))
     const { signal } = requests.current ??= new AbortController()
     update({ value: before, saving: true })
+    notify.dismiss('quota-cycle-plan')
     try {
       const value = await setQuotaCyclePlan(authIndex, id, next, signal)
       if (signal.aborted) return
@@ -70,9 +75,10 @@ export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequi
     } catch (error) {
       if (signal.aborted) return
       if (error instanceof ApiError && error.status === 401) onAuthRequired?.()
-      update({ value: before, failed: true })
+      else notify.error(t('usage_stats.credentials_quota_history_plan_failed'), { key: 'quota-cycle-plan' })
+      update({ value: before })
     }
-  }, [authIndex, disabled, edits, onAuthRequired])
+  }, [authIndex, disabled, edits, onAuthRequired, t])
 
   const undo = useCallback(() => {
     if (lastEdit) void save(lastEdit, lastEdit.previous, true)
@@ -96,7 +102,7 @@ export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequi
   }, [])
   if (!options?.length) return children
   return (
-    <Editor.Provider value={{ provider, menuId, openId: active?.cycle.id, disabled, edits, undoId: lastEdit?.cycle.id, toggle, undo }}>
+    <Editor.Provider value={{ provider, readOnly, menuId, openId: active?.cycle.id, disabled, edits, undoId: lastEdit?.cycle.id, toggle, undo }}>
       {children}
       {active && !disabled && (
         <PlanMenu key={active.cycle.id} id={menuId} trigger={active.trigger} provider={provider} options={options}
@@ -110,6 +116,10 @@ export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequi
 export function QuotaCyclePlanButton({ cycle }: { cycle: CodexQuotaHistoryCycle }) {
   const editor = useContext(Editor)
   if (!editor) return null
+  if (editor.readOnly) {
+    const { plan, mixed, overridden } = cycle.subscription_plan
+    return <span className={styles.control}><PlanBadge provider={editor.provider} plan={plan} mixed={mixed && !overridden} /></span>
+  }
   // 切换菜单只重绘相关行，避免反复生成 90 天的所有按钮信息。
   return <PlanControl cycle={cycle} provider={editor.provider} menuId={editor.menuId}
     edit={editor.edits[cycle.id]} open={editor.openId === cycle.id} locked={editor.disabled}
@@ -148,7 +158,6 @@ const PlanControl = memo(function PlanControl({ cycle, provider, menuId, edit, o
           <span aria-hidden="true">↶</span> {t('usage_stats.credentials_quota_history_plan_undo')}
         </button>
       )}
-      {edit?.failed && <span role="alert" className={styles.error}>{t('usage_stats.credentials_quota_history_plan_failed')}</span>}
     </span>
   )
 })
@@ -210,7 +219,7 @@ function PlanMenu({ id, trigger, provider, options, value, onClose, onChoose }: 
   useEffect(() => {
     const outside = (event: PointerEvent) => {
       const target = event.target as Element
-      if (trigger.contains(target) || menu.current?.contains(target)) return
+      if (trigger.contains(target) || menu.current?.contains(target) || target.closest?.('[data-toast-viewport]')) return
       // 点遮罩时只收起菜单，避免同一次按下继续关闭抽屉。
       if (target instanceof Element && target.classList.contains('modal-overlay')) event.preventDefault()
       onClose()

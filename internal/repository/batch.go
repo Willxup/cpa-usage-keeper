@@ -10,7 +10,8 @@ import (
 
 const (
 	maxRepositoryInsertBatchSize = 900
-	sqliteVariableLimit          = 999
+	// mattn/go-sqlite3 默认编译上限为 32766；取 16000 兼顾单语句吞吐与跨构建版本余量。
+	sqliteVariableLimit = 16000
 )
 
 var insertBatchColumnCountCache sync.Map
@@ -55,4 +56,21 @@ func insertBatchColumnCount(model any) int {
 	}
 	insertBatchColumnCountCache.Store(modelType, columnCount)
 	return columnCount
+}
+
+// hasCustomGORMCallbacks 检测当前 GORM processor 上是否注册了非内置（非 "gorm:" 前缀）钩子。
+// 热路径批量 SQL 仅在无自定义插件/测试回调时绕过 GORM 反射，一旦检测到外部回调则安全回退以保持插件语义完整。
+func hasCustomGORMCallbacks(processor any) bool {
+	v := reflect.ValueOf(processor)
+	if !v.IsValid() || v.Kind() != reflect.Pointer || v.IsNil() {
+		return false
+	}
+	callbacksField := v.Elem().FieldByName("callbacks")
+	for i := 0; i < callbacksField.Len(); i++ {
+		name := callbacksField.Index(i).Elem().FieldByName("name").String()
+		if !strings.HasPrefix(name, "gorm:") {
+			return true
+		}
+	}
+	return false
 }

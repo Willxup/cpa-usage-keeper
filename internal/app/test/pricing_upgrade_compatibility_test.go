@@ -25,7 +25,9 @@ func TestPricingLegacyStartupKeepsHistoryAvailableWithoutCPAVersionGate(t *testi
 			hook := logtest.NewGlobal()
 			t.Cleanup(func() { logrus.StandardLogger().ReplaceHooks(originalHooks) })
 			var probes atomic.Int32
+			var versionResponses atomic.Int32
 			probeStarted := make(chan struct{})
+			versionObserved := make(chan struct{})
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/v0/management/debug" {
 					if probes.Add(1) == 1 {
@@ -39,10 +41,19 @@ func TestPricingLegacyStartupKeepsHistoryAvailableWithoutCPAVersionGate(t *testi
 				switch scenario {
 				case "supported":
 					w.Header().Set("X-CPA-VERSION", "v8.0.12")
+					if versionResponses.Add(1) == 1 {
+						close(versionObserved)
+					}
 				case "unknown":
 					w.Header().Set("X-CPA-VERSION", "dev")
+					if versionResponses.Add(1) == 1 {
+						close(versionObserved)
+					}
 				case "old_release":
 					w.Header().Set("X-CPA-VERSION", "v8.0.11")
+					if versionResponses.Add(1) == 1 {
+						close(versionObserved)
+					}
 				}
 				if scenario == "authentication_failure" {
 					w.WriteHeader(http.StatusUnauthorized)
@@ -74,11 +85,19 @@ func TestPricingLegacyStartupKeepsHistoryAvailableWithoutCPAVersionGate(t *testi
 			if err := application.DB.Take(&state).Error; err != nil || !state.DataComplete || state.BackupPath == nil {
 				t.Fatalf("legacy migration did not complete safely: %+v %v", state, err)
 			}
-			if scenario != "unreachable" {
+			// 共享 CPA 客户端在已有响应带 X-CPA-VERSION 时可被动完成版本检查，免发额外 debug 探测；无版本头时仍发一次只读探测。
+			if scenario == "authentication_failure" || scenario == "slow" {
 				select {
 				case <-probeStarted:
 				case <-time.After(2 * time.Second):
 					t.Fatal("ready service did not run its background advisory")
+				}
+			} else if scenario != "unreachable" {
+				select {
+				case <-probeStarted:
+				case <-versionObserved:
+				case <-time.After(2 * time.Second):
+					t.Fatal("ready service did not observe CPA version or run its background advisory")
 				}
 			}
 			warnings := func() int {
@@ -108,8 +127,15 @@ func TestPricingLegacyStartupKeepsHistoryAvailableWithoutCPAVersionGate(t *testi
 			if got := warnings(); got != wantWarnings {
 				t.Fatalf("version warnings=%d, want %d", got, wantWarnings)
 			}
-			if scenario != "unreachable" && probes.Load() != 1 {
-				t.Fatalf("expected one background check, got %d", probes.Load())
+			switch scenario {
+			case "authentication_failure", "slow":
+				if probes.Load() != 1 {
+					t.Fatalf("expected one background check, got %d", probes.Load())
+				}
+			case "supported", "unknown", "old_release":
+				if probes.Load() > 1 {
+					t.Fatalf("expected at most one background check, got %d", probes.Load())
+				}
 			}
 		})
 	}

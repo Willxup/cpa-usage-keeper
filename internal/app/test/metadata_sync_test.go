@@ -319,3 +319,55 @@ func TestMetadataSyncRunnerFallbackRestoresPolling(t *testing.T) {
 		t.Fatalf("expected connection sync plus restored periodic sync, got %d", got)
 	}
 }
+
+func TestMetadataSyncRunnerDynamicModeSwitchStopsAndRearmsPeriodicTimer(t *testing.T) {
+	syncer := &metadataSyncStub{}
+	runner := NewMetadataSyncRunner(syncer, 15*time.Millisecond)
+	firstDone := make(chan struct{}, 1)
+	resumed := make(chan struct{}, 1)
+	syncer.onCall = func(call int) {
+		if call == 1 {
+			firstDone <- struct{}{}
+		}
+		if call == 2 {
+			resumed <- struct{}{}
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runner.Run(ctx)
+	}()
+
+	runner.NotifyIngestConnected()
+	select {
+	case <-firstDone:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for initial connection sync")
+	}
+	// 运行期切入通知模式后停止周期轮询，等待多个周期也不应触发同步。
+	runner.MarkRefreshSupported()
+	time.Sleep(60 * time.Millisecond)
+	if got := syncer.CallCount(); got != 1 {
+		t.Fatalf("expected notification mode to stop periodic syncs, got %d calls", got)
+	}
+
+	// 运行期降级回轮询模式后应立即重建周期 timer 并触发后续轮询。
+	runner.MarkRefreshPollingRequired("redis_disconnected")
+	select {
+	case <-resumed:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for periodic sync after falling back to polling mode")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for runner to stop")
+	}
+}

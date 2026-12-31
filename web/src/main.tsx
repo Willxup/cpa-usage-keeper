@@ -4,6 +4,7 @@ import './components/ui';
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
+import { ToastViewport } from './components/ui/ToastViewport';
 import { StartupGate } from './StartupGate';
 import i18n from './i18n';
 import faviconUrl from './assets/keeper-icon.svg';
@@ -38,7 +39,12 @@ function Root() {
 
   useEffect(() => initializeTheme(), [initializeTheme]);
 
-  return <StartupGate />;
+  return (
+    <>
+      <StartupGate />
+      <ToastViewport />
+    </>
+  );
 }
 
 createRoot(document.getElementById('root')!).render(

@@ -16,8 +16,8 @@ vi.mock('@/lib/api', async (original) => ({
   ...apiMocks,
 }));
 vi.mock('@/features/key-viewer/KeyViewerShell', () => ({
-  KeyViewerShell: ({ children, filters, onRefresh }: { children: React.ReactNode; filters: React.ReactNode[]; onRefresh: () => void }) =>
-    <div>{filters}<button type="button" data-testid="refresh" onClick={onRefresh}>refresh</button>{children}</div>,
+  KeyViewerShell: ({ children, filters, status, onRefresh }: { children: React.ReactNode; filters: React.ReactNode[]; status: React.ReactNode; onRefresh: () => void }) =>
+    <div>{filters}{status}<button type="button" data-testid="refresh" onClick={onRefresh}>refresh</button>{children}</div>,
 }));
 vi.mock('@/components/usage/UsageComparisonCharts', () => ({ UsageComparisonCharts: () => <div data-testid="comparisons" /> }));
 vi.mock('@/components/usage', () => ({
@@ -86,7 +86,7 @@ describe('KeyOverviewPage cost-read busy responses', () => {
 
     await act(async () => root.render(<KeyOverviewPage onNavigate={() => {}} onAuthRequired={onAuthRequired} />));
 
-    expect(container.textContent).toContain('key_overview.costs_busy');
+    expect(container.textContent).toContain('notification.costs_updating');
     expect(container.querySelector('[data-testid="overview-cost"]')?.textContent).toBe('loading');
     expect(onAuthRequired).not.toHaveBeenCalled();
     expect(apiMocks.fetchKeyOverview).toHaveBeenCalledTimes(1);
@@ -99,11 +99,22 @@ describe('KeyOverviewPage cost-read busy responses', () => {
 
     await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="refresh"]')!.click());
     expect(container.querySelector('[data-testid="overview-cost"]')?.textContent).toBe('4.25');
-    expect(container.textContent).toContain('key_overview.costs_busy');
+    expect(container.textContent).toContain('notification.costs_updating');
 
     await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="refresh"]')!.click());
     expect(container.querySelector('[data-testid="overview-cost"]')?.textContent).toBe('7.5');
-    expect(container.textContent).not.toContain('key_overview.costs_busy');
+    expect(container.textContent).not.toContain('notification.costs_updating');
+  });
+
+  it('keeps the failure visible while the automatic retry is still running', async () => {
+    const retry = Promise.withResolvers<unknown>();
+    apiMocks.fetchKeyOverview.mockResolvedValueOnce(overview(4.25)).mockRejectedValueOnce(busy()).mockReturnValueOnce(retry.promise);
+    await act(async () => root.render(<KeyOverviewPage onNavigate={() => {}} />));
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="refresh"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="refresh"]')!.click());
+    expect(container.textContent).toContain('notification.costs_updating');
+    await act(async () => retry.resolve(overview(7.5)));
+    expect(container.textContent).not.toContain('notification.costs_updating');
   });
 
   it('does not display an old range or account cost while the new read is busy', async () => {
@@ -126,7 +137,7 @@ describe('KeyOverviewPage cost-read busy responses', () => {
 
     await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="refresh"]')!.click());
     expect(container.querySelector('[data-testid="realtime-cost"]')?.textContent).toBe('2.5');
-    expect(container.textContent).toContain('key_overview.costs_busy');
+    expect(container.textContent).toContain('notification.costs_updating');
     expect(onAuthRequired).not.toHaveBeenCalled();
   });
 
@@ -134,6 +145,6 @@ describe('KeyOverviewPage cost-read busy responses', () => {
     apiMocks.fetchKeyOverviewRealtime.mockRejectedValue(busy());
     await act(async () => root.render(<KeyOverviewPage page="realtime" onNavigate={() => {}} />));
     expect(container.querySelector('[data-testid="realtime-cost"]')?.textContent).toBe('loading');
-    expect(container.textContent).toContain('key_overview.costs_busy');
+    expect(container.textContent).toContain('notification.costs_updating');
   });
 });

@@ -43,7 +43,7 @@ export function useRequestSessions({ enabled, request, apiKeyId, importVersion, 
     cancel();
     const controller = new AbortController();
     activeRef.current = { controller, append };
-    setState((previous) => ({ ...(previous.scope === context.scope ? previous : emptyState(context.scope)), loading: !append, loadingMore: append, error: append ? previous.error : '', loadMoreError: '' }));
+    setState({ ...current, loading: !append, loadingMore: append });
     const isCurrent = () => !controller.signal.aborted && contextRef.current.scope === context.scope && contextRef.current.enabled && activeRef.current?.controller === controller;
     try {
       const page = await fetchUsageSessions(context.request, { apiKeyId: context.apiKeyId, cursor: append ? current.cursor : undefined, signal: controller.signal });
@@ -58,9 +58,12 @@ export function useRequestSessions({ enabled, request, apiKeyId, importVersion, 
       });
     } catch (error) {
       if (!isCurrent()) return;
-      if (error instanceof ApiError && error.status === 401) contextRef.current.onAuthRequired?.();
-      const handled = contextRef.current.onRangeBoundsConflict?.(error);
-      const message = handled ? '' : isCostsBusy(error) ? 'COSTS_BUSY' : error instanceof Error ? error.message : String(error);
+      const unauthorized = error instanceof ApiError && error.status === 401;
+      if (unauthorized) contextRef.current.onAuthRequired?.();
+      const message = unauthorized ? 'AUTH_REQUIRED'
+        : contextRef.current.onRangeBoundsConflict?.(error) ? ''
+        : isCostsBusy(error) ? 'COSTS_BUSY'
+        : error instanceof Error ? error.message : String(error);
       setState((previous) => ({ ...previous, loading: false, loadingMore: false, error: append ? previous.error : message, loadMoreError: append ? message : '' }));
     } finally {
       if (activeRef.current?.controller === controller) activeRef.current = null;

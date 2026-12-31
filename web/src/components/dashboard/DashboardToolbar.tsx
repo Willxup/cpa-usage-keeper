@@ -24,9 +24,48 @@ interface DashboardToolbarProps<T extends string> {
   onRefresh: () => void;
   refreshing?: boolean;
   refreshDisabled?: boolean;
+  // 收起且空间足够时跟在刷新按钮后，其他情况在工具栏外单独居中。
+  status?: ReactNode;
 }
 
-export function DashboardToolbar<T extends string>({ items, activeId, onNavigate, filters = [], onRefresh, refreshing = false, refreshDisabled = false }: DashboardToolbarProps<T>) {
+function measureDock(host: HTMLDivElement, dock: HTMLDivElement, status: HTMLDivElement | null, collapsed: boolean) {
+  const compact = collapsed || host.clientWidth <= 900;
+  host.dataset.compact = String(compact);
+  // 用相同控件的自然宽度决定换行；不压缩查询值，也不重挂载有状态的筛选组件。
+  const copy = dock.cloneNode(true) as HTMLDivElement;
+  copy.classList.add(styles.measure);
+  copy.removeAttribute('data-resizing');
+  copy.inert = true;
+  copy.setAttribute('aria-hidden', 'true');
+  copy.querySelectorAll('[data-glass-surface], [data-dashboard-page-menu], [data-dashboard-selection]').forEach((node) => node.remove());
+  // 按实际导航形态测量，宽屏展开后缩小窗口也会自动切换成紧凑模式。
+  const statusCopy = copy.querySelector('[data-dashboard-status]');
+  if (!compact) statusCopy?.remove();
+  else if (!statusCopy && status) copy.append(status.cloneNode(true));
+  copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+  host.append(copy);
+  const available = host.clientWidth + .5;
+  let required = copy.getBoundingClientRect().width;
+  const fitsStatus = compact && required <= available;
+  // 状态放不下时移出工具栏，用导航和筛选器自己的宽度决定是否换行。
+  if (status && compact && !fitsStatus) {
+    copy.querySelector('[data-dashboard-status]')?.remove();
+    required = copy.getBoundingClientRect().width;
+  }
+  const fields = copy.querySelectorAll<HTMLElement>('[data-dashboard-filter]');
+  const widths = Array.from(fields, (field) => field.getBoundingClientRect().width);
+  host.style.setProperty('--toolbar-first-filter', `${widths[0] ?? 0}px`);
+  host.style.setProperty('--toolbar-second-filter', `${widths[1] ?? 0}px`);
+  host.dataset.flow = required > available ? 'split' : 'single';
+  // 副本测量最终尺寸；动画中的真实尺寸不会反过来触发测量和重新起播。
+  copy.classList.remove(styles.measure);
+  Object.assign(copy.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none' });
+  const target = copy.getBoundingClientRect();
+  copy.remove();
+  return { target, fitsStatus };
+}
+
+export function DashboardToolbar<T extends string>({ items, activeId, onNavigate, filters = [], onRefresh, refreshing = false, refreshDisabled = false, status = null }: DashboardToolbarProps<T>) {
   const { t, i18n } = useTranslation();
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(COLLAPSED_STORAGE_KEY) !== 'false'; } catch { return true; }
@@ -40,33 +79,19 @@ export function DashboardToolbar<T extends string>({ items, activeId, onNavigate
   const sizeRef = useRef<ToolbarSize | null>(null);
   const animationRef = useRef<Animation | null>(null);
   const menuId = useId();
+  const hasStatus = Boolean(status);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const [fitsStatus, setFitsStatus] = useState<boolean>();
+  const inlineStatus = fitsStatus ?? collapsed;
+  const statusSlot = hasStatus && <div ref={statusRef} className={styles.status} data-dashboard-status>{status}</div>;
   const activeItem = items.find((item) => item.id === activeId) ?? items[0];
 
   const measure = useCallback(() => {
     const host = hostRef.current;
     const dock = dockRef.current;
     if (!host || !dock || !host.clientWidth) return;
-    host.dataset.compact = String(collapsed || host.clientWidth <= 900);
-    // 用相同控件的自然宽度决定换行；不压缩查询值，也不重挂载有状态的筛选组件。
-    const copy = dock.cloneNode(true) as HTMLDivElement;
-    copy.classList.add(styles.measure);
-    copy.removeAttribute('data-resizing');
-    copy.inert = true;
-    copy.setAttribute('aria-hidden', 'true');
-    copy.querySelectorAll('[data-glass-surface], [data-dashboard-page-menu], [data-dashboard-selection]').forEach((node) => node.remove());
-    copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
-    host.append(copy);
-    const required = copy.getBoundingClientRect().width;
-    const fields = copy.querySelectorAll<HTMLElement>('[data-dashboard-filter]');
-    const widths = Array.from(fields, (field) => field.getBoundingClientRect().width);
-    host.style.setProperty('--toolbar-first-filter', `${widths[0] ?? 0}px`);
-    host.style.setProperty('--toolbar-second-filter', `${widths[1] ?? 0}px`);
-    host.dataset.flow = required > host.clientWidth + .5 ? 'split' : 'single';
-    // 副本测量最终尺寸；动画中的真实尺寸不会反过来触发测量和重新起播。
-    copy.classList.remove(styles.measure);
-    Object.assign(copy.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none' });
-    const target = copy.getBoundingClientRect();
-    copy.remove();
+    const { target, fitsStatus: fits } = measureDock(host, dock, statusRef.current, collapsed);
+    if (hasStatus && fits !== inlineStatus) setFitsStatus(fits);
     const previous = sizeRef.current;
     if (!previous || Math.abs(previous.width - target.width) > .5 || Math.abs(previous.height - target.height) > .5) {
       const from = animationRef.current ? dock.getBoundingClientRect() : previous;
@@ -95,7 +120,7 @@ export function DashboardToolbar<T extends string>({ items, activeId, onNavigate
       selectionRef.current.style.width = `${activeTab.offsetWidth}px`;
       selectionRef.current.style.transform = `translateX(${activeTab.offsetLeft}px)`;
     }
-  }, [collapsed]);
+  }, [collapsed, hasStatus, inlineStatus]);
 
   useLayoutEffect(() => {
     const handoff = pendingLayout;
@@ -122,8 +147,9 @@ export function DashboardToolbar<T extends string>({ items, activeId, onNavigate
     });
     observer.observe(host);
     const mutation = new MutationObserver(measure);
-    const controls = dock.querySelector('[data-dashboard-filters]');
-    if (controls) mutation.observe(controls, { subtree: true, childList: true, characterData: true });
+    host.querySelectorAll('[data-dashboard-filters], [data-dashboard-status]').forEach((controls) => {
+      mutation.observe(controls, { subtree: true, childList: true, characterData: true });
+    });
     void document.fonts?.ready.then(() => { if (host.isConnected) measure(); });
     return () => { observer.disconnect(); mutation.disconnect(); cancelAnimationFrame(frame); };
   }, [measure, collapsed, activeId, i18n.language, filters.length]);
@@ -229,7 +255,9 @@ export function DashboardToolbar<T extends string>({ items, activeId, onNavigate
         <button type="button" className={styles.refresh} data-dashboard-refresh aria-label={t('usage_stats.refresh')} aria-busy={refreshing} title={t('usage_stats.refresh')} disabled={refreshDisabled || refreshing} onClick={onRefresh}>
           {refreshing ? <LoadingSpinner size={16} /> : <IconRefreshCw size={16} aria-hidden="true" />}
         </button>
+        {inlineStatus && statusSlot}
       </div>
+      {!inlineStatus && statusSlot}
         {menuOpen && <div ref={menuRef} id={menuId} className={styles.pageMenu} data-dashboard-page-menu role="menu" aria-label={t('usage_stats.tabs_aria_label')} onKeyDown={(event) => {
           const choices = Array.from(menuRef.current?.querySelectorAll<HTMLAnchorElement>('a') ?? []);
           const index = choices.indexOf(document.activeElement as HTMLAnchorElement);

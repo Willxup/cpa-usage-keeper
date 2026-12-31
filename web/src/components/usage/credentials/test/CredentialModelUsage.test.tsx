@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -254,10 +255,12 @@ describe('CredentialModelUsage', () => {
     await render()
     expect(container.textContent).toContain('Loading...')
     await act(async () => { pending.resolve(json({ error: 'unavailable', code: 'costs_busy' }, 503)) })
-    expect(container.textContent).toContain('Cost statistics are being updated')
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'Retry')!.click())
-    expect(container.textContent).toContain('Failed to load model usage.')
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'Retry')!.click())
+    expect(container.textContent).not.toContain('Costs are updating')
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'info', message: expect.stringContaining('Costs are updating') })
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
+    expect(container.textContent).not.toContain('Failed to load model usage.')
+    expect(useNotificationStore.getState().toasts[0]).toMatchObject({ kind: 'error', message: 'Failed to load model usage.' })
+    await act(async () => useNotificationStore.getState().toasts[0].action!.onClick())
     expect(container.textContent).toContain('No aggregated usage yet.')
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })

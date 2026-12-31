@@ -126,7 +126,7 @@ describe('useModelPricingData', () => {
       expect(api.deletePricingModel).toHaveBeenCalledOnce();
       expect(api.deletePricingModel).toHaveBeenCalledWith(config.model);
     }
-    expect(latest!.error).toBe('list unavailable');
+    expect(latest!.error).toBe('LOAD_FAILED');
     expect(latest!.models).toEqual([config]);
     expect(latest!.configRevision).toBe(7);
 

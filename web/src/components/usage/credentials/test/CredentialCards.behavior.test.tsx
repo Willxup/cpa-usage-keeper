@@ -48,13 +48,24 @@ describe('credential compact card data', () => {
     container.remove()
   })
 
+  it.each(['cards', 'list'] as const)('only shows refresh for supported credentials in %s', async viewMode => {
+    const rows = buildCredentialRows([
+      createSectionIdentity({ id: '1', identity: 'a', displayName: 'Supported', quota_refresh_supported: true }),
+      createSectionIdentity({ id: '2', identity: 'b', displayName: 'Unsupported', type: 'devin', quota_refresh_supported: false }),
+    ])
+    await act(async () => root.render(<CredentialsSection {...createCredentialSectionProps({ rows, total: 2, viewMode })} />))
+    expect(container.textContent).toContain('Unsupported')
+    expect(container.querySelector('[aria-label="Refresh quota for Supported"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Refresh quota for Unsupported"]')).toBeNull()
+  })
+
   it('never puts plugin error bodies in the message or hover title', async () => {
     const identity = createSectionIdentity({ type: 'zcode', plugin_quota_supported: true })
     const [row] = buildCredentialRows([identity])
     for (const [error, text] of [
       ['HTTP 403: CPA management access temporarily restricted', 'CPA management access temporarily restricted'],
       ['HTTP 502: Credential sign-in expired', 'Sign-in expired. Please sign in again.'],
-      ['HTTP 502: {"error":"private https://example.test/?token=secret"}', 'Quota refresh failed. Please try again later.'],
+      ['HTTP 502: {"error":"private https://example.test/?token=secret"}', 'Quota refresh failed'],
     ]) {
       await act(async () => root.render(<CredentialQuotaPanel row={{ ...row, quotaError: error }} quotaUsageMode="current" />))
       expect(container.textContent).toContain(text)

@@ -1,14 +1,5 @@
 @use '../../styles/mixins' as *;
 
-// 首屏遮罩覆盖期间先维持透明占位，待遮罩揭开后再统一触发错峰入场。
-.overviewEnterPending {
-  opacity: 0;
-
-  @media (prefers-reduced-motion: reduce) {
-    opacity: 1;
-  }
-}
-
 .overviewEnterStep0 {
   @include section-enter(0);
 }
@@ -68,8 +59,6 @@
   }
 }
 
-.notice { margin: 14px 22px 0; }
-
 .body {
   padding: 18px 22px 22px;
   font-variant-numeric: tabular-nums;
@@ -87,7 +76,7 @@
 
 .skeleton {
   border-radius: 12px;
-  background: var(--keeper-surface-subtle);
+  @include skeleton-shimmer;
 }
 
 // 两种视图共用同一组行轨道。时间线跨过柱和健康格两行，摘要与刻度留在原位。
@@ -318,7 +307,6 @@
 
 @container recent-activity (max-width: 760px) {
   .panel .panelHeader { padding: 18px 18px 0; }
-  .notice { margin: 12px 18px 0; }
   .body { padding: 16px 18px 18px; }
   .activityGrid {
     --health-row: 80px;
