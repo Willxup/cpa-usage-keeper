@@ -23,6 +23,7 @@ describe('credential access in the API key viewer', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     window.history.replaceState(null, '', '/')
   })
@@ -65,8 +66,15 @@ describe('credential access in the API key viewer', () => {
     if (detail) {
       await act(async () => detail.click())
       expect(document.querySelector('[data-credential-detail-tab="requests"]')).not.toBeNull()
+      // happy-dom 不计算布局。模拟首屏已填满，避免列表自动加载全部分页。
+      vi.spyOn(HTMLDivElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLDivElement) {
+        return this.hasAttribute('data-credential-request-events-scroller')
+          ? 4000
+          : Reflect.get(HTMLElement.prototype, 'scrollHeight', this)
+      })
       await act(async () => document.querySelector<HTMLButtonElement>('[data-credential-detail-tab="requests"]')!.click())
-      expect(calls.some(url => url.includes('/codex-pro20/requests'))).toBe(true)
+      expect(calls.filter(url => url.split('?')[0] === '/api/v1/key-credentials/codex-pro20/requests')).toHaveLength(1)
+      expect(document.querySelector('[data-credential-request-events-scroller]')).not.toBeNull()
     }
     await configure([])
     await act(async () => container.querySelector<HTMLButtonElement>('[data-reload]')!.click())

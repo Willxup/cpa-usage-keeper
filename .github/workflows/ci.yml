@@ -164,6 +164,10 @@ jobs:
     if: ${{ needs.changes.outputs.frontend == 'true' || needs.changes.outputs.other == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [checks, test 1/3, test 2/3, test 3/3]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -180,25 +184,50 @@ jobs:
         run: npm --prefix ./web ci
 
       - name: Run frontend tests
-        run: npm --prefix ./web run test
+        if: ${{ matrix.suite != 'checks' }}
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: npm --prefix ./web run test -- --shard="${SUITE#test }"
 
-      - name: Run frontend lint
-        run: npm --prefix ./web run lint
-
-      - name: Run frontend typecheck
-        run: npm --prefix ./web run typecheck
-
-      - name: Build frontend
-        run: npm --prefix ./web run build
-
-      - name: Check static demo
+      # 三组检查互不写入对方读取的文件，可以并行；新增检查时需保持这一点。
+      - name: Run lint, typecheck, build and demo checks
+        if: ${{ matrix.suite == 'checks' }}
         run: |
-          python3 -m unittest discover -s scripts/demo/test -p '*_test.py'
-          for zone in Asia/Shanghai America/Los_Angeles; do
-            TZ="$zone" npm --prefix ./web run test -- src/demo/test
+          build_and_check_demo() {
+            npm --prefix ./web run build
+            python3 -m unittest discover -s scripts/demo/test -p '*_test.py'
+            for zone in Asia/Shanghai America/Los_Angeles; do
+              TZ="$zone" npm --prefix ./web run test -- src/demo/test
+            done
+            npm --prefix ./web run build:demo
+            python3 scripts/demo/check.py --production web/dist --demo web/dist-demo
+          }
+
+          names=()
+          pids=()
+          start() {
+            names+=("$1")
+            shift
+            (set -e; "$@") > "$RUNNER_TEMP/check-${#pids[@]}.log" 2>&1 &
+            pids+=("$!")
+          }
+          start 'Lint' npm --prefix ./web run lint -- --concurrency auto
+          start 'Typecheck' npm --prefix ./web run typecheck
+          start 'Build and static demo' build_and_check_demo
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${names[$i]} (exit $status)"
+            cat "$RUNNER_TEMP/check-$i.log"
+            echo '::endgroup::'
+            if [[ "$status" != 0 ]]; then
+              echo "::error::${names[$i]} failed with exit code $status"
+              failed=1
+            fi
           done
-          npm --prefix ./web run build:demo
-          python3 scripts/demo/check.py --production web/dist --demo web/dist-demo
+          exit "$failed"
 
   container:
     needs: changes
