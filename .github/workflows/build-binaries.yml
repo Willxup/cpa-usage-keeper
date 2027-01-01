@@ -1,0 +1,170 @@
+name: Build binaries
+
+# 只构建并上传安装包，不发布。发布流程和手动 dev 构建共用这里，便于在打 tag 前验证。
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version embedded in the binary
+        required: false
+        type: string
+        default: dev
+      package-version:
+        description: Version part of the package file names
+        required: true
+        type: string
+      artifact-prefix:
+        description: Prefix of the uploaded artifact names
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # 前端产物与平台无关，只构建一次。
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          check-latest: true
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix ./web ci
+
+      - name: Build frontend
+        run: npm --prefix ./web run build
+
+      - name: Upload frontend build
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+
+  binary:
+    needs: web
+    name: ${{ matrix.goos }}-${{ matrix.goarch }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runs-on: ubuntu-24.04
+          - goos: linux
+            goarch: arm64
+            runs-on: ubuntu-24.04-arm
+          # Apple clang 可直接交叉编译 x86_64，比 macos-15-intel 快一倍以上。
+          - goos: darwin
+            goarch: amd64
+            runs-on: macos-15
+          - goos: darwin
+            goarch: arm64
+            runs-on: macos-15
+          - goos: windows
+            goarch: amd64
+            runs-on: windows-2025
+            msystem: UCRT64
+            install: mingw-w64-ucrt-x86_64-gcc
+          - goos: windows
+            goarch: arm64
+            runs-on: windows-11-arm
+            msystem: CLANGARM64
+            install: mingw-w64-clang-aarch64-gcc
+    env:
+      VERSION: ${{ inputs.version }}
+      PACKAGE_NAME: cpa-usage-keeper_${{ inputs.package-version }}_${{ matrix.goos }}_${{ matrix.goarch }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # tag 上保存的缓存无法被其他运行读取，只会挤占仓库缓存额度，因此不保存。
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+          cache: false
+
+      - name: Set up MSYS2
+        if: ${{ matrix.goos == 'windows' }}
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          cache: false
+          path-type: inherit
+          install: ${{ matrix.install }}
+
+      # go:embed 会包含隐藏文件，先移除占位的 .gitkeep，保持与本地构建一致。
+      - name: Remove frontend placeholder
+        shell: bash
+        run: rm web/dist/.gitkeep
+
+      - name: Download frontend build
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Build binary package
+        if: ${{ matrix.goos != 'windows' }}
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          package_dir="dist/${PACKAGE_NAME}"
+          mkdir -p "${package_dir}/data"
+
+          go build -trimpath -ldflags="-s -w -X cpa-usage-keeper/internal/version.Version=${VERSION}" -o "${package_dir}/cpa-usage-keeper" ./cmd/server/main.go
+          cp .env.example README.md README.zh.md LICENSE "${package_dir}/"
+          cp -R docs "${package_dir}/"
+          if [[ "${GOOS}" == linux ]]; then
+            cp deploy/cpa-usage-keeper.example.service "${package_dir}/cpa-usage-keeper.service"
+          fi
+          tar -czf "dist/${PACKAGE_NAME}.tar.gz" -C dist "${PACKAGE_NAME}"
+
+      - name: Build binary package
+        if: ${{ matrix.goos == 'windows' }}
+        shell: msys2 {0}
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '1'
+          CC: gcc
+        run: |
+          set -euo pipefail
+          package_dir="dist/${PACKAGE_NAME}"
+          mkdir -p "${package_dir}/data"
+
+          go build -trimpath -ldflags="-s -w -X cpa-usage-keeper/internal/version.Version=${VERSION}" -o "${package_dir}/cpa-usage-keeper.exe" ./cmd/server/main.go
+          cp .env.example README.md README.zh.md LICENSE "${package_dir}/"
+          cp -R docs "${package_dir}/"
+
+      - name: Archive binary package
+        if: ${{ matrix.goos == 'windows' }}
+        shell: pwsh
+        run: Compress-Archive -Path "dist/${env:PACKAGE_NAME}" -DestinationPath "dist/${env:PACKAGE_NAME}.zip"
+
+      - name: Upload binary package artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.artifact-prefix }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            dist/${{ env.PACKAGE_NAME }}.tar.gz
+            dist/${{ env.PACKAGE_NAME }}.zip
+          if-no-files-found: error
