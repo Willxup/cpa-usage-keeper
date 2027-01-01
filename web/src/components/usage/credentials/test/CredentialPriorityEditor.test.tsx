@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CredentialPriorityEditor, parseCredentialPriority } from '../CredentialPriorityEditor'
+import { useNotificationStore } from '@/stores'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -22,6 +23,7 @@ describe('CredentialPriorityEditor', () => {
   let root: Root
 
   beforeEach(() => {
+    useNotificationStore.getState().clear()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -59,7 +61,8 @@ describe('CredentialPriorityEditor', () => {
     await act(async () => changeInput(input, '1.5'))
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     expect(onSave).not.toHaveBeenCalled()
-    expect(popover()!.querySelector('[role="alert"]')?.textContent).toBe('usage_stats.credentials_priority_invalid')
+    expect(popover()!.querySelector('[role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'usage_stats.credentials_priority_invalid' }])
 
     await act(async () => changeInput(input, '-12'))
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
@@ -72,7 +75,7 @@ describe('CredentialPriorityEditor', () => {
   })
 
   it('keeps the draft and error after a failed save, and Escape restores badge focus', async () => {
-    const onSave = vi.fn(async () => { throw new Error('failed') })
+    const onSave = vi.fn(async () => { throw new Error('Configuration changed') })
     await act(async () => root.render(<CredentialPriorityEditor priority={3} displayName="Provider" onSave={onSave} openAIShared />))
     await act(async () => container.querySelector<HTMLButtonElement>('button')!.click())
     const input = popover()!.querySelector<HTMLInputElement>('input')!
@@ -81,10 +84,27 @@ describe('CredentialPriorityEditor', () => {
     await act(async () => changeInput(input, '4'))
     await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await Promise.resolve() })
     expect(input.value).toBe('4')
-    expect(popover()!.querySelector('[role="alert"]')?.textContent).toBe('usage_stats.credentials_priority_save_failed')
+    expect(popover()!.querySelector('[role="alert"]')).toBeNull()
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Configuration changed' }])
+    const toast = document.createElement('div')
+    toast.dataset.toastViewport = ''
+    document.body.append(toast)
+    await act(async () => { toast.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+    expect(popover()).not.toBeNull()
+    toast.remove()
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     expect(popover()).toBeNull()
     expect(document.activeElement).toBe(container.querySelector('button'))
+  })
+
+  it('falls back to a toast when the credential disappears before the save fails', async () => {
+    const save = Promise.withResolvers<void>()
+    await act(async () => root.render(<CredentialPriorityEditor priority={3} displayName="Auth" onSave={() => save.promise} />))
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click())
+    await act(async () => popover()!.querySelector<HTMLButtonElement>('button[aria-label="usage_stats.credentials_priority_save"]')!.click())
+    await act(async () => root.render(null))
+    await act(async () => save.reject(new Error('Credential no longer exists')))
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Credential no longer exists' }])
   })
 
   it('sends an explicit zero even when the badge shows the effective default P0', async () => {

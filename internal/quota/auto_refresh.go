@@ -198,53 +198,13 @@ func (s *Service) finishAutoRefreshRound() {
 
 func (s *Service) dispatchAutoRefreshTasks(tasks []*RefreshTaskRecord) {
 	// 自动刷新轮次从扫描到最后一个本轮任务完成都算 active，防止下一次 tick 又为已完成的前半批重复入队。
-	// defer 确保 dispatcher 退出、等待结束或 refreshContext 取消时都会释放轮次锁。
+	// defer 确保 dispatcher 退出、本轮全部 worker 结束或 refreshContext 取消时都会立即释放轮次锁。
 	defer func() {
 		s.finishAutoRefreshRound()
 		logrus.Info("quota auto refresh round completed")
 	}()
-	// 复用共享 dispatcher，继续使用全局 worker limit 和关闭时 queued 任务失败逻辑。
-	s.dispatchRefreshTasks(tasks)
-	// dispatcher 只负责派发，派发后还要等本轮 auto 任务全部离开 queued/running。
-	s.waitForAutoRefreshTasks(tasks)
-}
-
-func (s *Service) waitForAutoRefreshTasks(tasks []*RefreshTaskRecord) {
-	// 1s 轮询足够轻量，且只在自动刷新轮次存在期间运行一个监控 goroutine。
-	ticker := time.NewTicker(time.Second)
-	// 函数退出时释放 ticker，避免长期泄漏 runtime timer。
-	defer ticker.Stop()
-	refreshDone := s.refreshContextSnapshot().Done()
-	for {
-		// 没有本轮 active 任务时，说明 queued/running 已全部完成或失败，可以结束轮次。
-		if !s.hasActiveRefreshTask(tasks) {
-			return
-		}
-		select {
-		// 应用关闭时不再等待，任务本身会通过 refreshContext 进入取消/失败路径。
-		case <-refreshDone:
-			return
-		// 到下一个轻量检查周期后再次确认本轮任务状态。
-		case <-ticker.C:
-		}
-	}
-}
-
-func (s *Service) hasActiveRefreshTask(tasks []*RefreshTaskRecord) bool {
-	// 读取 refreshTasks 前加锁，和任务状态切换、清理逻辑保持同一把锁。
-	s.refreshMu.Lock()
-	// defer 解锁，保证任何返回路径都释放任务锁。
-	defer s.refreshMu.Unlock()
-	for _, expected := range tasks {
-		// 按本轮入队的 auth_index 查任务，避免扫描整个任务 map。
-		task, ok := s.refreshTasks[expected.AuthIndex]
-		// 只把本轮定时刷新任务的 queued/running 算作轮次仍 active。
-		if ok && task == expected && task.Source == RefreshSourceScheduled && task.isActive() {
-			return true
-		}
-	}
-	// 所有本轮任务都不再 active，监控 goroutine 可以释放自动刷新轮次。
-	return false
+	// 复用共享 dispatcher 并通过 WaitGroup 在最后一个 worker 结束时立即完成，消除 1s 轮询 ticker。
+	s.dispatchRefreshTasksAndWait(tasks, true)
 }
 
 func (s *Service) StartAutoRefresh(ctx context.Context) error {
@@ -267,10 +227,13 @@ func (s *Service) StartAutoRefresh(ctx context.Context) error {
 			continue
 		}
 		if !settings.Enabled || settings.Schedule == nil {
-			if s.sleepAutoRefreshDelay(ctx, autoRefreshSettingsCheckInterval) == autoRefreshWakeCanceled {
+			// 未启用或无调度配置时直接挂起等待设置变更或关闭信号，零定时器与零 SQLite 空轮询。
+			select {
+			case <-ctx.Done():
 				return nil
+			case <-s.autoRefreshSettingsChanged:
+				continue
 			}
-			continue
 		}
 
 		delay := s.nextAutoRefreshDelay(settings, s.currentAutoRefreshTime())

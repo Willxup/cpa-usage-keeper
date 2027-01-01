@@ -22,13 +22,14 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }));
 
 vi.mock('@/features/key-viewer/KeyViewerShell', () => ({
-  KeyViewerShell: ({ children, filters, onRefresh, refreshing }: { children: React.ReactNode; filters: React.ReactNode[]; onRefresh: () => void; refreshing: boolean }) => (
-    <div>{filters}<button type="button" onClick={onRefresh} disabled={refreshing}>usage_stats.refresh</button>{children}</div>
+  KeyViewerShell: ({ children, filters, status, onRefresh, refreshing }: { children: React.ReactNode; filters: React.ReactNode[]; status: React.ReactNode; onRefresh: () => void; refreshing: boolean }) => (
+    <div>{filters}{status}<button type="button" onClick={onRefresh} disabled={refreshing}>usage_stats.refresh</button>{children}</div>
   ),
 }));
 
 vi.mock('@/components/usage', () => ({
-  AnalysisPanel: ({ analysis, loading, latencyDiagnostics, modelSpeedPreferenceScope, modelSpeedQueryKey, modelSpeedRefreshSignal }: { modelSpeedPreferenceScope: string | null; modelSpeedQueryKey: string; modelSpeedRefreshSignal?: { source: object; revision: number }; analysis: AnalysisResponse | null; loading: boolean; latencyDiagnostics: AnalysisLatencyDiagnostics | null }) => <>
+  AnalysisPanel: ({ analysis, loading, failed, latencyDiagnostics, modelSpeedPreferenceScope, modelSpeedQueryKey, modelSpeedRefreshSignal }: { modelSpeedPreferenceScope: string | null; modelSpeedQueryKey: string; modelSpeedRefreshSignal?: { source: object; revision: number }; analysis: AnalysisResponse | null; loading: boolean; failed?: boolean; latencyDiagnostics: AnalysisLatencyDiagnostics | null }) => <>
+    {failed && <span data-testid="analysis-failed">—</span>}
     <div data-testid="model-speed-scope">{modelSpeedPreferenceScope ?? 'temporary'}</div>
     <div data-testid="model-speed-query">{modelSpeedQueryKey}</div>
     <div data-testid="model-speed-replays">{modelSpeedRefreshSignal?.revision ?? 0}</div>
@@ -112,6 +113,7 @@ describe('KeyAnalysisPage requests', () => {
       root.render(<KeyAnalysisPage onNavigate={() => {}} />);
     });
     expect(apiMocks.fetchKeyAnalysis).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="analysis-loading"]')?.textContent).toBe('true');
     const firstSignal = apiMocks.fetchKeyAnalysis.mock.calls[0][1] as AbortSignal;
 
     const refreshButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('usage_stats.refresh'));
@@ -178,7 +180,7 @@ describe('KeyAnalysisPage requests', () => {
 
     await act(async () => root.render(<KeyAnalysisPage onNavigate={() => {}} onAuthRequired={onAuthRequired} />));
 
-    expect(container.textContent).toContain('key_analysis.costs_busy');
+    expect(container.textContent).toContain('notification.costs_updating');
     expect(container.querySelector('[data-testid="analysis-cost"]')?.textContent).toBe('missing');
     expect(container.querySelector('[data-testid="analysis-loading"]')?.textContent).toBe('true');
     expect(container.querySelector('[data-testid="latency-points"]')?.textContent).toBe('3');
@@ -197,13 +199,34 @@ describe('KeyAnalysisPage requests', () => {
     const refresh = () => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'usage_stats.refresh')!.click();
     await act(async () => refresh());
     expect(container.querySelector('[data-testid="analysis-cost"]')?.textContent).toBe('4.25');
-    expect(container.textContent).toContain('key_analysis.costs_busy');
+    expect(container.textContent).toContain('notification.costs_updating');
     expect(onAuthRequired).not.toHaveBeenCalled();
 
     await act(async () => refresh());
     expect(container.querySelector('[data-testid="analysis-cost"]')?.textContent).toBe('7.5');
-    expect(container.textContent).not.toContain('key_analysis.costs_busy');
+    expect(container.textContent).not.toContain('notification.costs_updating');
     expect(apiMocks.fetchKeyAnalysis).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses the same failure label before and after a successful load and keeps existing data', async () => {
+    const retry = Promise.withResolvers<AnalysisResponse>();
+    apiMocks.fetchKeyAnalysis.mockRejectedValueOnce(new ApiError('raw upstream text', 500)).mockReturnValueOnce(retry.promise)
+      .mockRejectedValueOnce(new ApiError('raw upstream text', 500));
+    apiMocks.fetchKeyAnalysisLatency.mockResolvedValue(latencyResponse);
+    await act(async () => root.render(<KeyAnalysisPage onNavigate={() => {}} />));
+    const refresh = () => act(async () => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'usage_stats.refresh')!.click());
+    const status = () => container.querySelector('[data-tone]')?.textContent;
+    expect(container.querySelector('[data-testid="analysis-failed"]')).not.toBeNull();
+    expect(status()).toBe('notification.refresh_failed');
+    await refresh();
+    expect(status()).toBe('notification.refresh_failed');
+    await act(async () => retry.resolve(analysisResponse('UTC', 4.25)));
+    expect(status()).toBeUndefined();
+    expect(container.querySelector('[data-testid="analysis-failed"]')).toBeNull();
+    await refresh();
+    expect(container.querySelector('[data-testid="analysis-cost"]')?.textContent).toBe('4.25');
+    expect(container.querySelector('[data-tone]')?.textContent).toBe('notification.refresh_failed');
+    expect(container.textContent).not.toContain('raw upstream text');
   });
 
   it('does not show another range or account cost when that request is busy', async () => {
@@ -219,7 +242,7 @@ describe('KeyAnalysisPage requests', () => {
     expect(container.querySelector('[data-testid="analysis-cost"]')?.textContent).toBe('missing');
     const nextRangeQuery = container.querySelector('[data-testid="model-speed-query"]')!.textContent;
     expect(nextRangeQuery).not.toBe(initialQuery);
-    expect(container.textContent).toContain('key_analysis.costs_busy');
+    expect(container.textContent).toContain('notification.costs_updating');
 
     await act(async () => root.render(<KeyAnalysisPage apiKey={{ id: '99', display_key: 'key-two' }} onNavigate={() => {}} />));
     expect(container.querySelector('[data-testid="analysis-cost"]')?.textContent).toBe('missing');

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
 import { isReducedMotionPreferred, useCredentialFirstReveal } from '../../FirstRevealMotion'
 import { IconInfo } from '@/components/ui/icons'
 import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
@@ -20,7 +21,7 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
 
   // 限额区域按加载、错误、刷新中、无缓存、可展示数据的顺序降级。
   if (row.quotaLoading) {
-    return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaState}>{t('usage_stats.credentials_quota_loading')}</div></div>
+    return <LoadState compact className={styles.credentialQuotaStateSlot} loadingLabel={t('usage_stats.credentials_quota_loading')} />
   }
   if (row.quotaError) {
     const errorDisplay = row.identity.plugin_quota_supported
@@ -41,7 +42,7 @@ export function CredentialQuotaPanel({ row, quotaUsageMode, timeZone, variant = 
   const balances = row.quota.filter((item) => item.scope === 'balance')
   const facts = variant === 'detail' ? balances : overviewQuotaFacts(balances)
   if (row.displayQuotas.length === 0 && facts.length === 0) {
-    return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaState}>{t('usage_stats.credentials_quota_unavailable')}</div></div>
+    return <div className={styles.credentialQuotaStateSlot}><div className={styles.credentialQuotaState}>{t(row.quotaCacheFailed ? 'usage_stats.credentials_quota_usage_unknown' : 'usage_stats.credentials_quota_unavailable')}</div></div>
   }
 
   const items = credentialQuotaPanelItems(row.displayQuotas)

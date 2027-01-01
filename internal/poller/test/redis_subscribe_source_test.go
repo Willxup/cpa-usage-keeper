@@ -11,8 +11,94 @@ import (
 	"time"
 
 	"cpa-usage-keeper/internal/cpa"
+	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/poller"
+	"cpa-usage-keeper/internal/pricing"
+	"cpa-usage-keeper/internal/service"
 )
+
+func TestRedisIngestShutdownFinishesWriteAndSavesBufferedUsageOnce(t *testing.T) {
+	db := openPollerTestDB(t)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 占住唯一写连接，让首批 20 条在途，余下 40 条已进入订阅缓冲。
+	lock := db.Begin()
+	if lock.Error != nil {
+		t.Fatal(lock.Error)
+	}
+	defer lock.Rollback()
+	waits := pool.Stats().WaitCount
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	readDone := make(chan struct{})
+	server := newRESPServer(t, func(t *testing.T, conn net.Conn) {
+		reader := bufio.NewReader(conn)
+		readRESPCommandForPollerTest(t, reader)
+		fmt.Fprint(conn, "+OK\r\n")
+		readRESPCommandForPollerTest(t, reader)
+		fmt.Fprint(conn, redisSubscribeAckForPollerTest())
+		for i := range 60 {
+			// 等首批因空闲窗口到期而开始写库，再送出第二批。
+			if i == 20 {
+				for pool.Stats().WaitCount == waits {
+					if ctx.Err() != nil {
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
+			fmt.Fprint(conn, redisMessageForPollerTest(fmt.Sprintf(`{"model":"gpt-5","executor_type":"CodexExecutor","execution_id":"e%d","tokens":{"input_tokens":20,"total_tokens":20}}`, i)))
+		}
+		fmt.Fprint(conn, redisMessageForPollerTest(`{"refresh":true}`))
+		// 对端读完最后一帧并关闭连接后再取消，避免依赖网络调度或固定延时。
+		_ = conn.(*net.TCPConn).CloseWrite()
+		_, _ = reader.ReadByte()
+		close(readDone)
+	})
+	source := poller.NewRedisSubscribeSource(poller.RedisSubscribeOptions{RedisAddr: server.addr, ManagementKey: "secret", Timeout: time.Second})
+	svc := service.NewSyncServiceWithOptions(db, service.SyncServiceOptions{
+		PricingCatalog: pricing.NewCatalog(pricing.EmptySnapshot()), UsageAggregationNotifier: poller.NewUsageAggregationRunner(db),
+	})
+	cfg := redisIngestTestConfig(10000)
+	cfg.ShutdownWriter = poller.NewControlAwareRedisInboxWriter(poller.NewPricingBootstrapInboxWriter(db), nil)
+	runner := poller.NewRedisIngestRunner(source, &fakePullSource{}, &fakePullSource{}, poller.NewDirectUsageIngestWriter(svc, nil, nil), cfg)
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(ctx) }()
+	select {
+	case <-readDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("subscription did not read the full burst")
+	}
+	cancel()
+	if err := lock.Rollback().Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	var committed int64
+	if err := db.Model(&entities.UsageEvent{}).Count(&committed).Error; err != nil || committed != 20 {
+		t.Fatalf("in-flight usage committed = %d, err = %v", committed, err)
+	}
+	for _, want := range []int{40, 0} {
+		result, err := svc.ProcessRedisUsageInbox(context.Background())
+		if err != nil || result.ProcessedRows != want || result.InsertedEvents != want {
+			t.Fatalf("replaying pending usage = %+v, err = %v, want %d", result, err, want)
+		}
+	}
+	var events []entities.UsageEvent
+	if err := db.Order("id").Find(&events).Error; err != nil || len(events) != 60 {
+		t.Fatalf("recovered usage = %d, err = %v", len(events), err)
+	}
+	for i, event := range events {
+		if event.ExecutionID == nil || *event.ExecutionID != fmt.Sprintf("e%d", i) || event.TotalTokens != 20 {
+			t.Fatalf("unexpected event at %d: %+v", i, event)
+		}
+	}
+}
 
 func TestRedisSubscribeSourceRejectsSubscribeError(t *testing.T) {
 	server := newRESPServer(t, func(t *testing.T, conn net.Conn) {

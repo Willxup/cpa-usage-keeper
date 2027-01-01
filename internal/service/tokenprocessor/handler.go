@@ -21,8 +21,8 @@ type tokenHandler interface {
 // normalizationContext 将非负快照、损坏字段集合与路由证据一起交给协议 handler。
 type normalizationContext struct {
 	nonNegative TokenValues
-	clamped     tokenFieldSet
-	resolution  handlerResolution
+	clamped     tokenFieldMask
+	resolution  HandlerResolution
 }
 
 // handlerResult 让每个协议只声明字段转换和 Total 权限，最终 Total 统一由公共 reconciler 决定。
@@ -33,29 +33,27 @@ type handlerResult struct {
 	violations []Violation
 }
 
-// tokenFieldSet 记录哪些原始字段曾为负数，防止清零后的伪等式获得纠错权限。
-type tokenFieldSet map[string]struct{}
+// tokenFieldMask 用位图记录哪些原始字段曾为负数，避免热路径每条事件分配 map。
+type tokenFieldMask uint8
 
-func (fields tokenFieldSet) has(field string) bool {
-	// clamped set 只记录真实损坏字段；查询不存在字段时明确返回 false。
-	_, exists := fields[field]
-	return exists
-}
+const (
+	tokenFieldInput tokenFieldMask = 1 << iota
+	tokenFieldOutput
+	tokenFieldReasoning
+	tokenFieldCached
+	tokenFieldCacheRead
+	tokenFieldCacheCreation
+	tokenFieldTotal
+)
 
-func (fields tokenFieldSet) hasAny(names ...string) bool {
-	// 任一依赖字段被负数清零，就不能让清零后的等式获得强纠错权限。
-	for _, name := range names {
-		if fields.has(name) {
-			return true
-		}
-	}
-	return false
+func (mask tokenFieldMask) has(bits tokenFieldMask) bool {
+	return mask&bits != 0
 }
 
 func normalizeNonClaudeCacheRead(context normalizationContext) (TokenValues, []Action, []Violation) {
-	// handler 共用 non-negative 工作值，但仍必须读取 clamped set 判断零值是否真实来自上游。
+	// handler 共用 non-negative 工作值，但仍必须读取 clamped 位图判断零值是否真实来自上游。
 	tokens := context.nonNegative
-	if context.clamped.has("cache_read_tokens") {
+	if context.clamped.has(tokenFieldCacheRead) {
 		// legacy cached 没有值时本来就不会执行别名回填；此时只保留全局负数清零记录，不制造无关冲突。
 		if tokens.CachedTokens <= 0 {
 			return tokens, nil, nil

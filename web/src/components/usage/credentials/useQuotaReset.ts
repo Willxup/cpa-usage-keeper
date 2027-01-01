@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react'
 import i18n from '@/i18n'
 import { resetUsageQuota } from '@/lib/api'
+import { notify } from '@/stores'
 import type { UsageQuotaResetResponse, UsageQuotaResetSelection } from '@/lib/types'
 
 export interface CredentialResetState { quotaResetting?: boolean }
-export function useQuotaReset({ refreshQuotaForAuthIndex, onNotice }: {
+export function useQuotaReset({ refreshQuotaForAuthIndex }: {
   refreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
-  onNotice?: (kind: 'success' | 'info' | 'error', message: string) => void
 }) {
   const [quotaResetStateByAuthIndex, setQuotaResetStateByAuthIndex] = useState<Record<string, CredentialResetState>>({})
   const resetQuotaForAuthIndex = useCallback(async (authIndex: string, selection?: UsageQuotaResetSelection) => {
@@ -24,10 +24,13 @@ export function useQuotaReset({ refreshQuotaForAuthIndex, onNotice }: {
         ...current,
         [authIndex]: { quotaResetting: false },
       }))
-      if (outcome.kind === 'error') {
-        onNotice?.('error', outcome.message)
-      } else if (outcome.kind === 'warning') {
-        onNotice?.('info', outcome.message)
+      if (outcome.kind === 'success') {
+        notify.success(i18n.t('usage_stats.credentials_quota_reset_success'), { key: 'quota-reset' })
+      } else if (outcome.kind === 'error') {
+        notify.error(outcome.message, { key: 'quota-reset' })
+      } else if (outcome.kind === 'warning' && (!outcome.result || outcome.result.recoveryFailed)) {
+        // 确认入口负责上报未获受理的选卡结果；重置已成功但恢复路由失败则在这里单独说明。
+        notify.warning(outcome.message, { key: 'quota-reset' })
       }
       return outcome.result
     } catch {
@@ -35,9 +38,9 @@ export function useQuotaReset({ refreshQuotaForAuthIndex, onNotice }: {
         ...current,
         [authIndex]: { quotaResetting: false },
       }))
-      onNotice?.('error', quotaResetDisplayError())
+      notify.error(quotaResetDisplayError(), { key: 'quota-reset' })
     }
-  }, [onNotice, refreshQuotaForAuthIndex])
+  }, [refreshQuotaForAuthIndex])
 
   return { quotaResetStateByAuthIndex, resetQuotaForAuthIndex }
 }
@@ -96,6 +99,6 @@ export function claudeResetResultKey(code?: string): string {
 }
 
 export function quotaResetDisplayError(): string {
-  return i18n.t('usage_stats.credentials_quota_reset_failed', { defaultValue: 'Quota reset failed. Please try again later.' })
+  return i18n.t('usage_stats.credentials_quota_reset_failed', { defaultValue: 'Quota reset failed' })
 }
 

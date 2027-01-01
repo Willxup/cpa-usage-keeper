@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialEnterSave } from './useCredentialEnterSave'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
-import { InlineNotice } from '@/components/ui/InlineNotice'
+import { notify } from '@/stores'
 import { Input } from '@/components/ui/Input'
 import { SwitchControl } from '@/components/ui/SwitchControl'
 import { ApiError } from '@/lib/api'
@@ -54,16 +54,12 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
   const [priority, setPriority] = useState(String(saved.priority))
   const [enabled, setEnabled] = useState(!saved.disabled)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [partial, setPartial] = useState(false)
+  const partial = useRef(false)
+  const priorityInput = useRef<HTMLInputElement>(null)
+  const [priorityInvalid, setPriorityInvalid] = useState(false)
   // 自定义天数刚切换出来时先不标红，提交被拦下后再标出问题字段。
   const [cycleSubmitRejected, setCycleSubmitRejected] = useState(false)
   const busyRef = useRef(false)
-  const errorRef = useRef<HTMLDivElement | null>(null)
-  // 错误提示在表单最底部；手机宽度或日期面板展开时可能在可视区外，出现时滚进可视区。
-  useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [error])
   const statusSupported = selection.kind === 'credential' || isCredentialStatusToggleSupported(identity.type)
   const readOnly = Boolean(identity.is_deleted)
   const parsedPriority = parseCredentialPriority(priority)
@@ -74,10 +70,15 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
 
   const save = async () => {
     if (busyRef.current || readOnly || !dirty) return
-    if (parsedPriority === null) { setError(t('usage_stats.credentials_priority_invalid')); return }
+    if (parsedPriority === null) {
+      setPriorityInvalid(true)
+      priorityInput.current?.focus()
+      notify.error(t('usage_stats.credentials_priority_invalid'), { key: 'credential-edit' })
+      return
+    }
     if (subscriptionDirty && subscriptionInput === undefined) {
       setCycleSubmitRejected(true)
-      setError(t('usage_stats.credentials_subscription_billing_invalid_cycle'))
+      notify.error(t('usage_stats.credentials_subscription_billing_invalid_cycle'), { key: 'credential-edit' })
       return
     }
     const changes: CredentialEditChange[] = []
@@ -87,7 +88,6 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
     if (subscriptionDirty && subscriptionInput !== undefined) changes.push({ field: 'subscription_billing', value: subscriptionInput, expectedPeriodEnd: subscriptionInput ? subscriptionExpectedPeriodEnd : undefined })
     busyRef.current = true
     setSaving(true)
-    setError('')
     let completed = 0
     let failedField: CredentialEditChange['field'] | null = null
     try {
@@ -100,7 +100,8 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
       }
       onSaved()
     } catch (cause) {
-      setPartial((current) => current || completed > 0)
+      if (cause instanceof ApiError && cause.status === 401) return
+      partial.current ||= completed > 0
       const key = failedField === 'subscription_billing' && cause instanceof ApiError && cause.status === 409
         ? 'usage_stats.credentials_subscription_billing_conflict'
         : cause instanceof ApiError && cause.status === 404
@@ -110,7 +111,11 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
           : cause instanceof ApiError && cause.status === 409
             ? selection.kind === 'credential' ? 'usage_stats.credentials_priority_conflict_credential' : 'usage_stats.credentials_edit_unsupported'
             : 'usage_stats.credentials_edit_failed'
-      setError(t(key))
+      // 部分成功时省去泛化的「保存失败」，保留需要用户处理的具体原因。
+      const message = partial.current
+        ? [t('usage_stats.credentials_edit_partial'), key !== 'usage_stats.credentials_edit_failed' && t(key)].filter(Boolean).join(' · ')
+        : t(key)
+      notify.show(partial.current ? 'warning' : 'error', message, { key: 'credential-edit' })
     } finally {
       busyRef.current = false
       setSaving(false)
@@ -143,8 +148,8 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
           />
         </div>
         {!statusSupported && <p className={styles.credentialEditHint}>{t('usage_stats.credentials_edit_unsupported')}</p>}
-        <Input label={t('usage_stats.credentials_edit_priority')} variant="subtle" type="text" value={priority} disabled={saving || readOnly}
-          hint={t('usage_stats.credentials_priority_order_hint')} onChange={(event) => setPriority(event.target.value)} />
+        <Input ref={priorityInput} invalid={priorityInvalid} label={t('usage_stats.credentials_edit_priority')} variant="subtle" type="text" value={priority} disabled={saving || readOnly}
+          hint={t('usage_stats.credentials_priority_order_hint')} onChange={(event) => { setPriority(event.target.value); setPriorityInvalid(false) }} />
         {selection.kind === 'ai-provider' && identity.type.trim().toLowerCase() === 'openai' &&
           <p className={styles.credentialEditHint}>{t('usage_stats.credentials_priority_openai_scope')}</p>}
         {subscriptionSupported && (
@@ -152,8 +157,7 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
             draft={subscriptionDraft}
             onChange={(draft) => {
               setSubscriptionDraft(draft)
-              // 改动草稿后，天数校验的报错随之清除；其他错误（如保存冲突）保留到下次保存。
-              if (cycleSubmitRejected) { setCycleSubmitRejected(false); setError('') }
+              setCycleSubmitRejected(false)
             }}
             showCycleError={cycleSubmitRejected}
             disabled={saving || readOnly}
@@ -161,8 +165,6 @@ export function CredentialEditModal({ selection, onClose, onSaveField, onSaved, 
             locale={i18n.language}
           />
         )}
-        {partial && <InlineNotice variant="warning" role="status">{t('usage_stats.credentials_edit_partial')}</InlineNotice>}
-        {error && <div ref={errorRef}><InlineNotice variant="danger" role="alert">{error}</InlineNotice></div>}
       </form>
     </Modal>
   )

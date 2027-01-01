@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"cpa-usage-keeper/internal/auth"
+	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/logging"
 	"cpa-usage-keeper/internal/poller"
 	"cpa-usage-keeper/internal/quota"
@@ -31,6 +32,7 @@ type StatusProvider interface {
 }
 
 type QuotaProvider interface {
+	SupportsQuotaRefresh(entities.UsageIdentity) bool
 	GetCodexQuotaHistory(context.Context, quota.CodexQuotaHistoryRequest) (quota.CodexQuotaHistoryResponse, error)
 	DeleteCodexQuotaHistoryCycle(context.Context, string, int64) error
 	SetQuotaCyclePlan(context.Context, string, int64, *string) (quota.QuotaCyclePlan, error)
@@ -60,6 +62,7 @@ type OptionalProviders struct {
 	UsageIdentity          service.UsageIdentityProvider
 	ErrorEvents            service.ErrorEventProvider
 	Quota                  QuotaProvider
+	Wrapped                WrappedProvider
 	CPAAPIKeys             service.CPAAPIKeyProvider
 	HideAPIKeyPlaintext    bool
 	Credentials            service.CredentialsManagementProvider
@@ -125,6 +128,7 @@ func NewRouter(
 	var requestLogProvider service.RequestLogProvider
 	var modelsProvider service.ModelsFetcher
 	var rankingProvider RankingProvider
+	var wrappedProvider WrappedProvider
 	var statusConfig StatusRouteConfig
 	if len(optionalProviders) > 0 {
 		usageIdentityProvider = optionalProviders[0].UsageIdentity
@@ -142,6 +146,7 @@ func NewRouter(
 		requestLogProvider = optionalProviders[0].RequestLogs
 		modelsProvider = optionalProviders[0].Models
 		rankingProvider = optionalProviders[0].Ranking
+		wrappedProvider = optionalProviders[0].Wrapped
 		statusConfig = optionalProviders[0].Status
 	}
 	authHandler.setCPAAPIKeyProvider(cpaAPIKeyProvider)
@@ -168,9 +173,12 @@ func NewRouter(
 	registerUsageAnalysisRoute(adminProtected, usageProvider, cpaAPIKeyProvider, subscriptionQuotaProvider)
 	registerUsageEventsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, requestLogProvider, requestLogDownloadTokens, statusConfig.CPARequestLogAccessEnabled, usageEventsLive != nil)
 	registerUsageSessionsRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider)
+	if wrappedProvider != nil {
+		registerWrappedRoutes(adminProtected, wrappedProvider)
+	}
 	registerUsageEventImportRoute(adminProtected, usageEventImport)
 	registerUsageEventsLiveRoute(adminProtected, usageProvider, usageIdentityProvider, cpaAPIKeyProvider, usageEventsLive, costReadGate, authHandler, usageEventsLiveContext)
-	registerUsageIdentityRoutes(adminProtected, usageIdentityProvider)
+	registerUsageIdentityRoutes(adminProtected, usageIdentityProvider, quotaProvider)
 	registerErrorEventRoutes(adminProtected, errorEventProvider)
 	registerCredentialManagementRoutes(adminProtected, credentialsProvider)
 	registerCredentialStatusRoutes(adminProtected, credentialStatusProvider)
@@ -188,6 +196,11 @@ func NewRouter(
 	registerKeyOverviewRoute(keyViewerProtected, usageProvider)
 	registerKeyActivityRoute(keyViewerProtected, usageProvider)
 	registerKeyUsageAnalysisRoute(keyViewerProtected, usageProvider)
+	if access, ok := cpaAPIKeyProvider.(service.CredentialAccessProvider); ok && usageIdentityProvider != nil {
+		credentials := keyViewerProtected.Group("/key-credentials")
+		registerKeyCredentials(credentials, access, usageIdentityProvider, quotaProvider)
+		registerKeyCredentialDetails(credentials, usageIdentityProvider, quotaProvider, usageProvider, errorEventProvider, cpaAPIKeyProvider)
+	}
 
 	registerStaticRoutes(router, appGroup, staticFS, authConfig.FrameAncestorOrigins, basePath, nil)
 

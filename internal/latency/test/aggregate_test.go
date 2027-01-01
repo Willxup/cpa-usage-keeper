@@ -107,3 +107,65 @@ func TestBuildRowsAlignsHourBucketsToLocalClockInNonWholeHourOffsetTimezone(t *t
 	}
 	t.Fatal("expected one retained hour row")
 }
+
+func TestBuildRowStatesAndSampleSetDeferredEdgePaths(t *testing.T) {
+	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
+	// 零时间输入与不支持 bucketType 必须返回错误。
+	if _, err := latency.BuildRowStates(nil, time.Time{}); err == nil {
+		t.Fatal("expected BuildRowStates zero time error")
+	}
+	if _, err := latency.BuildRows(nil, time.Time{}); err == nil {
+		t.Fatal("expected BuildRows zero time error")
+	}
+	if _, err := latency.RetentionBucketStartCutoff("invalid", now); err == nil {
+		t.Fatal("expected invalid bucket type error")
+	}
+
+	// nil receiver / 零值样本均应被安全拒绝或忽略。
+	var nilSamples *latency.SampleSet
+	nilSamples.Trim()
+	if err := nilSamples.AddDeferred(1, 100, 500); err == nil {
+		t.Fatal("expected nil SampleSet AddDeferred error")
+	}
+	samples := latency.NewSampleSet()
+	if err := samples.AddDeferred(0, 100, 500); err == nil {
+		t.Fatal("expected non-positive AddDeferred error")
+	}
+
+	// RowState.Encode 在缺失内部 Sketch/SampleSet 时返回错误。
+	emptyState := latency.RowState{BucketType: entities.UsageLatencyBucketHour, BucketStart: now, APIGroupKey: "k"}
+	if _, err := emptyState.Encode(); err == nil {
+		t.Fatal("expected RowState.Encode error with nil TTFT sketch")
+	}
+	emptyState.TTFTSketch = latency.NewSketch()
+	if _, err := emptyState.Encode(); err == nil {
+		t.Fatal("expected RowState.Encode error with nil latency sketch")
+	}
+	emptyState.LatencySketch = latency.NewSketch()
+	if _, err := emptyState.Encode(); err == nil {
+		t.Fatal("expected RowState.Encode error with nil sample points")
+	}
+
+	// 验证超过 MaxSamplePoints 的整批事件经 BuildRowStates 一次性 Trim 后仍严格上限 1000 点。
+	generate := true
+	batch := make([]entities.UsageEvent, 0, latency.MaxSamplePoints+50)
+	for i := 0; i < latency.MaxSamplePoints+50; i++ {
+		ttft := int64(50 + i)
+		batch = append(batch, entities.UsageEvent{
+			ID: int64(i + 1), APIGroupKey: "burst-key", Timestamp: now.Add(-10 * time.Minute),
+			Generate: &generate, TTFTMS: &ttft, LatencyMS: 500 + int64(i),
+		})
+	}
+	states, err := latency.BuildRowStates(batch, now)
+	if err != nil || len(states) != 2 {
+		t.Fatalf("BuildRowStates burst: len=%d err=%v", len(states), err)
+	}
+	for _, state := range states {
+		if state.SamplePoints.Count() != latency.MaxSamplePoints {
+			t.Fatalf("expected trimmed sample count %d, got %d", latency.MaxSamplePoints, state.SamplePoints.Count())
+		}
+		if _, err := state.Encode(); err != nil {
+			t.Fatalf("Encode burst row state: %v", err)
+		}
+	}
+}

@@ -280,23 +280,14 @@ func periodsOverlap(left, right []minuteInterval) bool {
 	return false
 }
 
-// matches 按已归一化输入量和 CPA 事件在部署时区的星期、时刻判断分支；日期及时段均不限时不读取时间字段。
-func (b compiledBranch) matches(subject CostSubject, location *time.Location) bool {
-	inputTokens := max(subject.Tokens.InputTokens, 0)
-	if inputTokens < b.context.min || inputTokens > b.context.max {
-		return false
-	}
-	if b.days == 0x7f && b.allDay {
-		return true
-	}
-	local := subject.Timestamp.In(location)
-	if b.days&(1<<local.Weekday()) == 0 {
+// matchesClock 按预先换算好的部署时区星期位与日内分钟判断分支日期和时段条件。
+func (b compiledBranch) matchesClock(dayBit uint8, minute int) bool {
+	if b.days&dayBit == 0 {
 		return false
 	}
 	if b.allDay {
 		return true
 	}
-	minute := local.Hour()*60 + local.Minute()
 	for _, period := range b.periods {
 		if minute >= period.start && minute < period.end {
 			return true

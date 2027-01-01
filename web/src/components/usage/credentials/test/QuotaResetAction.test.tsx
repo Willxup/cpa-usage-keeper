@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +21,7 @@ describe('QuotaResetAction reset credit details', () => {
   let root: Root
 
   beforeEach(() => {
+    useNotificationStore.getState().clear()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -77,7 +79,7 @@ describe('QuotaResetAction reset credit details', () => {
     await openAction(trigger)
     expect(fetchResetCredits).toHaveBeenCalledExactlyOnceWith('codex-auth', expect.any(AbortSignal))
 
-    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_loading')
+    expect(dialogElement()?.querySelector('[data-load-pending]')?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_loading')
     expect(confirmButton().disabled).toBe(true)
 
     await act(async () => {
@@ -125,7 +127,8 @@ describe('QuotaResetAction reset credit details', () => {
     await act(async () => confirmButton().click())
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ creditId: first.id })
     expect(fetchResetCredits).toHaveBeenCalledTimes(2)
-    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_credit_unavailable')
+    expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_credit_unavailable')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('usage_stats.credentials_quota_reset_credit_unavailable') }])
     expect(radios().map((radio) => [radio.value, radio.checked])).toEqual([[second.id, false]])
     expect(confirmButton().disabled).toBe(true)
 
@@ -161,7 +164,8 @@ describe('QuotaResetAction reset credit details', () => {
 
     const dialog = dialogElement()
     expect(dialog?.textContent).toContain('2usage_stats.credentials_quota_reset_message_suffix')
-    expect(dialog?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+    expect(dialog?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('usage_stats.credentials_quota_reset_expiry_fallback') }])
     expect(dialog?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
     expect(confirmButton().disabled).toBe(false)
   })
@@ -170,7 +174,8 @@ describe('QuotaResetAction reset credit details', () => {
     const onConfirm = vi.fn(async () => undefined)
     await renderOpenAction(async () => ({ authIndex: 'codex-auth', availableCount: 2, credits: [] }), onConfirm)
 
-    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+    expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('usage_stats.credentials_quota_reset_expiry_fallback') }])
     expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_empty')
     expect(confirmButton().disabled).toBe(false)
     await act(async () => confirmButton().click())
@@ -185,7 +190,8 @@ describe('QuotaResetAction reset credit details', () => {
     }))
 
     expect(dialogElement()?.textContent).toContain('2026-07-20 08:00:00')
-    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_failed')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('usage_stats.credentials_quota_reset_expiry_failed') }])
     expect(confirmButton().disabled).toBe(false)
   })
 
@@ -197,7 +203,8 @@ describe('QuotaResetAction reset credit details', () => {
       request.reject(new Error('lookup failed'))
     })
 
-    expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+    expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('usage_stats.credentials_quota_reset_expiry_fallback') }])
     expect(confirmButton().disabled).toBe(false)
   })
 
@@ -218,7 +225,8 @@ describe('QuotaResetAction reset credit details', () => {
       })
 
       expect(lookupSignal?.aborted).toBe(true)
-      expect(dialogElement()?.textContent).toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+      expect(dialogElement()?.textContent).not.toContain('usage_stats.credentials_quota_reset_expiry_fallback')
+      expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('usage_stats.credentials_quota_reset_expiry_fallback') }])
       expect(confirmButton().disabled).toBe(false)
     } finally {
       vi.useRealTimers()

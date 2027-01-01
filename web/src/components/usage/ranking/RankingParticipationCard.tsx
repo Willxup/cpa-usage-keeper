@@ -1,14 +1,16 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LoadState } from '@/components/ui/LoadState';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { InlineNotice } from '@/components/ui/InlineNotice';
+import { useScopedToast } from '@/hooks/useScopedToast';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { Modal } from '@/components/ui/Modal';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
-import { IconChevronDown } from '@/components/ui/icons';
+import { IconChevronDown, IconCircleAlert } from '@/components/ui/icons';
 import { ApiError } from '@/lib/api';
+import { notify } from '@/stores';
 import { formatRankingTime } from './formatRankingMetrics';
 import { RankingAvatar } from './RankingAvatar';
 import { cancelRegistration, startRegistration, syncRanking, withdrawRanking, type RankingStatus } from './rankingApi';
@@ -63,13 +65,21 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
     else setFailed(true);
   }, [onAuthRequired]);
 
+  // 轮询只在授权完成时强制刷新；等榜单更新后再提示，避免提示早于结果。
   const reconcile = useCallback(async (force = false) => {
     if (force) setFailed(false);
     await refresh(force);
-  }, [refresh]);
+    if (force) notify.success(t('ranking.joined'), { key: 'ranking-authorization' });
+  }, [refresh, t]);
+
+  // 暂时断网时继续原有轮询；只有确认授权结束才报告一次。
+  const handlePollingError = useCallback((err: unknown, finished: boolean) => {
+    if (err instanceof ApiError && err.status === 401) onAuthRequired?.();
+    else if (finished) notify.error(t('ranking.registration_failed'), { key: 'ranking-authorization' });
+  }, [onAuthRequired, t]);
 
   // 重开或取消期间中止旧轮询，待新授权就绪后重新轮询。
-  useRegistrationPolling(pending && !busy, reconcile, handleError);
+  useRegistrationPolling(pending && !busy, reconcile, handlePollingError);
 
   const run = async (name: string, action: () => Promise<unknown>) => {
     setFailed(false);
@@ -233,7 +243,10 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
     ? catalog.data?.avatars.find((item) => String(item.avatar_id) === choice)?.path
     : undefined;
 
-  const errorBox = <InlineNotice variant="danger" role="alert">{t('ranking.action_failed')}</InlineNotice>;
+  useScopedToast(step !== null && failed && t('ranking.action_failed'));
+  useScopedToast(step !== null && viewKey === 'join' && fallbackOpen && !catalog.loading && !!catalog.error && t('ranking.load_failed'), {
+    retry: () => void catalog.refresh(),
+  });
 
   const helpNode = (
     <QuestionMarkHelp label={t('ranking.participation_help_label')} description={t('ranking.participation_help')}>
@@ -275,6 +288,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
           prevHeightRef.current = 0;
           setDirection('none');
           setStep(null);
+          notify.success(t('ranking.withdrawn'));
           await refresh(true);
         })}
       >
@@ -287,7 +301,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
         {t('ranking.leave')}
       </Button>
       <div className={styles.profileFooterRight}>
-        <Button variant="secondary" appearance="action" loading={busy === 'sync'} disabled={Boolean(busy) && busy !== 'sync'} onClick={() => void run('sync', async () => { await syncRanking(); await refresh(true); })}>
+        <Button variant="secondary" appearance="action" loading={busy === 'sync'} disabled={Boolean(busy) && busy !== 'sync'} onClick={() => void run('sync', async () => { await syncRanking(); await refresh(true); notify.success(t('ranking.synced')); })}>
           {t('ranking.sync_now')}
         </Button>
         <Button variant="secondary" appearance="action" disabled={Boolean(busy)} onClick={closeModal}>
@@ -307,6 +321,7 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
           prevHeightRef.current = 0;
           setDirection('none');
           setStep(null);
+          notify.success(t('ranking.registration_cancelled'));
           await status.refresh();
         })}
       >
@@ -346,16 +361,17 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
 
   return (
     <>
-      <div className={styles.participationTriggerWrap}>
+      <div className={styles.participationTriggerWrap} data-participation-failed={status.error && !seat && !status.loading ? '' : undefined}>
         {!seat && status.loading ? (
           <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} disabled>
             <LoadingSpinner size={13} />
             <span>{t('ranking.join_action')}</span>
           </MainActionButton>
         ) : status.error && !seat ? (
-          <Button size="sm" variant="secondary" appearance="action" onClick={() => void status.refresh()}>
-            {t('common.retry')}
-          </Button>
+          <MainActionButton shellClassName={styles.profileShell} className={styles.profileAction} disabled>
+            <IconCircleAlert size={14} />
+            <span>{t('ranking.status_load_failed')}</span>
+          </MainActionButton>
         ) : bound && seat ? (
           <MainActionButton
             shellClassName={styles.profileShell}
@@ -399,11 +415,9 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
             {step === 'withdraw' ? (
               <div className={styles.modalStack}>
                 <p className={styles.confirmText}>{t('ranking.withdraw_body')}</p>
-                {failed && errorBox}
               </div>
             ) : bound && seat ? (
               <div className={styles.modalStack}>
-                {failed && errorBox}
                 <div className={styles.profileIdentity}>
                   <RankingAvatar size={52} url={seat.avatar_url} path={catalog.pathFor(seat.avatar_id)} defaultPath={catalog.defaultPath} />
                   <div className={styles.profileIdentityText}>
@@ -424,21 +438,16 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
               </div>
             ) : pending ? (
               <div className={styles.modalStack}>
-                {failed && errorBox}
-                <div className={styles.pendingCard}>
-                  <LoadingSpinner size={18} />
-                  <span>{t('ranking.waiting')}</span>
-                </div>
+                <LoadState compact className={styles.pendingCard} loadingLabel={t('ranking.waiting')} />
               </div>
             ) : (
               <div className={styles.modalStack}>
-                {failed && errorBox}
                 <p className={styles.confirmText}>{t('ranking.join_confirm_intro')}</p>
                 <ul className={styles.joinRulesList}>
                   <li>{t('ranking.join_rule_no_fake')}</li>
                   <li>{t('ranking.join_rule_no_ads')}</li>
+                  <li>{t('ranking.join_rule_ban_notice')}</li>
                 </ul>
-                <InlineNotice variant="warning">{t('ranking.join_rule_ban_notice')}</InlineNotice>
 
                 <div className={styles.fallbackSection} data-ranking-fallback-avatar="">
                   <button
@@ -467,21 +476,8 @@ export function RankingParticipationCard({ status, catalog, refresh, timezone, j
                   {fallbackOpen && (
                     <div className={styles.fallbackBody}>
                       {catalog.loading ? (
-                        <div className={styles.busy}><LoadingSpinner size={22} /></div>
-                      ) : catalog.error ? (
-                        <InlineNotice
-                          variant="danger"
-                          role="alert"
-                          className={styles.fallbackErrorNotice}
-                          action={
-                            <Button size="sm" variant="secondary" appearance="action" onClick={() => void catalog.refresh()}>
-                              {t('common.retry')}
-                            </Button>
-                          }
-                        >
-                          {t('ranking.load_failed')}
-                        </InlineNotice>
-                      ) : (
+                        <LoadState compact className={styles.busy} />
+                      ) : catalog.error ? null : (
                         <div
                           ref={avatarGridRef}
                           className={styles.avatarGrid}

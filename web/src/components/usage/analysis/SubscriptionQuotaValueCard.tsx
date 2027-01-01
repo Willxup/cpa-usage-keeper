@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChartSurface, PortalTooltip, QuestionMarkHelp, usePortalTooltip, type PortalTooltipContent } from '@/components/ui'
+import { ChartSurface, LoadState, PortalTooltip, QuestionMarkHelp, usePortalTooltip, type PortalTooltipContent } from '@/components/ui'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { resolveSourceBrand } from '@/lib/brands'
 import type {
@@ -25,7 +25,8 @@ import styles from './SubscriptionQuotaValueCard.module.scss'
 export interface SubscriptionQuotaValueCardProps {
   data: SubscriptionQuotaAnalysisResponse | null | undefined
   loading: boolean
-  error?: string
+  failed?: boolean
+
 }
 
 interface DateYMD {
@@ -224,7 +225,8 @@ function getPoolSectionLabel(pool: SubscriptionQuotaPoolItem, index: number): st
 export function SubscriptionQuotaValueCard({
   data,
   loading,
-  error = '',
+  failed = false,
+
 }: SubscriptionQuotaValueCardProps) {
   const { t } = useTranslation()
   const tooltipId = `subscription-quota-tooltip-${useId()}`
@@ -620,14 +622,8 @@ export function SubscriptionQuotaValueCard({
         </div>
       </div>
 
-      {error && hasData ? (
-        <div className={styles.inlineNotice} role="status">{error}</div>
-      ) : null}
-
-      {loading && !data ? (
-        <div className={styles.emptyState}>{t('common.loading')}</div>
-      ) : error && !hasData ? (
-        <div className={styles.emptyState} role="status">{error}</div>
+      {!data && (failed || loading) ? (
+        <LoadState className={styles.emptyState} failure={failed && t('usage_stats.analysis_subscription_quota_load_failed')} />
       ) : !hasData ? (
         <div className={styles.emptyState}>{t('usage_stats.no_data')}</div>
       ) : (

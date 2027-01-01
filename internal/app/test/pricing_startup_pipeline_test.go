@@ -146,6 +146,11 @@ func TestPricingCompletedStartupRunsPendingSchemaVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	const version = "20260905_usage_event_api_group_key_timestamp_index"
+	// 让迁移重建的索引有真实数据，启动后应能读到这个新索引的查询统计。
+	event := entities.UsageEvent{EventKey: "before-index", APIGroupKey: "key-a", Model: "model-a", Timestamp: time.Now()}
+	if err := seed.Create(&event).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := seed.Exec("DROP INDEX IF EXISTS idx_usage_events_api_group_key_timestamp").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +166,9 @@ func TestPricingCompletedStartupRunsPendingSchemaVersion(t *testing.T) {
 	}
 	if !application.DB.Migrator().HasIndex("usage_events", "idx_usage_events_api_group_key_timestamp") {
 		t.Fatal("pending index migration did not run after pricing data completion")
+	}
+	if err := application.DB.Table("sqlite_stat1").Where("idx = ?", "idx_usage_events_api_group_key_timestamp").Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("planner statistics for migrated index = %d, %v", count, err)
 	}
 	var state entities.PricingMigrationState
 	if err := application.DB.Where("id = ?", 1).Take(&state).Error; err != nil || state.InitKind != "fresh" || state.BackupPath != nil {

@@ -3,6 +3,10 @@ name: Release · Publish binaries
 # 安装包由 build-binaries.yml 在同一次运行中构建，这里只负责发布。
 on:
   workflow_call:
+    outputs:
+      publish_result:
+        description: Result of the publish-release job
+        value: ${{ jobs.publish-release.outputs.result }}
     secrets:
       HOMEBREW_TAP_TOKEN:
         required: true
@@ -18,6 +22,8 @@ jobs:
 
   publish-release:
     runs-on: ubuntu-24.04
+    outputs:
+      result: ${{ job.status }}
     needs: release-policy
     steps:
       - name: Download binary package artifacts

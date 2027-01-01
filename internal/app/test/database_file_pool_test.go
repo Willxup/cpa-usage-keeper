@@ -313,8 +313,8 @@ func TestUsageAggregationReadsWaitForOccupiedReadersBeforeWriting(t *testing.T) 
 	}
 }
 
-func TestDatabaseBackupWaitsForFileWriterAndPreservesCommittedData(t *testing.T) {
-	// 开启真实备份并写入一条已提交事件，随后独占 writer 复现旧版串行备份语义。
+func TestDatabaseBackupBypassesOccupiedFileWriterAndPreservesCommittedData(t *testing.T) {
+	// 开启真实备份并写入一条已提交事件，随后独占唯一 writer 验证 WAL 只读备份不阻塞写入。
 	backupDir := filepath.Join(t.TempDir(), "backups")
 	cfg := databasePoolTestConfig(filepath.Join(t.TempDir(), "app.db"))
 	cfg.BackupEnabled = true
@@ -339,7 +339,7 @@ func TestDatabaseBackupWaitsForFileWriterAndPreservesCommittedData(t *testing.T)
 	}
 	defer heldWriter.Close()
 
-	// 真实 runner 启动后先保持 writer 被占用；备份不得改用可并发重启的 reader 源。
+	// 真实 runner 启动后在 writer 仍被占用期间即应通过只读池完成 WAL 快照备份。
 	runnerContext, cancelRunner := context.WithCancel(context.Background())
 	defer cancelRunner()
 	runnerDone := make(chan error, 1)
@@ -347,25 +347,13 @@ func TestDatabaseBackupWaitsForFileWriterAndPreservesCommittedData(t *testing.T)
 	go func() {
 		runnerDone <- application.BackupMaintenance.Run(runnerContext)
 	}()
-	// 等待 database/sql 记录备份对 writer 的真实排队；若错误使用 reader，备份文件会先出现并立即使测试失败。
-	waitDeadline := time.Now().Add(time.Second)
-	for writeSQL.Stats().WaitCount == waitCountBefore {
-		files, listErr := backup.ListFiles(backupDir)
-		if listErr != nil {
-			t.Fatalf("list backup files while writer is occupied: %v", listErr)
-		}
-		if len(files) != 0 {
-			t.Fatalf("expected backup to wait for writer, got files %v", files)
-		}
-		if time.Now().After(waitDeadline) {
-			t.Fatal("backup did not begin waiting for the occupied writer")
-		}
-		time.Sleep(10 * time.Millisecond)
+	backupPath := waitForDatabaseBackupFile(t, backupDir)
+	if waitCountAfter := writeSQL.Stats().WaitCount; waitCountAfter != waitCountBefore {
+		t.Fatalf("expected backup on ReadDB not to contend with writer, WaitCount changed %d -> %d", waitCountBefore, waitCountAfter)
 	}
 	if err := heldWriter.Close(); err != nil {
 		t.Fatalf("release write database connection: %v", err)
 	}
-	backupPath := waitForDatabaseBackupFile(t, backupDir)
 	cancelRunner()
 	select {
 	case runErr := <-runnerDone:

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
+import { LoadState } from '@/components/ui/LoadState'
+import { useScopedToast } from '@/hooks/useScopedToast'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type { UsageIdentityModelsRange, UsageIdentityModelTotals } from '@/lib/types'
@@ -61,6 +63,8 @@ function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialMo
     return () => scroller.removeEventListener('scroll', release)
   }, [enabled, minimumHeight, requiredScrollHeight])
   const { data, loading, error, retry } = useCredentialModelUsage(identityId, range, onAuthRequired, enabled, preserveScrollPosition, selection.revision)
+  const message = error ? t(error === 'costs_busy' ? 'notification.costs_updating' : 'usage_stats.credentials_models_load_failed') : ''
+  useScopedToast(enabled && !loading && message, { kind: error === 'costs_busy' ? 'info' : 'error', retry })
   const models = data ? [...data.models].sort((a, b) => b.total_tokens - a.total_tokens) : []
   const totalName = t('usage_stats.credentials_models_total')
   return (
@@ -72,18 +76,16 @@ function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialMo
           {RANGES.map(option => (
             <button key={option} type="button" data-model-range={option} aria-pressed={(data?.range ?? range) === option}
               aria-busy={enabled && loading && range === option ? true : undefined}
-              onClick={() => setSelection(current => current.range === option ? current : { range: option, revision: current.revision + 1 })}>
+              // 上次读取失败时，再点同一范围就重新请求。
+              onClick={() => setSelection(current => current.range === option && (loading || !error) ? current : { range: option, revision: current.revision + 1 })}>
               {option === 'today' ? t('usage_stats.range_today') : t('usage_stats.range_last_days', { count: option === '30d' ? 30 : 7 })}
             </button>
           ))}
         </div>
       </div>
       {data && models.length > 0 ? <div className={styles.legendRow}><TokenLegend /></div> : null}
-      {!data && loading ? <div className={styles.state} role="status">{t('common.loading')}</div> : null}
-      {error ? <div className={styles.state} role="status">
-        <span>{t(error === 'costs_busy' ? 'usage_stats.costs_busy' : 'usage_stats.credentials_models_load_failed')}</span>
-        <Button type="button" variant="secondary" size="sm" onClick={retry} disabled={loading}>{t('common.retry')}</Button>
-      </div> : null}
+      {!data && loading ? <LoadState compact className={styles.state} /> : null}
+      {error && !data ? <EmptyState variant="plain" title={t('common.data_unavailable')} /> : null}
       {data ? models.length === 0 ? <div className={styles.state}>{t('usage_stats.credentials_models_empty')}</div>
             : <>
               <table className={styles.modelsTable}>

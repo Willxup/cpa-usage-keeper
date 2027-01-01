@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import type { UsageEventRequestLogResponse, UsageEventsResponse } from '@/lib/types';
+import { useNotificationStore } from '@/stores/useNotificationStore';
 import { requestEventsBaselinePage, requestEventsLiveReady } from './requestEventsLiveFixture';
 
 const api = vi.hoisted(() => ({
@@ -81,6 +82,7 @@ describe('UsagePage runtime behavior', () => {
     localStorage.clear();
     window.history.replaceState(null, '', '/request-events');
     api.fetchUsageEventRequestLog.mockReset();
+    useNotificationStore.getState().clear();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -144,6 +146,18 @@ describe('UsagePage runtime behavior', () => {
     expect(Boolean(container.querySelector('a[href="https://cpa.example.test/management.html"]'))).toBe(standalone);
   });
 
+  it.each(['/request-events', '/request-events?embed=cpamc'])('offers the yearly review in the header at %s', async (path) => {
+    // 入口只开放到 2027 年 1 月底，固定日期。
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 28), toFake: ['Date'] });
+    try {
+      window.history.replaceState(null, '', path);
+      await render();
+      expect(container.querySelectorAll('header button[aria-label="Year in review"]')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('aborts the active request when the log modal closes and ignores its late response', async () => {
     const { pending, signal } = await openPendingRequestLog();
     const closeButton = document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]');
@@ -157,6 +171,17 @@ describe('UsagePage runtime behavior', () => {
       await pending.promise;
     });
     expect(document.body.textContent).not.toContain('late request log content');
+  });
+
+  it('clears a failed log read once the log opens', async () => {
+    api.fetchUsageEventRequestLog.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(lateResponse);
+    await render();
+    const open = () => act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Success. View request log"]')!.click());
+    await open();
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error' }]);
+    await open();
+    expect(document.querySelector('[role="dialog"]:not(.modal-closing)')).not.toBeNull();
+    expect(useNotificationStore.getState().toasts).toEqual([]);
   });
 
   it('aborts the active request when UsagePage unmounts', async () => {

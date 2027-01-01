@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelPricingConfig, PricingSyncFetchResponse } from '@/lib/types'
 import { CompletePricingSyncModal } from '../CompletePricingSyncModal'
 import pricingStyles from '../PricingSettings.module.scss'
+import { useNotificationStore } from '@/stores'
 
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => undefined },
@@ -60,7 +61,6 @@ describe('CompletePricingSyncModal', () => {
   let container: HTMLDivElement
   let onClose: ReturnType<typeof vi.fn>
   let onRefreshPricing: ReturnType<typeof vi.fn>
-  let onNotice: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -70,7 +70,7 @@ describe('CompletePricingSyncModal', () => {
     root = createRoot(container)
     onClose = vi.fn()
     onRefreshPricing = vi.fn(async () => true)
-    onNotice = vi.fn()
+    useNotificationStore.getState().clear()
   })
 
   afterEach(async () => {
@@ -81,7 +81,7 @@ describe('CompletePricingSyncModal', () => {
 
   const renderModal = async (open = true) => {
     await act(async () => root.render(<CompletePricingSyncModal open={open} models={[saved]}
-      onClose={onClose} onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+      onClose={onClose} onRefreshPricing={onRefreshPricing} />))
   }
 
   it('fetches only on demand and applies only selected base prices with the explicit source', async () => {
@@ -132,6 +132,7 @@ describe('CompletePricingSyncModal', () => {
         base_prices: { input: 2.5, output: 9, cache_read: 0, cache_write: 1.5 } }],
     } })
     expect(onRefreshPricing).toHaveBeenCalledTimes(1)
+    expect(useNotificationStore.getState().toasts).toHaveLength(1)
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -149,7 +150,7 @@ describe('CompletePricingSyncModal', () => {
         return Response.json({ models: [claude], config_revision: 8 })
       })
       await act(async () => root.render(<CompletePricingSyncModal open models={[claude]} onClose={onClose}
-        onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+        onRefreshPricing={onRefreshPricing} />))
       await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
       const row = document.querySelector('[data-sync-model="provider/gpt"]')!
       expect(row.querySelector<HTMLInputElement>('[data-sync-price="cache_write_long"]')?.value).toBe(quote === null ? '' : String(quote))
@@ -179,7 +180,7 @@ describe('CompletePricingSyncModal', () => {
         return Response.json({ models: [claude], config_revision: 8 })
       })
       await act(async () => root.render(<CompletePricingSyncModal open models={[claude]} onClose={onClose}
-        onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+        onRefreshPricing={onRefreshPricing} />))
       await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
       const write = document.querySelector<HTMLInputElement>('[data-sync-price="cache_write"]')!
       expect(write.value).toBe('7')
@@ -225,12 +226,14 @@ describe('CompletePricingSyncModal', () => {
     })
     await renderModal()
     await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
-    expect(document.body.textContent).toContain('Source timed out')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'usage_stats.pricing_settings_sync_timeout' }])
+    expect(document.body.textContent).not.toContain('Source timed out')
     expect(document.querySelector<HTMLButtonElement>('[data-sync-source]')?.textContent).toBe('Models.dev')
     expect(document.querySelector('[data-sync-model]')).toBeNull()
     await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
     expect(attempts).toBe(2)
     expect(document.querySelectorAll('[data-sync-model]')).toHaveLength(2)
+    expect(useNotificationStore.getState().toasts).toEqual([])
   })
 
   it('keeps the whole selected draft after a field validation failure', async () => {
@@ -259,7 +262,7 @@ describe('CompletePricingSyncModal', () => {
       return Response.json({ code: 'pricing_busy', message: 'Recalculation running' }, { status: 409 })
     })
     await act(async () => root.render(<CompletePricingSyncModal open models={[saved]} onClose={onClose}
-      onRefreshPricing={onRefreshPricing} onNotice={onNotice} onPricingBusy={onPricingBusy} />))
+      onRefreshPricing={onRefreshPricing} onPricingBusy={onPricingBusy} />))
     await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
     await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
     expect(onPricingBusy).toHaveBeenCalledTimes(1)
@@ -337,7 +340,7 @@ describe('CompletePricingSyncModal', () => {
     await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
     expect(methods.filter((method) => method === 'POST /api/v1/pricing/sync/apply')).toHaveLength(1)
     expect(methods).toContain('GET /api/v1/pricing/models')
-    expect(document.body.textContent).toContain('usage_stats.pricing_settings_sync_current_matches')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: 'usage_stats.pricing_settings_sync_current_matches' }])
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -355,7 +358,7 @@ describe('CompletePricingSyncModal', () => {
     await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
     await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
     expect(methods.filter((method) => method === 'POST /api/v1/pricing/sync/apply')).toHaveLength(1)
-    expect(document.body.textContent).toContain('usage_stats.pricing_settings_sync_result_unknown')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: 'usage_stats.pricing_settings_sync_result_unknown' }])
     expect(document.querySelectorAll('[data-sync-model]')).toHaveLength(2)
     expect(onClose).not.toHaveBeenCalled()
   })
@@ -398,11 +401,11 @@ describe('CompletePricingSyncModal', () => {
       throw new Error(`unexpected ${path}`)
     })
     await act(async () => root.render(<CompletePricingSyncModal open models={[existing]} onClose={onClose}
-      onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+      onRefreshPricing={onRefreshPricing} />))
     await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
     await act(async () => button('usage_stats.pricing_settings_sync_apply').click())
     expect(posted?.items[0].base_prices.cache_write_long).toBe(6)
-    expect(document.body.textContent).toContain(expectedKey)
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expectedKey }])
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -441,7 +444,7 @@ describe('CompletePricingSyncModal', () => {
       return Response.json({ models: existingModels, config_revision: 12 })
     })
     await act(async () => root.render(<CompletePricingSyncModal open models={existingModels} onClose={onClose}
-      onRefreshPricing={onRefreshPricing} onNotice={onNotice} />))
+      onRefreshPricing={onRefreshPricing} />))
     await selectOption(document.querySelector<HTMLButtonElement>('[data-sync-source]')!, 'LiteLLM')
     await act(async () => button('usage_stats.pricing_settings_sync_fetch').click())
 

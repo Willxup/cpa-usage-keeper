@@ -28,13 +28,14 @@ var (
 // PricingRecalculationDependencies 显式提供重算需要的停稳许可、缓存和 App 生命周期。
 // LifecycleCtx 由 App 管理；HTTP 请求 context 只用于受理，不控制已创建的后台任务。
 type PricingRecalculationDependencies struct {
-	LifecycleCtx context.Context
-	Sync         *SyncService
-	Aggregation  *poller.UsageAggregationRunner
-	CostReadGate *CostReadGate
-	Recent       *repository.UsageRecentEventCache
-	Quota        *quota.Service
-	Now          func() time.Time
+	LifecycleCtx    context.Context
+	Sync            *SyncService
+	Aggregation     *poller.UsageAggregationRunner
+	CostReadGate    *CostReadGate
+	Recent          *repository.UsageRecentEventCache
+	Quota           *quota.Service
+	UsageEventsLive *UsageEventsNotifier
+	Now             func() time.Time
 }
 
 // NewPricingServiceWithRecalculation 在同一价格服务上装配单任务协调，不建立第二套价格写锁或持久任务表。
@@ -239,7 +240,7 @@ func (s *pricingService) executePricingRecalculation(ctx context.Context, taskID
 			resumeReads()
 			resumeAggregation()
 			resumeUsage()
-		})
+		}, s.recalculation.UsageEventsLive)
 		runErr = errors.Join(runErr, finishErr)
 	}()
 

@@ -1,0 +1,50 @@
+@use '../../styles/feedback';
+
+.chip {
+  @include feedback.highlight(0 0 0 transparent);
+
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 11px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-tertiary) 70%, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+
+  @each $kind in 'info', 'warning', 'error' {
+    &[data-tone='#{$kind}'] { @include feedback.accent($kind); }
+  }
+}
+
+.icon {
+  flex: none;
+  color: var(--feedback-accent);
+}
+
+.detail {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: help;
+
+  &:focus-visible {
+    border-radius: 8px;
+    outline: 2px solid var(--primary-color);
+    outline-offset: 3px;
+  }
+
+  @media (pointer: coarse) { min-height: 38px; }
+}

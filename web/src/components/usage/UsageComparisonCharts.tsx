@@ -1,10 +1,10 @@
 import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Chart as ChartJS, ChartData, ChartOptions, Plugin, Point } from 'chart.js';
+import type { Chart as ChartJS, ChartData, ChartOptions, Plugin } from 'chart.js';
 import '@/lib/chartjs';
 import type { UsageComparisonItem, UsageOverviewComparisons } from '@/lib/types';
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon';
-import { IconButton, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
+import { IconButton, LoadState, PillSwitcher, PortalTooltip, SectionToolbar, usePortalTooltip, useTooltipDismiss } from '@/components/ui';
 import { IconChartLine, IconFileText, IconKey, IconModelCluster, IconMoreHorizontal, IconPercent, IconSidebarProviders, IconSidebarUsage } from '@/components/ui/icons';
 import { resolveCredentialBrand, resolveModelBrand, resolveSourceBrand } from '@/lib/brands';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
@@ -43,13 +43,13 @@ const plotLayout: Plugin<'line'>[] = [{
 interface ChartProps {
   comparisons?: UsageOverviewComparisons;
   loading: boolean;
+  failed?: boolean;
   keyViewer?: boolean;
   isDark?: boolean;
   isMobile?: boolean;
-  enterReady?: boolean;
 }
 
-export function UsageComparisonCharts({ comparisons, loading, keyViewer = false, isDark = false, isMobile = false, enterReady = true }: ChartProps) {
+export function UsageComparisonCharts({ comparisons, loading, failed = false, keyViewer = false, isDark = false, isMobile = false }: ChartProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const modeId = useId();
@@ -66,8 +66,8 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
 
   return (
     <section
-      className={`keeper-card-surface ${styles.panel} ${enterReady ? enterStyles.overviewEnterStep2 : enterStyles.overviewEnterPending}`}
-      data-section-enter={enterReady ? 'ready' : 'pending'}
+      className={`keeper-card-surface ${styles.panel} ${enterStyles.overviewEnterStep2}`}
+      data-section-enter="ready"
       aria-labelledby={headingId}
       aria-busy={loading}
     >
@@ -78,7 +78,7 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
         titleClassName={styles.title}
         actionsClassName={styles.actions}
         metaClassName={styles.total}
-        meta={<><strong>{comparisons ? formatCompactNumber(total) : '—'}</strong> {t('usage_stats.comparison_tokens')}</>}
+        meta={comparisons && <><strong>{formatCompactNumber(total)}</strong> {t('usage_stats.comparison_tokens')}</>}
         actions={(
           <div className={styles.controls}>
             <PillSwitcher
@@ -105,10 +105,11 @@ export function UsageComparisonCharts({ comparisons, loading, keyViewer = false,
           </div>
         )}
       />
-      {pending ? (
+      {failed && !comparisons ? (
+        <LoadState className={styles.empty} failure={t('usage_stats.comparison_load_failed')} />
+      ) : pending ? (
         <div className={styles.skeleton} role="status" aria-label={t('common.loading')} />
       ) : !comparisons ? (
-        // 请求失败时原因由页面顶部说明，这里不能写成没有用量。
         <div className={styles.empty}>—</div>
       ) : !rows.length ? (
         <div className={styles.empty}><IconChartLine size={28} />{t('usage_stats.comparison_empty')}</div>
@@ -129,7 +130,7 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
   const [hidden, setHidden] = useState<string[]>([]);
   const [hot, setHot] = useState<string | null>(null);
   const [reading, setReading] = useState<string | null>(null);
-  const chartRef = useRef<ChartJS<'line', Point[]>>(null);
+  const chartRef = useRef<ChartJS<'line', Array<{ x: number; y: number | null }>>>(null);
   const chartBox = useRef<HTMLDivElement>(null);
   const readingId = useId();
   const dimensionLabel = t(dimension.title);
@@ -166,6 +167,8 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
     // 隐藏系列只改变图中的分母与峰值，区间总量和明细表始终包含所有项目。
     const sums = times.map((_, i) => rows.reduce((sum, row) => sum + (hidden.includes(row.key) ? 0 : row.token_series?.[i] ?? 0), 0));
     const peak = sums.reduce((best, value, i) => value > sums[best] ? i : best, 0);
+    // 相邻桶均无可见用量时，当前活跃桶无法连成线段，显示独立圆点避免在空档中凭空消失。
+    const isolated = sums.map((sum, i) => sum > 0 && (i === 0 || sums[i - 1] === 0) && (i === sums.length - 1 || sums[i + 1] === 0));
     const data = {
       datasets: rows.map((row, index) => {
         const dim = highlighted !== null && row.key !== highlighted;
@@ -174,16 +177,19 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
         return {
           key: row.key, label: row.label, hidden: hidden.includes(row.key),
           data: times.map((x, i) => {
+            if (sums[i] === 0) return { x, y: null };
             const tokens = row.token_series?.[i] ?? 0;
-            return { x, y: percent ? (sums[i] ? tokens / sums[i] * 100 : 0) : tokens };
+            return { x, y: percent ? tokens / sums[i] * 100 : tokens };
           }),
           backgroundColor: `color-mix(in srgb, ${color} ${dim ? 5 : fillOpacity}%, transparent)`,
           borderColor, borderWidth: 1.5,
-          pointBackgroundColor: borderColor, pointRadius: times.length === 1 ? 4 : 0, clip: 4,
+          pointBackgroundColor: borderColor,
+          pointRadius: isolated.map((single, i) => (single && (row.token_series?.[i] ?? 0) > 0 ? 4 : 0)),
+          clip: 4,
           fill: index === 0 ? 'origin' : '-1', cubicInterpolationMode: 'monotone',
         };
       }),
-    } satisfies ChartData<'line', Point[]>;
+    } satisfies ChartData<'line', Array<{ x: number; y: number | null }>>;
     return { data, sums, peak };
   }, [times, rows, hidden, percent, colors, fillOpacity, highlighted]);
 
@@ -280,7 +286,7 @@ function ComparisonArea({ dimension, rows, comparisons, percent, isDark, isMobil
                     <div key={series.key} className={styles.readingRow}>
                       <i className={styles.dot} style={{ backgroundColor: colors[index] }} />
                       <span>{series.label}</span>
-                      <strong>{percent ? formatShare(series.data[active].y) : formatCompactNumber(series.data[active].y)}</strong>
+                      <strong>{percent ? formatShare(series.data[active].y) : formatCompactNumber(series.data[active].y ?? 0)}</strong>
                     </div>
                   ))}
                   <div className={styles.sum}>{t('usage_stats.total_tokens')}<strong>{formatCompactNumber(sums[active])}</strong></div>

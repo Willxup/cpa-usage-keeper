@@ -457,10 +457,6 @@ $spring-ease: $ease-spring;
   border-top: 1px solid var(--border-color);
 }
 
-.fallbackErrorNotice {
-  margin: 10px 12px;
-}
-
 .choice {
   width: 52px;
   height: 52px;
@@ -558,16 +554,10 @@ $spring-ease: $ease-spring;
 }
 
 .pendingCard {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--border-color);
   border-radius: 14px;
   background: var(--bg-secondary);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .confirmText {

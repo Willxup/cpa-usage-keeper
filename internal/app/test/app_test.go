@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"cpa-usage-keeper/internal/config"
+	"cpa-usage-keeper/internal/cpa"
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/poller"
 	"cpa-usage-keeper/internal/quota"
@@ -158,6 +159,81 @@ func TestNewWithConfigWiresMetadataRefreshControl(t *testing.T) {
 	}
 	if got := writerObserver.Elem().Pointer(); got != observer.Elem().Pointer() {
 		t.Fatalf("expected control and writer to share the same bridge, got %x want %x", got, observer.Elem().Pointer())
+	}
+}
+
+func TestAppWave2DirectIngestSharedClientAndInboxPendingWiring(t *testing.T) {
+	cfg := testAppConfig(t)
+	application := newInitializedApp(t, cfg)
+	defer application.Close()
+
+	// 1. 验证 HTTP pull source 与 App 复用同一个共享 *cpa.Client 实例。
+	appClient := *appTestField[*cpa.Client](application, "cpaClient")
+	if appClient == nil {
+		t.Fatal("expected initialized App to hold shared cpaClient")
+	}
+	runner, ok := application.RedisIngest.(*poller.RedisIngestRunner)
+	if !ok || runner == nil {
+		t.Fatalf("expected RedisIngestRunner, got %T", application.RedisIngest)
+	}
+	httpSourceField := reflect.ValueOf(runner).Elem().FieldByName("httpSource")
+	if httpSourceField.IsNil() {
+		t.Fatal("expected httpSource on RedisIngestRunner")
+	}
+	httpClientPtr := httpSourceField.Elem().Elem().FieldByName("client").Pointer()
+	if httpClientPtr != reflect.ValueOf(appClient).Pointer() {
+		t.Fatalf("expected HTTPPullSource to share App cpaClient (%x), got %x", reflect.ValueOf(appClient).Pointer(), httpClientPtr)
+	}
+
+	// 2. 验证业务就绪后桥接已切换到 DirectUsageIngestWriter，健康批次直接落 usage_events 且不写 inbox。
+	bridge := *appTestField[*UsageIngestBridge](application, "ingestBridge")
+	if bridge == nil {
+		t.Fatal("expected ingestBridge on initialized App")
+	}
+	bridgeWriterField := reflect.ValueOf(bridge).Elem().FieldByName("writer")
+	if got := bridgeWriterField.Elem().Type().String(); got != "*poller.DirectUsageIngestWriter" {
+		t.Fatalf("expected DirectUsageIngestWriter after Initialize, got %s", got)
+	}
+	inboxTracker := *appTestField[*poller.InboxPendingTracker](application, "inboxPendingTracker")
+	if inboxTracker == nil {
+		t.Fatal("expected inboxPendingTracker on App")
+	}
+	if inboxTracker.HasPending() {
+		t.Fatal("expected empty fresh DB to start with HasPending=false")
+	}
+	rawUsage := `{"timestamp":"` + time.Now().UTC().Format(time.RFC3339) + `","provider":"codex","auth_type":"oauth","auth_index":"auth-wave2","model":"gpt-5","execution_id":"wave2-exec","request_id":"wave2-req","tokens":{"input_tokens":12,"output_tokens":8,"total_tokens":20}}`
+	inserted, err := bridge.Insert(context.Background(), "redis_subscribe", []string{rawUsage}, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("bridge direct insert failed: %v", err)
+	}
+	if inserted != 1 {
+		t.Fatalf("inserted=%d, want 1", inserted)
+	}
+	var usageCount, inboxCount int64
+	if err := application.DB.Model(&entities.UsageEvent{}).Count(&usageCount).Error; err != nil || usageCount != 1 {
+		t.Fatalf("usage_events count=%d err=%v, want 1", usageCount, err)
+	}
+	if err := application.DB.Table("redis_usage_inboxes").Count(&inboxCount).Error; err != nil || inboxCount != 0 {
+		t.Fatalf("redis_usage_inboxes count=%d err=%v, want 0 on healthy direct path", inboxCount, err)
+	}
+	if inboxTracker.HasPending() {
+		t.Fatal("expected inboxTracker.HasPending() to stay false on healthy direct insert")
+	}
+
+	// 3. 验证 inboxPendingTracker 在 ProcessRunner 排空回调中自动清零。
+	inboxTracker.MarkPending()
+	if !inboxTracker.HasPending() {
+		t.Fatal("expected MarkPending to mark tracker pending")
+	}
+	processRunner, ok := application.RedisProcess.(*poller.RedisProcessRunner)
+	if !ok || processRunner == nil {
+		t.Fatalf("expected RedisProcessRunner, got %T", application.RedisProcess)
+	}
+	if _, err := processRunner.ProcessOnce(context.Background()); err != nil {
+		t.Fatalf("ProcessOnce failed: %v", err)
+	}
+	if inboxTracker.HasPending() {
+		t.Fatal("expected ProcessOnce drain to clear inboxPendingTracker when no concurrent spill occurred")
 	}
 }
 

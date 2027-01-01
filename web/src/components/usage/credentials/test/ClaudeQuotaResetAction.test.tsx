@@ -8,7 +8,7 @@ import type { ClaudeResetGrantsResponse, UsageQuotaResetResponse, UsageQuotaRese
 import type { CredentialRow } from '../credentialViewModels'
 import { createCredentialSectionProps } from './credentialSectionFixtures'
 import * as api from '@/lib/api'
-import styles from '../quota/CredentialQuota.module.scss'
+import { useNotificationStore } from '@/stores'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.mock('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init: () => undefined }, useTranslation: () => ({ t: (key: string, params?: Record<string, string | number>) => `${key}${params ? ':' + JSON.stringify(params) : ''}` }) }))
@@ -29,7 +29,7 @@ const status = (): ClaudeResetGrantsResponse => ({
 describe('Claude reset grants in the shared Keeper action', () => {
   let container: HTMLDivElement
   let root: Root
-  beforeEach(() => { localStorage.clear(); container = document.createElement('div'); document.body.append(container); root = createRoot(container) })
+  beforeEach(() => { useNotificationStore.getState().clear(); localStorage.clear(); container = document.createElement('div'); document.body.append(container); root = createRoot(container) })
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks() })
   const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
   const button = () => document.body.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-busy]')!
@@ -57,16 +57,16 @@ describe('Claude reset grants in the shared Keeper action', () => {
     const confirm = vi.fn()
     await render(async () => { throw new Error('mock read failure') }, confirm)
     expect(button().disabled).toBe(true)
-    expect(dialog()?.textContent).toContain('claude_reset_status_unavailable')
+    expect(dialog()?.textContent).not.toContain('claude_reset_status_unavailable')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('claude_reset_status_unavailable') }])
     expect(dialog()?.textContent).not.toContain('credentials_quota_reset_expiry_failed')
-    expect(document.body.querySelector('[role="dialog"] [role="status"]')?.classList.contains(styles.credentialQuotaResetExpiryWarning)).toBe(true)
     expect(confirm).not.toHaveBeenCalled()
   })
   it('shows a neutral empty state after a successful query without enabling consumption', async () => {
     await render(async () => ({ ...status(), selectedGrantId: undefined, status: { ...status().status!, atLimit: false, availableCount: 0, grants: [] } }))
     expect(button().disabled).toBe(true)
     expect(dialog()?.textContent).toContain('claude_reset_unavailable')
-    expect(document.body.querySelector('[role="dialog"] [role="status"]')?.classList.contains(styles.credentialQuotaResetExpiryWarning)).toBe(false)
+    expect(useNotificationStore.getState().toasts).toHaveLength(0)
   })
   it('keeps a successful reset successful when recovery failed', async () => {
     await render(async () => status(), async () => ({ authIndex: 'claude', code: 'reset', recoveryFailed: true }))
@@ -125,15 +125,28 @@ describe('Claude reset grants in the shared Keeper action', () => {
   it('blocks confirmation when profile did not provide an organization UUID', async () => {
     await render(async () => ({ ...status(), organizationId: undefined, status: { ...status().status!, grants: [] } }))
     expect(button().disabled).toBe(true)
-    expect(dialog()?.textContent).toContain('claude_reset_status_unavailable')
-    expect(document.body.querySelector('[role="dialog"] [role="status"]')?.classList.contains(styles.credentialQuotaResetExpiryWarning)).toBe(true)
+    expect(dialog()?.textContent).not.toContain('claude_reset_status_unavailable')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('claude_reset_status_unavailable') }])
+  })
+  it.each([['open', false], ['closed while waiting', true]] as const)('reports a refused reset once when the dialog is %s', async (_state, closed) => {
+    useNotificationStore.getState().clear()
+    const claim = Promise.withResolvers<UsageQuotaResetResponse>()
+    await render(async () => status(), () => claim.promise)
+    await act(async () => button().click())
+    if (closed) await act(async () => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+    expect(dialog() === null).toBe(closed)
+    await act(async () => claim.resolve({ authIndex: 'claude', code: 'cooldown' }))
+    const toasts = useNotificationStore.getState().toasts
+    expect(toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('claude_reset_cooldown') }])
+    if (!closed) expect(dialog()?.textContent).not.toContain('claude_reset_cooldown')
   })
   it('shows unknown without automatic retry, persistence or another enabled confirmation', async () => {
     const read = vi.fn(async () => status())
     const confirm = vi.fn(async () => ({ authIndex: 'claude', code: 'unknown' }))
     await render(read, confirm)
     await act(async () => button().click())
-    expect(dialog()?.textContent).toContain('claude_reset_unknown')
+    expect(dialog()?.textContent).not.toContain('claude_reset_unknown')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('claude_reset_unknown') }])
     expect(button().disabled).toBe(true)
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(read).toHaveBeenCalledTimes(1)
@@ -144,8 +157,8 @@ describe('Claude reset grants in the shared Keeper action', () => {
     const confirm = vi.fn(async () => ({ authIndex: 'claude', code: 'not_limited' }))
     await render(async () => status(), confirm)
     await act(async () => button().click())
-    expect(dialog()?.textContent).toContain('claude_reset_not_limited')
-    expect(document.body.querySelector('[role="dialog"] [role="status"]')?.classList.contains(styles.credentialQuotaResetExpiryWarning)).toBe(true)
+    expect(dialog()?.textContent).not.toContain('claude_reset_not_limited')
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'warning', message: expect.stringContaining('claude_reset_not_limited') }])
     expect(button().disabled).toBe(true)
     expect(confirm).toHaveBeenCalledExactlyOnceWith({ grantId: 'spring', organizationId: '11111111-1111-1111-1111-111111111111' })
   })

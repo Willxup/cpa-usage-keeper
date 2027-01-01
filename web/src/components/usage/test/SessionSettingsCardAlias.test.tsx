@@ -108,6 +108,8 @@ describe('SessionSettingsCard admin alias editor', () => {
     await act(async () => editButton!.click())
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Session alias"]')!
     expect(input.value).toBe('Office Mac')
+    expect(input.maxLength).toBe(50)
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length])
 
     await act(async () => {
       changeAlias(input, 'Home Mac')
@@ -118,6 +120,21 @@ describe('SessionSettingsCard admin alias editor', () => {
     })
 
     expect(onSaveAlias).toHaveBeenCalledWith('admin-session', 'Home Mac')
+  })
+
+  it('does not save or close the editor when confirming or dismissing IME candidates', async () => {
+    const onSaveAlias = vi.fn(async () => undefined)
+    await act(async () => renderCard({ onSaveAlias }))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit session alias"]')!.click())
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Session alias"]')!
+    await act(async () => changeAlias(input, '办公电脑'))
+    for (const key of ['Enter', 'Escape']) {
+      await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, isComposing: true })))
+    }
+    expect(onSaveAlias).not.toHaveBeenCalled()
+    expect(input.isConnected).toBe(true)
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    expect(onSaveAlias).toHaveBeenCalledExactlyOnceWith('admin-session', '办公电脑')
   })
 
   it('shows the localized default admin name when the alias is empty', async () => {

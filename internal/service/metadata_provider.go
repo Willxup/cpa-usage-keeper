@@ -12,11 +12,11 @@ import (
 )
 
 // persistProviderMetadata 把确定性 snapshot 映射为 AI Provider identities，并区分持久化错误与 fetch warning。
-func persistProviderMetadata(ctx context.Context, db *gorm.DB, snapshot providermetadata.Snapshot, fetchErr error, now time.Time) (error, error) {
+func persistProviderMetadata(ctx context.Context, db *gorm.DB, snapshot providermetadata.Snapshot, fetchErr error, now time.Time) (bool, error, error) {
 	// nil 数据库属于 persistence error，并沿用旧逻辑抑制本轮 provider fetch warning。
 	if db == nil {
-		// 第一个返回值参与 upsert error，第二个 warning 为空。
-		return fmt.Errorf("database is nil"), nil
+		// 第一个错误参与 upsert error，第二个 warning 为空。
+		return false, fmt.Errorf("database is nil"), nil
 	}
 	// identities 按 snapshot 的 registry/source 顺序预分配，SQLite 新行自然沿用该顺序写入。
 	identities := make([]entities.UsageIdentity, 0, len(snapshot.Credentials))
@@ -52,16 +52,17 @@ func persistProviderMetadata(ctx context.Context, db *gorm.DB, snapshot provider
 		// 按稳定 snapshot 顺序加入本轮单事务输入。
 		identities = append(identities, identity)
 	}
-	// 一次 scoped replace 接收全部成功 provider types，保留旧单事务 stale/restore 语义。
-	if err := repository.ReplaceUsageIdentitiesForProviderTypes(ctx, db, identities, snapshot.FetchedProviderTypes, now); err != nil {
+	// 一次 scoped replace 接收全部成功 provider types，并返回是否实际产生数据库写入变化。
+	changed, err := repository.ReplaceUsageIdentitiesForProviderTypesWithChanged(ctx, db, identities, snapshot.FetchedProviderTypes, now)
+	if err != nil {
 		// persistence error 回滚 provider 单事务，并抑制同轮 fetch warning。
-		return fmt.Errorf("sync provider usage identities: %w", err), nil
+		return false, fmt.Errorf("sync provider usage identities: %w", err), nil
 	}
 	// provider 写入成功后才把并发 fetch warning 返回给外层编排。
 	if fetchErr != nil {
 		// 保持旧错误分类前缀，内部 warning 已按 registry 稳定归并。
-		return nil, fmt.Errorf("fetch provider metadata: %w", fetchErr)
+		return changed, nil, fmt.Errorf("fetch provider metadata: %w", fetchErr)
 	}
 	// 全部 provider 成功且持久化完成时不返回错误。
-	return nil, nil
+	return changed, nil, nil
 }

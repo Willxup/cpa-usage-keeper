@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, fetchUsageQuotaCache } from '@/lib/api'
-import type { UsageQuotaCheckResponse } from '@/lib/types'
+import { ApiError, fetchUsageQuotaCache, isCostsBusy } from '@/lib/api'
+import type { UsageQuotaCacheItem, UsageQuotaCheckResponse } from '@/lib/types'
 import { quotaRefreshDisplayError, type QuotaState } from './useQuotaRefreshTasks'
 
 export const QUOTA_CACHE_REFRESH_INTERVAL_MS = 60 * 1000
@@ -14,6 +14,7 @@ interface UseQuotaCacheOptions {
 }
 
 export interface QuotaCacheState {
+  cacheError: '' | 'COSTS_BUSY' | 'LOAD_FAILED'
   quotaResponseByAuthIndex: Record<string, UsageQuotaCheckResponse>
   quotaStateByAuthIndex: Record<string, QuotaState>
   applyRefreshUpdates: (states: Record<string, QuotaState>, quotas?: Record<string, UsageQuotaCheckResponse>) => void
@@ -22,6 +23,7 @@ export interface QuotaCacheState {
 }
 
 export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuotaCacheOptions): QuotaCacheState {
+  const [cacheError, setCacheError] = useState<QuotaCacheState['cacheError']>('')
   const [snapshot, setSnapshot] = useState<QuotaSnapshot>({ quotas: {}, states: {} })
   // 每个凭证单独记录手动任务更新；缓存请求只可写回读取期间未变化且未在刷新中的条目。
   const refreshRevisions = useRef<Record<string, number>>({})
@@ -49,11 +51,13 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
     requestControllerRef.current = null
     refreshRevisions.current = {}
     workingAuthIndexes.current.clear()
+    setCacheError('')
     setSnapshot({ quotas: {}, states: {} })
   }, [])
 
   const refreshQuotaCache = useCallback(async () => {
     if (previousAuthIndexesRef.current !== stableAuthIndexes) {
+      setCacheError('')
       const activeAuthIndexes = new Set(stableAuthIndexes)
       const departedAuthIndexes = previousAuthIndexesRef.current.filter((authIndex) => !activeAuthIndexes.has(authIndex))
       previousAuthIndexesRef.current = stableAuthIndexes
@@ -75,6 +79,7 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
       }
     }
     if (!enabled) {
+      setCacheError('')
       requestControllerRef.current?.abort()
       requestControllerRef.current = null
       return
@@ -95,31 +100,18 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
       if (controller.signal.aborted || requestControllerRef.current !== controller) {
         return
       }
-      const items = new Map(response.items.map((item) => [item.auth_index, item]))
-      const states: Record<string, QuotaState> = {}
-      const quotas: Record<string, UsageQuotaCheckResponse> = {}
-      for (const authIndex of stableAuthIndexes) {
-        if (workingAuthIndexes.current.has(authIndex) || revisions.get(authIndex) !== refreshRevisions.current[authIndex]) {
-          continue
-        }
-        const item = items.get(authIndex)
-        // 缓存成功和失败都更新同一份状态，巡检成功无需再压制另一份手动错误。
-        states[authIndex] = item ? {
-          refreshStatus: item.status,
-          error: item.status === 'failed' ? quotaRefreshDisplayError(item.error) : undefined,
-        } : {}
-        if (item?.status === 'completed' && item.quota) {
-          quotas[authIndex] = item.quota
-        }
-      }
-      setSnapshot((current) => applyQuotaUpdates(current, states, quotas, 'cache'))
+      const unchanged = stableAuthIndexes.filter(index => !workingAuthIndexes.current.has(index) && revisions.get(index) === refreshRevisions.current[index])
+      setCacheError('')
+      setSnapshot(cachedQuotaUpdates(unchanged, response.items))
     } catch (nextError) {
       if (controller.signal.aborted || requestControllerRef.current !== controller) {
         return
       }
       if (nextError instanceof ApiError && nextError.status === 401) {
         onAuthRequired?.()
+        return
       }
+      setCacheError(isCostsBusy(nextError) ? 'COSTS_BUSY' : 'LOAD_FAILED')
     } finally {
       if (requestControllerRef.current === controller) {
         requestControllerRef.current = null
@@ -130,6 +122,7 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
   useEffect(() => {
     void refreshQuotaCache()
     if (!enabled) {
+      setCacheError('')
       return
     }
     const intervalID = window.setInterval(refreshQuotaCache, QUOTA_CACHE_REFRESH_INTERVAL_MS)
@@ -141,6 +134,7 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
   }, [enabled, refreshQuotaCache])
 
   return {
+    cacheError,
     quotaResponseByAuthIndex: snapshot.quotas,
     quotaStateByAuthIndex: snapshot.states,
     applyRefreshUpdates,
@@ -149,12 +143,27 @@ export function useQuotaCache({ enabled, authIndexes, onAuthRequired }: UseQuota
   }
 }
 
-interface QuotaSnapshot {
+export interface QuotaSnapshot {
   quotas: Record<string, UsageQuotaCheckResponse>
   states: Record<string, QuotaState & { source: 'refresh' | 'cache' }>
 }
 
-function applyQuotaUpdates(current: QuotaSnapshot, states: Record<string, QuotaState>, quotas: Record<string, UsageQuotaCheckResponse>, source: 'refresh' | 'cache'): QuotaSnapshot {
+export function cachedQuotaUpdates(authIndexes: string[], items: UsageQuotaCacheItem[]) {
+  const byIndex = new Map(items.map(item => [item.auth_index, item]))
+  const states: Record<string, QuotaState> = {}
+  const quotas: Record<string, UsageQuotaCheckResponse> = {}
+  for (const authIndex of authIndexes) {
+    const item = byIndex.get(authIndex)
+    states[authIndex] = item ? {
+      refreshStatus: item.status,
+      error: item.status === 'failed' ? quotaRefreshDisplayError(item.error) : undefined,
+    } : {}
+    if (item?.status === 'completed' && item.quota) quotas[authIndex] = item.quota
+  }
+  return (current: QuotaSnapshot) => applyQuotaUpdates(current, states, quotas, 'cache')
+}
+
+export function applyQuotaUpdates(current: QuotaSnapshot, states: Record<string, QuotaState>, quotas: Record<string, UsageQuotaCheckResponse>, source: 'refresh' | 'cache'): QuotaSnapshot {
   let next = current
   for (const [authIndex, update] of Object.entries(states)) {
     const previous = current.states[authIndex]

@@ -13,40 +13,29 @@ import (
 	"gorm.io/gorm"
 )
 
-// syncCredentials 将 CPA credentials 映射为 OAuth 类 usage identities，并按 auth_type 整体替换。
-func syncCredentials(ctx context.Context, db *gorm.DB, result *response.CredentialsResult, fetchErr error, now time.Time, onSynced func([]entities.UsageIdentity)) error {
-	// fetch failure 没有完整新列表，必须保留所有本地 Credential identities。
+// syncCredentials 将 CPA credentials 映射为 OAuth 类 usage identities，按 auth_type 整体替换并返回是否实际变更。
+func syncCredentials(ctx context.Context, db *gorm.DB, result *response.CredentialsResult, fetchErr error, now time.Time, onSynced func([]entities.UsageIdentity)) (bool, error) {
 	if fetchErr != nil {
-		// 保持原有来源错误包装。
-		return fmt.Errorf("fetch credentials: %w", fetchErr)
+		return false, fmt.Errorf("fetch credentials: %w", fetchErr)
 	}
-	// nil 数据库仍返回与旧实现一致的配置错误。
 	if db == nil {
-		// 不尝试映射或写入。
-		return fmt.Errorf("database is nil")
+		return false, fmt.Errorf("database is nil")
 	}
-	// nil response 不是成功空列表，不能把全部 Credentials 标记 stale。
 	if result == nil {
-		// 保持原有 nil response 错误文本。
-		return fmt.Errorf("fetch credentials: empty response")
+		return false, fmt.Errorf("fetch credentials: empty response")
 	}
-	// identities 按 CPA Credentials 原始顺序预分配。
 	identities := make([]entities.UsageIdentity, 0, len(result.Payload.Files))
-	// 每个 Credential 都通过原映射和类型扩展生成 OAuth identity。
 	for _, file := range result.Payload.Files {
-		// 按输入顺序加入整体 replace 清单。
 		identities = append(identities, credentialUsageIdentity(file))
 	}
-	// Credentials 成功空列表也进入整个 auth type replace，保持旧 stale 语义。
-	if err := repository.ReplaceUsageIdentitiesForAuthType(ctx, db, identities, entities.UsageIdentityAuthTypeCredential, now); err != nil {
-		// repository failure 使用原 service 上下文包装。
-		return fmt.Errorf("sync credential usage identities: %w", err)
+	changed, err := repository.ReplaceUsageIdentitiesForAuthTypeWithChanged(ctx, db, identities, entities.UsageIdentityAuthTypeCredential, now)
+	if err != nil {
+		return false, fmt.Errorf("sync credential usage identities: %w", err)
 	}
-	// 只有完整快照写入成功后才可淘汰失去能力的旧任务。
 	if onSynced != nil {
 		onSynced(identities)
 	}
-	return nil
+	return changed, nil
 }
 
 // credentialUsageIdentityExtension 为已有 Codex 与 xAI Credential 追加专属字段，不改变通用映射。

@@ -5,6 +5,35 @@ import (
 	"time"
 )
 
+// 关停时立即停止远端取数，已接收的用量和错误事件各自共用一次限时收尾。
+type ingestContext struct {
+	context.Context
+	write context.Context
+}
+
+func newIngestContext(parent context.Context) (*ingestContext, func()) {
+	write, cancel := context.WithCancel(context.WithoutCancel(parent))
+	stop := context.AfterFunc(parent, func() { time.AfterFunc(5*time.Second, cancel) })
+	return &ingestContext{Context: parent, write: write}, func() {
+		stop()
+		cancel()
+	}
+}
+
+func (ctx *ingestContext) receive(wait context.Context, sub UsageSubscription) (string, error) {
+	msg, err := sub.Receive(wait)
+	if err == nil || ctx.Err() == nil {
+		return msg, err
+	}
+	// 关停会切断订阅的 TCP 连接，后台读循环仍可交付最后一帧和通道内的余量。
+	if buffered, ok := sub.(*redisChannelSubscription); ok {
+		if msg, err := buffered.Receive(ctx.write); err == nil {
+			return msg, nil
+		}
+	}
+	return "", context.Canceled
+}
+
 // UsageSubscriptionSource 是订阅连接工厂，runner 只依赖接口，不关心 TCP/RESP 细节。
 type UsageSubscriptionSource interface {
 	// Subscribe 建立 Redis SUBSCRIBE usage 连接；只有验证订阅 ack 后才返回成功。

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -216,6 +217,133 @@ func TestIdleTimeoutReadCloserNilReceiver(t *testing.T) {
 	}
 	if err := closeNilIdleTimeoutBody(nil); err != nil {
 		t.Fatalf("expected nil reader close to be a no-op, got %v", err)
+	}
+}
+
+type scriptedReadCloser struct {
+	chunks      [][]byte
+	index       int
+	onReadStart func(call int)
+	unblockRead chan struct{}
+	closed      chan struct{}
+	closeOnce   sync.Once
+}
+
+func (s *scriptedReadCloser) Read(p []byte) (int, error) {
+	call := s.index
+	s.index++
+	if s.onReadStart != nil {
+		s.onReadStart(call)
+	}
+	if call < len(s.chunks) {
+		if s.unblockRead != nil && call == 1 {
+			select {
+			case <-s.unblockRead:
+			case <-s.closed:
+				return 0, io.ErrClosedPipe
+			}
+		}
+		n := copy(p, s.chunks[call])
+		return n, nil
+	}
+	<-s.closed
+	return 0, io.ErrClosedPipe
+}
+
+func (s *scriptedReadCloser) Close() error {
+	s.closeOnce.Do(func() {
+		close(s.closed)
+	})
+	return nil
+}
+
+func TestIdleTimeoutReadCloserIgnoresStaleTimerCallbacks(t *testing.T) {
+	prevAfterFunc := streamIdleAfterFunc
+	var callbacks []func()
+	streamIdleAfterFunc = func(_ time.Duration, fn func()) *time.Timer {
+		callbacks = append(callbacks, fn)
+		// 返回已停止的 timer，模拟 Read 刚结束时 Stop() 返回 false、旧回调已调度但尚未拿到锁的边界。
+		timer := time.NewTimer(time.Hour)
+		timer.Stop()
+		return timer
+	}
+	t.Cleanup(func() {
+		streamIdleAfterFunc = prevAfterFunc
+	})
+
+	secondStarted := make(chan struct{})
+	body := &scriptedReadCloser{
+		chunks:      [][]byte{[]byte("first"), []byte("second")},
+		unblockRead: make(chan struct{}),
+		closed:      make(chan struct{}),
+		onReadStart: func(call int) {
+			if call == 1 {
+				close(secondStarted)
+			}
+		},
+	}
+	reader := newIdleTimeoutReadCloser(body, 20*time.Millisecond)
+	defer reader.Close()
+
+	buf := make([]byte, 16)
+	n, err := reader.Read(buf)
+	if err != nil || string(buf[:n]) != "first" {
+		t.Fatalf("first read = (%q, %v), want (%q, nil)", string(buf[:n]), err, "first")
+	}
+	if len(callbacks) != 1 {
+		t.Fatalf("expected 1 scheduled timeout callback after first read, got %d", len(callbacks))
+	}
+
+	// 场景 1：第一次读取已完成，过期回调迟到执行，不应标记超时或关闭底层流。
+	staleCallback := callbacks[0]
+	staleCallback()
+	select {
+	case <-body.closed:
+		t.Fatal("stale timeout callback closed body after completed read")
+	default:
+	}
+
+	// 场景 2：第二次读取已启动并挂起，第一次的过期回调再次迟到执行，仍不应截断正在进行的健康读取。
+	type readResult struct {
+		data string
+		err  error
+	}
+	secondDone := make(chan readResult, 1)
+	go func() {
+		b := make([]byte, 16)
+		rn, rerr := reader.Read(b)
+		secondDone <- readResult{data: string(b[:rn]), err: rerr}
+	}()
+	<-secondStarted
+	staleCallback()
+	close(body.unblockRead)
+	res := <-secondDone
+	if res.err != nil || res.data != "second" {
+		t.Fatalf("second read = (%q, %v), want (%q, nil)", res.data, res.err, "second")
+	}
+	if len(callbacks) != 2 {
+		t.Fatalf("expected fresh timer callback for second read after Stop()==false, got %d", len(callbacks))
+	}
+
+	// 场景 3：第三次读取真实卡住时，当前代际的回调仍必须正常触发超时并关闭流。
+	thirdStarted := make(chan struct{})
+	body.onReadStart = func(call int) {
+		if call == 2 {
+			close(thirdStarted)
+		}
+	}
+	thirdDone := make(chan error, 1)
+	go func() {
+		_, rerr := reader.Read(make([]byte, 16))
+		thirdDone <- rerr
+	}()
+	<-thirdStarted
+	if len(callbacks) != 3 {
+		t.Fatalf("expected 3rd callback for third read, got %d", len(callbacks))
+	}
+	callbacks[2]()
+	if err := <-thirdDone; !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline exceeded on active timeout callback, got %v", err)
 	}
 }
 
@@ -616,3 +744,9 @@ func readNilIdleTimeoutBody(reader unsafe.Pointer, buffer []byte) (int, error)
 
 //go:linkname closeNilIdleTimeoutBody cpa-usage-keeper/internal/cpa.(*idleTimeoutReadCloser).Close
 func closeNilIdleTimeoutBody(reader unsafe.Pointer) error
+
+//go:linkname newIdleTimeoutReadCloser cpa-usage-keeper/internal/cpa.newIdleTimeoutReadCloser
+func newIdleTimeoutReadCloser(body io.ReadCloser, timeout time.Duration) io.ReadCloser
+
+//go:linkname streamIdleAfterFunc cpa-usage-keeper/internal/cpa.streamIdleAfterFunc
+var streamIdleAfterFunc func(time.Duration, func()) *time.Timer

@@ -11,7 +11,12 @@ import (
 	"gorm.io/gorm"
 )
 
-const defaultErrorEventPageSize = 50
+const (
+	defaultErrorEventPageSize = 50
+	errorEventInsertColumns   = "timestamp, received_at, provider, model, auth_id, auth_index, status_code, body, code, retryable, auth_status, auth_status_message, auth_disabled, auth_unavailable, auth_next_retry_after, auth_quota_exceeded, auth_quota_reason, auth_quota_next_recover_at, auth_quota_backoff_level, auth_model_name, auth_model_status, auth_model_status_message, auth_model_unavailable, auth_model_next_retry_after, auth_model_quota_exceeded, auth_model_quota_reason, auth_model_quota_next_recover_at, auth_model_quota_backoff_level"
+	errorEventInsertColCount  = 28
+	errorEventInsertRowHolder = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+)
 
 // ErrorEventCursor 使用错误发生时间和本地主键共同定位下一页，避免相同 timestamp 漏行或重复。
 type ErrorEventCursor struct {
@@ -41,6 +46,92 @@ func InsertErrorEvent(ctx context.Context, db *gorm.DB, event *entities.ErrorEve
 		return fmt.Errorf("insert CPA error event: %w", err)
 	}
 	return nil
+}
+
+// InsertErrorEventsBatch 在单个事务内按多行参数化 INSERT ... RETURNING id 批量写入 Error Events。
+// SQL 兼容 SQLite 3.35+ 与 PostgreSQL。
+func InsertErrorEventsBatch(ctx context.Context, db *gorm.DB, events []entities.ErrorEvent) error {
+	if db == nil {
+		return fmt.Errorf("database is nil")
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	batchSize := min(maxRepositoryInsertBatchSize, sqliteVariableLimit/errorEventInsertColCount)
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		txCtx := databaseContext(tx)
+		for start := 0; start < len(events); start += batchSize {
+			end := min(start+batchSize, len(events))
+			batch := events[start:end]
+			for index := range batch {
+				batch[index].Timestamp = timeutil.NormalizeStorageTime(batch[index].Timestamp)
+				batch[index].ReceivedAt = timeutil.NormalizeStorageTime(batch[index].ReceivedAt)
+			}
+			if err := insertErrorEventsBatchDirect(txCtx, tx.Statement.ConnPool, batch); err != nil {
+				return fmt.Errorf("insert CPA error events batch: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+func insertErrorEventsBatchDirect(ctx context.Context, conn gorm.ConnPool, batch []entities.ErrorEvent) error {
+	var builder strings.Builder
+	builder.Grow(len("INSERT INTO error_events () VALUES  RETURNING id") + len(errorEventInsertColumns) + len(batch)*(len(errorEventInsertRowHolder)+1))
+	builder.WriteString("INSERT INTO error_events (")
+	builder.WriteString(errorEventInsertColumns)
+	builder.WriteString(") VALUES ")
+	args := make([]any, 0, len(batch)*errorEventInsertColCount)
+	for index := range batch {
+		if index > 0 {
+			builder.WriteByte(',')
+		}
+		builder.WriteString(errorEventInsertRowHolder)
+		event := &batch[index]
+		args = append(args,
+			timeutil.FormatStorageTime(event.Timestamp),
+			timeutil.FormatStorageTime(event.ReceivedAt),
+			event.Provider,
+			event.Model,
+			event.AuthID,
+			event.AuthIndex,
+			event.StatusCode,
+			event.Body,
+			event.Code,
+			event.Retryable,
+			event.AuthStatus,
+			event.AuthStatusMessage,
+			event.AuthDisabled,
+			event.AuthUnavailable,
+			formatStorageTimePtr(event.AuthNextRetryAfter),
+			event.AuthQuotaExceeded,
+			event.AuthQuotaReason,
+			formatStorageTimePtr(event.AuthQuotaNextRecoverAt),
+			event.AuthQuotaBackoffLevel,
+			event.AuthModelName,
+			event.AuthModelStatus,
+			event.AuthModelStatusMessage,
+			event.AuthModelUnavailable,
+			formatStorageTimePtr(event.AuthModelNextRetryAfter),
+			event.AuthModelQuotaExceeded,
+			event.AuthModelQuotaReason,
+			formatStorageTimePtr(event.AuthModelQuotaNextRecoverAt),
+			event.AuthModelQuotaBackoffLevel,
+		)
+	}
+	builder.WriteString(" RETURNING id")
+
+	rows, err := conn.QueryContext(ctx, builder.String(), args...)
+	if err != nil {
+		return err
+	}
+	_, err = scanInsertedIDs(rows, len(batch), func(index int, id int64) {
+		batch[index].ID = id
+	})
+	return err
 }
 
 // ListErrorEventsByAuthIndex 按稳定 auth_index 查询详情页，固定使用 timestamp/id 倒序游标。

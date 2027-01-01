@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LoadState } from '@/components/ui/LoadState';
 import '@/lib/chartjs';
 import type { ChartData, ChartOptions, Plugin } from 'chart.js';
 import { Scatter } from 'react-chartjs-2';
@@ -177,7 +178,7 @@ export function RealtimeModelSpeedCard({ speed: response, loading, isDark, isMob
       <span><i className={`${styles.phaseDot} ${styles.phaseFilled}`} aria-hidden="true" />{secondLabel}</span>
     </div>
     <div className={`${styles.body} ${styles.realtimeBody}`}>
-      {initialLoading ? <div className={styles.emptyState}>{t('common.loading')}</div>
+      {initialLoading ? <LoadState className={styles.emptyState} />
         : !speed.available ? <div className={styles.emptyState}>{t('usage_stats.model_speed_unavailable')}</div>
         : selected.length === 0 ? <div className={styles.emptyState}>{t(candidates.length === 0 ? 'usage_stats.no_data' : 'usage_stats.model_speed_empty_selection')}</div>
         : <div className={styles.chart} onPointerDown={(event) => { touchInput.current = event.pointerType === 'touch'; }}

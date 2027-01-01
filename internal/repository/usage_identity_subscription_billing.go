@@ -51,7 +51,7 @@ func SetUsageIdentitySubscriptionBilling(ctx context.Context, db *gorm.DB, id in
 		fields["subscription_billing_last_renewed_by"] = values.LastRenewedBy
 	}
 	query := db.WithContext(ctx).
-		Model(&entities.UsageIdentity{}).
+		Table("usage_identities").
 		Where("id = ? AND auth_type = ? AND is_deleted = ?", id, entities.UsageIdentityAuthTypeCredential, false)
 	if expectedPeriodEnd != nil {
 		query = query.Where("subscription_billing_period_end = ?", timeutil.FormatSortableStorageTime(*expectedPeriodEnd))

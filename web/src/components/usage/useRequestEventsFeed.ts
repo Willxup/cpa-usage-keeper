@@ -30,6 +30,9 @@ type FeedState = {
   loadingMore: boolean;
   autoLoadMore: boolean;
   error: string;
+  // 实时通道的费用状态独立于 HTTP 首屏和续页，恢复后不能吞掉其他错误。
+  liveCostsBusy: boolean;
+  loadMoreError: string;
   mode: 'latest' | 'reading' | 'restoring' | 'refreshing';
   atTop: boolean;
   bounds: Bounds | null;
@@ -65,6 +68,8 @@ const emptyState = (
   loadingMore: false,
   autoLoadMore: true,
   error: '',
+  liveCostsBusy: false,
+  loadMoreError: '',
   mode: 'refreshing',
   atTop: true,
   bounds: null,
@@ -447,12 +452,14 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
             liveCursor,
             liveCursorUpdatedAt: liveCursor ? now : 0,
             hasBaseline: true,
+            liveCostsBusy: false,
             mode: 'latest',
             atTop: nextAtTop,
             loading: false,
             loadingMore: false,
             autoLoadMore: true,
             error: '',
+            loadMoreError: '',
             baselineJob: null,
             needsResync: false,
             sseConnectToken: current.sseConnectToken + 1,
@@ -808,12 +815,14 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
         clearTimeout(handshakeTimer);
         handshakeTimer = undefined;
         handshakeConfirmed = true;
+        updateLive((current) => current.liveCostsBusy ? { ...current, liveCostsBusy: false } : current);
         touchProtocolActivity();
         return;
       }
 
       if (frame.event === 'busy') {
         if (!handshakeConfirmed) throw new Error('Live event arrived before ready');
+        if (payload.code === 'costs_busy') updateLive((current) => ({ ...current, liveCostsBusy: true }));
         touchProtocolActivity();
         return;
       }
@@ -878,6 +887,8 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
           ...current,
           bounds: nextBounds,
           totalCount: typeof payload.total_count === 'number' ? payload.total_count : current.totalCount,
+          // 恢复时服务端先送 busy:false，不带 total_count，仍沿用原来的稳定心跳退避规则。
+          liveCostsBusy: payload.busy === true,
           error: normalHeartbeat ? '' : current.error,
         });
       });
@@ -926,6 +937,7 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
           callbacksRef.current.onAuthRequired?.();
           return;
         }
+        if (isCostsBusy(error)) updateLive((current) => ({ ...current, liveCostsBusy: true }));
         if (error instanceof ApiError && error.status === 409) {
           if (!callbacksRef.current.onRangeBoundsConflict?.(error)) {
             const streak = ++resetStreakRef.current;
@@ -1130,7 +1142,7 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
     historyRef.current = controller;
     setState((current) => (
       current.scope === scope && current.scopeGen === opScopeGen
-        ? { ...current, loadingMore: true, error: '' }
+        ? { ...current, loadingMore: true, loadMoreError: '' }
         : current
     ));
     try {
@@ -1159,12 +1171,12 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
         if (error instanceof ApiError && [401, 403].includes(error.status)) {
           callbacksRef.current.onAuthRequired?.();
         } else {
-          message = isCostsBusy(error) ? 'COSTS_BUSY' : error instanceof Error ? error.message : 'Failed to load more usage events';
+          message = isCostsBusy(error) ? 'COSTS_BUSY' : 'LOAD_MORE_FAILED';
         }
       }
       setState((current) => (
         current.scope === scope && current.scopeGen === opScopeGen
-          ? { ...current, autoLoadMore: false, error: message }
+          ? { ...current, autoLoadMore: false, loadMoreError: message }
           : current
       ));
     } finally {
@@ -1186,6 +1198,7 @@ export function useRequestEventsFeed({ enabled, request, options, onAuthRequired
   const current = state.scope === scope ? state : emptyState(scope, state.scopeGen, state.sseUnsupported);
   return {
     ...current,
+    liveCostsBusy: current.liveCostsBusy && current.mode === 'latest' && current.atTop,
     reading: current.mode === 'reading' || current.mode === 'restoring',
     restoring: current.mode === 'restoring',
     refresh,

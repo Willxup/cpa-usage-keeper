@@ -2,6 +2,7 @@ import { ChartLifecycleProvider, useChartRefresh, type ChartRefreshSignal } from
 import { CredentialFirstRevealContext, useFirstRevealGate, useFirstRevealRegistry } from '@/components/usage/FirstRevealMotion';
 import { CredentialEditModal } from '@/components/usage/credentials/CredentialEditModal';
 import type { SubscriptionRenewal } from '@/components/usage/credentials/CredentialSubscriptionTimer';
+import { RefreshStatusChip, resolveRefreshStatus, type RefreshStatus } from '@/components/usage/RefreshStatusChip';
 import { UsageComparisonCharts } from '@/components/usage/UsageComparisonCharts';
 import type { ModelSpeedRefreshSignal } from '@/components/usage/model-speed/modelSpeedAnimation';
 import { useState, useMemo, useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
@@ -21,6 +22,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { PillSwitcher } from '@/components/ui/PillSwitcher';
+import { StatusChip } from '@/components/ui/StatusChip';
 import { MainActionButton } from '@/components/ui/MainActionButton';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconRefreshCw } from '@/components/ui/icons';
@@ -33,8 +35,11 @@ import { useModelCatalogData } from '@/components/usage/models/useModelCatalogDa
 import { buildCredentialProviderSearch } from '@/components/usage/credentials/credentialProviderFilters';
 import { persistCredentialListContentMode, readCredentialListContentMode, type CredentialListContentMode } from '@/components/usage/credentials/credentialListPreferences';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useScopedToast } from '@/hooks/useScopedToast';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
-import { useThemeStore } from '@/stores';
+import { useNotificationStore } from '@/stores/useNotificationStore';
+import { pricingNotice } from '@/components/usage/pricing/reportPricingWrite';
+import { notify, useThemeStore } from '@/stores';
 import {
   StatCards,
   RecentActivityPanel,
@@ -70,6 +75,7 @@ import { BrandLink } from '@/components/BrandLink';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { DashboardToolbar, DASHBOARD_TOOLBAR_FILTER_TRIGGER_CLASS } from '@/components/dashboard/DashboardToolbar';
 import { PageShell } from '@/components/dashboard/PageShell';
+import { WrappedEntry } from '@/features/wrapped';
 import { cpamcEmbedSearch, isCPAMCEmbed } from '@/embed/cpamcEmbed';
 import styles from './UsagePage.module.scss';
 
@@ -104,6 +110,7 @@ const REQUEST_EVENTS_CUSTOM_DAY_RANGE_MAX_DAYS = 90;
 const REQUEST_EVENTS_PREFERENCES_VERSION = 9;
 const ALL_REQUEST_EVENTS_FILTER = '__all__';
 const OVERVIEW_AUTO_REFRESH_INTERVAL_MS = 10_000;
+const STATUS_REFRESH_INTERVAL_MS = 60_000;
 const CPA_MANAGEMENT_PAGE = 'management.html';
 const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\//i;
 const EXPLICIT_URL_SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;
@@ -239,10 +246,6 @@ export const getBackToCPALinkURL = (
     return '';
   }
 };
-
-type TopNoticeKind = 'success' | 'info' | 'error';
-
-export const getUpdateCheckToastDuration = (kind: TopNoticeKind) => (kind === 'error' ? 6_000 : 4_000);
 
 export const shouldAutoRefreshUsageTab = ({ activeTab }: { activeTab: UsageTab }) => (
   activeTab === 'overview' || activeTab === 'realtime'
@@ -458,8 +461,6 @@ export const runUsageEventRequestLogDownload = async ({
     }
   }
 };
-
-export const getOverviewDisplayLoading = ({ loading, hasUsage }: { loading: boolean; hasUsage: boolean }) => loading && !hasUsage;
 
 export const scheduleOverviewAutoRefresh = ({
   enabled,
@@ -711,6 +712,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [selectedTab, setActiveTab] = useState<UsageTab>(loadUsageTab);
   const activeTab = selectedTab === 'ranking' && !rankingEnabled ? 'overview' : selectedTab;
   const rankingRef = useRef<RankingHandle>(null);
+  const [rankingRefreshStatus, setRankingRefreshStatus] = useState<RefreshStatus | null>(null);
   useEffect(() => {
     if (selectedTab === 'ranking' && !rankingEnabled) {
       window.history.replaceState(null, '', appPath('/') + cpamcEmbedSearch());
@@ -719,6 +721,13 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   }, [selectedTab, rankingEnabled]);
   const modelCatalog = useModelCatalogData({ enabled: activeTab === 'models', onAuthRequired });
   const modelPricing = useModelPricingData({ enabled: activeTab === 'models', onAuthRequired });
+  const [recalculationStatus, setRecalculationStatus] = useState<'COSTS_BUSY' | 'LOAD_FAILED' | ''>('');
+  // 写成功后只显示带重读操作的警告。提示消失而列表仍未恢复时，工具栏接续标记旧数据。
+  const pricingWarning = useNotificationStore(({ toasts }) => toasts.find((toast) =>
+    toast.key === pricingNotice.key && toast.kind === 'warning' && toast.action));
+  useEffect(() => {
+    if (pricingWarning && (activeTab !== 'models' || !modelPricing.error)) useNotificationStore.getState().dismiss(pricingWarning.id);
+  }, [activeTab, modelPricing.error, pricingWarning]);
   const pricingSettingsRef = useRef<PricingSettingsHandle | null>(null);
   const modelCatalogRef = useRef<ModelCatalogHandle | null>(null);
   const [loadedTimeRange] = useState(loadTimeRange);
@@ -796,12 +805,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   }, [activeTab, realtimeWindow, usageRangeQuery]);
   const scopedApiKeys = useScopedAPIKeyOptions(apiKeyOptionsRequest, rememberScopedApiKeys, onAuthRequired, recoverRangeBoundsConflict);
   const { refresh: refreshScopedApiKeys, invalidate: invalidateScopedApiKeys } = scopedApiKeys;
+  useScopedToast(scopedApiKeys.failure?.source === 'menu' && t('usage_stats.api_key_options_failed'), { source: scopedApiKeys.failure });
 
   const {
     usage,
     currentUsage: currentOverviewUsage,
     lastRefreshedAt,
-    loading,
     error,
     loadUsage
   } = useUsageData({
@@ -882,13 +891,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [authSessionRevokingId, setAuthSessionRevokingId] = useState<string | null>(null);
   const [authSessionAliasSavingId, setAuthSessionAliasSavingId] = useState<string | null>(null);
   const authSessionsRequestControllerRef = useRef<AbortController | null>(null);
-  const [statusError, setStatusError] = useState('');
+  const [ingestError, setIngestError] = useState('');
   const [updateCheckLoading, setUpdateCheckLoading] = useState(false);
-  const [topNotice, setTopNotice] = useState<{ kind: TopNoticeKind; message: string } | null>(null);
   const [hasNewVersion, setHasNewVersion] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
-  const topNoticeTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const [eventsView, setEventsView] = useState<'details' | 'sessions'>('details');
   const [eventsImportVersion, setEventsImportVersion] = useState(0);
   const sessionsFeed = useRequestSessions({
@@ -925,7 +932,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [eventsExportingFormat, setEventsExportingFormat] = useState<UsageEventsExportFormat | null>(null);
   const [eventsImportModalOpen, setEventsImportModalOpen] = useState(false);
   const eventsImportedInModalRef = useRef(false);
-  const [eventsFilterOptionsLoaded, setEventsFilterOptionsLoaded] = useState(false);
+  const [eventsFilterStatus, setEventsFilterStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [credentialDetailSelection, setCredentialDetailSelection] = useState<CredentialDetailSelection | null>(null);
   const credentialEditFallbackRef = useRef<HTMLInputElement | null>(null);
   const [credentialEditSelection, setCredentialEditSelection] = useState<CredentialDetailSelection | null>(null);
@@ -933,7 +940,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [credentialPriorityRevision, setCredentialPriorityRevision] = useState(0);
   const credentialDetailRequestRef = useRef<{ id: string; controller: AbortController } | null>(null);
   const [requestLogResponse, setRequestLogResponse] = useState<UsageEventRequestLogResponse | null>(null);
-  const [requestLogError, setRequestLogError] = useState('');
   const [requestLogLoadingEventId, setRequestLogLoadingEventId] = useState<string | null>(null);
   const [requestLogDownloading, setRequestLogDownloading] = useState(false);
   const requestLogAccessEnabled = status?.cpa_request_log_access_enabled === true;
@@ -949,21 +955,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [analysisModelSpeedRefresh, setAnalysisModelSpeedRefresh] = useState<ModelSpeedRefreshSignal>();
   const [realtimeChartRefresh, setRealtimeChartRefresh] = useState<ChartRefreshSignal>();
   const [pageVisible, setPageVisible] = useState(isUsagePageVisible);
-  const showTopNotice = useCallback((kind: TopNoticeKind, message: string) => {
-    if (topNoticeTimerRef.current !== null) {
-      window.clearTimeout(topNoticeTimerRef.current);
-    }
-    setTopNotice({ kind, message });
-    topNoticeTimerRef.current = window.setTimeout(() => {
-      setTopNotice(null);
-      topNoticeTimerRef.current = null;
-    }, getUpdateCheckToastDuration(kind));
-  }, []);
   const credentialsData = useCredentialsTabData({
     enabledCredentials: credentialSectionVisibility.showCredentials && pageVisible,
     enabledAiProviders: credentialSectionVisibility.showAiProvider && pageVisible,
     onAuthRequired,
-    onNotice: showTopNotice,
     onPrioritySaved: () => setCredentialPriorityRevision((current) => current + 1),
   });
   const refreshCredentials = credentialsData.refresh;
@@ -1003,6 +998,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const [analysisLatencyLoading, setAnalysisLatencyLoading] = useState(false);
   const [analysisLatencyError, setAnalysisLatencyError] = useState('');
   const [analysisLatencyData, setAnalysisLatencyData] = useState<AnalysisLatencyDiagnostics | null>(null);
+  const visibleAnalysisLatency = loadedLatencyScopeRef.current === analysisQueryKey ? analysisLatencyData : null;
   const analysisRequestControllerRef = useRef<AbortController | null>(null);
   const [subscriptionQuotasLoading, setSubscriptionQuotasLoading] = useState(false);
   const [subscriptionQuotasError, setSubscriptionQuotasError] = useState('');
@@ -1017,7 +1013,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     () => [
       { value: '', label: t('usage_stats.api_key_filter_all') },
       ...scopedApiKeys.options.map((option) => ({ value: option.id, label: option.label })),
-      ...(scopedApiKeys.status === 'ready' ? [] : [{ value: '__status__', disabled: true, label: scopedApiKeys.status === 'error' ? t('usage_stats.api_key_options_failed') : t('common.loading') }]),
+      ...(scopedApiKeys.status === 'loading' ? [{ value: '__status__', disabled: true, label: t('common.loading') }] : []),
     ],
     [scopedApiKeys.options, scopedApiKeys.status, t],
   );
@@ -1038,11 +1034,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       })),
     [t]
   );
-  const topNoticeToastClassName = topNotice ? (() => {
-    if (topNotice.kind === 'error') return styles.updateCheckToastError;
-    if (topNotice.kind === 'success') return styles.updateCheckToastSuccess;
-    return styles.updateCheckToastInfo;
-  })() : '';
   const cpaManagementURL = useMemo(() => getBackToCPALinkURL(status), [status]);
 
   const loadApiKeyOptions = useCallback(async () => {
@@ -1085,25 +1076,22 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     apiKeySettingsRequestControllerRef.current = controller;
 
     setApiKeySettingsLoading(true);
-    setApiKeySettingsError('');
     try {
       const response = await fetchCpaApiKeySettings(controller.signal);
       if (apiKeySettingsRequestControllerRef.current !== controller) {
         return;
       }
       setApiKeySettings({ ...response, items: response.items ?? [] });
+      setApiKeySettingsError('');
     } catch (error) {
       if (controller.signal.aborted) {
         return;
-      }
-      if (apiKeySettingsRequestControllerRef.current === controller) {
-        setApiKeySettings(null);
       }
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
-      setApiKeySettingsError(error instanceof Error ? error.message : 'Failed to load CPA API keys');
+      setApiKeySettingsError('API_KEYS_LOAD_FAILED');
     } finally {
       if (apiKeySettingsRequestControllerRef.current === controller) {
         setApiKeySettingsLoading(false);
@@ -1118,25 +1106,22 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     authSessionsRequestControllerRef.current = controller;
 
     setAuthSessionsLoading(true);
-    setAuthSessionsError('');
     try {
       const response = await fetchAuthSessions(controller.signal);
       if (authSessionsRequestControllerRef.current !== controller) {
         return;
       }
       setAuthSessions(response.items ?? []);
+      setAuthSessionsError('');
     } catch (error) {
       if (controller.signal.aborted) {
         return;
-      }
-      if (authSessionsRequestControllerRef.current === controller) {
-        setAuthSessions([]);
       }
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
-      setAuthSessionsError(error instanceof Error ? error.message : 'Failed to load auth sessions');
+      setAuthSessionsError('SESSIONS_LOAD_FAILED');
     } finally {
       if (authSessionsRequestControllerRef.current === controller) {
         setAuthSessionsLoading(false);
@@ -1147,7 +1132,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const handleSaveApiKeyAlias = useCallback(async (id: string, keyAlias: string) => {
     setApiKeySettingsSavingId(id);
-    setApiKeySettingsError('');
     try {
       const updated = await updateCpaApiKeyAlias(id, keyAlias);
       setApiKeySettings((current) => current && {
@@ -1155,26 +1139,20 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         items: current.items.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
       });
       setApiKeyOptions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-      showTopNotice('success', t('usage_stats.api_key_settings_alias_save_success'));
+      notify.success(t('usage_stats.api_key_settings_alias_save_success'), { key: 'api-key-alias' });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        onAuthRequired?.();
-        throw error;
-      }
-      setApiKeySettingsError(error instanceof Error ? error.message : 'Failed to update CPA API key alias');
-      showTopNotice('error', t('usage_stats.api_key_settings_alias_save_failed'));
+      if (error instanceof ApiError && error.status === 401) onAuthRequired?.();
       throw error;
     } finally {
       setApiKeySettingsSavingId(null);
     }
-  }, [onAuthRequired, showTopNotice, t]);
+  }, [onAuthRequired, t]);
 
   const handleRevokeAuthSession = useCallback(async (session: AuthManagedSessionItem) => {
     setAuthSessionRevokingId(session.id);
-    setAuthSessionsError('');
     try {
       await revokeAuthSession(session.id);
-      showTopNotice('success', t('usage_stats.session_settings_logout_success'));
+      notify.success(t('usage_stats.session_settings_logout_success'), { key: 'session-logout' });
       if (session.current) {
         onAuthRequired?.();
         return;
@@ -1185,32 +1163,26 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onAuthRequired?.();
         return;
       }
-      setAuthSessionsError(error instanceof Error ? error.message : 'Failed to revoke auth session');
-      showTopNotice('error', t('usage_stats.session_settings_logout_failed'));
+      // 保持确认框打开，交给提交入口报告失败。
+      throw error;
     } finally {
       setAuthSessionRevokingId(null);
     }
-  }, [loadAuthSessions, onAuthRequired, showTopNotice, t]);
+  }, [loadAuthSessions, onAuthRequired, t]);
 
   const handleSaveAuthSessionAlias = useCallback(async (id: string, alias: string) => {
     setAuthSessionAliasSavingId(id);
-    setAuthSessionsError('');
     try {
       const updated = await updateAuthSessionAlias(id, alias);
       setAuthSessions((current) => current.map((session) => (session.id === updated.id ? { ...session, ...updated } : session)));
-      showTopNotice('success', t('usage_stats.session_settings_alias_save_success'));
+      notify.success(t('usage_stats.session_settings_alias_save_success'), { key: 'session-alias' });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        onAuthRequired?.();
-      } else {
-        setAuthSessionsError(error instanceof Error ? error.message : 'Failed to update auth session alias');
-        showTopNotice('error', t('usage_stats.session_settings_alias_save_failed'));
-      }
+      if (error instanceof ApiError && error.status === 401) onAuthRequired?.();
       throw error;
     } finally {
       setAuthSessionAliasSavingId((current) => (current === id ? null : current));
     }
-  }, [onAuthRequired, showTopNotice, t]);
+  }, [onAuthRequired, t]);
 
   const loadAnalysis = useCallback(async (replaySpeed = false) => {
     if (!usageRangeQuery.valid || !apiKeyFilterReady) return;
@@ -1222,10 +1194,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     analysisRequestControllerRef.current = controller;
 
     setAnalysisLoading(true);
-    setAnalysisError('');
+    // 用户重试时保留上次错误直到成功；切换范围触发的加载不带走旧错误。
+    if (!replaySpeed) setAnalysisError('');
     if (!sameScope) setAnalysisData(null);
     setAnalysisLatencyLoading(true);
-    setAnalysisLatencyError('');
+    if (!replaySpeed) setAnalysisLatencyError('');
     if (!sameLatencyScope) setAnalysisLatencyData(null);
 
     await loadAnalysisSections({
@@ -1235,6 +1208,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         if (analysisRequestControllerRef.current !== controller) return;
         analysisLoadedScopeRef.current = scope;
         setAnalysisData(response);
+        setAnalysisError('');
         if (replaySpeed) markChartLoaded(response);
         const speed = response.model_speed;
         if (replaySpeed && speed) setAnalysisModelSpeedRefresh((previous) => ({ source: speed, revision: (previous?.revision ?? 0) + 1 }));
@@ -1250,13 +1224,13 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        setAnalysisError(isCostsBusy(error) ? 'COSTS_BUSY'
-          : error instanceof Error ? error.message : 'Failed to load usage analysis');
+        setAnalysisError(isCostsBusy(error) ? 'COSTS_BUSY' : 'ANALYSIS_LOAD_FAILED');
       },
       onLatencyLoaded: (response) => {
         if (analysisRequestControllerRef.current !== controller) return;
         loadedLatencyScopeRef.current = scope;
         setAnalysisLatencyData(response);
+        setAnalysisLatencyError('');
         if (replaySpeed) markLatencyLoaded(response);
         setAnalysisLatencyLoading(false);
       },
@@ -1269,7 +1243,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        setAnalysisLatencyError(error instanceof Error ? error.message : 'Failed to load analysis latency');
+        setAnalysisLatencyError(isCostsBusy(error) ? 'COSTS_BUSY' : 'ANALYSIS_LATENCY_LOAD_FAILED');
       },
     });
 
@@ -1297,11 +1271,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onAuthRequired?.();
         return;
       }
-      setSubscriptionQuotasError(
-        isCostsBusy(error)
-          ? 'COSTS_BUSY'
-          : error instanceof Error ? error.message : 'SUBSCRIPTION_QUOTAS_LOAD_FAILED',
-      );
+      setSubscriptionQuotasError(isCostsBusy(error) ? 'COSTS_BUSY' : 'SUBSCRIPTION_QUOTAS_LOAD_FAILED');
     } finally {
       if (subscriptionQuotasRequestControllerRef.current === controller) {
         subscriptionQuotasRequestControllerRef.current = null;
@@ -1396,24 +1366,32 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     };
   }, []);
 
-  useEffect(() => {
-    const requestController = new AbortController();
-    void fetchStatus(requestController.signal)
-      .then((nextStatus) => {
-        if (requestController.signal.aborted) return;
-        setStatus(nextStatus);
-        setStatusError(nextStatus.last_error || '');
-      })
-      .catch((error: unknown) => {
-        if (requestController.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 401) {
-          onAuthRequired?.();
-        }
-      });
-    return () => {
-      requestController.abort();
-    };
+  const statusRequestControllerRef = useRef<AbortController | null>(null);
+  const loadStatus = useCallback(async () => {
+    statusRequestControllerRef.current?.abort();
+    const controller = new AbortController();
+    statusRequestControllerRef.current = controller;
+    try {
+      const nextStatus = await fetchStatus(controller.signal);
+      if (controller.signal.aborted) return;
+      // 部署配置在进程内不变，只保留首次结果；反复变化的只有采集错误，避免轮询引起整页重算。
+      setStatus((current) => current ?? nextStatus);
+      setIngestError(nextStatus.last_error || '');
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) onAuthRequired?.();
+    }
   }, [onAuthRequired]);
+
+  useEffect(() => {
+    if (!pageVisible) return;
+    void loadStatus();
+    const interval = window.setInterval(() => { void loadStatus(); }, STATUS_REFRESH_INTERVAL_MS);
+    return () => {
+      window.clearInterval(interval);
+      statusRequestControllerRef.current?.abort();
+    };
+  }, [loadStatus, pageVisible]);
 
   useEffect(() => {
     const requestController = new AbortController();
@@ -1448,18 +1426,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     }
   }, [versionInfo]);
 
-  useEffect(() => () => {
-    if (topNoticeTimerRef.current !== null) {
-      window.clearTimeout(topNoticeTimerRef.current);
-      topNoticeTimerRef.current = null;
-    }
-  }, []);
-
   const loadEventFilterOptions = useCallback(async () => {
     eventsFilterOptionsRequestControllerRef.current?.abort();
     const controller = new AbortController();
     eventsFilterOptionsRequestControllerRef.current = controller;
-    setEventsFilterOptionsLoaded(false);
+    setEventsFilterStatus('loading');
 
     try {
       const [modelResponse, sourceResponse] = await Promise.all([
@@ -1471,19 +1442,18 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       }
       setEventsModelOptions(modelResponse.models ?? []);
       setEventsSourceOptions(sourceResponse.sources ?? []);
-      setEventsFilterOptionsLoaded(true);
+      setEventsFilterStatus('ready');
     } catch (error) {
       if (controller.signal.aborted) {
         return;
       }
-      if (eventsFilterOptionsRequestControllerRef.current === controller) {
-        setEventsModelOptions([]);
-        setEventsSourceOptions([]);
-        setEventsFilterOptionsLoaded(false);
-      }
+      if (eventsFilterOptionsRequestControllerRef.current !== controller) return;
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
+        return;
       }
+      // 使用上次的选项和筛选条件，工具栏报告本次读取不完整。
+      setEventsFilterStatus('failed');
     } finally {
       if (eventsFilterOptionsRequestControllerRef.current === controller) {
         eventsFilterOptionsRequestControllerRef.current = null;
@@ -1532,29 +1502,34 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         apiKeyId: requestApiKeyId,
       });
       triggerBrowserFileDownload(file.blob, file.filename);
-      showTopNotice('success', t('usage_stats.export_success'));
+      notify.success(t('usage_stats.export_success'), { key: 'events-export' });
     } catch (error) {
       if (recoverRangeBoundsConflict(error)) return;
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
-      if (error instanceof ApiError && error.status === 429) {
-        showTopNotice('error', t('usage_stats.export_busy'));
+      if (isCostsBusy(error)) {
+        notify.info(t('notification.costs_updating'), { key: 'events-export' });
         return;
       }
-      showTopNotice('error', t('notification.download_failed'));
+      if (error instanceof ApiError && error.status === 429) {
+        notify.error(t('usage_stats.export_busy'), { key: 'events-export' });
+        return;
+      }
+      notify.error(t('notification.download_failed'), { key: 'events-export' });
     } finally {
       setEventsExportingFormat(null);
     }
-  }, [apiKeyFilterReady, eventsModelFilter, eventsResultFilter, eventsSourceFilter, onAuthRequired, recoverRangeBoundsConflict, requestApiKeyId, showTopNotice, t, usageRangeQuery]);
+  }, [apiKeyFilterReady, eventsModelFilter, eventsResultFilter, eventsSourceFilter, onAuthRequired, recoverRangeBoundsConflict, requestApiKeyId, t, usageRangeQuery]);
 
   const handleRequestLogOpen = useCallback(async (event: UsageEvent) => {
     if (!requestLogAccessEnabled) return;
+    notify.dismiss('request-log');
     const eventId = String(event.id ?? '').trim();
     if (!eventId) {
       setRequestLogResponse(null);
-      setRequestLogError(t('usage_stats.request_events_log_missing_event'));
+      notify.error(t('usage_stats.request_events_log_missing_event'), { key: 'request-log' });
       return;
     }
     requestLogControllerRef.current?.abort();
@@ -1562,7 +1537,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     requestLogControllerRef.current = controller;
     setRequestLogLoadingEventId(eventId);
     setRequestLogResponse(null);
-    setRequestLogError('');
     try {
       const response = await fetchUsageEventRequestLog(eventId, controller.signal);
       if (requestLogControllerRef.current !== controller) return;
@@ -1574,10 +1548,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         return;
       }
       const missing = error instanceof ApiError && error.status === 404;
-      setRequestLogError(
+      notify.error(
         missing
           ? t('usage_stats.request_events_log_unavailable')
-          : t('usage_stats.request_events_log_load_failed')
+          : t('usage_stats.request_events_log_load_failed'),
+        { key: 'request-log' },
       );
     } finally {
       if (requestLogControllerRef.current === controller) {
@@ -1593,7 +1568,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     requestLogControllerRef.current = null;
     setRequestLogLoadingEventId(null);
     setRequestLogResponse(null);
-    setRequestLogError('');
     setRequestLogDownloading(false);
   }, []);
 
@@ -1678,6 +1652,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
   const handleRequestLogDownload = useCallback(async (eventId: string) => {
     if (!requestLogAccessEnabled) return;
+    notify.dismiss('request-log');
     requestLogDownloadGenerationRef.current += 1;
     await runUsageEventRequestLogDownload({
       eventId,
@@ -1688,10 +1663,10 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
           onAuthRequired?.();
           return;
         }
-        showTopNotice('error', t('notification.download_failed'));
+        notify.error(t('notification.download_failed'), { key: 'request-log' });
       },
     });
-  }, [onAuthRequired, requestLogAccessEnabled, showTopNotice, t]);
+  }, [onAuthRequired, requestLogAccessEnabled, t]);
 
   const refreshActiveTabData = useCallback(async () => {
     if (!apiKeyFilterReady && shouldShowApiKeyFilter(activeTab)) return;
@@ -1752,9 +1727,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     if (recoverRangeBoundsConflict(error)) return;
     if (error instanceof ApiError && error.status === 401) {
       onAuthRequired?.();
-      return;
     }
-    setStatusError(error instanceof Error ? error.message : 'REFRESH_FAILED');
+    // 其余失败已记录在各数据源的 error 中，交给工具栏统一呈现。
   }, [onAuthRequired, recoverRangeBoundsConflict]);
 
   const autoRefreshEnabled = shouldAutoRefreshUsageTab({ activeTab });
@@ -1762,18 +1736,16 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
   const handleManualRefresh = useCallback(async () => {
     setManualRefreshLoading(true);
     try {
-      await refreshPageData({ refreshActiveTab });
+      await Promise.all([refreshPageData({ refreshActiveTab }), loadStatus()]);
     } catch (error) {
       if (recoverRangeBoundsConflict(error)) return;
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
-        return;
       }
-      setStatusError(error instanceof Error ? error.message : 'REFRESH_FAILED');
     } finally {
       setManualRefreshLoading(false);
     }
-  }, [onAuthRequired, recoverRangeBoundsConflict, refreshActiveTab]);
+  }, [loadStatus, onAuthRequired, recoverRangeBoundsConflict, refreshActiveTab]);
 
   const handleRequestLogout = useCallback(() => {
     setLogoutConfirmOpen(true);
@@ -1796,27 +1768,27 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       const result = await fetchUpdateCheck();
       if (!result.canCompare) {
         setHasNewVersion(false);
-        showTopNotice('info', t('usage_stats.update_check_dev_build'));
+        notify.info(t('usage_stats.update_check_dev_build'), { key: 'update-check' });
         return;
       }
       if (result.updateAvailable) {
         setHasNewVersion(true);
-        showTopNotice('success', t('usage_stats.update_check_new_version', { version: result.latestVersion }));
+        notify.success(t('usage_stats.update_check_new_version', { version: result.latestVersion }), { key: 'update-check' });
         return;
       }
       setHasNewVersion(false);
-      showTopNotice('info', t('usage_stats.update_check_latest'));
+      notify.info(t('usage_stats.update_check_latest'), { key: 'update-check' });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.();
         return;
       }
       setHasNewVersion(false);
-      showTopNotice('error', t('usage_stats.update_check_failed'));
+      notify.error(t('usage_stats.update_check_failed'), { key: 'update-check' });
     } finally {
       setUpdateCheckLoading(false);
     }
-  }, [onAuthRequired, showTopNotice, t]);
+  }, [onAuthRequired, t]);
 
   useEffect(() => scheduleOverviewAutoRefresh({
     enabled: autoRefreshEnabled,
@@ -1912,7 +1884,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         models: eventsModelOptions,
         sources: eventsSourceOptions,
       },
-      eventsFilterOptionsLoaded,
+      eventsFilterStatus === 'ready',
     );
 
     if (next.model !== eventsModelFilter) {
@@ -1924,34 +1896,27 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     if (next.result !== eventsResultFilter) {
       setEventsResultFilter(next.result);
     }
-  }, [eventsFilterOptionsLoaded, eventsModelFilter, eventsModelOptions, eventsResultFilter, eventsSourceFilter, eventsSourceOptions]);
+  }, [eventsFilterStatus, eventsModelFilter, eventsModelOptions, eventsResultFilter, eventsSourceFilter, eventsSourceOptions]);
 
-  const displayStatusError = statusError === 'REFRESH_FAILED' ? t('notification.refresh_failed') : statusError;
-  const displayRealtimeError = realtimeError
-    ? realtimeError === 'AUTH_REQUIRED'
-      ? t('auth.session_expired')
-      : t('usage_stats.overview_realtime_load_failed')
+  const displayRealtimeError = realtimeError && realtimeError !== 'COSTS_BUSY'
+    ? t(realtimeError === 'AUTH_REQUIRED' ? 'auth.session_expired' : 'usage_stats.overview_realtime_load_failed')
     : '';
   // 只有需要时间范围的 tab 才渲染 Range 控件，避免 Credentials/Pricing 产生空白占位。
   const showRangeControls = shouldShowRangeControls(activeTab);
   const showApiKeyFilter = shouldShowApiKeyFilter(activeTab);
 
-  const [overviewLoadStarted, setOverviewLoadStarted] = useState(false);
-  if (loading && !overviewLoadStarted) {
-    setOverviewLoadStarted(true);
-  }
-  // 持久化 API Key 筛选解析前及首轮总览请求启动前，保持总览处于 pending 遮罩态，避免空卡片提前入场并二次重播。
-  const overviewPending = loading
-    || !apiKeyFilterReady
-    || (!overviewLoadStarted && activeTab === 'overview' && usageRangeQuery.valid && !usage && !error);
-  const overviewDisplayLoading = getOverviewDisplayLoading({ loading: overviewPending, hasUsage: Boolean(usage) });
-  const overviewEnterReady = !overviewDisplayLoading;
+  // 请求启动前（含 API Key 筛选解析前）的首帧直接呈现骨架；失败后由区块 LoadState 与工具栏说明，自动重试不切回骨架。
+  const activityDisplayLoading = activityLoading
+    || (activeTab === 'overview' && usageRangeQuery.valid && (!apiKeyFilterReady || (!activity && !activityError)));
+  const comparisonsDisplayLoading = comparisonsLoading
+    || (comparisonsError === 'COSTS_BUSY' && !overviewComparisons)
+    || (activeTab === 'overview' && usageRangeQuery.valid && (!apiKeyFilterReady || (!overviewComparisons && !comparisonsError)));
   const firstRevealRegistry = useFirstRevealRegistry();
   const overviewFirstReveal = useFirstRevealGate({
     registry: firstRevealRegistry,
     scopeKey: 'overview',
     enabled: activeTab === 'overview',
-    ready: !overviewDisplayLoading && Boolean(usage),
+    ready: Boolean(usage),
     lockSignature: JSON.stringify([usageRangeQuery, requestApiKeyId]),
   });
   const visibleRealtime = apiKeyFilterReady ? currentRealtime : null;
@@ -1965,6 +1930,21 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     ready: !(realtimePending && !visibleRealtime) && Boolean(visibleRealtime?.insights),
     lockSignature: JSON.stringify([realtimeWindow, requestApiKeyId]),
   });
+  const pageErrors = activeTab === 'overview' ? [error, comparisonsError, activityError]
+    : activeTab === 'realtime' ? [realtimeError]
+    : activeTab === 'analysis' ? [analysisError, analysisLatencyError, subscriptionQuotasError]
+    : activeTab === 'events' && eventsView === 'sessions' ? [sessionsFeed.error, sessionsFeed.loadMoreError]
+    : activeTab === 'events' ? [eventsFeed.liveCostsBusy ? 'COSTS_BUSY' : eventsFeed.error, eventsFeed.loadMoreError, eventsFilterStatus === 'failed' ? 'LOAD_FAILED' : '']
+    : credentialSectionVisibility.enabled ? [credentialsData.error, credentialSectionVisibility.showCredentials ? credentialsData.quotaError : '']
+    : activeTab === 'models' ? [modelCatalog.error, pricingWarning ? '' : modelPricing.error, recalculationStatus]
+    : activeTab === 'settings' ? [authSessionsError, apiKeySettingsError]
+    : [];
+  const refreshStatus = activeTab === 'ranking' ? rankingRefreshStatus
+    : resolveRefreshStatus([...pageErrors, scopedApiKeys.failure?.source === 'page' ? 'LOAD_FAILED' : '']);
+  // 工具栏一次只说一件事：页面数据的问题优先于后台采集状态。
+  const toolbarStatus = refreshStatus ? (
+    <RefreshStatusChip status={refreshStatus} />
+  ) : ingestError ? <StatusChip tone="warning" label={t('notification.ingest_issue')} detail={ingestError} /> : null;
   const [credentialListContentMode, setCredentialListContentModeState] = useState<CredentialListContentMode>(readCredentialListContentMode);
   const handleCredentialListContentModeChange = useCallback((mode: CredentialListContentMode) => {
     setCredentialListContentModeState(mode);
@@ -2015,12 +1995,16 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
     () => ({ healthFirstReveal: aiProviderHealthFirstReveal, quotaFirstReveal: false }),
     [aiProviderHealthFirstReveal],
   );
+  const renderWrappedEntry = import.meta.env.MODE === 'demo'
+    ? undefined
+    : (iconButton: string, dot: string) => <WrappedEntry className={iconButton} dotClassName={dot} />;
   const pageHeader = isEmbeddedInCPAMC ? (
     <header className={styles.topBar}>
       <div className={styles.brandBlock}>
         <BrandLink className={styles.eyebrow} />
       </div>
       <div className={styles.topBarActions}>
+        {renderWrappedEntry?.(styles.reviewEntry, styles.reviewEntryDot)}
         <LanguageSwitcher />
         <div className={styles.themeSwitcher} role="tablist" aria-label={t('usage_stats.theme_switch')}>
           {themeOptions.map((option) => {
@@ -2083,6 +2067,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       onCheckUpdates={shouldShowUpdateCheckButton(versionInfo) ? () => void handleUpdateCheck() : undefined}
       checkingUpdates={updateCheckLoading}
       updateAvailable={hasNewVersion}
+      renderEntry={renderWrappedEntry}
     />
   );
 
@@ -2092,32 +2077,8 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
       page="usage"
       mode={isEmbeddedInCPAMC ? 'embedded' : 'standalone'}
       header={pageHeader}
-      loading={overviewDisplayLoading && activeTab === 'overview'}
       containerClassName={`${styles.usageContainer} ${!isEmbeddedInCPAMC ? styles.usageContainerStandalone : ''}`.trim()}
     >
-
-            {topNotice && (
-              <div
-                className={`${styles.updateCheckToast} ${topNoticeToastClassName}`.trim()}
-                role="status"
-                aria-live="polite"
-              >
-                <span className={styles.updateCheckToastMessage}>{topNotice.message}</span>
-                <button
-                  type="button"
-                  className={styles.updateCheckToastClose}
-                  onClick={() => {
-                    if (topNoticeTimerRef.current !== null) {
-                      window.clearTimeout(topNoticeTimerRef.current);
-                      topNoticeTimerRef.current = null;
-                    }
-                    setTopNotice(null);
-                  }}
-                >
-                  {t('usage_stats.dismiss_notice')}
-                </button>
-              </div>
-            )}
 
             {isEmbeddedInCPAMC ? <div className={styles.toolbarRow}>
               <div
@@ -2205,6 +2166,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   </div>
                 </div>
               </div>
+              {toolbarStatus && <div className={styles.embedStatus} data-dashboard-status>{toolbarStatus}</div>}
             </div>
 
             : <DashboardToolbar
@@ -2230,12 +2192,9 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               ] : []}
               onRefresh={() => void handleManualRefresh().catch(() => {})}
               refreshing={manualRefreshLoading}
+              status={toolbarStatus}
             />}
 
-            {activeTab === 'overview' && (error || comparisonsError) && <div className={styles.errorBox}>{(error || comparisonsError) === 'AUTH_REQUIRED' ? t('auth.session_expired') : (error || comparisonsError)}</div>}
-            {activeTab === 'settings' && authSessionsError && <div className={styles.errorBox}>{authSessionsError}</div>}
-            {activeTab === 'settings' && apiKeySettingsError && <div className={styles.errorBox}>{apiKeySettingsError}</div>}
-            {!(activeTab === 'overview' ? error : activeTab === 'settings' ? (authSessionsError || apiKeySettingsError) : '') && displayStatusError && <div className={styles.errorBox}>{displayStatusError}</div>}
 
             {activeTab === 'overview' && (
               <>
@@ -2243,24 +2202,23 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   usage={apiKeyFilterReady ? currentOverviewUsage : null}
                   range={usageRangeQuery}
                   receivedAt={lastRefreshedAt}
-                  loading={overviewPending || (!currentOverviewUsage && !error)}
-                  enterReady={overviewEnterReady}
+                  loading={!error || error === 'COSTS_BUSY'}
                   firstReveal={overviewFirstReveal}
                   refreshRevision={overviewChartRefresh?.revision}
                 />
 
                 <RecentActivityPanel
-                  activity={activity}
-                  loading={activityLoading}
+                  activity={apiKeyFilterReady ? activity : null}
+                  loading={activityDisplayLoading}
                   error={activityError}
                   window={activityWindow}
                   windowIsCurrent={activityWindowIsCurrent}
                   requestIdentity={activityRequestIdentity}
-                  enterReady={overviewEnterReady}
                   onWindowChange={setActivityWindow}
                 />
                 <ChartLifecycleProvider queryKey={JSON.stringify([usageRangeQuery, requestApiKeyId])} source={overviewComparisons} refreshSignal={comparisonChartRefresh}>
-                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={overviewComparisons ?? undefined} loading={comparisonsLoading} enterReady={overviewEnterReady} />
+                  <UsageComparisonCharts isDark={resolvedTheme === 'dark'} isMobile={isMobile} comparisons={apiKeyFilterReady ? (overviewComparisons ?? undefined) : undefined} loading={comparisonsDisplayLoading}
+                    failed={Boolean(comparisonsError) && comparisonsError !== 'COSTS_BUSY'} />
                 </ChartLifecycleProvider>
               </>
             )}
@@ -2284,7 +2242,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {activeTab === 'analysis' && (
               <>
-                {analysisError && <div className={styles.errorBox}>{analysisError === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : analysisError}</div>}
                 <AnalysisPanel
                   analysis={visibleAnalysis}
                   modelSpeedPreferenceScope={isEmbeddedInCPAMC ? 'admin:embed' : 'admin'}
@@ -2293,18 +2250,13 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   chartRefreshSignal={chartRefresh}
                   latencyRefreshSignal={latencyRefresh}
                   loading={(analysisLoading || analysisError === 'COSTS_BUSY') && !visibleAnalysis}
-                  latencyDiagnostics={loadedLatencyScopeRef.current === JSON.stringify([usageRangeQuery, requestApiKeyId]) ? analysisLatencyData : null}
-                  latencyLoading={analysisLatencyLoading}
-                  latencyError={analysisLatencyError}
+                  failed={Boolean(analysisError) && analysisError !== 'COSTS_BUSY'}
+                  latencyDiagnostics={visibleAnalysisLatency}
+                  latencyLoading={analysisLatencyLoading || (analysisLatencyError === 'COSTS_BUSY' && !visibleAnalysisLatency)}
+                  latencyFailed={Boolean(analysisLatencyError) && analysisLatencyError !== 'COSTS_BUSY'}
                   subscriptionQuotas={subscriptionQuotasData}
-                  subscriptionQuotasLoading={subscriptionQuotasLoading}
-                  subscriptionQuotasError={
-                    subscriptionQuotasError === 'COSTS_BUSY'
-                      ? t('usage_stats.costs_busy')
-                      : subscriptionQuotasError === 'SUBSCRIPTION_QUOTAS_LOAD_FAILED'
-                        ? t('usage_stats.analysis_subscription_quota_load_failed')
-                        : subscriptionQuotasError
-                  }
+                  subscriptionQuotasLoading={subscriptionQuotasLoading || (subscriptionQuotasError === 'COSTS_BUSY' && !subscriptionQuotasData)}
+                  subscriptionQuotasFailed={Boolean(subscriptionQuotasError) && subscriptionQuotasError !== 'COSTS_BUSY'}
                   isDark={isDark}
                   isMobile={isMobile}
                 />
@@ -2333,14 +2285,14 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                 <div hidden={eventsView !== 'sessions'}>
                   <RequestSessionsCard active={eventsView === 'sessions'} sessions={sessionsFeed.sessions} totalCount={sessionsFeed.totalCount}
                     loading={sessionsFeed.loading || (usageRangeQuery.valid && !apiKeyFilterReady)} loadingMore={sessionsFeed.loadingMore} hasMore={sessionsFeed.hasMore}
-                    error={sessionsFeed.error} loadMoreError={sessionsFeed.loadMoreError}
-                    onLoadMore={() => void sessionsFeed.loadMore()} onRetry={() => void refreshSessions()} onCopyNotice={showTopNotice} />
+                    error={sessionsFeed.error}
+                    onLoadMore={() => void sessionsFeed.loadMore()} />
                 </div>
                 <div hidden={eventsView !== 'details'}>
-                {eventsFeed.error && <div className={styles.errorBox}>{eventsFeed.error === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : eventsFeed.error}</div>}
                 <RequestEventsDetailsCard
                   events={eventsFeed.events}
-                  loading={eventsFeed.loading}
+                  loading={eventsFeed.loading || (eventsFeed.error === 'COSTS_BUSY' && eventsFeed.events.length === 0)}
+                  failed={Boolean(eventsFeed.error) && eventsFeed.error !== 'COSTS_BUSY'}
                   totalCount={eventsFeed.totalCount}
                   reading={eventsFeed.reading}
                   restoring={eventsFeed.restoring}
@@ -2372,7 +2324,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   onRequestLogOpen={handleRequestLogOpen}
                   requestLogLoadingEventId={requestLogLoadingEventId}
                   requestLogResponse={requestLogResponse}
-                  requestLogError={requestLogError}
                   onRequestLogClose={handleRequestLogClose}
                   onRequestLogDownload={handleRequestLogDownload}
                   requestLogDownloading={requestLogDownloading}
@@ -2383,7 +2334,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
 
             {credentialSectionVisibility.enabled && (
               <>
-                {credentialsData.error && <div className={styles.errorBox}>{credentialsData.error}</div>}
                 <CredentialProviderFilterBar
                   key={activeCredentialProviderFilterScope}
                   scope={activeCredentialProviderFilterScope}
@@ -2402,6 +2352,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       totalPages={credentialsData.credentialTotalPages}
                       pageSize={credentialsData.credentialPageSize}
                       activeOnly={credentialsData.credentialActiveOnly}
+                      failed={Boolean(credentialsData.error)}
                       viewMode={credentialsData.credentialViewMode}
                       onViewModeChange={credentialsData.setCredentialViewMode}
                       listContentMode={credentialListContentMode}
@@ -2409,9 +2360,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       sort={credentialsData.credentialSort}
                       loading={credentialsData.loading}
                       quotaRefreshing={credentialsData.quotaRefreshing}
-                      quotaRefreshError={credentialsData.quotaRefreshError}
                       quotaInspectionStatus={credentialsData.quotaInspectionStatus}
-                      quotaInspectionLoading={credentialsData.quotaInspectionLoading}
                       quotaInspectionStarting={credentialsData.quotaInspectionStarting}
                       quotaInspectionError={credentialsData.quotaInspectionError}
                       onPageChange={credentialsData.setCredentialPage}
@@ -2445,6 +2394,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                       totalPages={credentialsData.aiProviderTotalPages}
                       pageSize={credentialsData.aiProviderPageSize}
                       activeOnly={credentialsData.aiProviderActiveOnly}
+                      failed={Boolean(credentialsData.error)}
                       viewMode={credentialsData.aiProviderViewMode}
                       onViewModeChange={credentialsData.setAiProviderViewMode}
                       sort={credentialsData.aiProviderSort}
@@ -2466,11 +2416,12 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
               </>
             )}
 
-            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} joinDisabled={import.meta.env.MODE === 'demo'} onAuthRequired={onAuthRequired} />}
+            {activeTab === 'ranking' && <RankingSection ref={rankingRef} timezone={status?.timezone} joinDisabled={import.meta.env.MODE === 'demo'} onAuthRequired={onAuthRequired} onRefreshStatus={setRankingRefreshStatus} />}
             {activeTab === 'models' && (
               <div className={styles.settingsSections}>
                 <ModelCatalog ref={modelCatalogRef} catalog={modelCatalog} />
                 <PricingSettings ref={pricingSettingsRef} pricing={modelPricing} timezone={status?.timezone} onAuthRequired={onAuthRequired}
+                  onRecalculationStatus={setRecalculationStatus}
                   onRecalculationSettled={() => { void credentialsData.refreshAfterRecalculation() }} />
               </div>
             )}
@@ -2480,6 +2431,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                 <SessionSettingsCard
                   sessions={authSessions}
                   loading={authSessionsLoading}
+                  failed={Boolean(authSessionsError)}
                   revokingId={authSessionRevokingId}
                   aliasSavingId={authSessionAliasSavingId}
                   onLogout={handleRevokeAuthSession}
@@ -2489,9 +2441,11 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
                   apiKeys={apiKeySettings?.items ?? []}
                   hideApiKeyPlaintext={apiKeySettings?.hideApiKeyPlaintext}
                   loading={apiKeySettingsLoading}
+                  failed={Boolean(apiKeySettingsError)}
                   savingId={apiKeySettingsSavingId}
                   onSaveAlias={handleSaveApiKeyAlias}
-                  onNotice={showTopNotice}
+                  onAccessSaved={loadApiKeySettings}
+                  onAuthRequired={onAuthRequired}
                 />
               </div>
             )}
@@ -2505,7 +2459,7 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onSaveField={(change) => credentialsData.saveCredentialField(credentialEditSelection.kind, credentialEditSelection.row.identity.id, credentialEditSelection.row.identity.identity, change)}
         onSaved={() => {
           setCredentialEditSelection(null);
-          showTopNotice('success', t('usage_stats.credentials_edit_saved'));
+          notify.success(t('usage_stats.credentials_edit_saved'), { key: 'credential-edit' });
         }}
       />}
       <CredentialDetailDrawer
@@ -2519,7 +2473,6 @@ export function UsagePage({ onAuthRequired, rankingEnabled = false }: { onAuthRe
         onRequestLogOpen={handleRequestLogOpen}
         requestLogLoadingEventId={requestLogLoadingEventId}
         requestLogResponse={requestLogResponse}
-        requestLogError={requestLogError}
         onRequestLogClose={handleRequestLogClose}
         onRequestLogDownload={handleRequestLogDownload}
         requestLogDownloading={requestLogDownloading}

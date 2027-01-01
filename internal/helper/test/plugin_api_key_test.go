@@ -35,3 +35,31 @@ func TestPluginAPIKeyIdentityEncodingPreservesCompleteStrings(t *testing.T) {
 		t.Fatal("plugin aliases must remain preferred")
 	}
 }
+
+func TestPluginAPIKeyGroupKeyFastAndEscapedPathsMatchJSON(t *testing.T) {
+	cases := [][2]string{
+		{"plugin:github-oauth", "user-42"},
+		{"plugin:provider/v1", "team_alpha@example.com"},
+		{"plugin:prov<html&>", "user>1"},
+		{"plugin:prov\"quote", "back\\slash"},
+		{"plugin:ctrl\x01char", "tab\there"},
+		{"plugin:中文provider", "用户principal"},
+	}
+	for _, tc := range cases {
+		got := helper.PluginAPIKeyGroupKey(tc[0], tc[1])
+		raw, err := json.Marshal([]string{tc[0], tc[1]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "plugin:" + string(raw)
+		if got != want {
+			t.Fatalf("PluginAPIKeyGroupKey(%q, %q) = %q, want %q", tc[0], tc[1], got, want)
+		}
+		if !helper.IsPluginAPIKeyGroupKey(got) {
+			t.Fatalf("expected IsPluginAPIKeyGroupKey(%q) == true", got)
+		}
+	}
+	if helper.IsPluginAPIKeyGroupKey(helper.PluginAPIKeyGroupKey("non-plugin", "user")) {
+		t.Fatal("non-plugin provider must not pass IsPluginAPIKeyGroupKey")
+	}
+}

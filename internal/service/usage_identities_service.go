@@ -12,12 +12,13 @@ import (
 )
 
 type ListUsageIdentitiesRequest struct {
-	AuthType   *entities.UsageIdentityAuthType
-	ActiveOnly *bool
-	Types      []string
-	Sort       string
-	Page       int
-	PageSize   int
+	ViewerKeyID *int64
+	AuthType    *entities.UsageIdentityAuthType
+	ActiveOnly  *bool
+	Types       []string
+	Sort        string
+	Page        int
+	PageSize    int
 }
 
 type UsageIdentityTypeCount = repodto.UsageIdentityTypeCount
@@ -60,6 +61,7 @@ type UsageIdentityProvider interface {
 
 type UsageIdentityServiceOptions struct {
 	OnDisplayNameChanged func(entities.UsageIdentity)
+	OnMetadataChanged    func()
 	Now                  func() time.Time
 }
 
@@ -82,6 +84,7 @@ type usageIdentityService struct {
 	recentUsage          *repository.UsageRecentEventCache
 	now                  func() time.Time
 	onDisplayNameChanged func(entities.UsageIdentity)
+	onMetadataChanged    func()
 }
 
 func NewUsageIdentityService(db *gorm.DB) UsageIdentityProvider {
@@ -97,7 +100,13 @@ func NewUsageIdentityServiceWithOptions(db *gorm.DB, recentUsage *repository.Usa
 	if now == nil {
 		now = time.Now
 	}
-	return &usageIdentityService{db: db, recentUsage: recentUsage, now: now, onDisplayNameChanged: options.OnDisplayNameChanged}
+	return &usageIdentityService{
+		db:                   db,
+		recentUsage:          recentUsage,
+		now:                  now,
+		onDisplayNameChanged: options.OnDisplayNameChanged,
+		onMetadataChanged:    options.OnMetadataChanged,
+	}
 }
 
 func (s *usageIdentityService) ListUsageIdentities(ctx context.Context) ([]entities.UsageIdentity, error) {
@@ -110,6 +119,18 @@ func (s *usageIdentityService) ListActiveUsageIdentities(ctx context.Context) ([
 	return repository.ListActiveUsageIdentities(ctx, s.db)
 }
 
+type GrantedCredentialReader interface {
+	GrantedCredential(ctx context.Context, keyID, id int64, requireUniqueIndex bool) (UsageIdentityDetail, error)
+}
+
+func (s *usageIdentityService) GrantedCredential(ctx context.Context, keyID, id int64, requireUniqueIndex bool) (UsageIdentityDetail, error) {
+	identity, err := repository.GrantedCredential(s.db.WithContext(ctx), keyID, id, requireUniqueIndex)
+	if err != nil {
+		return UsageIdentityDetail{}, err
+	}
+	return s.identityDetail(identity), nil
+}
+
 func (s *usageIdentityService) GetUsageIdentity(ctx context.Context, id int64) (UsageIdentityDetail, error) {
 	if id <= 0 {
 		return UsageIdentityDetail{}, ErrInvalidID
@@ -119,24 +140,33 @@ func (s *usageIdentityService) GetUsageIdentity(ctx context.Context, id int64) (
 	if err != nil {
 		return UsageIdentityDetail{}, err
 	}
+	return s.identityDetail(identity), nil
+}
+
+func (s *usageIdentityService) identityDetail(identity entities.UsageIdentity) UsageIdentityDetail {
 	// 与列表共用内存健康快照，只处理当前凭证，不额外查询请求历史。
 	health := s.credentialHealthSnapshots([]entities.UsageIdentity{identity})[0]
-	return UsageIdentityDetail{Identity: identity, CredentialHealth: health}, nil
+	return UsageIdentityDetail{Identity: identity, CredentialHealth: health}
 }
 
 func (s *usageIdentityService) ListActiveUsageIdentitiesPage(ctx context.Context, request ListUsageIdentitiesRequest) (ListUsageIdentitiesResponse, error) {
+	// 共享列表固定按优先级排序，不能通过查询参数触发全库订阅周期顺延。
+	if request.ViewerKeyID != nil {
+		request.Sort = repository.UsageIdentityPageSortPriority
+	}
 	if request.Sort == repository.UsageIdentityPageSortSubscriptionPeriodEnd {
 		if err := s.rollForwardAutoRenewSubscriptions(ctx); err != nil {
 			return ListUsageIdentitiesResponse{}, err
 		}
 	}
 	items, total, typeCounts, err := repository.ListActiveUsageIdentitiesPage(ctx, s.db, repository.ListUsageIdentitiesPageRequest{
-		AuthType:   request.AuthType,
-		ActiveOnly: request.ActiveOnly,
-		Types:      request.Types,
-		Sort:       request.Sort,
-		Page:       request.Page,
-		PageSize:   request.PageSize,
+		ViewerKeyID: request.ViewerKeyID,
+		AuthType:    request.AuthType,
+		ActiveOnly:  request.ActiveOnly,
+		Types:       request.Types,
+		Sort:        request.Sort,
+		Page:        request.Page,
+		PageSize:    request.PageSize,
 	})
 	if err != nil {
 		return ListUsageIdentitiesResponse{}, err
@@ -158,6 +188,9 @@ func (s *usageIdentityService) UpdateUsageIdentityAlias(ctx context.Context, id 
 	}
 	if s.onDisplayNameChanged != nil {
 		s.onDisplayNameChanged(updated)
+	}
+	if s.onMetadataChanged != nil {
+		s.onMetadataChanged()
 	}
 	return updated, nil
 }

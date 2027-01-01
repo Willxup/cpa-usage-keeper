@@ -92,6 +92,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       status: 'available',
       expiresAt: iso(sessionStart + (index + 1) * week),
     }))]))
+  const grants = new Map<string, import('@/lib/types').CredentialAccess>()
+  const accessFor = (id: string): import('@/lib/types').CredentialAccess => grants.get(id) ?? { identityIds: [], canViewDetail: false, canRefreshQuota: false }
   const keyItem = (id: string): CpaApiKeyDisplayItem => ({ sourceType: 'native', accessProvider: '', id, keyAlias: keyAliases.get(id) || '', displayKey: id === 'key-1' ? 'demo-…-1' : `demo-…-${id.slice(4)}`, label: keyAliases.get(id) || id, lastSyncedAt: null })
   const activeIdentity = (id: string) => {
     const state = identities.get(id), definition = demoIdentityById.get(id)
@@ -117,7 +119,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       identity: id, type: definition.type, provider: definition.provider, prefix: '',
       ...(definition.plan ? { subscription: { provider: definition.provider, plan: definition.plan } } : {}),
       ...(state.subscriptionBilling ? { subscription_billing: demoSubscriptionBillingView(state.subscriptionBilling, end) } : {}),
-      ...(authType === 1 ? { file_name: `${id}.json` } : {}), priority: state.priority, disabled: state.disabled, is_deleted: state.deleted, total_requests: rows.length,
+      ...(authType === 1 ? { file_name: `${id}.json`, quota_refresh_supported: true } : {}), priority: state.priority, disabled: state.disabled, is_deleted: state.deleted, total_requests: rows.length,
       success_count: rows.filter(e => !e.failed).length, failure_count: rows.filter(e => e.failed).length,
       input_tokens: count(e => e.tokens.input_tokens), output_tokens: count(e => e.tokens.output_tokens), reasoning_tokens: count(e => e.tokens.reasoning_tokens),
       cache_read_tokens: count(e => e.tokens.cache_read_tokens), total_tokens: count(e => e.tokens.total_tokens),
@@ -492,7 +494,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         role,
         oidc_login_enabled: false,
         ranking_enabled: true,
-        ...(boundKey ? { api_key: { id: boundKey.id, display_key: boundKey.displayKey, alias: boundKey.keyAlias } } : {}),
+        ...(boundKey ? { api_key: { id: boundKey.id, display_key: boundKey.displayKey, alias: boundKey.keyAlias, has_credentials: !!accessFor(boundKey.id).identityIds.length } } : {}),
       } satisfies AuthSessionResponse)
     }
     if (path === '/auth/login' && method === 'POST') {
@@ -525,6 +527,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     if (!keyOnly && path.startsWith('/key-')) return error('Forbidden', 403)
     if (path === '/ranking/status' && method === 'GET') return json(demoRankingStatus())
     const viewerScope = keyOnly ? (viewerKeyId ?? 'key-1') : false
+    const { identityIds: shared, canViewDetail, canRefreshQuota } = accessFor(viewerScope || '')
+    if (path.startsWith('/key-credentials/') && !shared.length) return error('Forbidden', 403)
     try {
       if (method === 'GET' && (path === '/usage/overview' || path === '/key-overview')) return json(data.overview(p, viewerScope))
       if (method === 'GET' && (path === '/usage/overview/comparisons' || path === '/key-overview/comparisons')) return json(data.comparisons(p, viewerScope))
@@ -551,22 +555,43 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         return json({ sources } satisfies UsageEventSourceFilterOptionsResponse)
       }
       if (method === 'GET' && path === '/usage/identities') return json({ identities: [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted) } satisfies UsageIdentitiesResponse)
-      if (method === 'GET' && path === '/usage/identities/page') {
+      if (method === 'GET' && (path === '/usage/identities/page' || path === '/key-credentials/page')) {
         let rows = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted)
-        if (p.get('auth_type')) rows = rows.filter(i => String(i.auth_type) === p.get('auth_type'))
+        if (keyOnly) rows = rows.filter(i => shared.includes(i.id))
+        else if (p.get('auth_type')) rows = rows.filter(i => String(i.auth_type) === p.get('auth_type'))
         if (p.get('active_only') === 'true') rows = rows.filter(i => !i.disabled)
         const counts = [...new Set(rows.map(i => i.type))].map(type => ({ type, count: rows.filter(i => i.type === type).length }))
         if (p.getAll('type').length) rows = rows.filter(i => p.getAll('type').includes(i.type))
         const sort = p.get('sort')
-        if (sort === 'subscription_period_end' && p.get('auth_type') === '1') {
+        if (keyOnly) {
+          rows.sort((a, b) => (b.priority ?? -Infinity) - (a.priority ?? -Infinity) ||
+            (a.file_name ?? '').localeCompare(b.file_name ?? '') || a.id.localeCompare(b.id))
+        } else if (sort === 'subscription_period_end' && p.get('auth_type') === '1') {
           rows.sort(compareDemoSubscriptionExpiry)
         } else {
           rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
         }
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
-        return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse)
+        const result = { identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse
+        if (!keyOnly) return json(result)
+        return json({ ...result, canViewDetail, canRefreshQuota, timezone: DEMO_TIMEZONE, identities: result.identities.map(({ id, identity, type, provider, auth_type, auth_type_name, alias, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at }) => ({
+          id, identity, type, provider, auth_type, auth_type_name, name: alias || `***${id.slice(-4)}`, displayName: alias || `***${id.slice(-4)}`, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at,
+        })) })
       }
-      const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset|subscription-billing(?:\/(?:renew|undo))?))?$/.exec(path)
+      const detail = method === 'GET' && keyOnly ? /^\/key-credentials\/([^/]+)(?:\/(errors|models|quota-history|requests))?$/.exec(path) : null
+      if (detail) {
+        if (!canViewDetail) return error('Forbidden', 403)
+        const id = decodeURIComponent(detail[1])
+        if (!shared.includes(id) || !activeIdentity(id)) return error('Not found', 404)
+        if (!detail[2]) return json({ ...identity(id), file_path: undefined, note: undefined, last_aggregated_usage_event_id: undefined })
+        if (detail[2] === 'quota-history') return json(history(id, p.get('window_role')))
+        if (detail[2] === 'requests') {
+          const params = new URLSearchParams({ source: id, auth_type: '1', cursor_mode: 'true', page_size: p.get('page_size') || '50' })
+          if (p.get('cursor')) params.set('cursor', p.get('cursor')!)
+          return json(data.page(params))
+        }
+      }
+      const identityMatch = detail ?? /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset|subscription-billing(?:\/(?:renew|undo))?))?$/.exec(path)
       if (identityMatch) {
         const id = decodeURIComponent(identityMatch[1]), found = activeIdentity(id)
         if (!found) return error('Identity not found', 404)
@@ -616,7 +641,31 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const ids = new Set(rows.map(e => e.keyId)); return json({ options: [...keyAliases.keys()].filter(id => ids.has(id)).map(id => ({ id, label: keyItem(id).label })) } satisfies CpaApiKeyOptionsResponse)
       }
       if (method === 'GET' && path === '/usage/api-keys') return json({ items: [...keyAliases.keys()].map(id => keyItem(id)) } satisfies CpaApiKeysResponse)
-      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => ({ ...keyItem(id), apiKey: apiKeySecret(id) })), hideApiKeyPlaintext: false } satisfies CpaApiKeySettingsResponse)
+      if (method === 'GET' && path === '/usage/api-keys/settings') return json({ items: [...keyAliases.keys()].map(id => {
+        const { identityIds, ...permissions } = accessFor(id)
+        return { ...keyItem(id), ...permissions, apiKey: apiKeySecret(id), credentialCount: identityIds.length,
+          credentialTypes: distinct(identityIds.map(key => demoIdentityById.get(key)!.type)) }
+      }), hideApiKeyPlaintext: false } satisfies CpaApiKeySettingsResponse)
+      const accessMatch = /^\/usage\/api-keys\/([^/]+)\/credential-access$/.exec(path)
+      if (accessMatch) {
+        const key = decodeURIComponent(accessMatch[1])
+        if (!keyAliases.has(key)) return error('Key not found', 404)
+        const access = accessFor(key)
+        const options = [...identities.keys()].map(identity).filter((row): row is UsageIdentity => !!row && row.auth_type === 1 && !row.is_deleted)
+          .map(row => ({ id: row.id, name: row.name, type: row.type, displayName: row.displayName, fileName: row.file_name, disabled: row.disabled }))
+        if (method === 'GET') return json({ access, options })
+        if (method === 'PUT') {
+          const next = body.access as typeof access
+          if (!Array.isArray(next?.identityIds) || next.identityIds.some(id => !options.some(o => o.id === id))) return error('Invalid selection', 400)
+          const accounts = body.expectedAccounts as Record<string, { name: string }> | undefined
+          if (JSON.stringify(body.expected) !== JSON.stringify(access) || next.identityIds.some(id =>
+            !access.identityIds.includes(id) && accounts?.[id]?.name !== options.find(o => o.id === id)?.name)) return error('Access changed', 409)
+          if (typeof next.canViewDetail !== 'boolean' || typeof next.canRefreshQuota !== 'boolean') return error('Invalid access', 400)
+          if (next.identityIds.length) grants.set(key, next)
+          else grants.delete(key)
+          return new Response(null, { status: 204 })
+        }
+      }
       const keyMatch = /^\/usage\/api-keys\/([^/]+)$/.exec(path)
       if (keyMatch && method === 'PATCH') { const id = decodeURIComponent(keyMatch[1]); if (!keyAliases.has(id)) return error('Key not found', 404); const alias = String(body.keyAlias || ''); keyAliases.set(id, alias); data.setKeyAlias(id, alias); return json(keyItem(id) satisfies CpaApiKeyDisplayItem) }
       if (path === '/auth/sessions' && method === 'GET') return json({ items: [{ id: 'demo-session', kind: 'admin', role: 'admin', source: 'standard', current: true, alias: sessionAlias, loginAt: iso(sessionLoginAt), lastSeenAt: iso(clock()), expiresAt: iso(clock() + 86400000) }] } satisfies AuthManagedSessionsResponse)
@@ -644,6 +693,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
           const id = name.replace(/\.json$/, ''), found = activeIdentity(id)
           if (found && found.definition.authType === 1) {
             found.state.deleted = true
+            for (const [key, access] of grants) {
+              access.identityIds = access.identityIds.filter(id => id !== found.definition.id)
+              if (!access.identityIds.length) grants.delete(key)
+            }
             data.markIdentityDeleted(id)
             affected++
           }
@@ -671,9 +724,10 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         found.state.priority = body.priority
         return json({ auth_index: id, priority: found.state.priority } satisfies CredentialPriorityResponse)
       }
-      if (path === '/quota/cache' && method === 'POST') {
+      if ((path === '/quota/cache' || path === '/key-credentials/quota/cache') && method === 'POST') {
         const ids = Array.isArray(body.auth_indexes) ? distinct(body.auth_indexes.map(String).map(v => v.trim()).filter(Boolean)) : []
         if (!ids.length) return error('auth_indexes are required', 400)
+        if (keyOnly && ids.some(id => !shared.includes(id))) return error('Not found', 404)
         const items: UsageQuotaCacheItem[] = []
         for (const id of ids) {
           const found = activeIdentity(id)
@@ -684,10 +738,15 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
             items.push({ auth_index: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })
           }
         }
+        if (keyOnly) return json({ items: items.map(({ auth_index, quota, status }) => ({ auth_index, status, quota: quota && { id: auth_index, quota: quota.quota } })) })
         return json({ items } satisfies UsageQuotaCacheResponse)
       }
-      if (path === '/quota/refresh' && method === 'POST') {
+      if ((path === '/quota/refresh' || path === '/key-credentials/quota/refresh') && method === 'POST') {
         const rawIds = Array.isArray(body.auth_indexes) ? body.auth_indexes.map(String) : []
+        if (keyOnly && !canRefreshQuota) return error('Forbidden', 403)
+        if (keyOnly && rawIds.length !== 1) return error('Select one credential', 400)
+        if (keyOnly && !shared.includes(rawIds[0])) return error('Not found', 404)
+        if (keyOnly && identity(rawIds[0])?.plugin_quota_supported === false) return error('Invalid target', 400)
         if (!rawIds.length) return error('auth_indexes are required', 400)
         const seen = new Set<string>(), tasks: Array<{ authIndex: string }> = [], rejected: UsageQuotaRefreshRejectedAuthIndex[] = []
         for (const raw of rawIds) {
@@ -726,6 +785,14 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         quotaWindow(id, fiveHours, now).used = 0
         quotaWindow(id, week, now).used = 0
         return json({ authIndex: id, code: 'reset', windowsReset: isCodexWeeklyOnly(found.definition.plan) ? 1 : 2 } satisfies UsageQuotaResetResponse)
+      }
+      const viewerTask = /^\/key-credentials\/quota\/refresh\/([^/]+)$/.exec(path)
+      if (viewerTask && method === 'GET') {
+        if (!canRefreshQuota) return error('Forbidden', 403)
+        const id = decodeURIComponent(viewerTask[1])
+        if (!shared.includes(id)) return error('Not found', 404)
+        if (activeIdentity(id)?.definition.quotaErrorStatus) return json({ authIndex: id, status: 'failed' })
+        return json({ authIndex: id, status: 'completed', quota: { id, quota: quota(id).quota } })
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+)(\/subscription-plan)?)?$/.exec(path)
       if (quotaMatch) {

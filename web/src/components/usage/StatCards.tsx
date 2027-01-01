@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type CSSProperties, type HTMLAttributes, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTooltipDismiss } from '@/components/ui';
+import { LoadState } from '@/components/ui/LoadState';
 import { IconDiamond, IconDollarSign, IconPercent, IconSatellite, IconTrendingUp } from '@/components/ui/icons';
 import type { UsageOverviewResponse, UsageRangeRequest } from '@/lib/types';
 import { calculateCacheReadRate, calculateDisplayInputTokens, formatCompactNumber, formatFixedTwoDecimals, formatUsd } from '@/utils/usage';
@@ -15,7 +16,6 @@ interface StatCardsProps {
   range: UsageRangeRequest;
   receivedAt: number | null;
   loading: boolean;
-  enterReady: boolean;
   firstReveal: boolean;
   refreshRevision?: number;
 }
@@ -81,6 +81,19 @@ function CacheBand({ points, active, min, max }: { points: StatPoint[]; active?:
   const y = (value: number) => (hi - value) / (hi - lo) * 100;
   const dot = active ?? points[points.length - 1];
   const decimals = max - min < 4 ? 1 : 0;
+  // 按原始桶序号拆出连续折线段；空闲断档不连线，孤立单点在外层 SVG 用圆点标出以免被拉伸。
+  const segments: StatPoint[][] = [];
+  for (const point of points) {
+    const current = segments[segments.length - 1];
+    const previous = current?.[current.length - 1];
+    if (previous && previous.slotIndex !== undefined && point.slotIndex === previous.slotIndex + 1) {
+      current.push(point);
+    } else {
+      segments.push([point]);
+    }
+  }
+  const lines = segments.filter(segment => segment.length >= 2);
+  const singles = segments.filter(segment => segment.length === 1).map(segment => segment[0]);
   return (
     <svg className={styles.band} aria-hidden="true">
       <rect y={`${y(max)}%`} width="100%" height={`${y(min) - y(max)}%`} fill="currentColor" opacity=".07" />
@@ -91,16 +104,21 @@ function CacheBand({ points, active, min, max }: { points: StatPoint[]; active?:
         </g>
       ))}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" overflow="visible">
-        <polyline points={points.map(p => `${p.x * 100},${y(p.value)}`).join(' ')} fill="none" stroke="currentColor"
-          strokeWidth={1.75} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        {lines.map(segment => (
+          <polyline key={segment[0].time} points={segment.map(p => `${p.x * 100},${y(p.value)}`).join(' ')} fill="none" stroke="currentColor"
+            strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        ))}
       </svg>
+      {singles.map(point => (
+        <circle key={point.time} cx={`${point.x * 100}%`} cy={`${y(point.value)}%`} r={2.2} fill="currentColor" />
+      ))}
       {active && <line x1={`${dot.x * 100}%`} x2={`${dot.x * 100}%`} y2="100%" stroke="currentColor" opacity=".45" strokeDasharray="2 2" />}
       <circle cx={`${dot.x * 100}%`} cy={`${y(dot.value)}%`} r={3} fill="currentColor" stroke="var(--bg-primary)" strokeWidth={1.5} />
     </svg>
   );
 }
 
-export function StatCards({ usage, range, receivedAt, loading, enterReady, firstReveal, refreshRevision }: StatCardsProps) {
+export function StatCards({ usage, range, receivedAt, loading, firstReveal, refreshRevision }: StatCardsProps) {
   const { t } = useTranslation();
   const [reading, setReading] = useState<{ metric: Metric; time: number } | null>(null);
   const series = useMemo(() => usage?.series && receivedAt !== null
@@ -340,9 +358,11 @@ export function StatCards({ usage, range, receivedAt, loading, enterReady, first
   }
 
   return (
-    <div className={`${styles.container} ${enterReady ? enterStyles.overviewEnterStep0 : enterStyles.overviewEnterPending}`}
-      data-section-enter={enterReady ? 'ready' : 'pending'} aria-busy={pending}>
-      <div className={styles.grid}>{content()}</div>
+    <div className={`${styles.container} ${enterStyles.overviewEnterStep0}`}
+      data-section-enter="ready" aria-busy={pending}>
+      {!usage && !loading
+        ? <LoadState className="keeper-card-surface" failure={t('usage_stats.stats_load_failed')} />
+        : <div className={styles.grid}>{content()}</div>}
     </div>
   );
 }

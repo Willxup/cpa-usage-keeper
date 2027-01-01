@@ -56,3 +56,15 @@ type OpenAICompatibilityResult struct {
 	Payload    []providerconfig.OpenAICompatibilityConfig
 	Document   *providerconfig.Document
 }
+
+// ConfigSnapshotResult 保存一次 GET /v8/management/config 的解析视图，用于 Wave 2 将九路配置读取合并为单次请求。
+type ConfigSnapshotResult struct {
+	StatusCode          int
+	ETag                string
+	APIKeys             *ManagementAPIKeysResult
+	APIKeysErr          error
+	Providers           map[string]*ProviderKeyConfigResult
+	ProviderErrs        map[string]error
+	OpenAICompatibility *OpenAICompatibilityResult
+	OpenAICompatErr     error
+}

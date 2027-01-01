@@ -3,7 +3,66 @@ package helper
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
+
+const (
+	usageClientCacheLimit     = 512
+	usageClientCacheMaxKeyLen = 512
+)
+
+type usageClientCacheEntry struct {
+	id   string
+	name string
+}
+
+// usageClientCache 缓存高频重复 User-Agent 的识别结果，避免列表与 SSE 重复扫描前缀表和正则表达式。
+var (
+	usageClientCacheMu sync.RWMutex
+	usageClientCache   = make(map[string]usageClientCacheEntry, 64)
+)
+
+var usageClientPrefixes = [...]struct{ prefix, id, name string }{
+	{"codingprofessionalagent/", "cdpa", "Coding Professional Agent"},
+	{"cdpa/", "cdpa", "Coding Professional Agent"},
+	{"claude-cli/", "claude-code", "Claude Code"},
+	{"claude-code/", "claude-code", "Claude Code"},
+	{"codex desktop/", "codex", "Codex Desktop"},
+	{"codex_cli_rs/", "codex-cli", "Codex CLI"},
+	{"codex-tui/", "codex-cli", "Codex CLI"},
+	{"codex_exec/", "codex-cli", "Codex CLI"},
+	{"codex_vscode/", "codex", "Codex"},
+	{"codex_sdk_ts/", "codex", "Codex"},
+	{"codex_chatgpt_desktop/", "codex", "Codex"},
+	{"codex_chatgpt_ios_remote/", "codex", "Codex"},
+	{"codex_atlas/", "codex", "Codex"},
+	{"antigravity/", "antigravity", "Antigravity"},
+	{"geminicli/", "gemini-cli", "Gemini CLI"},
+	{"qwencode/", "qwen-code", "Qwen Code"},
+	{"zcode/", "zcode", "ZCode"},
+	{"zcode-cli/", "zcode", "ZCode"},
+	{"codegeex/", "codegeex", "CodeGeeX"},
+	{"workbuddy/", "workbuddy", "WorkBuddy"},
+	{"workbuddy-ai/", "workbuddy", "WorkBuddy"},
+	{"codebuddy/", "codebuddy", "CodeBuddy"},
+	{"codebuddy-code/", "codebuddy", "CodeBuddy"},
+	{"grok-build/", "grok-build", "Grok Build"},
+	{"grok-shell/", "grok-build", "Grok Build"},
+	{"grok-pager/", "grok-build", "Grok Build"},
+	{"opencode/", "opencode", "OpenCode"},
+	{"cline/", "cline", "Cline"},
+	{"roo-code/", "roo-code", "Roo Code"},
+	{"continue/", "continue", "Continue"},
+	{"kimicli/", "kimi-cli", "Kimi CLI"},
+	{"pi/", "pi", "Pi"},
+	{"deepseek-harness/", "deepseek-harness", "DeepSeek Harness"},
+	{"githubcopilotchat/", "github-copilot-chat", "GitHub Copilot Chat"},
+	{"zed/", "zed", "Zed"},
+	{"t3 code/", "t3-code", "T3 Code"},
+	{"orca_desktop/", "orca", "Orca"},
+	{"cindy/", "cindy", "Cindy"},
+	{"cindy-codexchatbridge/", "cindy", "Cindy"},
+}
 
 // UsageClientFromUserAgent 只识别入口 UA 的明确产品标记；这是自报身份，不是认证。
 // 规则来源：Claude Code issues/72879；Codex default_client.rs & exec/lib.rs & PR#4894；
@@ -14,6 +73,31 @@ import (
 // Kimi constant.py@9ab1286；Pi identity.ts；DSH attribution.ts@39163dd；
 // Copilot Chat/Zed 公开请求样本：github.com/coder/aibridge/issues/20。
 func UsageClientFromUserAgent(userAgent string) (id, name string) {
+	if userAgent == "" {
+		return "", ""
+	}
+	if len(userAgent) <= usageClientCacheMaxKeyLen {
+		usageClientCacheMu.RLock()
+		entry, hit := usageClientCache[userAgent]
+		usageClientCacheMu.RUnlock()
+		if hit {
+			return entry.id, entry.name
+		}
+	}
+	id, name = resolveUsageClientFromUserAgent(userAgent)
+	if len(userAgent) <= usageClientCacheMaxKeyLen {
+		key := strings.Clone(userAgent)
+		usageClientCacheMu.Lock()
+		if len(usageClientCache) >= usageClientCacheLimit {
+			clear(usageClientCache)
+		}
+		usageClientCache[key] = usageClientCacheEntry{id: id, name: name}
+		usageClientCacheMu.Unlock()
+	}
+	return id, name
+}
+
+func resolveUsageClientFromUserAgent(userAgent string) (id, name string) {
 	ua := strings.ToLower(strings.TrimSpace(userAgent))
 	if ua == "pi" {
 		return "pi", "Pi"
@@ -21,64 +105,19 @@ func UsageClientFromUserAgent(userAgent string) (id, name string) {
 	if strings.HasPrefix(ua, "pi (") && strings.HasSuffix(ua, ")") && len(ua) > len("pi ()") {
 		return "pi", "Pi"
 	}
-	for _, client := range []struct{ prefix, id, name string }{
-		{"codingprofessionalagent/", "cdpa", "Coding Professional Agent"},
-		{"cdpa/", "cdpa", "Coding Professional Agent"},
-		{"claude-cli/", "claude-code", "Claude Code"},
-		{"claude-code/", "claude-code", "Claude Code"},
-		{"codex desktop/", "codex", "Codex Desktop"},
-		{"codex_cli_rs/", "codex-cli", "Codex CLI"},
-		{"codex-tui/", "codex-cli", "Codex CLI"},
-		{"codex_exec/", "codex-cli", "Codex CLI"},
-		{"codex_vscode/", "codex", "Codex"},
-		{"codex_sdk_ts/", "codex", "Codex"},
-		{"codex_chatgpt_desktop/", "codex", "Codex"},
-		{"codex_chatgpt_ios_remote/", "codex", "Codex"},
-		{"codex_atlas/", "codex", "Codex"},
-		{"antigravity/", "antigravity", "Antigravity"},
-		{"geminicli/", "gemini-cli", "Gemini CLI"},
-		{"qwencode/", "qwen-code", "Qwen Code"},
-		{"zcode/", "zcode", "ZCode"},
-		{"zcode-cli/", "zcode", "ZCode"},
-		{"codegeex/", "codegeex", "CodeGeeX"},
-		{"workbuddy/", "workbuddy", "WorkBuddy"},
-		{"workbuddy-ai/", "workbuddy", "WorkBuddy"},
-		{"codebuddy/", "codebuddy", "CodeBuddy"},
-		{"codebuddy-code/", "codebuddy", "CodeBuddy"},
-		{"grok-build/", "grok-build", "Grok Build"},
-		{"grok-shell/", "grok-build", "Grok Build"},
-		{"grok-pager/", "grok-build", "Grok Build"},
-		{"opencode/", "opencode", "OpenCode"},
-		{"cline/", "cline", "Cline"},
-		{"roo-code/", "roo-code", "Roo Code"},
-		{"continue/", "continue", "Continue"},
-		{"kimicli/", "kimi-cli", "Kimi CLI"},
-		{"pi/", "pi", "Pi"},
-		{"deepseek-harness/", "deepseek-harness", "DeepSeek Harness"},
-		{"githubcopilotchat/", "github-copilot-chat", "GitHub Copilot Chat"},
-		{"zed/", "zed", "Zed"},
-		{"t3 code/", "t3-code", "T3 Code"},
-		{"orca_desktop/", "orca", "Orca"},
-		{"cindy/", "cindy", "Cindy"},
-		{"cindy-codexchatbridge/", "cindy", "Cindy"},
-	} {
+	for _, client := range usageClientPrefixes {
 		if strings.HasPrefix(ua, client.prefix) && len(ua) > len(client.prefix) {
 			return usageClientWithWorkbench(ua, client.id, client.name)
 		}
 	}
-	// 兼容官方双段前置包装（如 "CLI/1.0.8 CodeBuddy/1.0.8"、"grok-pager/0.2.119 grok-shell/0.2.119"）。
-	if first, rest, ok := strings.Cut(ua, " "); ok {
+	// 兼容官方双段前置包装（如 "CLI/1.0.8 CodeBuddy/1.0.8"）。
+	if first, rest, ok := strings.Cut(ua, " "); ok && hasNonEmptyProductVersion(first, "cli/") {
 		rest = strings.TrimSpace(rest)
-		if hasNonEmptyProductVersion(first, "cli/") {
-			if hasNonEmptyProductVersion(rest, "codebuddy/") {
-				return "codebuddy", "CodeBuddy"
-			}
-			if hasNonEmptyProductVersion(rest, "workbuddy/") {
-				return "workbuddy", "WorkBuddy"
-			}
+		if hasNonEmptyProductVersion(rest, "codebuddy/") {
+			return "codebuddy", "CodeBuddy"
 		}
-		if hasNonEmptyProductVersion(first, "grok-pager/") && hasNonEmptyProductVersion(rest, "grok-shell/") {
-			return "grok-build", "Grok Build"
+		if hasNonEmptyProductVersion(rest, "workbuddy/") {
+			return "workbuddy", "WorkBuddy"
 		}
 	}
 	// OpenAI Codex 官方第一方桌面/应用 originator 统一采用 "Codex <Surface>/<version>"。

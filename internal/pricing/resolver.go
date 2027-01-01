@@ -22,6 +22,21 @@ func NewCostSubject(dimensions UsageDimensions, tokens helper.UsageTokenCostInpu
 	}
 }
 
+// NewCanonicalCostSubject 直接构造已由调用方完成 trim 和缺省补齐的计价输入，省去热路径九次重复 TrimSpace。
+func NewCanonicalCostSubject(dimensions UsageDimensions, tokens helper.UsageTokenCostInput, timestamp time.Time) CostSubject {
+	if dimensions.APIGroupKey == "" {
+		dimensions.APIGroupKey = "unknown"
+	}
+	if dimensions.Model == "" {
+		dimensions.Model = "unknown"
+	}
+	return CostSubject{
+		Dimensions: dimensions,
+		Tokens:     tokens,
+		Timestamp:  timestamp,
+	}
+}
+
 // Resolver 在创建时固定绑定一个 Snapshot，确保同一事件批次不会混用新旧价格。
 type Resolver struct {
 	snapshot *Snapshot
@@ -37,19 +52,37 @@ func (r Resolver) CalculateFee(subject CostSubject) FeeResult {
 
 	// 分支在编译时已校验互斥；命中后成组替换五项单价，并沿用模型级 CacheWriteDefaultTier 决定是否分档。
 	selected := model.pricing
-	for _, branch := range model.branches {
-		if !branch.matches(subject, r.snapshot.location) {
-			continue
+	if len(model.branches) > 0 {
+		inputTokens := max(subject.Tokens.InputTokens, 0)
+		// 仅在真正遇到带日期或时段条件的分支时，按部署时区一次性换算星期与分钟，避免多分支循环重复调用 In(location)。
+		var clockReady bool
+		var dayBit uint8
+		var minute int
+		for _, branch := range model.branches {
+			if inputTokens < branch.context.min || inputTokens > branch.context.max {
+				continue
+			}
+			if branch.days != 0x7f || !branch.allDay {
+				if !clockReady {
+					local := subject.Timestamp.In(r.snapshot.location)
+					dayBit = 1 << local.Weekday()
+					minute = local.Hour()*60 + local.Minute()
+					clockReady = true
+				}
+				if !branch.matchesClock(dayBit, minute) {
+					continue
+				}
+			}
+			selected.PromptPricePer1M = branch.prices.Input
+			selected.CompletionPricePer1M = branch.prices.Output
+			selected.CacheReadPricePer1M = branch.prices.CacheRead
+			selected.CacheWritePricePer1M = branch.prices.CacheWrite
+			selected.CacheWriteLongPricePer1M = branch.prices.CacheWriteLong
+			break
 		}
-		selected.PromptPricePer1M = branch.prices.Input
-		selected.CompletionPricePer1M = branch.prices.Output
-		selected.CacheReadPricePer1M = branch.prices.CacheRead
-		selected.CacheWritePricePer1M = branch.prices.CacheWrite
-		selected.CacheWriteLongPricePer1M = branch.prices.CacheWriteLong
-		break
 	}
 	ruleMultiplier := 1.0
-	if model.pricing.PriceMultiplier == nil || *model.pricing.PriceMultiplier != 0 {
+	if len(model.rules) > 0 && (model.pricing.PriceMultiplier == nil || *model.pricing.PriceMultiplier != 0) {
 		ruleMultiplier = matchingRuleMultiplier(model.rules, subject.Dimensions)
 		if ruleMultiplier == 0 {
 			return FeeResult{Available: true}

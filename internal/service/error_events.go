@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unsafe"
 
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
@@ -61,6 +63,36 @@ func (s *errorEventService) StoreErrorEvent(ctx context.Context, raw string, rec
 		return err
 	}
 	return repository.InsertErrorEvent(ctx, s.db, &event)
+}
+
+// StoreErrorEvents 实现 poller.ErrorEventBatchSink，解码并单事务批量落盘突发错误流，隔离坏消息不中断其余事件。
+func (s *errorEventService) StoreErrorEvents(ctx context.Context, payloads []string, receivedAt []time.Time) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("CPA error event database is nil")
+	}
+	if len(payloads) == 0 {
+		return nil
+	}
+	events := make([]entities.ErrorEvent, 0, len(payloads))
+	var errs []error
+	for i, raw := range payloads {
+		var ts time.Time
+		if i < len(receivedAt) {
+			ts = receivedAt[i]
+		}
+		event, err := decodeCPAErrorEvent(raw, ts)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		events = append(events, event)
+	}
+	if len(events) > 0 {
+		if err := repository.InsertErrorEventsBatch(ctx, s.db, events); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // ListErrorEvents 先用 Keeper Identity ID 解析稳定 auth_index，再查询对应错误历史。
@@ -164,7 +196,11 @@ type cpaErrorEventModelSnapshot struct {
 
 func decodeCPAErrorEvent(raw string, receivedAt time.Time) (entities.ErrorEvent, error) {
 	var payload cpaErrorEventPayload
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+	var rawBytes []byte
+	if raw != "" {
+		rawBytes = unsafe.Slice(unsafe.StringData(raw), len(raw))
+	}
+	if err := json.Unmarshal(rawBytes, &payload); err != nil {
 		return entities.ErrorEvent{}, fmt.Errorf("decode CPA error event: %w", err)
 	}
 	if payload.Timestamp.IsZero() {
@@ -175,7 +211,7 @@ func decodeCPAErrorEvent(raw string, receivedAt time.Time) (entities.ErrorEvent,
 		return entities.ErrorEvent{}, fmt.Errorf("decode CPA error event: auth_index is required")
 	}
 
-	// 顶层字段逐一映射，保证当前 CPA contract 的每个字段都有明确数据库列。
+	// 直接复用已解码结构体字段地址并原地规范时间，将原本最多 14 次独立标量堆分配降为 0 次额外分配。
 	event := entities.ErrorEvent{
 		Timestamp:          timeutil.NormalizeStorageTime(payload.Timestamp),
 		ReceivedAt:         timeutil.NormalizeStorageTime(receivedAt),
@@ -191,16 +227,16 @@ func decodeCPAErrorEvent(raw string, receivedAt time.Time) (entities.ErrorEvent,
 		AuthStatusMessage:  payload.AuthStatus.StatusMessage,
 		AuthDisabled:       payload.AuthStatus.Disabled,
 		AuthUnavailable:    payload.AuthStatus.Unavailable,
-		AuthNextRetryAfter: normalizeOptionalStorageTime(payload.AuthStatus.NextRetryAfter),
+		AuthNextRetryAfter: normalizeOptionalStorageTimeInPlace(payload.AuthStatus.NextRetryAfter),
 	}
 	mapCPAErrorQuotaSnapshot(payload.AuthStatus.Quota, &event.AuthQuotaExceeded, &event.AuthQuotaReason, &event.AuthQuotaNextRecoverAt, &event.AuthQuotaBackoffLevel)
 	if model := payload.AuthStatus.Model; model != nil {
 		// 模型对象存在时全部列都写非 nil 指针，包括 false/0/空字符串，保留对象存在语义。
-		event.AuthModelName = stringPointer(model.Name)
-		event.AuthModelStatus = stringPointer(model.Status)
-		event.AuthModelStatusMessage = stringPointer(model.StatusMessage)
-		event.AuthModelUnavailable = boolPointer(model.Unavailable)
-		event.AuthModelNextRetryAfter = normalizeOptionalStorageTime(model.NextRetryAfter)
+		event.AuthModelName = &model.Name
+		event.AuthModelStatus = &model.Status
+		event.AuthModelStatusMessage = &model.StatusMessage
+		event.AuthModelUnavailable = &model.Unavailable
+		event.AuthModelNextRetryAfter = normalizeOptionalStorageTimeInPlace(model.NextRetryAfter)
 		mapCPAErrorQuotaSnapshot(model.Quota, &event.AuthModelQuotaExceeded, &event.AuthModelQuotaReason, &event.AuthModelQuotaNextRecoverAt, &event.AuthModelQuotaBackoffLevel)
 	}
 	return event, nil
@@ -210,20 +246,16 @@ func mapCPAErrorQuotaSnapshot(snapshot *cpaErrorEventQuotaSnapshot, exceeded **b
 	if snapshot == nil {
 		return
 	}
-	*exceeded = boolPointer(snapshot.Exceeded)
-	*reason = stringPointer(snapshot.Reason)
-	*nextRecoverAt = normalizeOptionalStorageTime(snapshot.NextRecoverAt)
-	*backoffLevel = intPointer(snapshot.BackoffLevel)
+	*exceeded = &snapshot.Exceeded
+	*reason = &snapshot.Reason
+	*nextRecoverAt = normalizeOptionalStorageTimeInPlace(snapshot.NextRecoverAt)
+	*backoffLevel = &snapshot.BackoffLevel
 }
 
-func normalizeOptionalStorageTime(value *time.Time) *time.Time {
+func normalizeOptionalStorageTimeInPlace(value *time.Time) *time.Time {
 	if value == nil || value.IsZero() {
 		return nil
 	}
-	normalized := timeutil.NormalizeStorageTime(*value)
-	return &normalized
+	*value = timeutil.NormalizeStorageTime(*value)
+	return value
 }
-
-func stringPointer(value string) *string { return &value }
-func boolPointer(value bool) *bool       { return &value }
-func intPointer(value int) *int          { return &value }

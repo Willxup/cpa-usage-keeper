@@ -35,6 +35,7 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 		t.Fatalf("create viewer session: %v", err)
 	}
 	router := keeperapi.NewRouter(nil, nil, nil, nil, config, keeperapi.NewAuthHandler(config, sessions), basePath, keeperapi.OptionalProviders{
+		Wrapped:      &wrappedStub{},
 		CostReadGate: gate,
 		CPAAPIKeys:   &authCPAAPIKeyStub{row: entities.CPAAPIKey{ID: 42, APIKey: "sk-viewer", DisplayKey: "sk-...viewer"}},
 	})
@@ -52,6 +53,7 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 		{"identity models", http.MethodGet, "/usage/identities/1/models", admin},
 		{"events", http.MethodGet, "/usage/events", admin},
 		{"sessions", http.MethodGet, "/usage/sessions", admin},
+		{"yearly review", http.MethodGet, "/usage/wrapped?year=2026", admin},
 		{"CSV export", http.MethodGet, "/usage/events/export?format=csv", admin},
 		{"JSON export", http.MethodGet, "/usage/events/export?format=json", admin},
 		{"quota history", http.MethodGet, "/quota/history/auth-1", admin},

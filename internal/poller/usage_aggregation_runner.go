@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +13,10 @@ import (
 	"cpa-usage-keeper/internal/latency"
 	"cpa-usage-keeper/internal/overview"
 	"cpa-usage-keeper/internal/repository"
+	"cpa-usage-keeper/internal/repository/activitystore"
+	"cpa-usage-keeper/internal/repository/latencystore"
+	"cpa-usage-keeper/internal/repository/overviewstore"
+	"cpa-usage-keeper/internal/timeutil"
 
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
@@ -58,11 +63,13 @@ type UsageAggregationRunResult struct {
 	DeferredForInbox bool
 }
 
-// UsageAggregationRunnerOptions 只开放测试需要控制的时钟和时间窗口，不增加用户配置项。
+// UsageAggregationRunnerOptions 只开放测试与进程内协作所需的时钟、窗口及 inbox 感知回调，不增加用户配置项。
 type UsageAggregationRunnerOptions struct {
 	DebounceInterval           time.Duration
 	QuotaHistoryActiveThrottle time.Duration
 	NowFunc                    func() time.Time
+	// InboxPendingCheck 允许由调用方注入内存级待处理 inbox 判定，未设置时回退 DB 查询。
+	InboxPendingCheck func(ctx context.Context) (bool, error)
 }
 
 // UsageAggregationRunner 在一个 goroutine 内公平调度共享 rollups、Identity 与限额历史持久化。
@@ -74,8 +81,9 @@ type UsageAggregationRunner struct {
 	// workGate 保护普通 turn 的完整 Reader 预读、计算、事务提交和内存状态更新。
 	workGate aggregationWorkGate
 
-	// mu 只保护轻量内存目标和 Identity/限额历史分页状态，锁内不执行数据库操作。
-	mu sync.Mutex
+	// mu 只保护轻量内存目标、inbox 回调和 Identity/限额历史分页状态，锁内不执行数据库操作。
+	mu                sync.Mutex
+	inboxPendingCheck func(ctx context.Context) (bool, error)
 	// nextKind 固定在 rollups、Identity、quota_history 之间轮转，防止任一 backlog 独占 writer。
 	nextKind UsageAggregationKind
 	// startupTargetLoaded 保证完全静默时启动只查询一次 MAX(id)。
@@ -95,6 +103,12 @@ type UsageAggregationRunner struct {
 	identityTargetGeneration uint64
 	// identityScanGeneration 是当前分页扫描从头开始时捕获的通知代际。
 	identityScanGeneration uint64
+	// identityFullScanNeeded 区分启动/元数据变更/溢出时的全表扫描与稳态增量触发的 dirty-key 快速路径。
+	identityFullScanNeeded bool
+	// identityDirtySeq 为每次脏身份登记分配递增序号，保证并发新事件在脏身份提交后不会被误清。
+	identityDirtySeq uint64
+	// pendingIdentityKeys 保存由 NotifyUsageEventsCommitted 标记的脏身份集合及最新序号，仅在提交成功后按序号清理。
+	pendingIdentityKeys map[repository.UsageIdentityKey]uint64
 
 	// quotaHistoryActive 表示库中已存在限额周期，无周期的实例跳过事件标脏扫描以保持零额外开销。
 	quotaHistoryActive bool
@@ -117,6 +131,13 @@ type UsageAggregationRunner struct {
 	wake chan struct{}
 }
 
+type pendingIdentityKeyEntry struct {
+	key repository.UsageIdentityKey
+	seq uint64
+}
+
+const maxPendingUsageIdentityKeys = 2048
+
 // NewUsageAggregationRunner 创建生产默认 5 秒窗口的单 writer runner。
 func NewUsageAggregationRunner(db *gorm.DB) *UsageAggregationRunner {
 	return NewUsageAggregationRunnerWithOptions(db, UsageAggregationRunnerOptions{})
@@ -137,17 +158,35 @@ func NewUsageAggregationRunnerWithOptions(db *gorm.DB, options UsageAggregationR
 		now = time.Now
 	}
 	return &UsageAggregationRunner{
-		db:                         db,
-		now:                        now,
-		debounceInterval:           debounceInterval,
-		quotaHistoryActiveThrottle: quotaHistoryThrottle,
-		nextKind:                   UsageAggregationKindRollups,
-		identityTargetGeneration:    1, // 启动时必须覆盖一次进程启动前已经存在的 identities。
+		db:                          db,
+		now:                         now,
+		debounceInterval:            debounceInterval,
+		quotaHistoryActiveThrottle:  quotaHistoryThrottle,
+		inboxPendingCheck:           options.InboxPendingCheck,
+		nextKind:                    UsageAggregationKindRollups,
+		identityTargetGeneration:    1,    // 启动时必须覆盖一次进程启动前已经存在的 identities。
+		identityFullScanNeeded:      true, // 启动首轮完整扫描现有 identities，稳态增量改走脏身份快路径。
+		pendingIdentityKeys:         make(map[repository.UsageIdentityKey]uint64),
 		quotaHistoryLastComputedAt:  make(map[int64]time.Time),
 		quotaHistoryActiveReleaseAt: make(map[int64]time.Time),
 		quotaHistoryFutureReleaseAt: make(map[int64]time.Time),
 		wake:                        make(chan struct{}, 1),
 	}
+}
+
+// SetInboxPendingCheck 允许在构造后注入内存级 CPA inbox 待处理判定，传 nil 恢复默认 DB 检查。
+func (r *UsageAggregationRunner) SetInboxPendingCheck(check func(ctx context.Context) (bool, error)) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.inboxPendingCheck = check
+	r.mu.Unlock()
+}
+
+// NotifyInboxDrained 在 CPA inbox 排空后立即唤醒因让路休眠的聚合 runner，避免空等固定重试间隔。
+func (r *UsageAggregationRunner) NotifyInboxDrained() {
+	r.signalWake()
 }
 
 // NotifyUsageEventsCommitted 在事务成功后只提高内存目标并非阻塞唤醒 runner。
@@ -165,11 +204,15 @@ func (r *UsageAggregationRunner) NotifyUsageEventsCommitted(events []entities.Us
 		return
 	}
 	// usage 提交既需要三个全局 rollup 追赶，也需要 Identity 与限额历史覆盖最新事件。
+	// 稳态仅登记本批触及的 (auth_type, auth_index) 脏身份键，由数据库按行 cursor 精确增量汇总。
 	r.mu.Lock()
 	if maxEventID > r.pendingTargetEventID {
 		r.pendingTargetEventID = maxEventID
 	}
-	r.identityTargetGeneration++
+	if !r.recordDirtyIdentityKeysLocked(events) {
+		r.identityFullScanNeeded = true
+		r.identityTargetGeneration++
+	}
 	if r.quotaHistoryActive {
 		r.quotaHistoryPending = true
 		r.quotaHistoryTargetGeneration++
@@ -180,12 +223,52 @@ func (r *UsageAggregationRunner) NotifyUsageEventsCommitted(events []entities.Us
 	r.signalWake()
 }
 
+// recordDirtyIdentityKeysLocked 按 (auth_type, auth_index) 记录脏身份键与递增序号；超限时自动升级回全表扫描。
+func (r *UsageAggregationRunner) recordDirtyIdentityKeysLocked(events []entities.UsageEvent) bool {
+	if r.identityFullScanNeeded {
+		return false
+	}
+	if r.pendingIdentityKeys == nil {
+		r.pendingIdentityKeys = make(map[repository.UsageIdentityKey]uint64)
+	}
+	for _, event := range events {
+		if event.ID <= 0 {
+			continue
+		}
+		var authType entities.UsageIdentityAuthType
+		switch event.AuthType {
+		case "oauth":
+			authType = entities.UsageIdentityAuthTypeCredential
+		case "apikey":
+			authType = entities.UsageIdentityAuthTypeAIProvider
+		default:
+			continue
+		}
+		authIndex := strings.TrimSpace(event.AuthIndex)
+		if authIndex == "" {
+			continue
+		}
+		key := repository.UsageIdentityKey{AuthType: authType, Identity: authIndex}
+		if _, exists := r.pendingIdentityKeys[key]; !exists {
+			if len(r.pendingIdentityKeys) >= maxPendingUsageIdentityKeys {
+				clear(r.pendingIdentityKeys)
+				return false
+			}
+		}
+		r.identityDirtySeq++
+		r.pendingIdentityKeys[key] = r.identityDirtySeq
+	}
+	return true
+}
+
 // NotifyUsageIdentitiesChanged 只提高 Identity 代际，不创建或重置 rollups timer。
 func (r *UsageAggregationRunner) NotifyUsageIdentitiesChanged() {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
+	r.identityFullScanNeeded = true
+	clear(r.pendingIdentityKeys)
 	r.identityTargetGeneration++
 	r.mu.Unlock()
 	r.signalWake()
@@ -277,7 +360,10 @@ func (r *UsageAggregationRunner) Run(ctx context.Context) error {
 		if runnable {
 			result, err := r.runPreparedOnce(ctx, false)
 			if err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+				if ctx.Err() != nil {
+					if debounceTimer != nil {
+						debounceTimer.Stop()
+					}
 					return nil
 				}
 				logrus.WithError(err).WithField("aggregation_kind", result.Kind).Error("usage aggregation batch failed")
@@ -452,7 +538,7 @@ func (r *UsageAggregationRunner) quotaHistoryRunnableLocked(now time.Time, ignor
 }
 
 func (r *UsageAggregationRunner) identityWorkPendingLocked() bool {
-	return r.identityAfterID != 0 || r.identityScanGeneration < r.identityTargetGeneration
+	return r.identityAfterID != 0 || r.identityScanGeneration < r.identityTargetGeneration || len(r.pendingIdentityKeys) > 0
 }
 
 func (r *UsageAggregationRunner) runPreparedOnce(ctx context.Context, ignoreActiveThrottle bool) (UsageAggregationRunResult, error) {
@@ -469,8 +555,20 @@ func (r *UsageAggregationRunner) runPreparedOnce(ctx context.Context, ignoreActi
 	identityPending := r.identityWorkPendingLocked()
 	identityAfterID := r.identityAfterID
 	identityPassGeneration := r.identityScanGeneration
-	if kind == UsageAggregationKindIdentity && identityPending && identityAfterID == 0 {
-		identityPassGeneration = r.identityTargetGeneration
+	identityNeedsFullScan := r.identityAfterID != 0 || r.identityScanGeneration < r.identityTargetGeneration || r.identityFullScanNeeded
+	var identityKeySnapshot []pendingIdentityKeyEntry
+	if kind == UsageAggregationKindIdentity && identityPending {
+		if identityNeedsFullScan {
+			if identityAfterID == 0 {
+				identityPassGeneration = r.identityTargetGeneration
+			}
+		} else if len(r.pendingIdentityKeys) > 0 {
+			// 只复制待处理脏键及序号，绝不在 deferForInbox 和数据库提交前清空集合。
+			identityKeySnapshot = make([]pendingIdentityKeyEntry, 0, len(r.pendingIdentityKeys))
+			for key, seq := range r.pendingIdentityKeys {
+				identityKeySnapshot = append(identityKeySnapshot, pendingIdentityKeyEntry{key: key, seq: seq})
+			}
+		}
 	}
 	quotaHistoryTargetGen := r.quotaHistoryTargetGeneration
 	quotaHistoryObservationGen := r.quotaHistoryObservationGeneration
@@ -482,7 +580,7 @@ func (r *UsageAggregationRunner) runPreparedOnce(ctx context.Context, ignoreActi
 	}
 	writeDB := r.db.Clauses(dbresolver.Write).Session(&gorm.Session{Context: ctx})
 	// Identity、rollups 与限额历史都会写唯一 writer，进入 turn 前先给 CPA inbox 让路。
-	hasInbox, err := repository.HasProcessableRedisUsageInbox(ctx, writeDB)
+	hasInbox, err := r.deferForInbox(ctx, writeDB)
 	if err != nil {
 		return result, err
 	}
@@ -519,6 +617,35 @@ func (r *UsageAggregationRunner) runPreparedOnce(ctx context.Context, ignoreActi
 			r.mu.Unlock()
 			return result, nil
 		}
+		if len(identityKeySnapshot) > 0 && !identityNeedsFullScan {
+			// 稳态脏身份快路径：仅对本批触及的 (auth_type, auth_index) 复用精确行游标汇总，跳过未触及身份全表扫描。
+			keys := make([]repository.UsageIdentityKey, len(identityKeySnapshot))
+			for i, entry := range identityKeySnapshot {
+				keys[i] = entry.key
+			}
+			applied, runErr := repository.AggregateUsageIdentityStatsByKeys(transactionCtx, writeDB, keys, now)
+			if runErr != nil {
+				// 写入失败时升级回全表扫描，确保下次重试不丢失任一脏身份。
+				r.mu.Lock()
+				r.identityFullScanNeeded = true
+				clear(r.pendingIdentityKeys)
+				r.identityTargetGeneration++
+				r.mu.Unlock()
+				return result, runErr
+			}
+			r.mu.Lock()
+			for _, entry := range identityKeySnapshot {
+				// 仅清理序号未推进的键；若事务期间同键收到新事件则保留给下一 turn。
+				if currentSeq, ok := r.pendingIdentityKeys[entry.key]; ok && currentSeq == entry.seq {
+					delete(r.pendingIdentityKeys, entry.key)
+				}
+			}
+			r.nextKind = UsageAggregationKindQuotaHistory
+			identityStillPending := r.identityWorkPendingLocked()
+			r.mu.Unlock()
+			result.Processed = applied > 0 || identityStillPending
+			return result, nil
+		}
 		batch, runErr := repository.AggregateUsageIdentityStatsBatch(transactionCtx, writeDB, now, identityAfterID)
 		if runErr != nil {
 			return result, runErr
@@ -528,6 +655,10 @@ func (r *UsageAggregationRunner) runPreparedOnce(ctx context.Context, ignoreActi
 		if batch.ReachedEnd {
 			r.identityAfterID = 0
 			r.identityScanGeneration = identityPassGeneration
+			// 全表扫描追平当前代际后清除全量标记，后续稳态事件走脏身份增量快路径。
+			if r.identityScanGeneration >= r.identityTargetGeneration {
+				r.identityFullScanNeeded = false
+			}
 		} else {
 			r.identityAfterID = batch.LastIdentityID
 			r.identityScanGeneration = identityPassGeneration
@@ -772,12 +903,49 @@ func (r *UsageAggregationRunner) runSharedRollupsPage(ctx context.Context, write
 		return false, false, false, fmt.Errorf("shared usage aggregation page is empty before target %d from cursor %d", targetEventID, cursor)
 	}
 
-	// 三类纯计算复用同一份只读事件；各自错误只跳过自己，成功结果仍可用独立事务提交。
+	// 三类纯计算复用同一份只读事件；常规路径合并到单个短写事务以削减 writer 争用与 WAL fsync。
+	// Latency 直接产出活对象状态（BuildRowStates -> PrepareRowStates），消除多余的 BLOB 编码/解码往返。
 	// 三类聚合共享同一实际事件页终点；Overview 费用缺失不能把其它独立水位误推到 0。
 	nextCursor := events[len(events)-1].ID
 	overviewHourly, overviewDaily, _, overviewErr := overview.BuildRows(events)
 	activityRows, activityErr := activity.BuildRows(events, now)
-	latencyRows, latencyErr := latency.BuildRows(events, now)
+	latencyStates, latencyErr := latency.BuildRowStates(events, now)
+
+	// 三类构建全部成功时，先在 Reader 完成 Latency 活对象预合并，再单事务提交三表与三个水位；
+	// 若单事务因某一表异常回滚，自动降级为逐表独立提交以保持原有故障隔离语义。
+	if overviewErr == nil && activityErr == nil && latencyErr == nil {
+		normalizedNow := timeutil.NormalizeStorageTime(now)
+		preparedLatency, prepareErr := latencystore.PrepareRowStates(r.db.Clauses(dbresolver.Read).WithContext(ctx), latencyStates, normalizedNow)
+		if prepareErr == nil {
+			if deferred, deferErr := r.deferForInbox(ctx, writeDB); deferErr != nil || deferred {
+				return false, deferred, false, deferErr
+			}
+			coalescedErr := writeDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				if err := overviewstore.ApplyRows(tx, overviewHourly, overviewDaily, normalizedNow); err != nil {
+					return err
+				}
+				if err := repository.AdvanceUsageAggregationCheckpoint(ctx, tx, entities.UsageAggregationCheckpointOverview, cursor, nextCursor, normalizedNow); err != nil {
+					return err
+				}
+				if err := activitystore.ApplyRows(tx, activityRows, normalizedNow); err != nil {
+					return err
+				}
+				if err := repository.AdvanceUsageAggregationCheckpoint(ctx, tx, entities.UsageAggregationCheckpointActivity, cursor, nextCursor, normalizedNow); err != nil {
+					return err
+				}
+				if err := latencystore.WritePreparedRows(tx, preparedLatency); err != nil {
+					return err
+				}
+				return repository.AdvanceUsageAggregationCheckpoint(ctx, tx, entities.UsageAggregationCheckpointLatency, cursor, nextCursor, normalizedNow)
+			})
+			if coalescedErr == nil {
+				return true, false, nextCursor >= targetEventID, nil
+			}
+			if ctx.Err() != nil {
+				return false, false, false, coalescedErr
+			}
+		}
+	}
 
 	processed := false
 	pageErrors := make([]error, 0, 3)
@@ -815,7 +983,7 @@ func (r *UsageAggregationRunner) runSharedRollupsPage(ctx context.Context, write
 	}
 	if latencyErr != nil {
 		pageErrors = append(pageErrors, latencyErr)
-	} else if err := repository.ApplyUsageLatencyAggregationPage(ctx, writeDB, cursor, nextCursor, latencyRows, now); err != nil {
+	} else if err := repository.ApplyUsageLatencyAggregationStates(ctx, writeDB, cursor, nextCursor, latencyStates, now); err != nil {
 		pageErrors = append(pageErrors, err)
 	} else {
 		processed = true
@@ -889,7 +1057,7 @@ func (r *UsageAggregationRunner) runFallbackRollupsPages(ctx context.Context, wr
 		} else if len(events) == 0 {
 			pageErrors = append(pageErrors, fmt.Errorf("latency fallback page is empty before target %d", targetEventID))
 		} else {
-			rows, buildErr := latency.BuildRows(events, now)
+			states, buildErr := latency.BuildRowStates(events, now)
 			if buildErr != nil {
 				pageErrors = append(pageErrors, buildErr)
 			} else {
@@ -900,7 +1068,7 @@ func (r *UsageAggregationRunner) runFallbackRollupsPages(ctx context.Context, wr
 					}
 					return processed, deferred, false, errors.Join(pageErrors...)
 				}
-				if applyErr := repository.ApplyUsageLatencyAggregationPage(ctx, writeDB, snapshot.LatencyCursor, nextCursor, rows, now); applyErr != nil {
+				if applyErr := repository.ApplyUsageLatencyAggregationStates(ctx, writeDB, snapshot.LatencyCursor, nextCursor, states, now); applyErr != nil {
 					pageErrors = append(pageErrors, applyErr)
 				} else {
 					snapshot.LatencyCursor = nextCursor
@@ -914,6 +1082,12 @@ func (r *UsageAggregationRunner) runFallbackRollupsPages(ctx context.Context, wr
 }
 
 func (r *UsageAggregationRunner) deferForInbox(ctx context.Context, writeDB *gorm.DB) (bool, error) {
+	r.mu.Lock()
+	check := r.inboxPendingCheck
+	r.mu.Unlock()
+	if check != nil {
+		return check(ctx)
+	}
 	hasInbox, err := repository.HasProcessableRedisUsageInbox(ctx, writeDB)
 	if err != nil {
 		return false, err
@@ -975,15 +1149,10 @@ func (r *UsageAggregationRunner) waitForRetry(ctx context.Context, delay time.Du
 	}
 }
 
-// boundedUsageAggregationContext 忽略 parent cancel，同时保留更早 deadline 并添加最大上限。
+// boundedUsageAggregationContext 继承父 context 取消信号以便关停立即中止，同时保留单事务最大超时上限。
 func boundedUsageAggregationContext(parent context.Context, maxDuration time.Duration) (context.Context, context.CancelFunc) {
 	if parent == nil {
 		parent = context.Background()
 	}
-	base := context.WithoutCancel(parent)
-	deadline := time.Now().Add(maxDuration)
-	if parentDeadline, ok := parent.Deadline(); ok && parentDeadline.Before(deadline) {
-		deadline = parentDeadline
-	}
-	return context.WithDeadline(base, deadline)
+	return context.WithTimeout(parent, maxDuration)
 }

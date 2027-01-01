@@ -15,6 +15,7 @@ import (
 
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/ranking"
+	"gorm.io/gorm"
 )
 
 type identityFunc func(context.Context) (string, error)
@@ -388,7 +389,41 @@ func TestWorkerConflictGatewayAndSeatRecovery(t *testing.T) {
 	}
 	add("fourth")
 	mode.Store(6)
-	round(false)
+	{
+		// 被上游退榜后，worker 必须清除绑定并直接挂起等待唤醒，不再按 5-10 分钟定时轮询。
+		runCtx, cancelRun := context.WithCancel(ctx)
+		defer cancelRun()
+		var jitterCalls atomic.Int32
+		s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return day }, Jitter: func(lo, hi time.Duration) time.Duration {
+			if jitterCalls.Add(1) == 1 && lo == 10*time.Second && hi == 90*time.Second {
+				return 0
+			}
+			t.Errorf("unexpected post-withdrawal polling jitter %v-%v", lo, hi)
+			return time.Hour
+		}})
+		done := make(chan error, 1)
+		go func() { done <- s.Run(runCtx) }()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			cur, _ := store.LoadClient(ctx)
+			if cur.Status == "withdrawn" {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancelRun()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("withdrawn ranking worker did not exit after cancel")
+		}
+		if jitterCalls.Load() != 1 {
+			t.Fatalf("expected only startup jitter before withdrawal park, got %d", jitterCalls.Load())
+		}
+	}
 	c, _ = store.LoadClient(ctx)
 	r, _ = store.LoadReports(ctx)
 	if c.Status != "withdrawn" || c.WriterSecret != "" || len(r.Days) != 0 {
@@ -500,5 +535,227 @@ func TestActivationDaySkipsPreJoinYesterdayAndCatchesUpNextDay(t *testing.T) {
 	}
 	if strings.Join(synced, ",") != "2026-12-02" {
 		t.Fatalf("expected rejoin to skip pre-rejoin yesterday 2026-12-01, got %v", synced)
+	}
+}
+
+func TestRankingWorkerParksWhenUnregisteredAndWakesOnRegistration(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	if err := db.Create(&entities.UsageEvent{EventKey: "park-wake-evt", Model: "gpt-5", Timestamp: now}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	uploaded := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/clients/register/start":
+			io.WriteString(w, `{"request_id":"req-park","authorize_url":"https://ranking.example/auth"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/clients/register/complete":
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, `{"client_id":"99","display_name":"Bob","avatar_id":"2"}`)
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/v1/clients/report/"):
+			uploaded <- strings.TrimPrefix(r.URL.Path, "/v1/clients/report/")
+			io.WriteString(w, `{"revision":"1"}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	var jitterCalls atomic.Int32
+	s := ranking.NewService(db, nil, ranking.Options{
+		BaseURL: srv.URL,
+		Now:     func() time.Time { return now },
+		Jitter: func(time.Duration, time.Duration) time.Duration {
+			jitterCalls.Add(1)
+			return time.Hour
+		},
+	})
+
+	var totalQueries atomic.Int64
+	const cb = "test:ranking_parked_idle_queries"
+	if err := db.Callback().Query().Before("gorm:query").Register(cb, func(*gorm.DB) {
+		totalQueries.Add(1)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(cb) })
+
+	runCtx, cancelRun := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- s.Run(runCtx) }()
+	t.Cleanup(func() {
+		cancelRun()
+		<-done
+	})
+
+	// 等初始状态检查完成并进入挂起后观察数据库查询，确认未参榜期间零空轮询。
+	deadline := time.Now().Add(time.Second)
+	for totalQueries.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	beforeIdle := totalQueries.Load()
+	time.Sleep(50 * time.Millisecond)
+	if afterIdle := totalQueries.Load(); afterIdle != beforeIdle || jitterCalls.Load() != 0 {
+		t.Fatalf("unregistered worker polled while parked: queries=%d->%d jitters=%d", beforeIdle, afterIdle, jitterCalls.Load())
+	}
+
+	// 完成注册后立即唤醒挂起中的 worker 并上报当日数据。
+	if _, err := s.StartRegistration(ctx, "2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteRegistration(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case day := <-uploaded:
+		if day != now.Format(time.DateOnly) {
+			t.Fatalf("unexpected synced day %q", day)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("parked worker did not wake up and sync after registration completed")
+	}
+}
+
+func TestRankingStatusAndWithdrawDoNotBlockOnSlowReportUpload(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := ranking.NewSettings(db)
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "active", WriterSecret: "secret-1", ActivatedDay: now.Format(time.DateOnly)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&entities.UsageEvent{EventKey: "slow-upload-evt", Model: "gpt-5", Timestamp: now}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	uploadStarted := make(chan struct{})
+	releaseUpload := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPut:
+			close(uploadStarted)
+			<-releaseUpload
+			io.WriteString(w, `{"revision":"1"}`)
+		case http.MethodPost:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
+	syncDone := make(chan error, 1)
+	go func() { syncDone <- s.TriggerSync(ctx) }()
+
+	select {
+	case <-uploadStarted:
+	case <-time.After(2 * time.Second):
+		close(releaseUpload)
+		t.Fatal("report upload did not start")
+	}
+
+	// PutDailyReport 阻塞期间，Status 必须立即返回（不等待远端 HTTP RTT）。
+	statusDone := make(chan ranking.Status, 1)
+	go func() {
+		st, err := s.Status(ctx)
+		if err != nil {
+			t.Errorf("Status during slow upload: %v", err)
+			return
+		}
+		statusDone <- st
+	}()
+	select {
+	case st := <-statusDone:
+		if st.Status != "active" {
+			t.Fatalf("unexpected status during slow upload: %+v", st)
+		}
+	case <-time.After(300 * time.Millisecond):
+		close(releaseUpload)
+		t.Fatal("Status blocked on slow PutDailyReport HTTP I/O")
+	}
+
+	// 在途上报期间并发退榜必须立即成功，且放行旧 HTTP 后不能把旧 ack 写回已清空状态。
+	withdrawDone := make(chan error, 1)
+	go func() { withdrawDone <- s.Withdraw(ctx) }()
+	select {
+	case err := <-withdrawDone:
+		if err != nil {
+			close(releaseUpload)
+			t.Fatalf("Withdraw during slow upload failed: %v", err)
+		}
+	case <-time.After(300 * time.Millisecond):
+		close(releaseUpload)
+		t.Fatal("Withdraw blocked on slow PutDailyReport HTTP I/O")
+	}
+
+	close(releaseUpload)
+	if err := <-syncDone; err != nil {
+		t.Fatalf("TriggerSync returned unexpected error after concurrent withdraw: %v", err)
+	}
+	c, err := store.LoadClient(ctx)
+	if err != nil || c.Status != "unregistered" || c.WriterSecret != "" {
+		t.Fatalf("in-flight upload corrupted withdrawn client state: %+v err=%v", c, err)
+	}
+	reports, err := store.LoadReports(ctx)
+	if err != nil || len(reports.Days) != 0 {
+		t.Fatalf("in-flight upload wrote ack back after withdraw: %+v err=%v", reports, err)
+	}
+}
+
+func TestRankingWorkerHandlesRateLimitRetryAfterAndMissingCredential(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	store := ranking.NewSettings(db)
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "active", WriterSecret: "", ActivatedDay: now.Format(time.DateOnly)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&entities.UsageEvent{EventKey: "retry-after-evt", Model: "gpt-5", Timestamp: now}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"error":{"code":"rate_limited"}}`)
+	}))
+	defer srv.Close()
+
+	s := ranking.NewService(db, nil, ranking.Options{BaseURL: srv.URL, Now: func() time.Time { return now }})
+	if err := s.TriggerSync(ctx); err == nil || !strings.Contains(err.Error(), "credential missing") {
+		t.Fatalf("expected missing credential error, got %v", err)
+	}
+
+	// 补齐密钥后收到 429 Retry-After 应记录退避时间；在退避窗口内再次触发不再打远端。
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "active", WriterSecret: "secret-rl", ActivatedDay: now.Format(time.DateOnly)}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(15 * time.Second)
+	var remote *ranking.HTTPError
+	if err := s.TriggerSync(ctx); !errors.As(err, &remote) || remote.Status != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 error, got %v", err)
+	}
+	now = now.Add(15 * time.Second)
+	if err := s.TriggerSync(ctx); err != nil {
+		t.Fatalf("expected retry-after cooldown to skip sync without error, got %v", err)
+	}
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("expected 1 remote attempt during retry-after window, got %d", got)
+	}
+
+	// 退榜后触发手动同步应直接静默返回，不再发起上报。
+	if err := store.SaveClient(ctx, ranking.ClientState{Status: "unregistered"}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	if err := s.TriggerSync(ctx); err != nil {
+		t.Fatalf("expected unregistered TriggerSync to return nil, got %v", err)
+	}
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("expected no remote attempt after unregister, got %d", got)
 	}
 }

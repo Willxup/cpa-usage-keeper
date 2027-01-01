@@ -2042,3 +2042,113 @@ func newCodexHistoryManualTimers(service *Service, capacity int) <-chan usageHea
 	})
 	return timers
 }
+
+func TestCodexQuotaHistoryRunnerPrunesIdleAndExcessCurrentStateWhileProtectingStableEntries(t *testing.T) {
+	prevTTL := codexQuotaHistoryStateIdleTTL
+	prevMax := codexQuotaHistoryStateMaxEntries
+	// 先只按容量淘汰，避免写入较慢时账号 1 提前过期。
+	codexQuotaHistoryStateIdleTTL = 0
+	codexQuotaHistoryStateMaxEntries = 2
+	t.Cleanup(func() {
+		codexQuotaHistoryStateIdleTTL = prevTTL
+		codexQuotaHistoryStateMaxEntries = prevMax
+	})
+
+	db := openQuotaTestDatabase(t)
+	for _, authIndex := range []string{"prune-auth-1", "prune-auth-2", "prune-auth-3"} {
+		seedUsageIdentity(t, db, codexHistoryUsageIdentity(authIndex))
+	}
+	service := NewServiceWithRegistryAndOptions(db, NewProviderRegistry(nil), ServiceOptions{
+		UsageHeaderSnapshotFlushInterval:   time.Hour,
+		CodexQuotaHistoryFlushInterval:     time.Hour,
+		CodexQuotaHistoryHeartbeatInterval: time.Hour,
+	})
+	defer service.StopRefreshTasks()
+	timers := newCodexHistoryManualTimers(service, 8)
+	var mu sync.Mutex
+	loadsByAuth := make(map[string]int)
+	setCodexQuotaHistoryLoader(service, func(ctx context.Context, writerDB *gorm.DB, provider string, authIndex string, windowRole string) (repositorydto.CodexQuotaHistoryState, error) {
+		mu.Lock()
+		loadsByAuth[authIndex]++
+		mu.Unlock()
+		return repository.LoadLatestQuotaHistoryState(ctx, writerDB, provider, authIndex, windowRole)
+	})
+	writes := make(chan int, 8)
+	setCodexQuotaHistoryWriter(service, func(ctx context.Context, writerDB *gorm.DB, observations []repositorydto.CodexMainQuotaObservation) error {
+		err := repository.WriteCodexMainQuotaObservations(ctx, writerDB, observations)
+		writes <- len(observations)
+		return err
+	})
+
+	base := time.Date(2026, 8, 25, 8, 0, 0, 0, time.UTC)
+	resetAt := base.Add(5 * time.Hour)
+	// 先写入 prune-auth-1，再写入 prune-auth-2 和 prune-auth-3（超出 maxEntries=2），触发 LRU 淘汰 prune-auth-1。
+	for idx, authIndex := range []string{"prune-auth-1", "prune-auth-2", "prune-auth-3"} {
+		snap := codexHistoryPrimarySnapshot(authIndex, base.Add(time.Duration(idx)*time.Second), 90, resetAt)
+		if !service.TryAppendUsageHeaderSnapshots(usageHeaderSnapshotPointers(snap)) {
+			t.Fatalf("append %s failed", authIndex)
+		}
+		waitForCodexQuotaHistoryManualTimer(t, timers).fire <- time.Now()
+		select {
+		case <-writes:
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for write of %s", authIndex)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// prune-auth-2 留一条未物化的稳定同值观测在 state.Stable，随后超过 TTL 也不得被淘汰；
+	// prune-auth-1 因早已被容量淘汰，再次观测应从 DB 重新恢复一次。
+	stableSnap := codexHistoryPrimarySnapshot("prune-auth-2", base.Add(10*time.Second), 90, resetAt)
+	if !service.TryAppendUsageHeaderSnapshots(usageHeaderSnapshotPointers(stableSnap)) {
+		t.Fatal("append stable snapshot failed")
+	}
+	waitForCodexQuotaHistoryManualTimer(t, timers).fire <- time.Now()
+	// 等待 stableSnap 被 runner 取出队列后再投递下一批，并以 reloadTimer 创建作为 stableSnap 完整落入 state.Stable 的确定性同步点。
+	drainDeadline := time.Now().Add(2 * time.Second)
+	for codexQuotaHistoryHeaderQueueLength(service) > 0 && time.Now().Before(drainDeadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if codexQuotaHistoryHeaderQueueLength(service) > 0 {
+		t.Fatal("timed out waiting for stable snapshot to be dequeued")
+	}
+
+	// 投递 reloadSnap 并等待其窗口 timer 建好，严格证明上一轮（写入 state.Stable）已执行完毕，再等待超过 TTL。
+	reloadSnap := codexHistoryPrimarySnapshot("prune-auth-1", base.Add(20*time.Second), 89, resetAt)
+	if !service.TryAppendUsageHeaderSnapshots(usageHeaderSnapshotPointers(reloadSnap)) {
+		t.Fatal("append reload snapshot failed")
+	}
+	reloadTimer := waitForCodexQuotaHistoryManualTimer(t, timers)
+	// 再只按闲置时间淘汰，避免重新加载账号 1 时因容量不足挤出账号 3。
+	codexQuotaHistoryStateMaxEntries = 0
+	codexQuotaHistoryStateIdleTTL = time.Millisecond
+	time.Sleep(2 * codexQuotaHistoryStateIdleTTL)
+	reloadTimer.fire <- time.Now()
+	select {
+	case <-writes:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for write of reloaded prune-auth-1")
+	}
+
+	// prune-auth-3 超过 TTL 应已被淘汰，再次观测会再次触发 DB load；而 prune-auth-2 因在 Stable 中被保护不应重读。
+	recheckAuth3 := codexHistoryPrimarySnapshot("prune-auth-3", base.Add(30*time.Second), 88, resetAt)
+	recheckAuth2 := codexHistoryPrimarySnapshot("prune-auth-2", base.Add(31*time.Second), 88, resetAt)
+	if !service.TryAppendUsageHeaderSnapshots(usageHeaderSnapshotPointers(recheckAuth3, recheckAuth2)) {
+		t.Fatal("append recheck snapshots failed")
+	}
+	waitForCodexQuotaHistoryManualTimer(t, timers).fire <- time.Now()
+	select {
+	case <-writes:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for write of rechecked snapshots")
+	}
+
+	mu.Lock()
+	auth1Loads := loadsByAuth["prune-auth-1"]
+	auth2Loads := loadsByAuth["prune-auth-2"]
+	auth3Loads := loadsByAuth["prune-auth-3"]
+	mu.Unlock()
+	if auth1Loads != 2 || auth3Loads != 2 || auth2Loads != 1 {
+		t.Fatalf("unexpected loader counts after LRU/TTL prune: auth1=%d(want 2) auth2=%d(want 1, protected by Stable) auth3=%d(want 2)", auth1Loads, auth2Loads, auth3Loads)
+	}
+}

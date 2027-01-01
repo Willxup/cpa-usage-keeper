@@ -255,7 +255,7 @@ func AdvanceQuotaHistoryDirtyCursorWithDefer(ctx context.Context, db *gorm.DB, n
 	err = db.WithContext(ctx).Clauses(dbresolver.Write).Transaction(func(tx *gorm.DB) error {
 		for start := 0; start < len(affectedCycleIDs); start += quotaCycleUpdateIDBatchSize {
 			end := min(start+quotaCycleUpdateIDBatchSize, len(affectedCycleIDs))
-			if err := tx.Model(&entities.QuotaCycle{}).
+			if err := tx.Table("quota_cycles").
 				Where("id IN ?", affectedCycleIDs[start:end]).
 				Updates(map[string]any{
 					"dirty":         true,
@@ -703,7 +703,7 @@ func ApplyComputedQuotaCycleUsage(ctx context.Context, db *gorm.DB, computed Quo
 			} else {
 				updates["dirty"] = gorm.Expr("CASE WHEN dirty_version = ? THEN 0 ELSE 1 END", computed.DirtyVersion)
 			}
-			res := tx.Model(&entities.QuotaCycle{}).
+			res := tx.Table("quota_cycles").
 				Where("id = ? AND boundary_version = ?", computed.CycleID, computed.BoundaryVersion).
 				Updates(updates)
 			if res.Error != nil {
@@ -738,7 +738,7 @@ func ApplyComputedQuotaCycleUsage(ctx context.Context, db *gorm.DB, computed Quo
 			updates["dirty"] = gorm.Expr("CASE WHEN dirty_version = ? THEN 0 ELSE 1 END", computed.DirtyVersion)
 		}
 
-		res := tx.Model(&entities.QuotaCycle{}).
+		res := tx.Table("quota_cycles").
 			Where("id = ? AND boundary_version = ?", computed.CycleID, computed.BoundaryVersion).
 			Updates(updates)
 		if res.Error != nil {
@@ -764,7 +764,7 @@ func ApplyComputedQuotaCycleUsage(ctx context.Context, db *gorm.DB, computed Quo
 				"transition_usage_ready":            seg.TransitionUsageReady,
 				"updated_at":                        formattedNow,
 			}
-			if err := tx.Model(&entities.QuotaPercentSegment{}).
+			if err := tx.Table("quota_percent_segments").
 				Where("id = ? AND cycle_id = ?", seg.SegmentID, computed.CycleID).
 				Updates(segUpdates).Error; err != nil {
 				return fmt.Errorf("update persisted quota segment %d usage: %w", seg.SegmentID, err)

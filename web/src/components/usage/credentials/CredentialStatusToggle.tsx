@@ -82,7 +82,9 @@ export function CredentialStatusToggle({ brand, displayName, disabled, pending =
         </span>
       )
     }
-    return <ProviderBrandIcon brand={brand} size={30} ariaLabel={displayName} />
+    return <ProviderBrandIcon brand={brand} size={30}
+      className={disabled ? styles.credentialStatusToggleDisabled : undefined}
+      ariaLabel={`${displayName}: ${t(disabled ? 'usage_stats.credentials_detail_disabled' : 'usage_stats.credentials_detail_enabled')}`} />
   }
 
   // 提示语直接说明点击后的效果；无障碍名称使用凭证 displayName，状态由 aria-pressed 表达。

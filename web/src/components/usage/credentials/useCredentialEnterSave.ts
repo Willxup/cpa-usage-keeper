@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from 'react'
 
-// 两种凭证编辑入口共用：确认输入法候选词不能同时提交修改。
-export function useCredentialEnterSave(save: () => Promise<void>) {
+// 确认或取消输入法候选词时，不应提交或关闭编辑器。
+export function useCredentialEnterSave(save: () => Promise<void>, cancel?: () => void) {
   const composing = useRef(false)
   return {
     onCompositionStart: () => { composing.current = true },
@@ -10,9 +10,9 @@ export function useCredentialEnterSave(save: () => Promise<void>) {
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'text') return
       const isComposing = composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
-      if (event.key === 'Escape' && isComposing) {
-        // 保留输入法取消候选词的默认行为，只阻止弹框/浮层的全局关闭监听。
-        event.stopPropagation()
+      if (event.key === 'Escape') {
+        if (isComposing || cancel) event.stopPropagation()
+        if (!isComposing) cancel?.()
         return
       }
       if (event.key !== 'Enter') return

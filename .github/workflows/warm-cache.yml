@@ -1,0 +1,98 @@
+name: Warm build caches
+
+# PR 只能读取自身和目标分支的缓存，而 CI 不在 main 上运行，因此新 PR 总是冷编译。
+# 这里只在 main 上编译并保存缓存，不执行测试；测试仍只由 PR 和发布流程运行。
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'web/static.go'
+      - 'web/package-lock.json'
+      - '.github/workflows/warm-cache.yml'
+  schedule:
+    # 跟进 Go 补丁版本，并避免缓存因 7 天未访问被清理。
+    - cron: '17 3 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 20
+    env:
+      # 必须与 ci.yml 的 backend 一致，否则 SQLite 编译缓存不会命中。
+      CGO_CFLAGS: -O2 -g -DSQLITE_NO_SYNC
+    strategy:
+      fail-fast: false
+      matrix:
+        runs-on:
+          - ubuntu-24.04
+          - macos-15
+          - windows-2025
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+          cache: false
+
+      - name: Go cache
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~/AppData/Local/go-build
+          key: go-test-${{ matrix.runs-on }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ matrix.runs-on }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ matrix.runs-on }}-${{ steps.go.outputs.go-version }}-
+            go-test-${{ matrix.runs-on }}-
+
+      - name: Compile test packages
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: go test -run '^$' ./cmd/... ./internal/...
+
+      # 该工具仅在 Linux 测试中通过 go run 使用，build tag 会让 SQLite 重新编译一次。
+      - name: Compile pricing benchmark
+        if: ${{ runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true' }}
+        run: go build -tags sqlite_trace -o "$RUNNER_TEMP/pricingbench" ./internal/benchmark/cmd/pricingbench
+
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        id: node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          check-latest: true
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Download frontend dependencies
+        if: ${{ steps.node.outputs.cache-hit != 'true' }}
+        run: npm --prefix ./web ci

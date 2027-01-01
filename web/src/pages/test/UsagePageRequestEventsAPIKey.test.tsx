@@ -4,12 +4,14 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
+import { useNotificationStore } from '@/stores/useNotificationStore';
 import { triggerHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import type { UsageEventsResponse } from '@/lib/types';
 import { requestEventsBaselinePage, requestEventsLiveReady } from './requestEventsLiveFixture';
 
 const api = vi.hoisted(() => ({
   fetchCpaApiKeyOptions: vi.fn(),
+  fetchUsageEventModelFilterOptions: vi.fn(),
   fetchUsageEvents: vi.fn(),
   openUsageEventsLive: vi.fn(),
   exportUsageEvents: vi.fn(),
@@ -36,7 +38,6 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...api,
   fetchStatus: async () => ({ timezone: 'UTC' }),
   fetchVersion: async () => ({ version: 'test' }),
-  fetchUsageEventModelFilterOptions: async () => ({ models: ['gpt-5'] }),
   fetchUsageEventSourceFilterOptions: async () => ({ sources: [{ value: 'source-1', label: 'Team source' }] }),
 }));
 
@@ -71,6 +72,7 @@ describe('UsagePage top API Key request event filter', () => {
       mock.mockReset().mockReturnValue(new Promise(() => undefined));
     }
     api.fetchCpaApiKeyOptions.mockReset().mockResolvedValue(keyOptions);
+    api.fetchUsageEventModelFilterOptions.mockReset().mockResolvedValue({ models: ['gpt-5'] });
     api.fetchUsageEvents.mockReset().mockImplementation(async (_range, _signal, options) => options?.cursor
       ? { ...firstPage, events: [{ ...firstPage.events[0], id: '100' }], has_more: false, next_cursor: undefined }
       : requestEventsBaselinePage(firstPage, `live-${options?.apiKeyId || 'all'}`));
@@ -87,6 +89,7 @@ describe('UsagePage top API Key request event filter', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    useNotificationStore.getState().clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
     localStorage.clear();
@@ -135,6 +138,19 @@ describe('UsagePage top API Key request event filter', () => {
     await act(async () => button('Export').click());
     await act(async () => button(`Export ${format.toUpperCase()}`).click());
     expect(api.exportUsageEvents).toHaveBeenLastCalledWith(range, format, { ...filters, apiKeyId: '33' });
+  });
+
+  it('replaces a failed export with the result of the retry', async () => {
+    await render();
+    const exportCsv = async () => {
+      await act(async () => button('Export').click());
+      await act(async () => button('Export CSV').click());
+    };
+    api.exportUsageEvents.mockRejectedValueOnce(new Error('offline'));
+    await exportCsv();
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error' }]);
+    await exportCsv();
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'success' }]);
   });
 
   it('restores the top selection and clears only Model, Source and Status', async () => {
@@ -188,6 +204,37 @@ describe('UsagePage top API Key request event filter', () => {
     expect(api.openUsageEventsLive.mock.lastCall![1].apiKeyId).toBe('11');
     expect(storedFilters()).not.toHaveProperty('apiKeyId');
     expect(localStorage.getItem(TOP_KEY_STORAGE)).toBe('11');
+  });
+
+  it('reports a failed menu read at the top and clears it when reopening succeeds', async () => {
+    await render();
+    api.fetchCpaApiKeyOptions.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => topKey().click());
+    expect(useNotificationStore.getState().toasts).toMatchObject([{ kind: 'error', message: 'Failed to load API keys' }]);
+    expect(Array.from(document.querySelectorAll('[role="option"]'), (node) => node.textContent)).toEqual(['All']);
+    expect(container.querySelector('[data-dashboard-status]')).toBeNull();
+    expect(topKey().textContent).toContain('Overview key');
+    await act(async () => topKey().click());
+    await act(async () => topKey().click());
+    expect(useNotificationStore.getState().toasts).toEqual([]);
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain('Events key');
+  });
+
+  it.each(['API keys', 'event filters'])('reports a manual refresh failure of %s only once in the toolbar', async (source) => {
+    await render();
+    const refresh = async () => {
+      let pending!: Promise<void>;
+      await act(async () => { pending = triggerHeaderRefresh(); });
+      await act(async () => { await pending; });
+    };
+    const request = source === 'API keys' ? api.fetchCpaApiKeyOptions : api.fetchUsageEventModelFilterOptions;
+    request.mockRejectedValueOnce(new Error('offline'));
+    await refresh();
+    expect(container.querySelector('[data-dashboard-status]')?.textContent).toBe('Refresh failed');
+    expect(useNotificationStore.getState().toasts).toEqual([]);
+    expect(storedFilters()).toMatchObject({ model: 'gpt-5', source: 'source-1' });
+    await refresh();
+    expect(container.querySelector('[data-dashboard-status]')).toBeNull();
   });
 
   it('clears a missing top key only after options load successfully', async () => {

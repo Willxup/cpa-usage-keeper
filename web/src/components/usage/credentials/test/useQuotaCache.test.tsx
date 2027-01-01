@@ -3,7 +3,7 @@
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchUsageQuotaCache } from '@/lib/api'
+import { ApiError, fetchUsageQuotaCache } from '@/lib/api'
 import { useQuotaCache } from '../useQuotaCache'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -56,6 +56,21 @@ describe('quota cache polling', () => {
     expect(vi.getTimerCount()).toBe(0)
     await act(async () => vi.advanceTimersByTimeAsync(60_000))
     expect(fetchUsageQuotaCache).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a busy cache to the toolbar and keeps the last quota until recovery', async () => {
+    vi.mocked(fetchUsageQuotaCache)
+      .mockResolvedValueOnce({ items: [{ auth_index: 'auth-1', status: 'completed', quota: { id: 'old', quota: [] } }] })
+      .mockRejectedValueOnce(new ApiError('busy', 503, 'costs_busy'))
+      .mockRejectedValueOnce(new ApiError('offline', 503))
+    await act(async () => root.render(<Harness enabled />))
+    await act(async () => latest!.refreshQuotaCache())
+    expect(latest!.cacheError).toBe('COSTS_BUSY')
+    expect(latest!.quotaResponseByAuthIndex['auth-1']?.id).toBe('old')
+    await act(async () => latest!.refreshQuotaCache())
+    expect(latest!.cacheError).toBe('LOAD_FAILED')
+    await act(async () => latest!.refreshQuotaCache())
+    expect(latest!.cacheError).toBe('')
   })
 
   it('drops old GET results after reset and replaces completed quota with a failed or empty cache result', async () => {

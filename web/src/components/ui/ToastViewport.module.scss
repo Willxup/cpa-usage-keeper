@@ -1,0 +1,166 @@
+@use '../../styles/variables' as *;
+@use '../../styles/feedback';
+
+.viewport {
+  position: fixed;
+  z-index: var(--keeper-z-toast);
+  top: max(16px, env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  pointer-events: none;
+
+  // CPAMC 的悬浮按钮属于父页面，会盖住 iframe 右上角；窄视口下让提示整体移到按钮下方。
+  // 视口挂在 .app-frame 之外，嵌入规则只能写在这里。
+  &[data-embed='cpamc'] {
+    @media (max-width: 880px) { top: 88px; }
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// 窄屏抽屉的右上角有关闭键。短提示继续居中，只有放不下的长提示才向左让出空间。
+@media (max-width: $breakpoint-mobile) {
+  :global(body:has(.modal-drawer)) .viewport:not([data-embed]) .list {
+    display: grid;
+    grid-template-columns: 1fr auto minmax(40px, 1fr);
+    column-gap: 0;
+    justify-items: center;
+
+    .toast {
+      grid-column: 2;
+      min-width: 0;
+    }
+  }
+}
+
+.toast {
+  @include feedback.accent('info');
+  @include feedback.highlight(0 8px 24px rgb(33 40 57 / 15%), 0 1px 3px rgb(33 40 57 / 8%));
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  max-width: min(440px, 100%);
+  min-height: 44px;
+  padding: 8px 9px 8px 16px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 9%, transparent);
+  border-radius: 28px;
+  // 底色足够实，浏览器不支持模糊时背后的文字也不会干扰阅读。
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--floating-surface) 92%, transparent),
+    color-mix(in srgb, var(--floating-surface) 86%, transparent) 48%,
+    color-mix(in srgb, var(--floating-surface) 90%, transparent)
+  );
+  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: toast-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  // 窄屏先收紧间距，保留操作和关闭按钮的触控面积。
+  @media (max-width: 420px) {
+    gap: 6px;
+    padding-inline: 12px 4px;
+  }
+
+  @media (max-width: $breakpoint-mobile), (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
+    background: var(--floating-surface);
+  }
+
+  @media (prefers-reduced-motion: reduce) { animation-name: toast-fade; }
+
+  @each $kind in 'success', 'warning', 'error' {
+    &[data-kind='#{$kind}'] { @include feedback.accent($kind); }
+  }
+}
+
+.icon {
+  flex: none;
+  color: var(--feedback-accent);
+}
+
+.message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.action {
+  @include feedback.action;
+
+  min-width: 44px;
+  padding-inline: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--feedback-accent);
+
+  @media (max-width: 420px) { padding-inline: 4px; }
+  // 保留完整触控区域，同时与纯文字提示等高。
+  @media (pointer: coarse) { margin-block: -8px; }
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--bg-hover) 70%, transparent);
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+  }
+
+  @media (pointer: coarse) {
+    width: 44px;
+    height: 44px;
+    margin-block: -8px;
+  }
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes toast-fade {
+  from { opacity: 0; }
+}

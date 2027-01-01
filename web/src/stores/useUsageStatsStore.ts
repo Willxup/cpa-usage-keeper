@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ApiError, fetchUsageOverview, fetchUsageOverviewRealtime } from '@/lib/api';
+import { ApiError, fetchUsageOverview, fetchUsageOverviewRealtime, isCostsBusy } from '@/lib/api';
 import type { OverviewRealtimeBlock, OverviewRealtimeWindow, UsageCustomRangeUnit, UsageOverviewResponse, UsageRangeRequest, UsageTimeRange } from '@/lib/types';
 
 export const USAGE_STATS_STALE_TIME_MS = 60_000;
@@ -33,6 +33,7 @@ interface UsageStatsState {
   lastRefreshedAt: number | null;
   lastRealtimeRefreshedAt: number | null;
   lastQueryKey: string | null;
+  lastErrorQueryKey: string | null;
   lastRealtimeQueryKey: string | null;
   lastRealtimeErrorQueryKey: string | null;
   loadUsageStats: (options?: LoadUsageStatsOptions) => Promise<void>;
@@ -63,6 +64,7 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
   lastRefreshedAt: null,
   lastRealtimeRefreshedAt: null,
   lastQueryKey: null,
+  lastErrorQueryKey: null,
   lastRealtimeQueryKey: null,
   lastRealtimeErrorQueryKey: null,
   loadUsageStats: async (options = {}) => {
@@ -97,10 +99,10 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
     const controller = new AbortController();
     activeOverviewRequestController = controller;
     activeOverviewRequestKey = queryKey;
-    set({
-      loading: true,
-      error: '',
-    });
+    // 同一查询重试期间保留上次错误，避免定时刷新让提示反复消失又出现；换查询则不带走旧错误。
+    set((state) => (state.lastErrorQueryKey === queryKey
+      ? { loading: true }
+      : { loading: true, error: '', lastErrorQueryKey: null }));
 
     activeOverviewRequest = (async () => {
       try {
@@ -110,6 +112,7 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
           usage: overview,
           loading: false,
           error: '',
+          lastErrorQueryKey: null,
           lastRefreshedAt: Date.now(),
           lastQueryKey: queryKey,
         });
@@ -120,6 +123,7 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
         }
         const message = error instanceof ApiError && error.status === 401
           ? 'AUTH_REQUIRED'
+          : isCostsBusy(error) ? 'COSTS_BUSY'
           : error instanceof Error
             ? error.message
             : 'Failed to load usage overview';
@@ -127,6 +131,7 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
           set({
             loading: false,
             error: message,
+            lastErrorQueryKey: queryKey,
           });
         }
         throw error;
@@ -172,11 +177,9 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
     const controller = new AbortController();
     activeRealtimeRequestController = controller;
     activeRealtimeRequestKey = realtimeQueryKey;
-    set({
-      realtimeLoading: true,
-      realtimeError: '',
-      lastRealtimeErrorQueryKey: null,
-    });
+    set((state) => (state.lastRealtimeErrorQueryKey === realtimeQueryKey
+      ? { realtimeLoading: true }
+      : { realtimeLoading: true, realtimeError: '', lastRealtimeErrorQueryKey: null }));
 
     activeRealtimeRequest = (async () => {
       try {
@@ -201,6 +204,7 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
         }
         const message = error instanceof ApiError && error.status === 401
           ? 'AUTH_REQUIRED'
+          : isCostsBusy(error) ? 'COSTS_BUSY'
           : error instanceof Error
             ? error.message
             : 'Failed to load usage overview realtime';
@@ -230,6 +234,6 @@ export const useUsageStatsStore = create<UsageStatsState>((set, get) => ({
     activeRealtimeRequest = null;
     activeRealtimeRequestKey = null;
     activeRealtimeRequestController = null;
-    set({ usage: null, realtime: null, error: '', realtimeError: '', loading: false, realtimeLoading: false, lastRefreshedAt: null, lastRealtimeRefreshedAt: null, lastQueryKey: null, lastRealtimeQueryKey: null, lastRealtimeErrorQueryKey: null });
+    set({ usage: null, realtime: null, error: '', realtimeError: '', loading: false, realtimeLoading: false, lastRefreshedAt: null, lastRealtimeRefreshedAt: null, lastQueryKey: null, lastErrorQueryKey: null, lastRealtimeQueryKey: null, lastRealtimeErrorQueryKey: null });
   }
 }));

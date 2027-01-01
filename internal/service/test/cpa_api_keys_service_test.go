@@ -133,3 +133,20 @@ func TestUpdateCPAAPIKeyAliasAcceptsParsedInt64ID(t *testing.T) {
 		t.Fatalf("unexpected updated row: %+v", row)
 	}
 }
+
+func TestUpdateCPAAPIKeyAliasRunsMetadataChangedCallback(t *testing.T) {
+	db := openUsageServiceTestDatabase(t)
+	if err := repository.SyncCPAAPIKeys(db, []string{"sk-alpha123456"}, time.Date(2026, 5, 13, 10, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("seed API keys: %v", err)
+	}
+	changed := 0
+	provider := keeperservice.NewCPAAPIKeyServiceWithOptions(db, keeperservice.CPAAPIKeyServiceOptions{
+		OnMetadataChanged: func() { changed++ },
+	})
+	if _, err := provider.UpdateCPAAPIKeyAlias(context.Background(), int64(1), "Renamed Key"); err != nil {
+		t.Fatalf("UpdateCPAAPIKeyAlias returned error: %v", err)
+	}
+	if changed != 1 {
+		t.Fatalf("expected OnMetadataChanged to run once, got %d", changed)
+	}
+}

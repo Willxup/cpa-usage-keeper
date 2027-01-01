@@ -16,26 +16,27 @@ func (geminiHandler) ID() HandlerID { return HandlerGemini }
 
 func (geminiHandler) Normalize(context normalizationContext) handlerResult {
 	// Gemini 不是 Claude，先保留非 Claude cached→read 单向兼容。
-	tokens, actions, cacheViolations := normalizeNonClaudeCacheRead(context)
-	violations := append([]Violation(nil), cacheViolations...)
+	tokens, actions, violations := normalizeNonClaudeCacheRead(context)
 	authority := totalAuthorityZeroOnly
 	shouldFold := false
 
-	if context.clamped.hasAny("output_tokens", "reasoning_tokens") {
+	if context.clamped.has(tokenFieldOutput | tokenFieldReasoning) {
 		// Gemini fold 的父项或子项被 clamp 时，不能用清零值构造新的 canonical Output。
 		violations = append(violations, Violation{Code: ViolationAmbiguousTotalMismatch, Fields: []string{"output_tokens", "reasoning_tokens"}, Reason: "Gemini output fold depends on clamped fields"})
 	} else if context.resolution.evidenceStrength == EvidenceParserContract {
 		// 已知 Gemini/Vertex/AIStudio/Antigravity parser 已证明 Output 与 reasoning 分列。
 		shouldFold = tokens.ReasoningTokens > 0
 		// 强 Total 还要求所有父子校验字段都未被 clamp；否则只保留与损坏字段无关的旧零值补法。
-		if len(violations) == 0 && !context.clamped.hasAny("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_creation_tokens") {
+		if len(violations) == 0 && !context.clamped.has(tokenFieldInput|tokenFieldOutput|tokenFieldReasoning|tokenFieldCacheRead|tokenFieldCacheCreation) {
 			authority = totalAuthorityCanonical
 		}
 	} else {
 		// identity fallback 必须原样保留旧四分支判断，且只使用未格式改写的非负快照。
 		var foldViolations []Violation
 		shouldFold, foldViolations = shouldFoldGeminiIdentityReasoning(context)
-		violations = append(violations, foldViolations...)
+		if len(foldViolations) > 0 {
+			violations = append(violations, foldViolations...)
+		}
 	}
 
 	if shouldFold {
@@ -54,7 +55,7 @@ func (geminiHandler) Normalize(context normalizationContext) handlerResult {
 
 func shouldFoldGeminiIdentityReasoning(context normalizationContext) (bool, []Violation) {
 	// 等式和 total==0 分支都依赖 Input/Output/Reasoning/Total；任何 clamp 都必须先于分支判断拒绝规则。
-	if context.clamped.hasAny("input_tokens", "output_tokens", "reasoning_tokens", "total_tokens") {
+	if context.clamped.has(tokenFieldInput | tokenFieldOutput | tokenFieldReasoning | tokenFieldTotal) {
 		return false, []Violation{{Code: ViolationAmbiguousTotalMismatch, Fields: []string{"input_tokens", "output_tokens", "reasoning_tokens", "total_tokens"}, Reason: "Gemini identity decision depends on clamped fields"}}
 	}
 	// reasoning 不存在时无需 fold，也不执行无意义的等式推断。

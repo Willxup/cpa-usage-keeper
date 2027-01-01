@@ -54,27 +54,8 @@
   &:hover { background: var(--bg-primary); color: var(--primary-color); }
   &:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 }
-// 复制反馈单独浮出，不占用已移除的底部说明区域。
-.copyNotice {
-  position: fixed;
-  z-index: 100;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  max-width: calc(100vw - 48px);
-  padding: 10px 14px;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 12%);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
 .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 12px; color: var(--text-secondary); text-align: center; font-size: 12px; }
 .empty strong { color: var(--text-primary); font-size: 14px; }
-.error { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--bg-error-light); color: var(--danger-color); font-size: 12px; }
 .skeleton { height: 84px; border: 1px solid var(--border-color); border-radius: 16px; background: var(--bg-secondary); }
 
 @media (max-width: 1200px) {

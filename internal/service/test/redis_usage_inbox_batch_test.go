@@ -19,7 +19,7 @@ import (
 
 func TestProcessRedisUsageInboxBatchesProcessedMarks(t *testing.T) {
 	db := openUsageServiceTestDatabase(t)
-	const rowCount = 301
+	const rowCount = 901
 	now := time.Date(2026, 7, 23, 10, 0, 0, 0, time.UTC)
 	rows, err := repository.InsertRedisUsageInboxMessages(db, redisInboxBatchInputs("batch-mark", rowCount, now))
 	if err != nil {
@@ -50,7 +50,8 @@ func TestProcessRedisUsageInboxBatchesProcessedMarks(t *testing.T) {
 	default:
 		t.Fatal("committed batch did not wake live subscriber")
 	}
-	if updates := strings.Count(queries.String(), "UPDATE `redis_usage_inboxes`"); updates != 2 {
+	rawQueries := queries.String()
+	if updates := strings.Count(rawQueries, "UPDATE `redis_usage_inboxes`") + strings.Count(rawQueries, "UPDATE redis_usage_inboxes"); updates != 2 {
 		t.Fatalf("expected 2 batched inbox UPDATE statements, got %d", updates)
 	}
 	var storedInbox []entities.RedisUsageInbox
@@ -82,7 +83,7 @@ func TestProcessRedisUsageInboxBatchesProcessedMarks(t *testing.T) {
 
 func TestProcessRedisUsageInboxRollsBackAllChunksWhenLaterProcessedMarkFails(t *testing.T) {
 	db := openUsageServiceTestDatabase(t)
-	const rowCount = 301
+	const rowCount = 901
 	now := time.Date(2026, 7, 23, 10, 30, 0, 0, time.UTC)
 	rows, err := repository.InsertRedisUsageInboxMessages(db, redisInboxBatchInputs("batch-rollback", rowCount, now))
 	if err != nil {
@@ -90,7 +91,7 @@ func TestProcessRedisUsageInboxRollsBackAllChunksWhenLaterProcessedMarkFails(t *
 	}
 	if err := db.Exec(fmt.Sprintf(
 		`CREATE TRIGGER fail_later_processed_mark BEFORE UPDATE OF status ON redis_usage_inboxes WHEN OLD.id = %d AND NEW.status = 'processed' BEGIN SELECT RAISE(ABORT, 'later processed mark failed'); END;`,
-		rows[300].ID,
+		rows[rowCount-1].ID,
 	)).Error; err != nil {
 		t.Fatalf("create later-batch failure trigger: %v", err)
 	}

@@ -128,3 +128,18 @@
     animation: none !important;
   }
 }
+
+// 加载骨架统一扫光动效：通过 global() 引用全局关键帧避免 CSS Modules 局部哈希化，
+// 底色与高光沿用统计卡骨架，在浅色与深色卡片底面上呈现统一层级。
+@mixin skeleton-shimmer {
+  $base: color-mix(in srgb, light-dark(var(--bg-tertiary), var(--bg-secondary)) 78%, var(--bg-primary));
+
+  background: linear-gradient(90deg, $base, var(--border-color), $base);
+  background-size: 200% 100%;
+  animation: global(keeper-skeleton-shimmer) 1.4s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none !important;
+    background: $base;
+  }
+}

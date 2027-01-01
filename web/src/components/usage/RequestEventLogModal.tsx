@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useTranslation } from 'react-i18next'
+import { LoadState } from '@/components/ui/LoadState'
+import { notify } from '@/stores'
 import { copyTextToClipboard } from '@/utils/clipboard'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -160,10 +162,11 @@ function RequestLogSectionDisclosure({
       setCopyState('copied')
     } catch {
       setCopyState('failed')
+      notify.error(t('usage_stats.request_events_log_copy_failed_section', { section: title }))
     }
     if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current)
     copyResetTimerRef.current = setTimeout(() => setCopyState('idle'), 1600)
-  }, [content])
+  }, [content, t, title])
 
   useEffect(() => () => {
     if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current)
@@ -226,7 +229,6 @@ function RequestLogSectionDisclosure({
 interface RequestEventLogModalProps {
   loadingEventId?: string | null
   response?: UsageEventRequestLogResponse | null
-  error?: string
   onClose?: () => void
   onDownload?: (eventId: string) => void
   downloading?: boolean
@@ -235,13 +237,12 @@ interface RequestEventLogModalProps {
 export function RequestEventLogModal({
   loadingEventId = null,
   response = null,
-  error = '',
   onClose,
   onDownload,
   downloading = false,
 }: RequestEventLogModalProps) {
   const { t } = useTranslation()
-  const open = Boolean(response || error || loadingEventId)
+  const open = Boolean(response || loadingEventId)
   const tooLarge = response?.too_large === true || (response?.previewable === false && response?.downloadable === true)
   const title = tooLarge ? t('usage_stats.request_events_log_too_large_title') : t('usage_stats.request_events_log_title')
   const sections = response?.sections ?? []
@@ -280,10 +281,8 @@ export function RequestEventLogModal({
       }
     >
       <div className={styles.requestEventsLogViewer}>
-        {loadingEventId && !response && !error ? (
-          <div className={styles.hint} role="status" aria-live="polite">{t('common.loading')}</div>
-        ) : error ? (
-          <div className={styles.errorBox} role="status" aria-live="polite">{error}</div>
+        {loadingEventId && !response ? (
+          <LoadState compact className={styles.hint} />
         ) : tooLarge ? (
           <div className={styles.requestEventsLargeLogPrompt} role="status" aria-live="polite">{t('usage_stats.request_events_log_too_large')}</div>
         ) : response ? (

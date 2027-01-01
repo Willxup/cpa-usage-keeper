@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { useTranslation } from 'react-i18next'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { IconButton } from '@/components/ui/IconButton'
-import { InlineNotice } from '@/components/ui/InlineNotice'
+import { useScopedToast } from '@/hooks/useScopedToast'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { notify } from '@/stores'
 import { Modal } from '@/components/ui/Modal'
 import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { Button } from '@/components/ui/Button'
@@ -10,6 +12,7 @@ import { IconRefreshCw } from '@/components/ui/icons'
 import { ProviderBrandIcon } from '@/components/ProviderBrandIcon'
 import { brandLabel, resolveCredentialBrand, resolveSourceBrand } from '@/lib/brands'
 import { RequestEventLogModal } from '@/components/usage/RequestEventLogModal'
+import { ViewerDetailReads } from './credentialDetailReads'
 import { ApiError, fetchErrorEvents, fetchUsageEvents, isCostsBusy } from '@/lib/api'
 import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse, UsageIdentity } from '@/lib/types'
 import { CredentialQuotaPanel } from './quota/CredentialQuotaPanel'
@@ -48,7 +51,6 @@ interface CredentialDetailDrawerProps {
   onRequestLogOpen?: (event: UsageEvent) => void
   requestLogLoadingEventId?: string | null
   requestLogResponse?: UsageEventRequestLogResponse | null
-  requestLogError?: string
   onRequestLogClose?: () => void
   onRequestLogDownload?: (eventId: string) => void
   requestLogDownloading?: boolean
@@ -118,7 +120,6 @@ export function CredentialDetailDrawer({
   onRequestLogOpen,
   requestLogLoadingEventId = null,
   requestLogResponse = null,
-  requestLogError = '',
   onRequestLogClose,
   onRequestLogDownload,
   requestLogDownloading = false,
@@ -153,13 +154,12 @@ export function CredentialDetailDrawer({
   const [activeTab, setActiveTab] = useState<CredentialDetailTab>('overview')
   const [resetTarget, setResetTarget] = useState<{ id: string; name: string } | null>(null)
   const [resettingStats, setResettingStats] = useState(false)
-  const [statsResetError, setStatsResetError] = useState('')
   const statsResetInFlight = useRef(false)
   const [events, setEvents] = useState<UsageEvent[]>([])
   const [eventsLoading, setEventsLoading] = useState(false)
   const [eventsLoadingMore, setEventsLoadingMore] = useState(false)
   const [eventsAutoLoadMore, setEventsAutoLoadMore] = useState(true)
-  const [eventsError, setEventsError] = useState('')
+  const [eventsError, setEventsError] = useState<'' | 'busy' | 'failed'>('')
   const [eventsNextCursor, setEventsNextCursor] = useState<string | null>(null)
   const firstPageControllerRef = useRef<AbortController | null>(null)
   const loadMoreControllerRef = useRef<AbortController | null>(null)
@@ -175,6 +175,7 @@ export function CredentialDetailDrawer({
   const row = selection?.row ?? null
   const identity = row?.identity ?? null
   const selectionKey = selection ? `${selection.kind}:${identity?.id || identity?.identity || ''}` : ''
+  const viewer = useContext(ViewerDetailReads)
   const sourceFilter = identity?.identity?.trim() ?? ''
   const authTypeFilter = identity?.auth_type
   const identityId = String(identity?.id ?? '').trim()
@@ -182,12 +183,13 @@ export function CredentialDetailDrawer({
     if (!resetTarget || !onResetStats || statsResetInFlight.current) return
     statsResetInFlight.current = true
     setResettingStats(true)
-    setStatsResetError('')
     try {
       await onResetStats(resetTarget.id)
       setResetTarget(null)
-    } catch {
-      setStatsResetError(t('usage_stats.credentials_stats_reset_failed'))
+      notify.success(t('usage_stats.credentials_stats_reset_success'), { key: 'credential-stats-reset' })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return
+      notify.error(t('usage_stats.credentials_stats_reset_failed'), { key: 'credential-stats-reset' })
     } finally {
       statsResetInFlight.current = false
       setResettingStats(false)
@@ -258,7 +260,7 @@ export function CredentialDetailDrawer({
     setEventsError('')
     try {
       // 详情列表固定从当前凭证最近的原始事件开始，不继承外层页面的查询条件。
-      const response = await fetchUsageEvents(undefined, controller.signal, {
+      const response = await (viewer?.requests ?? fetchUsageEvents)(undefined, controller.signal, {
         authType: authTypeFilter,
         pageSize: REQUEST_EVENTS_PAGE_SIZE,
         cursorMode: true,
@@ -269,24 +271,19 @@ export function CredentialDetailDrawer({
       setEventsNextCursor(response.has_more === true ? response.next_cursor?.trim() || null : null)
     } catch (error) {
       if (controller.signal.aborted) return
-      // 同一凭证的费用请求暂缓时保留最后一页；切换凭证会由 selectionKey 清空旧数据。
-      if (!isCostsBusy(error)) {
-        setEvents([])
-        setEventsNextCursor(null)
-      }
+      // 失败时保留同一凭证已加载的内容；切换凭证会由 selectionKey 清空旧数据。
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.()
         return
       }
-      setEventsError(isCostsBusy(error) ? t('usage_stats.costs_busy')
-        : error instanceof Error ? error.message : t('usage_stats.credentials_detail_requests_load_failed'))
+      setEventsError(isCostsBusy(error) ? 'busy' : 'failed')
     } finally {
       if (firstPageControllerRef.current === controller) {
         firstPageControllerRef.current = null
         setEventsLoading(false)
       }
     }
-  }, [activeTab, authTypeFilter, onAuthRequired, open, sourceFilter, t])
+  }, [activeTab, authTypeFilter, onAuthRequired, open, sourceFilter, viewer])
 
   useEffect(() => {
     if (!open || activeTab !== 'requests') return
@@ -312,26 +309,24 @@ export function CredentialDetailDrawer({
     setErrorEventsError('')
     try {
       // Errors API 使用 Keeper Identity ID 定位凭证，前端不接触 CPA auth_index 等敏感关联字段。
-      const response = await fetchErrorEvents(identityId, controller.signal, undefined, ERROR_EVENTS_PAGE_SIZE)
+      const response = await (viewer?.errors ?? fetchErrorEvents)(identityId, controller.signal, undefined, ERROR_EVENTS_PAGE_SIZE)
       if (errorFirstPageControllerRef.current !== controller) return
       setErrorEvents(response.events)
       setErrorEventsNextCursor(response.has_more === true ? response.next_cursor?.trim() || null : null)
     } catch (error) {
       if (controller.signal.aborted) return
-      setErrorEvents([])
-      setErrorEventsNextCursor(null)
       if (error instanceof ApiError && error.status === 401) {
         onAuthRequired?.()
         return
       }
-      setErrorEventsError(error instanceof Error ? error.message : t('usage_stats.credentials_detail_errors_load_failed'))
+      setErrorEventsError(t('usage_stats.credentials_detail_errors_load_failed'))
     } finally {
       if (errorFirstPageControllerRef.current === controller) {
         errorFirstPageControllerRef.current = null
         setErrorEventsLoading(false)
       }
     }
-  }, [activeTab, identityId, onAuthRequired, open, t])
+  }, [activeTab, identityId, onAuthRequired, open, t, viewer])
 
   useEffect(() => {
     if (!open || activeTab !== 'errors') return
@@ -403,7 +398,7 @@ export function CredentialDetailDrawer({
     setEventsLoadingMore(true)
     setEventsError('')
     try {
-      const response = await fetchUsageEvents(undefined, controller.signal, {
+      const response = await (viewer?.requests ?? fetchUsageEvents)(undefined, controller.signal, {
         authType: authTypeFilter,
         pageSize: REQUEST_EVENTS_PAGE_SIZE,
         cursorMode: true,
@@ -421,15 +416,14 @@ export function CredentialDetailDrawer({
         return
       }
       setEventsAutoLoadMore(false)
-      setEventsError(isCostsBusy(error) ? t('usage_stats.costs_busy')
-        : error instanceof Error ? error.message : t('usage_stats.credentials_detail_requests_load_failed'))
+      setEventsError(isCostsBusy(error) ? 'busy' : 'failed')
     } finally {
       if (loadMoreControllerRef.current === controller) {
         loadMoreControllerRef.current = null
         setEventsLoadingMore(false)
       }
     }
-  }, [authTypeFilter, eventsLoading, eventsLoadingMore, eventsNextCursor, onAuthRequired, sourceFilter, t])
+  }, [authTypeFilter, eventsLoading, eventsLoadingMore, eventsNextCursor, onAuthRequired, sourceFilter, viewer])
 
   const loadMoreErrorEvents = useCallback(async () => {
     const cursor = errorEventsNextCursor?.trim()
@@ -439,7 +433,7 @@ export function CredentialDetailDrawer({
     setErrorEventsLoadingMore(true)
     setErrorEventsError('')
     try {
-      const response = await fetchErrorEvents(identityId, controller.signal, cursor, ERROR_EVENTS_PAGE_SIZE)
+      const response = await (viewer?.errors ?? fetchErrorEvents)(identityId, controller.signal, cursor, ERROR_EVENTS_PAGE_SIZE)
       if (errorLoadMoreControllerRef.current !== controller) return
       setErrorEvents((current) => appendCredentialErrorEvents(current, response.events))
       setErrorEventsAutoLoadMore(true)
@@ -452,14 +446,23 @@ export function CredentialDetailDrawer({
       }
       // 分页失败保留已展示的数据，并暂停滚动自动重试，等待用户主动点击重试。
       setErrorEventsAutoLoadMore(false)
-      setErrorEventsError(error instanceof Error ? error.message : t('usage_stats.credentials_detail_errors_load_failed'))
+      setErrorEventsError(t('usage_stats.credentials_detail_errors_load_failed'))
     } finally {
       if (errorLoadMoreControllerRef.current === controller) {
         errorLoadMoreControllerRef.current = null
         setErrorEventsLoadingMore(false)
       }
     }
-  }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, onAuthRequired, t])
+  }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, onAuthRequired, t, viewer])
+
+  const eventsMessage = eventsError ? t(eventsError === 'busy' ? 'notification.costs_updating' : 'usage_stats.credentials_detail_requests_load_failed') : ''
+  useScopedToast(open && activeTab === 'requests' && eventsMessage, {
+    kind: eventsError === 'busy' ? 'info' : 'error',
+    retry: eventsAutoLoadMore ? loadFirstPage : loadMore,
+  })
+  useScopedToast(open && activeTab === 'errors' && errorEventsError, {
+    retry: errorEventsAutoLoadMore ? loadFirstErrorPage : loadMoreErrorEvents,
+  })
 
   if (!selection || !row || !identity) return null
   // 订阅信息只属于认证文件；AI Provider 即使响应里有该字段也不展示。
@@ -587,20 +590,6 @@ export function CredentialDetailDrawer({
               {t('usage_stats.credentials_detail_errors_tab')}
             </button>
           </div>
-          {((activeTab === 'requests' && eventsError && events.length === 0 && !eventsLoading)
-            || (activeTab === 'errors' && errorEventsError && errorEvents.length === 0 && !errorEventsLoading)) ? (
-            <IconButton
-              type="button"
-              variant="secondary"
-              size="xs"
-              className={styles.retryButton}
-              data-credential-detail-retry
-              ariaLabel={t('common.retry')}
-              onClick={() => void (activeTab === 'requests' ? loadFirstPage() : loadFirstErrorPage())}
-            >
-              <IconRefreshCw size={13} />
-            </IconButton>
-          ) : null}
         </div>
 
         {activeTab === 'overview' ? (
@@ -611,7 +600,6 @@ export function CredentialDetailDrawer({
             {identity.stats_reset_at ? <span>{t('usage_stats.credentials_stats_since', { time: formatCredentialTimestamp(identity.stats_reset_at) ?? identity.stats_reset_at })}</span> : null}
             {onResetStats ? (
               <Button type="button" variant="ghost" size="sm" elevation="flat" className={styles.statsResetButton} disabled={resettingStats} onClick={() => {
-                setStatsResetError('')
                 setResetTarget({ id: identityId, name: row.displayName })
               }}>
                 <span className={styles.statsResetButtonContent}>
@@ -663,7 +651,7 @@ export function CredentialDetailDrawer({
               <CredentialSubscriptionSection
                 billing={subscriptionBilling}
                 displayName={row.displayName}
-                readOnly={Boolean(identity.is_deleted)}
+                readOnly={!!viewer || Boolean(identity.is_deleted)}
                 renewal={subscriptionRenewals?.[identity.id] ?? null}
                 onEdit={onEditSubscription}
                 onRenew={onRenewSubscription ? () => onRenewSubscription(identity) : undefined}
@@ -686,8 +674,7 @@ export function CredentialDetailDrawer({
           </section>
         ) : activeTab === 'requests' ? (
           <section key={activeTab} id={requestsPanelId} role="tabpanel" aria-labelledby={requestsTabId} className={`${styles.requestsPanel} ${styles.tabPanelEnter}`}>
-            {eventsError ? <InlineNotice variant="danger" role="status" className={styles.requestError}>{eventsError}</InlineNotice> : null}
-            {eventsError && events.length === 0 ? null : (
+            {eventsError && events.length === 0 ? <EmptyState variant="plain" title={t('common.data_unavailable')} /> : (
               <CredentialRequestEventsList
                 events={events}
                 loading={eventsLoading}
@@ -703,8 +690,7 @@ export function CredentialDetailDrawer({
           </section>
         ) : (
           <section key={activeTab} id={errorsPanelId} role="tabpanel" aria-labelledby={errorsTabId} className={`${styles.errorsPanel} ${styles.tabPanelEnter}`}>
-            {errorEventsError ? <InlineNotice variant="danger" role="status" className={styles.requestError}>{errorEventsError}</InlineNotice> : null}
-            {errorEventsError && errorEvents.length === 0 ? null : (
+            {errorEventsError && errorEvents.length === 0 ? <EmptyState variant="plain" title={t('common.data_unavailable')} /> : (
               <CredentialErrorEventsList
                 events={errorEvents}
                 loading={errorEventsLoading}
@@ -729,14 +715,11 @@ export function CredentialDetailDrawer({
         width={440}
         onClose={() => setResetTarget(null)}
         onConfirm={confirmStatsReset}
-      >
-        {statsResetError ? <InlineNotice variant="danger" role="alert" className={styles.statsResetError}>{statsResetError}</InlineNotice> : null}
-      </ConfirmModal>
+      />
       {open ? (
         <RequestEventLogModal
           loadingEventId={requestLogLoadingEventId}
           response={requestLogResponse}
-          error={requestLogError}
           onClose={onRequestLogClose}
           onDownload={onRequestLogDownload}
           downloading={requestLogDownloading}

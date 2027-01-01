@@ -1,0 +1,1 @@
+export { WrappedEntry } from './WrappedEntry';

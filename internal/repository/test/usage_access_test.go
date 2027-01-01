@@ -62,6 +62,33 @@ func recentCacheField[T any](cache *UsageRecentEventCache, name string) *T {
 	return (*T)(unsafe.Pointer(field.UnsafeAddr()))
 }
 
+func recentCacheFieldValue(cache *UsageRecentEventCache, name string) reflect.Value {
+	return reflect.ValueOf(cache).Elem().FieldByName(name)
+}
+
+func recentCacheQueueLenCap(cache *UsageRecentEventCache, name string) (int, int) {
+	field := recentCacheFieldValue(cache, name)
+	return field.Len(), field.Cap()
+}
+
+func recentCacheClearedTailCount(cache *UsageRecentEventCache) (activeLen int, dirtySlots int) {
+	events := recentCacheFieldValue(cache, "events")
+	head := int(recentCacheFieldValue(cache, "eventHead").Int())
+	activeLen = events.Len() - head
+	full := events.Slice3(0, events.Cap(), events.Cap())
+	for index := 0; index < head; index++ {
+		if !full.Index(index).IsZero() {
+			dirtySlots++
+		}
+	}
+	for index := events.Len(); index < full.Len(); index++ {
+		if !full.Index(index).IsZero() {
+			dirtySlots++
+		}
+	}
+	return activeLen, dirtySlots
+}
+
 func hasCachedCredentialHealthKey(cache *UsageRecentEventCache, authType, authIndex string) bool {
 	buckets := reflect.ValueOf(cache).Elem().FieldByName("credentialHealth").FieldByName("bucketsByCredential")
 	for _, key := range buckets.MapKeys() {
@@ -73,15 +100,10 @@ func hasCachedCredentialHealthKey(cache *UsageRecentEventCache, authType, authIn
 }
 
 // 只传递切片头，不读写、遍历或重新分配元素，避免复制生产私有行结构的内存布局。
-// 窗口行交回原生产聚合函数；健康行仅统计批次长度，字段值经公开健康快照验证。
 type opaqueWindowStoredRows []struct{}
-type opaqueCredentialHealthRows []struct{}
 
 //go:linkname sumLongUsageWindowStoredStats cpa-usage-keeper/internal/repository.sumLongUsageWindowStoredStats
 func sumLongUsageWindowStoredStats(db *gorm.DB, authIndex string, start, end time.Time) (opaqueWindowStoredRows, error)
 
 //go:linkname usageWindowStatsFromStoredRows cpa-usage-keeper/internal/repository.usageWindowStatsFromStoredRows
 func usageWindowStatsFromStoredRows(rows opaqueWindowStoredRows) (UsageWindowStats, error)
-
-//go:linkname loadCredentialHealthCacheRowsBatched cpa-usage-keeper/internal/repository.loadCredentialHealthCacheRowsBatched
-func loadCredentialHealthCacheRowsBatched(db *gorm.DB, start, anchor time.Time, batchSize int, handle func(opaqueCredentialHealthRows) error) error

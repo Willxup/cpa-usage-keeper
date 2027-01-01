@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/timeutil"
 	"gorm.io/gorm"
 )
@@ -18,7 +17,7 @@ func ResetUsageIdentityStats(ctx context.Context, db *gorm.DB, id int64, now tim
 		return fmt.Errorf("usage identity stats reset time is zero")
 	}
 	// 所有基线从同一条 UPDATE 的当前行取值，与聚合写入串行；不读取请求明细或改变游标。
-	result := db.WithContext(ctx).Model(&entities.UsageIdentity{}).Where("id = ?", id).UpdateColumns(map[string]any{
+	result := db.WithContext(ctx).Table("usage_identities").Where("id = ?", id).UpdateColumns(map[string]any{
 		"stats_reset_at":          timeutil.FormatStorageTime(now),
 		"reset_total_requests":    gorm.Expr("COALESCE(total_requests, 0)"),
 		"reset_success_count":     gorm.Expr("COALESCE(success_count, 0)"),

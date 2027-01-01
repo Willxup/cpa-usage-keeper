@@ -18,6 +18,8 @@ import (
 
 	"cpa-usage-keeper/internal/auth"
 	"cpa-usage-keeper/internal/helper"
+	"cpa-usage-keeper/internal/pricing"
+	repodto "cpa-usage-keeper/internal/repository/dto"
 	"cpa-usage-keeper/internal/service"
 	servicedto "cpa-usage-keeper/internal/service/dto"
 	"cpa-usage-keeper/internal/timeutil"
@@ -265,8 +267,144 @@ func liveSessionValid(c *gin.Context, handler *authHandler) bool {
 	return valid && session.Role == auth.RoleAdmin && sessionMatchesResolvedSource(session, resolved)
 }
 
+type usageEventsLiveRingResolver interface {
+	LivePricingSnapshot() *pricing.Snapshot
+	ResolveLiveAPIGroupKey(context.Context, string) (string, error)
+}
+
+type usageEventsLiveMetadataSnapshot struct {
+	gen      uint64
+	resolver usageIdentityResolver
+	keyInfos map[string]analysisAPIKeyInfo
+}
+
+type usageEventsLiveMetadataFlight struct {
+	gen      uint64
+	done     chan struct{}
+	snapshot usageEventsLiveMetadataSnapshot
+	err      error
+	waiters  int
+	cancel   context.CancelFunc
+}
+
+// usageEventsLiveMetadataCache 在所有活跃 SSE 连接之间按提交代次共享身份与 API Key 展示映射，
+// 并对同一代次的并发拉取做 singleflight 合并，同时支持单等待者取消与全等待者取消传播。
+type usageEventsLiveMetadataCache struct {
+	identities   service.UsageIdentityProvider
+	keys         service.CPAAPIKeyProvider
+	lifecycleCtx context.Context
+
+	mu          sync.Mutex
+	hasSnapshot bool
+	snapshot    usageEventsLiveMetadataSnapshot
+	flight      *usageEventsLiveMetadataFlight
+}
+
+func newUsageEventsLiveMetadataCache(identities service.UsageIdentityProvider, keys service.CPAAPIKeyProvider, lifecycleCtx context.Context) *usageEventsLiveMetadataCache {
+	return &usageEventsLiveMetadataCache{
+		identities:   identities,
+		keys:         keys,
+		lifecycleCtx: lifecycleCtx,
+	}
+}
+
+func (c *usageEventsLiveMetadataCache) Load(ctx context.Context, gen uint64) (usageIdentityResolver, map[string]analysisAPIKeyInfo, error) {
+	if c == nil || (c.identities == nil && c.keys == nil) {
+		return usageIdentityResolver{}, nil, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return usageIdentityResolver{}, nil, err
+	}
+
+	c.mu.Lock()
+	if c.hasSnapshot && c.snapshot.gen == gen {
+		snap := c.snapshot
+		c.mu.Unlock()
+		return snap.resolver, snap.keyInfos, nil
+	}
+	flight := c.flight
+	if flight != nil && flight.gen == gen {
+		flight.waiters++
+		c.mu.Unlock()
+	} else {
+		baseCtx := context.Background()
+		if c.lifecycleCtx != nil {
+			baseCtx = c.lifecycleCtx
+		}
+		fetchCtx, fetchCancel := context.WithTimeout(baseCtx, liveWriteTimeout)
+		flight = &usageEventsLiveMetadataFlight{
+			gen:     gen,
+			done:    make(chan struct{}),
+			waiters: 1,
+			cancel:  fetchCancel,
+		}
+		c.flight = flight
+		c.mu.Unlock()
+
+		go func(f *usageEventsLiveMetadataFlight, fCtx context.Context, fCancel context.CancelFunc) {
+			defer fCancel()
+			snap, err := c.fetch(fCtx, f.gen)
+			f.snapshot = snap
+			f.err = err
+			c.mu.Lock()
+			if err == nil && (!c.hasSnapshot || f.gen >= c.snapshot.gen) {
+				c.snapshot = snap
+				c.hasSnapshot = true
+			}
+			if c.flight == f {
+				c.flight = nil
+			}
+			c.mu.Unlock()
+			close(f.done)
+		}(flight, fetchCtx, fetchCancel)
+	}
+
+	select {
+	case <-flight.done:
+		if flight.err != nil {
+			return usageIdentityResolver{}, nil, flight.err
+		}
+		return flight.snapshot.resolver, flight.snapshot.keyInfos, nil
+	case <-ctx.Done():
+		c.mu.Lock()
+		flight.waiters--
+		if flight.waiters == 0 {
+			if c.flight == flight {
+				c.flight = nil
+			}
+			flight.cancel()
+		}
+		c.mu.Unlock()
+		return usageIdentityResolver{}, nil, ctx.Err()
+	}
+}
+
+func (c *usageEventsLiveMetadataCache) fetch(ctx context.Context, gen uint64) (usageEventsLiveMetadataSnapshot, error) {
+	resolver, err := loadUsageIdentityResolver(ctx, c.identities)
+	if err != nil {
+		return usageEventsLiveMetadataSnapshot{}, fmt.Errorf("load usage resolution data: %w", err)
+	}
+	var keyInfos map[string]analysisAPIKeyInfo
+	if c.keys != nil {
+		keys, err := c.keys.ListCPAAPIKeys(ctx)
+		if err != nil {
+			return usageEventsLiveMetadataSnapshot{}, fmt.Errorf("list api key options: %w", err)
+		}
+		keyInfos = make(map[string]analysisAPIKeyInfo, len(keys))
+		for _, key := range keys {
+			keyInfos[key.APIKey] = analysisAPIKeyInfo{ID: strconv.FormatInt(key.ID, 10), Label: helper.CPAAPIKeyDisplayName(key)}
+		}
+	}
+	return usageEventsLiveMetadataSnapshot{
+		gen:      gen,
+		resolver: resolver,
+		keyInfos: keyInfos,
+	}, nil
+}
+
 func registerUsageEventsLiveRoute(router gin.IRoutes, usage service.UsageProvider, identities service.UsageIdentityProvider, keys service.CPAAPIKeyProvider, notifier *service.UsageEventsNotifier, gate *service.CostReadGate, handler *authHandler, lifecycleCtx context.Context) {
 	slots := &usageEventsLiveSlots{}
+	metadataCache := newUsageEventsLiveMetadataCache(identities, keys, lifecycleCtx)
 	router.GET("/usage/events/live", func(c *gin.Context) {
 		if lifecycleCtx != nil {
 			// 仅长连接跟随应用取消；客户端断开仍通过原请求 context 传播。
@@ -313,19 +451,21 @@ func registerUsageEventsLiveRoute(router gin.IRoutes, usage service.UsageProvide
 			return
 		}
 		defer releaseSlot()
-		// 先订阅再读取上界或发首帧；连接内只传唤醒，数据库是唯一数据来源。
+		// 先订阅再读取上界或发首帧；连接优先消费已提交环形缓冲，缺口无缝回退数据库。
 		wake, unsubscribe := notifier.Subscribe()
 		defer unsubscribe()
+		ringResolver, _ := provider.(usageEventsLiveRingResolver)
 		stream := &usageEventsLiveStream{
-			c:           c,
-			provider:    provider,
-			gate:        gate,
-			auth:        handler,
-			identities:  identities,
-			keys:        keys,
-			scopeHash:   scopeHash,
-			incremental: hasLiveCursor,
-			rt:          rt,
+			c:             c,
+			provider:      provider,
+			ringResolver:  ringResolver,
+			notifier:      notifier,
+			metadataCache: metadataCache,
+			gate:          gate,
+			auth:          handler,
+			scopeHash:     scopeHash,
+			incremental:   hasLiveCursor,
+			rt:            rt,
 		}
 		if hasLiveCursor {
 			if cursor.Anchor.After(now) || now.Sub(cursor.Anchor) > liveMaxCursorAge {
@@ -385,38 +525,59 @@ func registerUsageEventsLiveRoute(router gin.IRoutes, usage service.UsageProvide
 }
 
 type usageEventsLiveStream struct {
-	c           *gin.Context
-	provider    service.UsageEventsLiveProvider
-	gate        *service.CostReadGate
-	auth        *authHandler
-	identities  service.UsageIdentityProvider
-	keys        service.CPAAPIKeyProvider
-	scopeHash   string
-	incremental bool
-	rt          usageEventsLiveRuntime
+	c             *gin.Context
+	provider      service.UsageEventsLiveProvider
+	ringResolver  usageEventsLiveRingResolver
+	notifier      *service.UsageEventsNotifier
+	metadataCache *usageEventsLiveMetadataCache
+	gate          *service.CostReadGate
+	auth          *authHandler
+	scopeHash     string
+	incremental   bool
+	rt            usageEventsLiveRuntime
 }
 
-// 每批非空事件使用当前活跃来源和 API Key 映射，避免长连接复用建流时的旧展示信息。
+// 每批非空事件按当前提交代次复用共享展示映射，避免多连接与多批次重复全表扫描身份与 API Key。
 func (s *usageEventsLiveStream) buildEvents(ctx context.Context, rows []servicedto.UsageEventRecord) ([]usageEventPayload, error) {
 	if len(rows) == 0 {
 		return []usageEventPayload{}, nil
 	}
-	resolver, err := loadUsageIdentityResolver(ctx, s.identities)
+	gen := s.notifier.CommitGeneration()
+	resolver, keyInfos, err := s.metadataCache.Load(ctx, gen)
 	if err != nil {
-		return nil, fmt.Errorf("load usage resolution data: %w", err)
-	}
-	var keyInfos map[string]analysisAPIKeyInfo
-	if s.keys != nil {
-		keys, err := s.keys.ListCPAAPIKeys(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("list api key options: %w", err)
-		}
-		keyInfos = make(map[string]analysisAPIKeyInfo, len(keys))
-		for _, key := range keys {
-			keyInfos[key.APIKey] = analysisAPIKeyInfo{ID: strconv.FormatInt(key.ID, 10), Label: helper.CPAAPIKeyDisplayName(key)}
-		}
+		return nil, err
 	}
 	return buildUsageEventsPayload(rows, resolver, keyInfos), nil
+}
+
+// readIDBatch 优先从已提交事件环形缓冲直接服务连续 ID 批次，任意缺口无缝回退数据库查询。
+func (s *usageEventsLiveStream) readIDBatch(ctx context.Context, filter servicedto.UsageFilter, after, upperHigh int64, limit int) ([]servicedto.UsageEventRecord, int64, int, error) {
+	if s.notifier != nil && s.ringResolver != nil && s.notifier.CoversIDRange(after, upperHigh, limit) {
+		apiGroupKey := ""
+		if strings.TrimSpace(filter.APIKeyID) != "" {
+			var err error
+			apiGroupKey, err = s.ringResolver.ResolveLiveAPIGroupKey(ctx, filter.APIKeyID)
+			if err != nil {
+				return nil, after, 0, err
+			}
+		}
+		query := repodto.UsageQueryFilter{
+			Range:        filter.Range,
+			CustomUnit:   filter.CustomUnit,
+			StartTime:    filter.StartTime,
+			EndTime:      filter.EndTime,
+			EndExclusive: filter.EndExclusive,
+			Model:        filter.Model,
+			AuthIndex:    filter.AuthIndex,
+			AuthType:     filter.AuthType,
+			APIGroupKey:  apiGroupKey,
+			Result:       filter.Result,
+		}
+		if rows, next, count, ok := s.notifier.ReadIDBatch(query, after, upperHigh, limit, s.ringResolver.LivePricingSnapshot()); ok {
+			return rows, next, count, nil
+		}
+	}
+	return s.provider.LiveIDBatch(ctx, filter, after, upperHigh, limit)
 }
 
 func (s *usageEventsLiveStream) open() {
@@ -623,7 +784,7 @@ func (s *usageEventsLiveStream) catchUp(cursor *usageEventsLiveCursor, state *us
 		}
 		var targetMissing bool
 		err := s.batch(func(ctx context.Context) error {
-			rows, next, count, e := s.provider.LiveIDBatch(ctx, state.oldFilter, cursor.ID, state.targetHigh, s.rt.batchSize)
+			rows, next, count, e := s.readIDBatch(ctx, state.oldFilter, cursor.ID, state.targetHigh, s.rt.batchSize)
 			if e != nil {
 				return e
 			}

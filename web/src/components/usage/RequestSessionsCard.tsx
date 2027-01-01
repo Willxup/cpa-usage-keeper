@@ -4,12 +4,12 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { IconCheck, IconCopy } from '@/components/ui/icons';
-import { InlineNotice } from '@/components/ui/InlineNotice';
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { LoadState } from '@/components/ui/LoadState';
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip';
 import { QuestionMarkHelp } from '@/components/ui/QuestionMarkHelp';
 import { useScrollBoundaryContainment } from '@/hooks/useScrollBoundaryContainment';
 import type { UsageSession } from '@/lib/types';
+import { notify } from '@/stores';
 import { copyTextToClipboard } from '@/utils/clipboard';
 import { formatCompactTokenValue, formatDurationMs, formatUsd } from '@/utils/usage';
 import { calculateHealthActivityLevel } from '@/utils/usage/health';
@@ -19,7 +19,7 @@ import { SessionComposition } from './SessionComposition';
 import shared from './RequestEvents.module.scss';
 import styles from './RequestSessionsCard.module.scss';
 
-function SessionID({ value, onNotify }: { value: string; onNotify?: (kind: 'success' | 'error', message: string) => void }) {
+function SessionID({ value }: { value: string }) {
   const { t } = useTranslation();
   const [result, setResult] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -31,10 +31,9 @@ function SessionID({ value, onNotify }: { value: string; onNotify?: (kind: 'succ
     try {
       await copyTextToClipboard(value);
       setResult('copied');
-      onNotify?.('success', t('usage_stats.request_sessions_copied_id', { id: value }));
     } catch {
       setResult('failed');
-      onNotify?.('error', t('usage_stats.request_sessions_copy_failed', { id: value }));
+      notify.error(t('usage_stats.request_sessions_copy_error'));
     }
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setResult('idle'), 1600);
@@ -221,13 +220,10 @@ export interface RequestSessionsCardProps {
   loadingMore: boolean;
   hasMore: boolean;
   error: string;
-  loadMoreError: string;
   onLoadMore: () => void;
-  onRetry: () => void;
-  onCopyNotice?: (kind: 'success' | 'error', message: string) => void;
 }
 
-export function RequestSessionsCard({ active = true, sessions, totalCount, loading, loadingMore, hasMore, error, loadMoreError, onLoadMore, onRetry, onCopyNotice }: RequestSessionsCardProps) {
+export function RequestSessionsCard({ active = true, sessions, totalCount, loading, loadingMore, hasMore, error, onLoadMore }: RequestSessionsCardProps) {
   const { t } = useTranslation();
   const viewport = useRef<HTMLDivElement>(null);
   const {
@@ -258,9 +254,9 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
   const headers = ['request_sessions_session', 'api_key_filter', 'request_events_source', 'request_sessions_models', 'request_sessions_records', 'request_sessions_subagents', 'request_events_latency', 'request_events_tokens', 'request_events_cache', 'request_events_cost'];
   const stacked = `${shared.requestEventsNoWrapCell} ${shared.requestEventsStackedCell}`;
   const metric = (value: number, label: string) => ({ value: formatCompactTokenValue(value), fullValue: value.toLocaleString(), label: t(`usage_stats.${label}`) });
-  const errorText = error === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : error;
-  const loadMoreErrorText = loadMoreError === 'COSTS_BUSY' ? t('usage_stats.costs_busy') : loadMoreError;
   const requestSessionsHelp = t('usage_stats.request_sessions_help');
+  const showLoadState = sessions.length === 0 && (loading || !!error);
+  const failed = !!error && error !== 'COSTS_BUSY';
 
   return <Card className={shared.requestEventsCard} variant="flush" data-request-sessions-card title={t('usage_stats.request_sessions_title')}
     titleMeta={
@@ -278,15 +274,15 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
         >
           <span>{requestSessionsHelp}</span>
         </QuestionMarkHelp>
-        {!(loading && sessions.length === 0) && (
+        {!showLoadState && (
           <span className={shared.requestEventsCountBadge}>{t('usage_stats.request_sessions_total', { count: totalCount })}</span>
         )}
       </div>
     }>
-    {errorText && sessions.length > 0 && <InlineNotice variant="danger" className={styles.errorBanner}>{errorText}</InlineNotice>}
-    {sessions.length === 0 ? loading ? <div className={styles.loading}><LoadingSpinner /><span>{t('common.loading')}</span></div> : (
-      <EmptyState title={t(errorText ? 'usage_stats.request_sessions_error' : 'usage_stats.request_sessions_empty')}
-        description={errorText || undefined} action={errorText ? <Button variant="secondary" appearance="action" onClick={onRetry}>{t('common.retry')}</Button> : undefined} />
+    {showLoadState ? (
+      <LoadState className={shared.requestEventsEmptyState} failure={failed && t('usage_stats.request_sessions_error')} />
+    ) : sessions.length === 0 ? (
+      <EmptyState title={t('usage_stats.request_sessions_empty')} />
     ) : <>
       <div ref={viewport} className={shared.requestEventsTableWrapper} onScroll={dismiss} tabIndex={0} role="region" aria-label={t('usage_stats.request_sessions_title')}>
         <table className={`${shared.table} ${styles.table}`} aria-busy={loading}>
@@ -298,7 +294,7 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
                 <div className={styles.sessionCell}>
                   <div className={styles.identity}>
                     <SessionClientIcon client={session.client} fallbackLabel={t('usage_stats.request_sessions_unknown_client')} tooltipActions={tooltipActions} />
-                    <SessionID value={session.root_session_id} onNotify={onCopyNotice} />
+                    <SessionID value={session.root_session_id} />
                   </div>
                   <div className={`${shared.requestEventsStackedSecondary} ${styles.activity}`} title={activityRange.full}>{activityRange.compact}</div>
                 </div>
@@ -334,8 +330,7 @@ export function RequestSessionsCard({ active = true, sessions, totalCount, loadi
       <div className={styles.footer}>
         <span role="status">{t(hasMore ? 'usage_stats.request_sessions_loaded' : 'usage_stats.request_sessions_all_loaded', { loaded: sessions.length, total: totalCount })}</span>
         <div className={styles.footerActions}>
-          {loadMoreErrorText && <InlineNotice variant="danger">{loadMoreErrorText}</InlineNotice>}
-          {hasMore && <Button variant="secondary" appearance="action" size="sm" onClick={onLoadMore} loading={loadingMore} disabled={loading}>{t(loadMoreErrorText ? 'common.retry' : 'usage_stats.request_events_load_more')}</Button>}
+          {hasMore && <Button variant="secondary" appearance="action" size="sm" onClick={onLoadMore} loading={loadingMore} disabled={loading}>{t('usage_stats.request_events_load_more')}</Button>}
         </div>
       </div>
     </>}
