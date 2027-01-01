@@ -679,6 +679,8 @@ func TestUsageEventsLiveAdminEmbedLimitAndRevocation(t *testing.T) {
 }
 
 func TestUsageEventsLiveHeartbeatCountsCurrentFilteredRange(t *testing.T) {
+	// 缩短心跳间隔，避免真实等待生产环境的 15 秒。
+	defer setUsageEventsLiveRuntimeForTest(nil, 0, 0, 250*time.Millisecond, 0, 0)()
 	db := openAPITestDatabase(t)
 	notifier := service.NewUsageEventsNotifier()
 	gate := service.NewCostReadGate()
